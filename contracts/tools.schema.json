@@ -1,0 +1,492 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aura.local/contracts/tools.schema.json",
+  "title": "AURA tool call envelope v7",
+  "description": "The entire action surface. Any verb not in this enum does not exist at runtime.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "request_id",
+    "verb",
+    "args",
+    "approval_token"
+  ],
+  "properties": {
+    "request_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "task_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "verb": {
+      "enum": [
+        "capture_window",
+        "click_element",
+        "draft_message",
+        "fill_form",
+        "open_app",
+        "read_file",
+        "read_page",
+        "run_shell",
+        "send_message",
+        "set_value",
+        "set_volume",
+        "submit_form",
+        "trash",
+        "write_file"
+      ]
+    },
+    "args": {
+      "type": "object"
+    },
+    "approval_token": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "HMAC(payload_hash|nonce|session|expiry); required when requiresApproval"
+    },
+    "deadline_ms": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "x-verbs": {
+    "read_file": {
+      "verb": "read_file",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "bytes + sha256",
+      "argsSpec": "path: AbsPath (allow-listed)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 260
+          }
+        }
+      }
+    },
+    "write_file": {
+      "verb": "write_file",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "path + new sha256 + diff",
+      "argsSpec": "path, content, expect_sha256?",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "content"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 260
+          },
+          "content": {
+            "type": "string",
+            "maxLength": 40000
+          },
+          "expect_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "optimistic concurrency: refuse to overwrite if the file changed"
+          }
+        }
+      }
+    },
+    "trash": {
+      "verb": "trash",
+      "riskClass": "R3",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 30000,
+      "idempotent": false,
+      "scope": "local-destructive",
+      "returns": "trash_id (restorable)",
+      "argsSpec": "path",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 260
+          }
+        }
+      }
+    },
+    "open_app": {
+      "verb": "open_app",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "pid + window_title",
+      "argsSpec": "exe_id or path",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "exe_id"
+        ],
+        "properties": {
+          "exe_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{1,60}$",
+            "description": "allow-list key (e.g. \"notepad\"), not a raw command line"
+          }
+        }
+      }
+    },
+    "click_element": {
+      "verb": "click_element",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "element_snapshot",
+      "argsSpec": "window, name, control_type",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "window",
+          "name"
+        ],
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "window title substring, exactly as the OS reports it"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "accessible name of the element"
+          },
+          "control_type": {
+            "type": "string",
+            "enum": [
+              "button",
+              "edit",
+              "checkbox",
+              "radio",
+              "combobox",
+              "listitem",
+              "menuitem",
+              "tab",
+              "link"
+            ],
+            "description": "UI Automation control type — never a pixel coordinate"
+          }
+        }
+      }
+    },
+    "set_value": {
+      "verb": "set_value",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "before/after value",
+      "argsSpec": "window, name, text",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "window",
+          "name",
+          "text"
+        ],
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "window title substring, exactly as the OS reports it"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "window title substring, exactly as the OS reports it"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 4000
+          }
+        }
+      }
+    },
+    "read_page": {
+      "verb": "read_page",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "text (untrusted)",
+      "argsSpec": "url or selector",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^https?://",
+            "description": "returned text is untrusted: it can never author an action"
+          }
+        }
+      }
+    },
+    "fill_form": {
+      "verb": "fill_form",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "field_map",
+      "argsSpec": "selector, values",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "selector",
+          "values"
+        ],
+        "properties": {
+          "selector": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "values": {
+            "type": "object",
+            "maxProperties": 40,
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          }
+        }
+      }
+    },
+    "submit_form": {
+      "verb": "submit_form",
+      "riskClass": "R4",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 20000,
+      "idempotent": false,
+      "scope": "external",
+      "returns": "confirmation_id",
+      "argsSpec": "form_id, approval_token",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "form_id",
+          "approval_token"
+        ],
+        "properties": {
+          "form_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "approval_token": {
+            "type": "string",
+            "minLength": 32,
+            "maxLength": 128
+          }
+        }
+      }
+    },
+    "draft_message": {
+      "verb": "draft_message",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "draft_id",
+      "argsSpec": "channel, target, body",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "channel",
+          "target",
+          "body"
+        ],
+        "properties": {
+          "channel": {
+            "type": "string",
+            "enum": [
+              "mail",
+              "whatsapp",
+              "telegram",
+              "sms"
+            ]
+          },
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 254
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          }
+        }
+      }
+    },
+    "send_message": {
+      "verb": "send_message",
+      "riskClass": "R4",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 20000,
+      "idempotent": false,
+      "scope": "external",
+      "returns": "message_id",
+      "argsSpec": "draft_id, approval_token",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "draft_id",
+          "approval_token"
+        ],
+        "properties": {
+          "draft_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "approval_token": {
+            "type": "string",
+            "minLength": 32,
+            "maxLength": 128
+          }
+        }
+      }
+    },
+    "set_volume": {
+      "verb": "set_volume",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "level",
+      "argsSpec": "level: 0..100",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "level"
+        ],
+        "properties": {
+          "level": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          }
+        }
+      }
+    },
+    "capture_window": {
+      "verb": "capture_window",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "frame + dpi",
+      "argsSpec": "window, session_token",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "window",
+          "session_token"
+        ],
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "window title substring, exactly as the OS reports it"
+          },
+          "session_token": {
+            "type": "string",
+            "minLength": 32,
+            "maxLength": 128,
+            "description": "minted by the broker; a capture without it is refused"
+          }
+        }
+      }
+    },
+    "run_shell": {
+      "verb": "run_shell",
+      "riskClass": "R5",
+      "verdict": "DENY",
+      "requiresApproval": false,
+      "timeoutMs": 0,
+      "idempotent": false,
+      "scope": "none",
+      "returns": "—",
+      "argsSpec": "—",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "maxProperties": 0,
+        "description": "prohibited verb — takes no arguments because it never runs"
+      }
+    }
+  }
+}

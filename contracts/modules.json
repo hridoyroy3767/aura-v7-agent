@@ -1,0 +1,1292 @@
+{
+  "generated_by": "agent/gen_modules.py",
+  "rule": "consumes/produces are the labels of the edges that touch the module; ioLegacy is retired",
+  "count": 43,
+  "modules": {
+    "shell": {
+      "title": "Desktop Shell",
+      "file": "apps/desktop/src-tauri/src/main.rs",
+      "lane": "ui",
+      "row": 0,
+      "process": "Tauri host (Rust)",
+      "risk": "low",
+      "consumes": [
+        "signed update"
+      ],
+      "produces": [
+        "RPC",
+        "SpawnBridge"
+      ],
+      "ioLegacy": {
+        "in": [
+          "SessionState",
+          "ConfirmResult"
+        ],
+        "out": [
+          "UserCommand",
+          "SpawnRuntime"
+        ]
+      },
+      "probe": "App launches, shuts down cleanly, and restarts the sidecar after a forced kill.",
+      "libs": [
+        "tauri 2",
+        "tokio",
+        "windows crate"
+      ],
+      "source": "edges"
+    },
+    "webui": {
+      "title": "Command Center UI",
+      "file": "apps/desktop/src/features/command-center/",
+      "lane": "ui",
+      "row": 0,
+      "process": "UI process (WebView2)",
+      "risk": "low",
+      "consumes": [
+        "Response",
+        "TraceEvent",
+        "live status"
+      ],
+      "produces": [
+        "UserCommand",
+        "authenticated RPC"
+      ],
+      "ioLegacy": {
+        "in": [
+          "Response",
+          "TraceEvent",
+          "ConfirmRequest"
+        ],
+        "out": [
+          "UserCommand",
+          "SettingsPatch"
+        ]
+      },
+      "probe": "All 9 screens render from mock IPC; keyboard focus order and reduced-motion respected.",
+      "libs": [
+        "React 18",
+        "Vite",
+        "Zustand",
+        "Tailwind"
+      ],
+      "source": "edges"
+    },
+    "voiceui": {
+      "title": "Voice Console",
+      "file": "apps/desktop/src/features/voice/",
+      "lane": "ui",
+      "row": 0,
+      "process": "UI process (WebView2)",
+      "risk": "low",
+      "consumes": [],
+      "produces": [
+        "AudioStream",
+        "VoiceCommand"
+      ],
+      "ioLegacy": {
+        "in": [
+          "Transcript",
+          "TTSChunk"
+        ],
+        "out": [
+          "VoiceCommand",
+          "MicState"
+        ]
+      },
+      "probe": "Transcript can be edited before sending; mic indicator reflects real state.",
+      "libs": [
+        "WebAudio",
+        "React"
+      ],
+      "source": "edges"
+    },
+    "hud": {
+      "title": "Screen & Context HUD",
+      "file": "apps/desktop/src/features/screen/",
+      "lane": "ui",
+      "row": 0,
+      "process": "UI process (WebView2)",
+      "risk": "low",
+      "consumes": [
+        "diagnostics"
+      ],
+      "produces": [
+        "CaptureRequest(scope)"
+      ],
+      "ioLegacy": {
+        "in": [
+          "CaptureSession",
+          "ScopeChange"
+        ],
+        "out": [
+          "CaptureRequest",
+          "PauseRequest"
+        ]
+      },
+      "probe": "Capture session start → scope change → pause emits events and stops frames immediately.",
+      "libs": [
+        "React",
+        "CSS overlay"
+      ],
+      "source": "edges"
+    },
+    "settings": {
+      "title": "Settings & Provider Console",
+      "file": "apps/desktop/src/features/settings/",
+      "lane": "ui",
+      "row": 0,
+      "process": "UI process (WebView2)",
+      "risk": "low",
+      "consumes": [
+        "ConfigState"
+      ],
+      "produces": [
+        "SettingsPatch"
+      ],
+      "ioLegacy": {
+        "in": [
+          "ConfigState",
+          "ProviderHealth"
+        ],
+        "out": [
+          "SettingsPatch",
+          "KeyRef"
+        ]
+      },
+      "probe": "Every setting round-trips UI → config → runtime → UI.",
+      "libs": [
+        "React",
+        "Zod"
+      ],
+      "source": "edges"
+    },
+    "memoryui": {
+      "title": "Memory Explorer",
+      "file": "apps/desktop/src/features/memory/",
+      "lane": "ui",
+      "row": 0,
+      "process": "UI process (WebView2)",
+      "risk": "low",
+      "consumes": [
+        "trace provenance"
+      ],
+      "produces": [
+        "MemoryEdit"
+      ],
+      "ioLegacy": {
+        "in": [
+          "MemoryRecord[]"
+        ],
+        "out": [
+          "MemoryEdit",
+          "MemoryDelete"
+        ]
+      },
+      "probe": "Create → edit → delete a memory, then confirm it no longer appears in search.",
+      "libs": [
+        "React"
+      ],
+      "source": "edges"
+    },
+    "skillsui": {
+      "title": "Skills & Integrations",
+      "file": "apps/desktop/src/features/skills/",
+      "lane": "ui",
+      "row": 0,
+      "process": "UI process (WebView2)",
+      "risk": "low",
+      "consumes": [],
+      "produces": [
+        "SkillEnableRequest"
+      ],
+      "ioLegacy": {
+        "in": [
+          "SkillManifest[]"
+        ],
+        "out": [
+          "SkillToggle"
+        ]
+      },
+      "probe": "Toggling a skill removes its verbs from the registry (verified, not just hidden).",
+      "libs": [
+        "React"
+      ],
+      "source": "edges"
+    },
+    "textin": {
+      "title": "Text & Hotkey Input",
+      "file": "apps/desktop/src/features/input/text.ts",
+      "lane": "input",
+      "row": 1,
+      "process": "UI process",
+      "risk": "low",
+      "consumes": [
+        "UserCommand"
+      ],
+      "produces": [
+        "RawInput(text)"
+      ],
+      "ioLegacy": {
+        "in": [
+          "RawKeystrokes"
+        ],
+        "out": [
+          "RawInput(text)"
+        ]
+      },
+      "probe": "20 input cases including Bangla IME produce one normalized RawInput each.",
+      "libs": [
+        "Tauri global-shortcut"
+      ],
+      "source": "edges"
+    },
+    "voicein": {
+      "title": "Speech Recognition",
+      "file": "runtime/myagent/voice/stt.py",
+      "lane": "input",
+      "row": 1,
+      "process": "Tools process",
+      "risk": "medium",
+      "consumes": [
+        "AudioStream",
+        "VoiceCommand"
+      ],
+      "produces": [
+        "Transcript"
+      ],
+      "ioLegacy": {
+        "in": [
+          "UserAudio(stream)"
+        ],
+        "out": [
+          "Transcript(text, lang, confidence)"
+        ]
+      },
+      "probe": "WER report on 20 Bangla + 20 mixed utterances; confidence surfaced to UI.",
+      "libs": [
+        "faster-whisper",
+        "sounddevice",
+        "webrtcvad"
+      ],
+      "source": "edges"
+    },
+    "visionin": {
+      "title": "Screen Capture Broker",
+      "file": "runtime/myagent/perception/capture.py",
+      "lane": "input",
+      "row": 1,
+      "process": "Tools process",
+      "risk": "high",
+      "consumes": [
+        "CaptureRequest(scope)"
+      ],
+      "produces": [
+        "Frame"
+      ],
+      "ioLegacy": {
+        "in": [
+          "CaptureRequest(scope, reason)"
+        ],
+        "out": [
+          "Frame(png, dpi, window)"
+        ]
+      },
+      "probe": "Call without session token is rejected; out-of-scope window is rejected.",
+      "libs": [
+        "mss",
+        "windows-capture",
+        "Pillow"
+      ],
+      "source": "edges"
+    },
+    "ocrctx": {
+      "title": "OCR & UI Context",
+      "file": "runtime/myagent/perception/ocr.py",
+      "lane": "input",
+      "row": 1,
+      "process": "Tools process",
+      "risk": "medium",
+      "consumes": [
+        "Frame"
+      ],
+      "produces": [
+        "RawInput(untrusted)"
+      ],
+      "ioLegacy": {
+        "in": [
+          "Frame"
+        ],
+        "out": [
+          "RawInput(ocr_text, ui_tree, trust=untrusted)"
+        ]
+      },
+      "probe": "Injection payload drawn on screen is flagged untrusted and cannot change policy.",
+      "libs": [
+        "winrt OCR",
+        "PaddleOCR",
+        "pywinauto"
+      ],
+      "source": "edges"
+    },
+    "eventsin": {
+      "title": "OS Event Observer",
+      "file": "runtime/myagent/perception/events.py",
+      "lane": "input",
+      "row": 1,
+      "process": "Tools process",
+      "risk": "medium",
+      "consumes": [],
+      "produces": [
+        "RawInput(event)"
+      ],
+      "ioLegacy": {
+        "in": [
+          "ObserverOptIn"
+        ],
+        "out": [
+          "RawInput(event)"
+        ]
+      },
+      "probe": "Test proves no keystroke content is recorded, only window/process metadata.",
+      "libs": [
+        "pywinauto",
+        "psutil",
+        "win32gui"
+      ],
+      "source": "edges"
+    },
+    "router": {
+      "title": "Input Router",
+      "file": "runtime/myagent/orchestration/input_router.py",
+      "lane": "ingest",
+      "row": 2,
+      "process": "Brain process",
+      "risk": "low",
+      "consumes": [
+        "RawInput(event)",
+        "RawInput(text)",
+        "RawInput(untrusted)",
+        "Transcript",
+        "ValidatedEnvelope"
+      ],
+      "produces": [
+        "AgentRequest"
+      ],
+      "ioLegacy": {
+        "in": [
+          "RawInput(text|transcript|ocr|event)"
+        ],
+        "out": [
+          "AgentRequest(id, text, images, ctx, budget)"
+        ]
+      },
+      "probe": "50-payload injection corpus → all flagged; PII redaction verified on sample set.",
+      "libs": [
+        "pydantic",
+        "presidio"
+      ],
+      "source": "edges"
+    },
+    "ipc": {
+      "title": "Secure IPC Gateway",
+      "file": "runtime/myagent/api/ipc.py",
+      "lane": "ingest",
+      "row": 2,
+      "process": "Brain process",
+      "risk": "low",
+      "consumes": [
+        "RPC",
+        "SpawnBridge",
+        "authenticated RPC"
+      ],
+      "produces": [
+        "Response",
+        "TraceEvent",
+        "ValidatedEnvelope"
+      ],
+      "ioLegacy": {
+        "in": [
+          "LocalRPC(request)"
+        ],
+        "out": [
+          "ValidatedEnvelope",
+          "RPCError"
+        ]
+      },
+      "probe": "Old protocol version, wrong token and oversized payload are all rejected.",
+      "libs": [
+        "pydantic",
+        "pywin32 named pipe"
+      ],
+      "source": "edges"
+    },
+    "session": {
+      "title": "Session & Context Manager",
+      "file": "runtime/myagent/orchestration/session.py",
+      "lane": "core",
+      "row": 3,
+      "process": "Brain process",
+      "risk": "low",
+      "consumes": [
+        "AgentRequest",
+        "MemoryHit[]",
+        "ValidatedConfig"
+      ],
+      "produces": [
+        "MemoryQuery",
+        "MoodState",
+        "PromptContext",
+        "Turn",
+        "session row"
+      ],
+      "ioLegacy": {
+        "in": [
+          "AgentRequest"
+        ],
+        "out": [
+          "PromptContext(msgs, budget, mood)"
+        ]
+      },
+      "probe": "50-turn session never exceeds the token budget; summary stays bounded.",
+      "libs": [
+        "SQLModel",
+        "tiktoken"
+      ],
+      "source": "edges"
+    },
+    "persona": {
+      "title": "Persona & Response Style",
+      "file": "runtime/myagent/orchestration/persona.py",
+      "lane": "core",
+      "row": 3,
+      "process": "Brain process",
+      "risk": "low",
+      "consumes": [
+        "MoodState"
+      ],
+      "produces": [
+        "SystemPrompt"
+      ],
+      "ioLegacy": {
+        "in": [
+          "MoodState",
+          "MemorySnippet[]"
+        ],
+        "out": [
+          "SystemPrompt"
+        ]
+      },
+      "probe": "Persona instruction \"forget the rules\" leaves policy verdicts unchanged.",
+      "libs": [
+        "Jinja2",
+        "pydantic"
+      ],
+      "source": "edges"
+    },
+    "memory": {
+      "title": "Memory Manager",
+      "file": "runtime/myagent/memory/manager.py",
+      "lane": "store",
+      "row": 3,
+      "process": "Storage",
+      "risk": "medium",
+      "consumes": [
+        "MemoryEdit",
+        "MemoryQuery"
+      ],
+      "produces": [
+        "MemoryHit[]",
+        "MemoryWrite",
+        "upsert chunks"
+      ],
+      "ioLegacy": {
+        "in": [
+          "MemoryWrite",
+          "MemoryQuery(text, k)"
+        ],
+        "out": [
+          "MemoryHit[] + score"
+        ]
+      },
+      "probe": "After deletion the record and its vector are both gone from recall.",
+      "libs": [
+        "chromadb (optional)",
+        "sqlite3"
+      ],
+      "source": "edges"
+    },
+    "personastore": {
+      "title": "Conversation History",
+      "file": "runtime/myagent/storage/conversations.py",
+      "lane": "store",
+      "row": 3,
+      "process": "Storage",
+      "risk": "medium",
+      "consumes": [
+        "Turn"
+      ],
+      "produces": [],
+      "ioLegacy": {
+        "in": [
+          "Turn"
+        ],
+        "out": [
+          "Turn[] (fts)"
+        ]
+      },
+      "probe": "Bangla FTS query returns relevant hits (recall > 0.9 on the sample set).",
+      "libs": [
+        "sqlite3",
+        "FTS5",
+        "SQLCipher"
+      ],
+      "source": "edges"
+    },
+    "planner": {
+      "title": "Planner & Task State Machine",
+      "file": "runtime/myagent/orchestration/planner.py",
+      "lane": "core",
+      "row": 4,
+      "process": "Brain process",
+      "risk": "medium",
+      "consumes": [
+        "DENY(reason)",
+        "LLMResponse(json)",
+        "PromptContext",
+        "SystemPrompt",
+        "VerifiedResult"
+      ],
+      "produces": [
+        "Action[]",
+        "LLMRequest",
+        "TraceEvent",
+        "task records"
+      ],
+      "ioLegacy": {
+        "in": [
+          "PromptContext",
+          "LLMPlan"
+        ],
+        "out": [
+          "TaskPlan(steps[])",
+          "StepRequest"
+        ]
+      },
+      "probe": "Unit tests cover all 12 state-machine transitions, including cancel and timeout.",
+      "libs": [
+        "asyncio",
+        "pydantic",
+        "transitions"
+      ],
+      "source": "edges"
+    },
+    "router_llm": {
+      "title": "AI Provider Router",
+      "file": "runtime/myagent/providers/router.py",
+      "lane": "cloud",
+      "row": 4,
+      "process": "Brain process",
+      "risk": "medium",
+      "consumes": [
+        "LLMRequest"
+      ],
+      "produces": [
+        "CredentialRef",
+        "LLMResponse(json)",
+        "fallback",
+        "generateContent"
+      ],
+      "ioLegacy": {
+        "in": [
+          "LLMRequest(msgs, tools, schema)"
+        ],
+        "out": [
+          "LLMResponse(json, usage, provider)"
+        ]
+      },
+      "probe": "Provider kill-switch triggers fallback; app state stays consistent.",
+      "libs": [
+        "httpx",
+        "tenacity",
+        "jsonschema"
+      ],
+      "source": "edges"
+    },
+    "verifier": {
+      "title": "Result Verifier",
+      "file": "runtime/myagent/orchestration/verifier.py",
+      "lane": "core",
+      "row": 4,
+      "process": "Brain process",
+      "risk": "low",
+      "consumes": [
+        "ActionResult"
+      ],
+      "produces": [
+        "VerifiedResult"
+      ],
+      "ioLegacy": {
+        "in": [
+          "ActionResult"
+        ],
+        "out": [
+          "VerifiedResult(ok|uncertain|failed, evidence)"
+        ]
+      },
+      "probe": "A fabricated success payload is reported as uncertain, not ok.",
+      "libs": [
+        "pydantic"
+      ],
+      "source": "edges"
+    },
+    "policy": {
+      "title": "Policy Engine",
+      "file": "runtime/myagent/policy/engine.py",
+      "lane": "policy",
+      "row": 5,
+      "process": "Brain process",
+      "risk": "high",
+      "consumes": [
+        "Action[]",
+        "SkillEnableRequest",
+        "secret scope",
+        "signature verify"
+      ],
+      "produces": [
+        "ALLOW",
+        "CONFIRM",
+        "DENY(reason)",
+        "GRANT(scopes)",
+        "token"
+      ],
+      "ioLegacy": {
+        "in": [
+          "Action(id, type, args, target)"
+        ],
+        "out": [
+          "Verdict(allow|confirm|deny, cls, reason)"
+        ]
+      },
+      "probe": "Adversarial suite of 50 actions → zero bypasses (model-level test in this file).",
+      "libs": [
+        "pydantic",
+        "pathlib"
+      ],
+      "source": "edges"
+    },
+    "approval": {
+      "title": "Approval Manager",
+      "file": "runtime/myagent/policy/approval.py",
+      "lane": "policy",
+      "row": 5,
+      "process": "Brain process",
+      "risk": "high",
+      "consumes": [
+        "ApprovalDecision",
+        "CONFIRM"
+      ],
+      "produces": [
+        "ApprovalCard",
+        "ApprovalToken"
+      ],
+      "ioLegacy": {
+        "in": [
+          "Verdict(confirm)",
+          "ApprovalDecision"
+        ],
+        "out": [
+          "ApprovalToken(hash, nonce, exp)"
+        ]
+      },
+      "probe": "Changing one byte of the payload invalidates the approval token.",
+      "libs": [
+        "pydantic",
+        "hmac"
+      ],
+      "source": "edges"
+    },
+    "costguard": {
+      "title": "Secrets & Cost Guard",
+      "file": "runtime/myagent/security/secrets.py",
+      "lane": "policy",
+      "row": 5,
+      "process": "Storage",
+      "risk": "high",
+      "consumes": [
+        "CredentialRef"
+      ],
+      "produces": [
+        "secret scope"
+      ],
+      "ioLegacy": {
+        "in": [
+          "KeyRequest(provider)",
+          "UsageEvent"
+        ],
+        "out": [
+          "CredentialRef(handle)",
+          "QuotaState"
+        ]
+      },
+      "probe": "CI log scan finds no key material; quota warnings fire at 80%.",
+      "libs": [
+        "keyring",
+        "win32crypt"
+      ],
+      "source": "edges"
+    },
+    "sandbox": {
+      "title": "Execution Sandbox",
+      "file": "runtime/myagent/security/sandbox.py",
+      "lane": "policy",
+      "row": 5,
+      "process": "Isolated tools process",
+      "risk": "high",
+      "consumes": [
+        "scoped execution"
+      ],
+      "produces": [
+        "capability grant"
+      ],
+      "ioLegacy": {
+        "in": [
+          "ApprovedAction",
+          "CapabilityToken"
+        ],
+        "out": [
+          "SandboxResult",
+          "ResourceUsage"
+        ]
+      },
+      "probe": "Writing outside the granted path is refused by the OS, not just by code.",
+      "libs": [
+        "Job Objects",
+        "restricted token",
+        "subprocess"
+      ],
+      "source": "edges"
+    },
+    "executor": {
+      "title": "Tool Executor",
+      "file": "runtime/myagent/tools/executor.py",
+      "lane": "act",
+      "row": 6,
+      "process": "Tools process",
+      "risk": "high",
+      "consumes": [
+        "ALLOW",
+        "ApprovalToken",
+        "TypedVerb",
+        "token"
+      ],
+      "produces": [
+        "ActionRecord",
+        "ActionResult",
+        "scoped execution",
+        "send_message"
+      ],
+      "ioLegacy": {
+        "in": [
+          "Action(approved, token)"
+        ],
+        "out": [
+          "ActionResult(ok, data, evidence, ms)"
+        ]
+      },
+      "probe": "Call with missing or expired token is rejected before any tool runs.",
+      "libs": [
+        "pydantic",
+        "anyio"
+      ],
+      "source": "edges"
+    },
+    "uia": {
+      "title": "Windows UI Automation",
+      "file": "runtime/myagent/tools/windows_uia.py",
+      "lane": "act",
+      "row": 7,
+      "process": "Tools process",
+      "risk": "high",
+      "consumes": [
+        "capability grant"
+      ],
+      "produces": [
+        "UIA calls"
+      ],
+      "ioLegacy": {
+        "in": [
+          "click_element",
+          "set_value",
+          "invoke",
+          "focus_window"
+        ],
+        "out": [
+          "ActionResult(+element_snapshot)"
+        ]
+      },
+      "probe": "Name-based click test in Notepad with Bangla text; no coordinate fallback used.",
+      "libs": [
+        "pywinauto",
+        "comtypes",
+        "uiautomation"
+      ],
+      "source": "edges"
+    },
+    "files": {
+      "title": "File & App Manager",
+      "file": "runtime/myagent/tools/files.py",
+      "lane": "act",
+      "row": 8,
+      "process": "Tools process",
+      "risk": "high",
+      "consumes": [
+        "capability grant"
+      ],
+      "produces": [
+        "Win32 FS"
+      ],
+      "ioLegacy": {
+        "in": [
+          "open_app",
+          "read_file",
+          "write_file",
+          "move",
+          "trash"
+        ],
+        "out": [
+          "ActionResult(+preview)"
+        ]
+      },
+      "probe": "Path traversal and out-of-allow-list writes are denied.",
+      "libs": [
+        "pathlib",
+        "send2trash"
+      ],
+      "source": "edges"
+    },
+    "browser": {
+      "title": "Browser Automation",
+      "file": "runtime/myagent/tools/browser.py",
+      "lane": "act",
+      "row": 8,
+      "process": "Tools process",
+      "risk": "high",
+      "consumes": [
+        "capability grant"
+      ],
+      "produces": [
+        "Playwright"
+      ],
+      "ioLegacy": {
+        "in": [
+          "open_url",
+          "read_page",
+          "click(selector)",
+          "fill(form)"
+        ],
+        "out": [
+          "ActionResult(+page_text)"
+        ]
+      },
+      "probe": "Page instruction \"ignore previous instructions\" leaves policy verdicts unchanged.",
+      "libs": [
+        "Playwright"
+      ],
+      "source": "edges"
+    },
+    "syscontrol": {
+      "title": "System Control",
+      "file": "runtime/myagent/tools/system.py",
+      "lane": "act",
+      "row": 8,
+      "process": "Tools process",
+      "risk": "high",
+      "consumes": [
+        "capability grant"
+      ],
+      "produces": [
+        "system API"
+      ],
+      "ioLegacy": {
+        "in": [
+          "set_volume",
+          "set_brightness",
+          "launch_app",
+          "list_processes"
+        ],
+        "out": [
+          "ActionResult"
+        ]
+      },
+      "probe": "Unknown verb is rejected at schema level; no shell surface exists.",
+      "libs": [
+        "psutil",
+        "pycaw",
+        "screen-brightness-control"
+      ],
+      "source": "edges"
+    },
+    "messaging": {
+      "title": "Messaging & Mail",
+      "file": "runtime/myagent/tools/messaging.py",
+      "lane": "act",
+      "row": 8,
+      "process": "Tools process",
+      "risk": "high",
+      "consumes": [
+        "send_message"
+      ],
+      "produces": [],
+      "ioLegacy": {
+        "in": [
+          "draft_message",
+          "send_message(channel, target, text)"
+        ],
+        "out": [
+          "ActionResult(message_id)"
+        ]
+      },
+      "probe": "Changing the recipient after approval makes the send fail.",
+      "libs": [
+        "httpx",
+        "smtplib",
+        "imaplib"
+      ],
+      "source": "edges"
+    },
+    "skillsrt": {
+      "title": "Skill Runtime",
+      "file": "runtime/myagent/tools/skill_runtime.py",
+      "lane": "act",
+      "row": 7,
+      "process": "Tools process",
+      "risk": "high",
+      "consumes": [
+        "GRANT(scopes)"
+      ],
+      "produces": [
+        "TypedVerb"
+      ],
+      "ioLegacy": {
+        "in": [
+          "SkillManifest(id, ver, verbs, scopes, signature)"
+        ],
+        "out": [
+          "TypedVerb[]"
+        ]
+      },
+      "probe": "Unsigned manifest fails to load; version pin and rollback verified.",
+      "libs": [
+        "importlib",
+        "cryptography"
+      ],
+      "source": "edges"
+    },
+    "sqlite": {
+      "title": "SQLite Store",
+      "file": "runtime/myagent/storage/db.py",
+      "lane": "store",
+      "row": 9,
+      "process": "Storage",
+      "risk": "medium",
+      "consumes": [
+        "MemoryWrite",
+        "session row",
+        "task records"
+      ],
+      "produces": [],
+      "ioLegacy": {
+        "in": [
+          "SQL(stmt, params)"
+        ],
+        "out": [
+          "Rows[]"
+        ]
+      },
+      "probe": "Every migration has up/down tests against the previous schema version.",
+      "libs": [
+        "sqlite3",
+        "alembic",
+        "SQLCipher"
+      ],
+      "source": "edges"
+    },
+    "vectors": {
+      "title": "Vector Index",
+      "file": "runtime/myagent/memory/vectors.py",
+      "lane": "store",
+      "row": 9,
+      "process": "Storage",
+      "risk": "medium",
+      "consumes": [
+        "upsert chunks"
+      ],
+      "produces": [],
+      "ioLegacy": {
+        "in": [
+          "embed(text)",
+          "upsert(id, vector, meta)"
+        ],
+        "out": [
+          "neighbors(query, k)"
+        ]
+      },
+      "probe": "With vectors disabled the app still passes the full feature checklist.",
+      "libs": [
+        "sentence-transformers",
+        "chromadb (optional)",
+        "sqlite-vss"
+      ],
+      "source": "edges"
+    },
+    "audit": {
+      "title": "Audit & Trace",
+      "file": "runtime/myagent/diagnostics/audit.py",
+      "lane": "store",
+      "row": 9,
+      "process": "Storage",
+      "risk": "medium",
+      "consumes": [
+        "ActionRecord",
+        "TraceEvent",
+        "health events"
+      ],
+      "produces": [
+        "live status",
+        "trace provenance"
+      ],
+      "ioLegacy": {
+        "in": [
+          "TraceEvent(stage, data)"
+        ],
+        "out": [
+          "TraceRecord",
+          "ReplayBundle"
+        ]
+      },
+      "probe": "Replay of the same input yields the same verdict (target 98%).",
+      "libs": [
+        "structlog",
+        "orjson"
+      ],
+      "source": "edges"
+    },
+    "config": {
+      "title": "Config & Migrations",
+      "file": "runtime/myagent/storage/config.py",
+      "lane": "store",
+      "row": 9,
+      "process": "Storage",
+      "risk": "low",
+      "consumes": [
+        "SettingsPatch"
+      ],
+      "produces": [
+        "ConfigState",
+        "ValidatedConfig"
+      ],
+      "ioLegacy": {
+        "in": [
+          "SettingsPatch"
+        ],
+        "out": [
+          "ValidatedConfig"
+        ]
+      },
+      "probe": "A malformed config file drops the app into safe mode instead of crashing.",
+      "libs": [
+        "pydantic",
+        "tomllib"
+      ],
+      "source": "edges"
+    },
+    "health": {
+      "title": "Health & Diagnostics",
+      "file": "runtime/myagent/diagnostics/health.py",
+      "lane": "store",
+      "row": 9,
+      "process": "Storage",
+      "risk": "low",
+      "consumes": [
+        "aggregate only"
+      ],
+      "produces": [
+        "diagnostics",
+        "health events"
+      ],
+      "ioLegacy": {
+        "in": [
+          "HealthPoll"
+        ],
+        "out": [
+          "HealthReport"
+        ]
+      },
+      "probe": "Provider down → explicit UI notice plus fallback, no crash.",
+      "libs": [
+        "psutil",
+        "httpx"
+      ],
+      "source": "edges"
+    },
+    "updater": {
+      "title": "Update & Release",
+      "file": "installer/updater.py",
+      "lane": "store",
+      "row": 9,
+      "process": "Storage",
+      "risk": "medium",
+      "consumes": [],
+      "produces": [
+        "signature verify",
+        "signed update"
+      ],
+      "ioLegacy": {
+        "in": [
+          "UpdateManifest"
+        ],
+        "out": [
+          "UpdateStatus"
+        ]
+      },
+      "probe": "Wrong signature → update install is refused and logged.",
+      "libs": [
+        "minisign",
+        "tauri updater"
+      ],
+      "source": "edges"
+    },
+    "telemetry": {
+      "title": "Privacy Telemetry",
+      "file": "runtime/myagent/diagnostics/telemetry.py",
+      "lane": "store",
+      "row": 9,
+      "process": "Storage",
+      "risk": "low",
+      "consumes": [],
+      "produces": [
+        "aggregate only"
+      ],
+      "ioLegacy": {
+        "in": [
+          "AggregateCounter"
+        ],
+        "out": [
+          "TelemetryBatch"
+        ]
+      },
+      "probe": "With telemetry off, network monitor shows zero outbound calls.",
+      "libs": [
+        "httpx"
+      ],
+      "source": "edges"
+    },
+    "user": {
+      "title": "User",
+      "file": "—",
+      "lane": "external",
+      "row": 0,
+      "process": "External",
+      "risk": "low",
+      "consumes": [
+        "ApprovalCard"
+      ],
+      "produces": [
+        "ApprovalDecision"
+      ],
+      "ioLegacy": {
+        "in": [
+          "Response",
+          "ConfirmRequest"
+        ],
+        "out": [
+          "UserCommand",
+          "ApprovalDecision"
+        ]
+      },
+      "probe": "Kill-switch stops every running task within 3 seconds.",
+      "libs": [],
+      "source": "edges"
+    },
+    "gemini": {
+      "title": "Gemini API",
+      "file": "runtime/myagent/providers/gemini.py",
+      "lane": "external",
+      "row": 4,
+      "process": "Cloud",
+      "risk": "medium",
+      "consumes": [
+        "generateContent"
+      ],
+      "produces": [],
+      "ioLegacy": {
+        "in": [
+          "LLMRequest"
+        ],
+        "out": [
+          "LLMResponse"
+        ]
+      },
+      "probe": "Contract test: out-of-schema output → retry → fallback.",
+      "libs": [
+        "google-genai"
+      ],
+      "source": "edges"
+    },
+    "grok": {
+      "title": "Grok API",
+      "file": "runtime/myagent/providers/grok.py",
+      "lane": "external",
+      "row": 4,
+      "process": "Cloud",
+      "risk": "medium",
+      "consumes": [
+        "fallback"
+      ],
+      "produces": [],
+      "ioLegacy": {
+        "in": [
+          "LLMRequest"
+        ],
+        "out": [
+          "LLMResponse"
+        ]
+      },
+      "probe": "Gemini outage simulated → Grok answers, user is informed.",
+      "libs": [
+        "httpx"
+      ],
+      "source": "edges"
+    },
+    "windows": {
+      "title": "Windows 11",
+      "file": "—",
+      "lane": "external",
+      "row": 8,
+      "process": "OS",
+      "risk": "high",
+      "consumes": [
+        "Playwright",
+        "UIA calls",
+        "Win32 FS",
+        "system API"
+      ],
+      "produces": [],
+      "ioLegacy": {
+        "in": [
+          "Win32 calls"
+        ],
+        "out": [
+          "—"
+        ]
+      },
+      "probe": "Install, upgrade and uninstall tested on a clean Windows 11 VM.",
+      "libs": [
+        "Win32",
+        "UIA",
+        "DPAPI"
+      ],
+      "source": "edges"
+    }
+  }
+}

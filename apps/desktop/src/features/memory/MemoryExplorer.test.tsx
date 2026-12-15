@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import MemoryExplorer from './MemoryExplorer'
+import type { MemoryItem, Transport } from '../../lib/ipc'
+
+function memoryStub(): { transport: Transport; items: MemoryItem[]; calls: Record<string, unknown>[] } {
+  const items: MemoryItem[] = []
+  const calls: Record<string, unknown>[] = []
+  const transport: Transport = {
+    kind: 'mock',
+    async call(_op, payload) {
+      calls.push(payload)
+      const action = payload.action
+      if (action === 'list' || action === 'search') {
+        const q = String(payload.query ?? '').toLocaleLowerCase()
+        const matches = action === 'list' ? items : items.filter((m) => m.text.toLocaleLowerCase().includes(q))
+        return { v: 7, id: 'test', ok: true, result: { items: matches } } as never
+      }
+      if (payload.consent !== true) return { v: 7, id: 'test', ok: false,
+        error: { code: 'E_POLICY_DENY', message: 'consent required' } } as never
+      if (action === 'remember') {
+        const item: MemoryItem = { id: 'm1', kind: String(payload.kind) as MemoryItem['kind'],
+          text: String(payload.text), created_at: 1, provenance: 'user_explicit', consent_at: 1 }
+        items.unshift(item)
+        return { v: 7, id: 'test', ok: true, result: { memory_id: item.id, item } } as never
+      }
+      return { v: 7, id: 'test', ok: true, result: {} } as never
+    },
+  }
+  return { transport, items, calls }
+}
+
+describe('MemoryExplorer consent and provenance', () => {
+  it('loads without consent, but disables saving until the user explicitly checks consent', async () => {
+    const stub = memoryStub()
+    render(<MemoryExplorer transport={stub.transport} />)
+    await waitFor(() => expect(stub.calls[0]?.action).toBe('list'))
+    expect(screen.getByText(/কোনো স্মৃতি নিজে থেকে প্ল্যানে ঢোকে না/)).toBeTruthy()
+    const save = screen.getByRole('button', { name: 'মনে রাখুন' }) as HTMLButtonElement
+    fireEvent.change(screen.getByLabelText('নতুন স্মৃতি'), { target: { value: 'আমাকে বাংলায় উত্তর দাও' } })
+    expect(save.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect(save.disabled).toBe(false)
+    fireEvent.click(save)
+    await screen.findByText('আমাকে বাংলায় উত্তর দাও')
+    expect(stub.items[0]?.provenance).toBe('user_explicit')
+    expect(stub.calls.some((c) => c.action === 'remember' && c.consent === true)).toBe(true)
+    expect(screen.getByText(/আপনার স্পষ্ট সম্মতিতে/)).toBeTruthy()
+  })
+
+  it('searches explicitly and requires new consent before a delete', async () => {
+    const stub = memoryStub()
+    stub.items.push({ id: 'saved-1', kind: 'fact', text: 'আমার অফিস ঢাকায়', created_at: 1,
+      provenance: 'user_explicit', consent_at: 1 })
+    render(<MemoryExplorer transport={stub.transport} />)
+    await screen.findByText('আমার অফিস ঢাকায়')
+    fireEvent.change(screen.getByLabelText('স্মৃতি খুঁজুন'), { target: { value: 'অফিস' } })
+    fireEvent.click(screen.getByRole('button', { name: 'খুঁজুন' }))
+    await waitFor(() => expect(stub.calls[stub.calls.length - 1]?.action).toBe('search'))
+    fireEvent.click(screen.getByRole('button', { name: 'মুছুন' }))
+    expect(screen.getByRole('button', { name: 'সম্মতিসহ মুছুন' }).hasAttribute('disabled')).toBe(true)
+    expect(screen.getAllByRole('checkbox')[0]).toBeTruthy()
+  })
+})

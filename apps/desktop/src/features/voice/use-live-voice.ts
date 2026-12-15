@@ -1,0 +1,252 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+
+export type LiveEvent = {
+  type: string;
+  reason?: string;
+  error?: { message?: string };
+  serverContent?: {
+    inputTranscription?: { text?: string };
+    outputTranscription?: { text?: string };
+    modelTurn?: { parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }> };
+    interrupted?: boolean;
+  };
+  [key: string]: unknown;
+};
+
+type LiveState = {
+  status: "idle" | "connecting" | "connected" | "stopping" | "closed";
+  error: string | null;
+  muted: boolean;
+  playbackBlocked: boolean;
+};
+
+const initialState: LiveState = { status: "idle", error: null, muted: false, playbackBlocked: false };
+
+export function useLiveVoice(options: { url?: string; onEvent?: (event: LiveEvent) => void | Promise<void> } = {}) {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const controller = useRef<ReturnType<typeof createLiveVoice> | null>(null);
+  const mounted = useRef(false);
+  const latest = useRef(options);
+  const [call, setCall] = useState(initialState);
+
+  useEffect(() => { latest.current = options; });
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      const voice = controller.current;
+      controller.current = null;
+      voice?.stop();
+    };
+  }, []);
+
+  const start = useCallback((session?: { url?: string; direct?: boolean; setup?: Record<string, unknown> }) => {
+    if (!mounted.current || controller.current) return;
+    let endpoint: URL;
+    try {
+      endpoint = new URL(session?.url ?? latest.current.url ?? "/api/live", window.location.href);
+      if (endpoint.protocol === "https:") endpoint.protocol = "wss:";
+      else if (endpoint.protocol === "http:") endpoint.protocol = "ws:";
+      if (endpoint.protocol !== "ws:" && endpoint.protocol !== "wss:") throw new Error("Unsupported voice protocol");
+    } catch {
+      setCall({ ...initialState, error: "Invalid voice connection URL." });
+      return;
+    }
+    const voice = createLiveVoice({ url: endpoint.href, direct: session?.direct === true, setup: session?.setup, onEvent(event) {
+      if (!mounted.current || controller.current !== voice) return;
+      if (event.type === "app.connected") setCall((p) => ({ ...p, status: "connected" }));
+      else if (event.type === "app.stopping") setCall((p) => ({ ...p, status: "stopping" }));
+      else if (event.type === "app.closed") {
+        controller.current = null;
+        setCall((p) => ({ ...p, status: "closed", muted: false, playbackBlocked: false }));
+      } else if (event.type === "app.playback.blocked" || event.type === "app.playback.resumed") {
+        setCall((p) => ({ ...p, playbackBlocked: event.type === "app.playback.blocked" }));
+      } else if (event.type === "app.error") setCall((p) => ({ ...p, error: event.error?.message ?? "Voice request failed." }));
+      try { void Promise.resolve(latest.current.onEvent?.(event)).catch(() => {}); } catch { /* UI callback is isolated */ }
+    } });
+    controller.current = voice;
+    setCall({ ...initialState, status: "connecting" });
+    void voice.start();
+  }, []);
+
+  const stop = useCallback(() => controller.current?.stop(), []);
+  const setMuted = useCallback((muted: boolean) => {
+    if (controller.current?.setMuted(muted)) setCall((p) => ({ ...p, muted }));
+  }, []);
+  const resumePlayback = useCallback(() => { void controller.current?.resumePlayback(); }, []);
+  return { ...call, audioRef, start, stop, setMuted, resumePlayback };
+}
+
+type VoiceOptions = { url: string; direct?: boolean; setup?: Record<string, unknown>; onEvent: (event: LiveEvent) => void };
+const TARGET_RATE = 16_000;
+
+function downsample(samples: Float32Array, fromRate: number): Int16Array {
+  if (fromRate === TARGET_RATE) {
+    const result = new Int16Array(samples.length);
+    for (let i = 0; i < samples.length; i++) result[i] = Math.max(-1, Math.min(1, samples[i] ?? 0)) * 32767;
+    return result;
+  }
+  const ratio = fromRate / TARGET_RATE;
+  const length = Math.floor(samples.length / ratio);
+  const result = new Int16Array(length);
+  for (let i = 0; i < length; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(Math.floor((i + 1) * ratio), samples.length);
+    let sum = 0;
+    for (let j = start; j < end; j++) sum += samples[j] ?? 0;
+    const sample = sum / Math.max(1, end - start);
+    result[i] = Math.max(-1, Math.min(1, sample)) * 32767;
+  }
+  return result;
+}
+
+function pcmBase64(samples: Int16Array): string {
+  const bytes = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+function createLiveVoice(options: VoiceOptions) {
+  let state: "starting" | "active" | "stopping" | "closed" = "starting";
+  let socket: WebSocket | undefined;
+  let stream: MediaStream | undefined;
+  let context: AudioContext | undefined;
+  let processor: ScriptProcessorNode | undefined;
+  let source: MediaStreamAudioSourceNode | undefined;
+  let muteNode: GainNode | undefined;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  let muted = false;
+  let nextPlayTime = 0;
+  const playing = new Set<AudioBufferSourceNode>();
+
+  function emit(event: LiveEvent) { options.onEvent(event); }
+  function send(payload: object) {
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(payload));
+  }
+  function stopPlayback() {
+    for (const node of playing) { try { node.stop(); } catch { /* already ended */ } }
+    playing.clear();
+    nextPlayTime = context?.currentTime ?? 0;
+  }
+  function release() {
+    if (state === "closed") return;
+    state = "closed";
+    clearTimeout(timeout);
+    processor?.disconnect(); source?.disconnect(); muteNode?.disconnect();
+    stream?.getTracks().forEach((track) => track.stop());
+    if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, "Call ended");
+    stopPlayback();
+    if (context && context.state !== "closed") void context.close();
+    emit({ type: "app.closed" });
+  }
+  function fail(message: string) {
+    if (state === "closed" || state === "stopping") return;
+    emit({ type: "app.error", error: { message } });
+    release();
+  }
+  function playPcm(encoded: string) {
+    if (!context) return;
+    const binary = atob(encoded);
+    const count = Math.floor(binary.length / 2);
+    const buffer = context.createBuffer(1, count, 24_000);
+    const channel = buffer.getChannelData(0);
+    for (let i = 0; i < count; i++) {
+      const sample = (binary.charCodeAt(i * 2) | (binary.charCodeAt(i * 2 + 1) << 8));
+      channel[i] = (sample >= 32768 ? sample - 65536 : sample) / 32768;
+    }
+    const node = context.createBufferSource();
+    node.buffer = buffer;
+    node.connect(context.destination);
+    const startAt = Math.max(context.currentTime + 0.025, nextPlayTime);
+    nextPlayTime = startAt + buffer.duration;
+    playing.add(node);
+    node.onended = () => { playing.delete(node); node.disconnect(); };
+    node.start(startAt);
+  }
+  function connectMicrophone() {
+    if (!context || !stream || state !== "active") return;
+    source = context.createMediaStreamSource(stream);
+    processor = context.createScriptProcessor(4096, 1, 1);
+    muteNode = context.createGain();
+    muteNode.gain.value = 0;
+    processor.onaudioprocess = ({ inputBuffer }) => {
+      if (state !== "active" || muted) return;
+      const pcm = downsample(inputBuffer.getChannelData(0), context!.sampleRate);
+      if (pcm.length) send({ realtimeInput: { audio: { data: pcmBase64(pcm), mimeType: "audio/pcm;rate=16000" } } });
+    };
+    source.connect(processor);
+    processor.connect(muteNode);
+    muteNode.connect(context.destination);
+  }
+  function activate() {
+    if (state !== "starting") return;
+    state = "active";
+    clearTimeout(timeout);
+    connectMicrophone();
+    send({ realtimeInput: { text: "বাংলায় স্বাভাবিকভাবে কথোপকথন শুরু করো। সংক্ষেপে অভিবাদন জানিয়ে জিজ্ঞেস করো কীভাবে সাহায্য করতে পারো।" } });
+    emit({ type: "app.connected" });
+  }
+
+  async function start() {
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("এই browser-এ microphone access সমর্থিত নয়");
+      const AudioContextCtor = window.AudioContext;
+      if (!AudioContextCtor) throw new Error("এই browser-এ live audio playback সমর্থিত নয়");
+      context = new AudioContextCtor();
+      await context.resume();
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      if (state !== "starting") return release();
+      socket = new WebSocket(options.url);
+      timeout = setTimeout(() => fail("Gemini Live setup timed out. আবার চেষ্টা করুন।"), 25_000);
+      socket.onopen = () => {
+        if (!options.direct) return;
+        if (!options.setup) return fail("Gemini Live setup configuration is missing");
+        send({ setup: options.setup });
+      };
+      socket.onmessage = ({ data }) => {
+        try {
+          const event = JSON.parse(String(data)) as LiveEvent;
+          if (event.type === "app.connected") {
+            activate();
+            emit(event);
+            return;
+          }
+          if (event.setupComplete) {
+            activate();
+            return;
+          }
+          if (event.type === "app.error") return fail(event.error?.message ?? "Gemini Live connection failed");
+          if ("error" in event) return fail("Gemini Live rejected the session setup or input");
+          if (event.serverContent?.interrupted) stopPlayback();
+          const parts = event.serverContent?.modelTurn?.parts ?? [];
+          for (const part of parts) if (part.inlineData?.data) playPcm(part.inlineData.data);
+          emit(event);
+        } catch { fail("Gemini Live response পড়া যায়নি"); }
+      };
+      socket.onerror = () => fail("Gemini Live server-এ সংযোগ হয়নি");
+      socket.onclose = () => { if (state !== "stopping" && state !== "closed") fail("Gemini Live connection বন্ধ হয়েছে"); };
+    } catch (error) {
+      fail(error instanceof Error ? error.message : "Microphone startup failed");
+    }
+  }
+  function stop() {
+    if (state === "stopping" || state === "closed") return;
+    state = "stopping";
+    emit({ type: "app.stopping" });
+    send({ realtimeInput: { audioStreamEnd: true } });
+    release();
+  }
+  function setMuted(value: boolean) {
+    if (state !== "starting" && state !== "active") return false;
+    muted = value;
+    stream?.getAudioTracks().forEach((track) => { track.enabled = !muted; });
+    return true;
+  }
+  async function resumePlayback() {
+    if (!context || state !== "active") return;
+    try { await context.resume(); emit({ type: "app.playback.resumed" }); }
+    catch { emit({ type: "app.playback.blocked" }); }
+  }
+  return { start, stop, setMuted, resumePlayback };
+}

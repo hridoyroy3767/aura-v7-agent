@@ -1,0 +1,188 @@
+# AURA — build status
+
+Last updated: 2026-12-13 · every number below is reproducible with the commands shown.
+
+## দ্রুত অগ্রগতি (বাংলা)
+
+- **যা কাজ করছে:** নিরাপদ approval/policy core, Python runtime, desktop UI, Memory Explorer, ৩টি fixed persona profile, এবং reference-ধাঁচের dev live-voice UI/relay। Voice call কেবল স্পষ্ট সম্মতিতে শুরু হয়; স্মৃতি নির্বাচিত না হলে plan-এ যায় না।
+- **যাচাই:** audit 90/90; Python tests 206 passed; 1 Windows-only test skipped locally (207 collected); desktop tests 51/51; Cargo metadata/rustfmt ও Tauri config valid। Native Rust compile/keyring ও Gemini/Grok live calls এখনো পরীক্ষা হয়নি।
+- **P2 provider কাজ:** Gemini/Grok request handling, secret-safe errors, bounded responses, transient error-এ একবার bounded retry ও provider fallback; Grok এখন xAI Responses API (`grok-4.7`) ও planner JSON Schema mode ব্যবহার করে। Mocked/offline tests pass; **real provider behavior remains NOT TESTED**. No key or paid call used.
+- **যা এখনো অসম্পূর্ণ/অযাচাইকৃত:** Tauri host compile/Windows build; Tauri native build/keyring/live-call verification; named pipe; বাস্তব Windows UIA/OCR/observer backend, MSI apply, OS-level sandbox; Gemini/Grok real calls। NPM audit-এ 6টি advisory আছে; fix-এর জন্য Vite/Vitest major upgrade লাগবে।
+- **পরের বড় ধাপ:** Windows runner-এ `.github/workflows/windows-p1.yml` চালানো বাকি। এই workspace-এ Git checkout/GitHub execution connector নেই, তাই remote dispatch করা যায়নি; GitHub Actions থেকে workflow চালিয়ে run URL/result দিলে আমি ফল যাচাই করে status বন্ধ করব। এরপর provider live smoke-test কেবল স্পষ্ট অনুমোদনে।
+- **অগ্রগতি বোঝার নিয়ম:** প্রতিটি Gate-এ `PASS`, `PARTIAL` বা `NOT TESTED` দেখুন; `PASS` মানে শুধু পাশে লেখা evidence পর্যন্ত যাচাই হয়েছে। কোনো সামগ্রিক শতাংশ নেই—scope-এর সব কাজের ওজন/estimate এখনো নির্ধারিত নয়।
+
+## Run it
+
+```bash
+bash audit.sh                 # 90 checks (contract, safety, UI, bridge, P5 verbs, P7, P6, P8 browser, verifier, health, session, memory context, voice relay, native IPC, gates) — PASS
+python3 -m pytest -q          # 207 runtime + installer + perception + browser + verifier + health + session + memory + persona tests (1 Windows named-pipe test skips off Windows)
+python3 scripts/gen_sbom.py > SBOM.json    # regenerate the SBOM (a test fails if it is stale)
+python3 scripts/smoke_e2e.py  # real socket: IPC → plan → approval → write → SQLite → trace
+python3 scripts/dev_bridge_check.py   # UI ⇄ real runtime over the socket, 11 checks
+cd apps/desktop && npm run verify     # typecheck + 51 UI tests + production build
+
+# the UI against the REAL Python gate (dev only; Vite proxies /ipc to the loopback runtime)
+python3 runtime/myagent/api/devserver.py --dir /tmp/aura_dev_work --http-port 5199 &
+# browser pack against a local page (dev only): add --browser --allow-local-hosts
+cd apps/desktop && npm run dev        # http://<host>:5180 — chip reads RUNTIME
+# live voice is optional; set GEMINI_API_KEY in this Vite server's environment (never in UI/source)
+# with no dev runtime up, the same page falls back to the mock and says so on the chip
+```
+
+## Gates
+
+| Gate | State | Evidence |
+|---|---|---|
+| Contract generated from the v7 file | **PASS** | `agent/gen_contracts.py` → 14 typed verbs, 9 IPC ops, permission matrix |
+| Policy gate, deny-by-default, one function | **PASS** | `runtime/myagent/policy/policy.py` — 64 adversarial cases, 0 bypass |
+| Approval bound to payload (tamper/replay/expiry/cross-verb) | **PASS** | `tests/test_policy.py` |
+| Path allow-list / traversal | **PASS** | 12 traversal cases denied; resolve-then-compare |
+| Homoglyph + malformed verb names | **PASS** | 5 spoof cases denied |
+| Payload budget (64 KB) + bounded schemas | **PASS** | `tests/test_policy.py` |
+| Executor unreachable without a verdict | **PASS** | `tests/test_executor.py` — no file appears before approval |
+| IPC: token, version, unknown fields, unknown ops, deadline | **PASS** | `tests/test_ipc.py` (7) |
+| Task machine matches the contract diagram | **PASS** | `tests/test_task.py` derives from `AURA_v7_model.json` |
+| Provider retry/fallback on transient failures; mapping and sanitization | **PASS (offline only)** | `tests/test_planner.py` — one bounded retry for retryable errors (429/5xx/timeout), then configured-provider fallback; permanent errors do not retry; mocked Gemini/Grok HTTP responses, no live API |
+| Gemini/Grok text adapters | **PARTIAL (live untested)** | `runtime/myagent/providers/router.py` — threaded HTTP, response caps, safe errors; Grok uses `/v1/responses` + strict planner JSON schema; mocked success/failure tests pass |
+| Encrypted turns at rest, FTS5, redacted replayable traces | **PASS** | `tests/test_storage.py` |
+| Untrusted content cannot author R2+ action | **PASS** | `tests/test_perception.py`, `test_planner.py` |
+| End-to-end over the socket | **PASS** | `scripts/smoke_e2e.py` → 6/6 |
+| Rust host / authenticated IPC | **PARTIAL (Windows runner pending)** | Local preflight: workflow YAML parses, `cargo fmt --check` passes, desktop verify 51/51, IPC tests 17 passed + Windows pipe skipped on Linux. Host `RuntimeClient`/token/sidecar supervision and Python current-user ACL pipe are wired; native Windows MSVC compile and named-pipe round-trip still untested. Workspace has no Git checkout and GitHub execution connector is unsupported here, so no remote run was triggered (`ADR-023`) |
+| React UI (approval card, command center, Memory Explorer, persona and memory-context selectors) | **PARTIAL** | `apps/desktop` — 51 UI tests, including direct Tauri/Gemini WebSocket setup handshake; memory-context UI requires per-request consent and exact record selection; Tauri `invoke` path wired but native host build remains unverified |
+| Live voice (reference-inspired UI, direct Gemini) | **PARTIAL (native path not build-verified)** | Dev: PCM client + Vite same-origin relay using server env key. Packaged path: password input → OS credential store → native one-use Gemini token with locked setup and `tools: []`; mic consent, mute/stop, transcript. Rust compile and real keyring/live call still unverified (`ADR-022`, `ADR-024`) |
+| Per-op IPC payload contract | **PASS** | `require_payload_fields` in `api/ipc.py`; unknown/missing/wrong-typed payload fields → `E_SCHEMA_INVALID` (3 new tests) |
+| Real Gemini / Grok call | **NOT TESTED** | no keys by design; adapters return `E_CONFIG_MISSING` / fixtures |
+| Windows verbs (UIA, capture, messaging, volume) | **IMPLEMENTED, BACKEND-GATED** | `tools/windows_uia.py`, `perception/capture.py`, `tools/messaging.py`, `tools/system.py`; tested against deterministic backends; real OS backends raise `E_TOOL_FAILED` until installed |
+| Signed updates (P7) | **PASS (verifier), apply unproven** | `installer/updater.py` — Ed25519 over `version+sha256+notes_url`; every failure is `E_UPGRADE_REFUSED`; rollback point recorded before apply; 21 tests incl. the `UpdateOffer` IPC path. MSI apply is injected and defaults to refusal |
+| Sandbox ceiling (P7) | **PARTIAL** | `security/sandbox.py` — wall-clock, 8-step budget, payload cap, sticky kill, `E_SANDBOX_ESCAPE`. **Not** OS isolation; the Windows Job Object claim is still open and `report()` says so |
+| SBOM (P7) | **PASS** | `SBOM.json` (CycloneDX 1.5 subset) scans source-only imports, prunes local build caches, and uses `requirements.lock` plus npm lock for stable versions; regeneration test passes |
+| Perception boundary (P6) | **PASS (logic), backends unproven** | `perception/ocr.py` — tree beats OCR, `trust: untrusted` fixed at construction, password values scrubbed; Windows OCR / UIA-tree providers import-guarded |
+| PII redaction (P6) | **PASS** | `orchestration/input_router.py` — the only redactor; numbered typed placeholders; Luhn-checked cards; scan runs on redacted text |
+| Input intake (P6) | **PASS** | `IntakeFrame` wired (7 of 9 IPC ops inbound; `PlanStep`/`ActionResult` are outbound); size in bytes before redaction; bounded context buffer |
+| OS event observer (P6) | **PARTIAL** | `perception/events.py` — opt-in, throttled, erasable, closed event kinds with **no key event**; the Windows foreground provider is injectable and not built |
+| Browser pack — `read_page` / `fill_form` / `submit_form` (P8) | **PASS (real Playwright, local page)** | `runtime/myagent/tools/browser.py` — 20 tests in `tests/test_browser.py`; one of them drives headless Chromium (worker thread, `expect_navigation`, read-back of every filled value) against a local HTTP page and gets the confirmation `ORD-123456`; live in the UI through the real gate: page read → fill card → submit card → `ORD-778899` (`review_assets/ui_p8_three_verbs_done.png`). No backend installed → `E_TOOL_FAILED`, never a fake success |
+| Browser host guard | **PASS** | loopback, RFC1918, link-local and bank/gov hosts refused with `E_SCOPE_DENIED` before any request (6 blocked + 2 allowed pinned in tests and probed in `audit.sh`); `--allow-local-hosts` exists only in the dev server and only for local demos |
+| Browser safety | **PASS** | `fill_form` never submits, refuses credential-named fields and credential-shaped values (`E_POLICY_DENY`), verifies every value stuck (read-back), caps 40 fields; page text is returned as `trust: untrusted`; `submit_form` is a separate R4 step, one submit per form (`E_APPROVAL_MISMATCH`), confirmation must be printed by the page or the tool fails |
+| Result verifier | **PASS (evidence-shape gate)** | `orchestration/verifier.py` checks per-verb evidence before completion; malformed success → uncertain → `E_VERIFY_FAILED`, no later steps; `open_app` stays uncertain until host observes launch (`tests/test_verifier.py` + runtime integration) |
+| Health & diagnostics | **PASS (local aggregation)** | `diagnostics/health.py` separates core liveness from provider configuration; no provider → degraded notice, not safe mode; deep FTS failures are generic and do not leak exception text (`tests/test_health.py`, two `audit.sh` checks). Provider reachability is still request-time via retry/fallback, not probed at startup |
+| Session & context | **PASS (bounded core + UI continuation)** | `orchestration/session.py` uses at most 50 turns and a 4096 estimated-token history budget; SQLite schema v3 persists trust provenance and memory metadata, old unknown turns migrate untrusted, UI reuses returned session id in memory; untrusted history taints new plans (`tests/test_session.py`, runtime/planner tests) |
+| Memory manager + Explorer | **PASS (no automatic injection; explicit per-request context)** | `MemoryManage` CRUD requires consent for writes/edits/forget; schema v3 persists provenance and consent timestamp. The Command Center can include 1–3 exact selected records only after per-request consent; prompt marks them untrusted and Planner denies R2+ side effects. No auto-extraction/vector search (`ADR-021`, memory/IPC/planner/runtime/UI tests) |
+| Persona | **PASS (bounded style selector)** | Three reviewed Bangla/English profiles; selector saves only a profile ID locally, IPC enum and runtime reject arbitrary text; no change to tools/permissions or memory flow (`ADR-020`, persona and Command Center tests) |
+| SLOs measured | **NOT STARTED** | nothing to measure until the host runs |
+
+## What is in the repository
+
+```
+contracts/                     generated: tools (14 typed verbs), ipc (9 ops), permission matrix
+agent/gen_contracts.py         HTML export → contracts. idempotent; rerun after any model change
+agent/resolve_io.py            P0 finding: 77% of declared io has no edge (io_proposal.json)
+runtime/myagent/
+  policy/policy.py             the gate: R0–R5, tokens, allow-list, schema, untrusted
+  tools/executor.py            the only path to the disk; evidence, atomic writes, burst guard
+  tools/apps.py                app allow-list (exe_id, never a command line)
+  tools/browser.py             read_page / fill_form / submit_form over a host guard + real Playwright
+  api/ipc.py                   envelope, session token, deadlines, op registry from the contract
+  api/server.py                the pipe (named pipe on Windows, socket here)
+  orchestration/planner.py     plan → gate → verdicts; 8-step cap; unknown verbs dropped
+  orchestration/verifier.py    per-verb evidence checks; malformed success cannot complete
+  orchestration/session.py     bounded encrypted-turn context; preserves trust taint
+  memory/manager.py            explicit encrypted CRUD/search; no auto-extraction/injection
+  diagnostics/health.py        core liveness vs provider degradation; safe, aggregate-only report
+  providers/router.py          Gemini/Grok/fixture adapters, fallback, prompt building
+  storage/db.py                SQLite+WAL, migrations, FTS5, sealed turns, redacted traces
+  perception/untrusted.py      data/instruction boundary (labels, never rewrites)
+  task.py                      11-state machine, 3 terminal, fail-closed approval expiry
+  runtime.py                   the seam: UserCommand → plan → gate → approval → execute → verify
+apps/desktop/src/features/voice/ reference-inspired PCM live voice UI + lifecycle hook (dev relay only)
+apps/desktop/src/lib/live-relay.server.ts server-only Gemini Live relay (key from env)
+apps/desktop/live-vite-plugin.ts dev WebSocket upgrade, origin guard and one-session cap
+apps/desktop/src-tauri/        Tauri v2 host IPC/token handoff + sidecar supervisor; native build still unverified
+.github/workflows/windows-p1.yml Windows MSVC compile + named-pipe smoke + UI verification; local preflight passes, GitHub Actions run pending (no remote dispatch access here)
+docs/adr/                      24 ADRs, each pointing at the code and test that implements it
+docs/threat-model.md           STRIDE over 9 trust zones, marked ✅ / 🟡 / ⬜ honestly
+tests/                         207 tests in 18 files; Windows named-pipe smoke test is runner-only
+```
+
+## Next three sessions (in this order, because the gates depend on it)
+
+1. **P1 close-out — Windows host/runtime E2E.** The Rust host now initializes the authenticated
+   RuntimeClient, starts/restarts/reaps the sidecar, and the Python server has a current-user ACL
+   named-pipe listener plus a shared host token. A Windows MSVC CI job and Windows-only named-pipe
+   test are prepared but not run remotely. Still unproven: native Rust compilation, pipe round-trip,
+   Tauri window launch/shutdown, and packaged sidecar path.
+2. **The Windows half, all of it.** OCR/UIA-tree providers, the foreground-window observer
+   backend, MSI apply via msiexec, Authenticode, the Job Object sandbox, and the Tauri window
+   itself. Every one of these is import-guarded or injected here and unproven without Windows.
+3. **Voice + core orchestration validation.** Selected memory context is now a per-request opt-in
+   in the UI and is tagged untrusted at the Planner. The reference-style live voice path is present
+   in the development UI, but needs a configured server key for a real call and a packaged relay
+   for Tauri. Other unbuilt pieces include `voice/stt.py`, `diagnostics/{audit,telemetry}.py`, and
+   provider adapters. No declared-only executable verb
+   remains; `run_shell` is prohibited by the contract and stays absent by design.
+
+## The bridge (UI ⇄ runtime) — what actually crosses the boundary
+
+```
+webview (src/lib/ipc.ts)
+  └─ validate(op, payload)            ← same rules as the contract, before sending
+     ├─ Tauri: invoke('ipc_call') → bridge.rs (rebuilds envelope, own token) → pipe/socket
+     └─ dev:   POST /ipc  → Vite proxy → devserver.py --http-port (loopback only) → Bridge
+                                          └─ require_payload_fields → token → handler → deadline
+                                             └─ Runtime → Planner → PolicyEngine → Executor
+```
+
+Proof on the real socket (`python3 scripts/dev_bridge_check.py`, 11/11): health, wrong token
+refused, plan → approval → executed, the file on disk holds the approved bytes, approval is
+single-use, a `run_shell` plan is cancelled with `E_POLICY_DENY` and **no approval is offered**,
+untrusted content cannot author a side effect, an unknown payload field is rejected.
+
+Two real defects this wiring exposed, both fixed at the boundary:
+- **`expires_at` unit mismatch** — the Python runtime mints epoch **seconds**, the card read
+  milliseconds → every real approval showed "মেয়াদ শেষ" on arrival. Normalised in `expiresAtMs`,
+  covered by a test with both units.
+- **payload fields were unchecked** — the envelope schema was enforced, the *payload* was not, so
+  `{"text":"x","lang":"bn","sudo":true}` reached the handler. Now rejected with `E_SCHEMA_INVALID`.
+
+`devserver.py --http-port` exposes the session token on loopback `GET /session-token`. That is a
+dev convenience and a deliberate hole: it never binds `0.0.0.0`, never runs without the flag, and
+the UI's dev transport returns `null` when `import.meta.env.DEV` is false.
+
+## Desktop UI (P1) — what exists, and what it is running on
+
+```
+apps/desktop/src
+  lib/ipc.ts                     one transport interface; envelope built + validated before send
+  lib/mock.ts                    in-browser runtime that enforces the same rules (deny R5,
+                                 approval for R2–R4, single-use, expiry, untrusted refuses)
+  features/approval/ApprovalCard exact args table + risk class + plain-Bangla consequence
+                                 + countdown; destructive classes need an explicit tick
+  features/command-center/       goal input, plan timeline with ALLOW/CONFIRM/DENY per step,
+                                 evidence panel after a decision
+  App.tsx                        status chip, safe mode (E_RUNTIME_DOWN), health sidebar
+```
+
+Screens rendered from the real code (Playwright, 1400 px + 420 px):
+`review_assets/ui_1_home.png` … `ui_8_mobile.png`; against the **real runtime**:
+`ui_real_1_approval.png`, `ui_real_2_done.png`, `ui_real_3_reject.png`; the P5 verb classes:
+`ui_p5_click_approval.png` (click_element card, by accessible name) and
+`ui_p5_click_failed_loudly.png` (approved, then E_TOOL_FAILED because no UIA backend is installed
+— the honest state on a machine without Windows); the P7 update card:
+`ui_p7_update_refused.png` (unknown key → E_UPGRADE_REFUSED) and
+`ui_p7_update_verified.png` (real Ed25519 offer signed by `scripts/sign_update.py`, verified in the
+browser through the runtime, and *not* installed — this build has no apply backend); the P6 HUD:
+`ui_p6_hud_intake.png` (scope, pause, and an `IntakeFrame` round trip showing 2 PII redactions
+and 2 injection flags from the real router); `ui_memory_explorer.png` (real runtime: explicit save, provenance shown; Playwright then edits and forgets the row, console errors 0).
+
+Honest boundary: the screenshots marked `ui_real_*.png` are driven by the **real** runtime
+(fixture provider, real PolicyEngine + Executor, real file on disk, real sha256 in the evidence
+panel). The `ui_1..8` set is the mock fallback. The Tauri window and the Windows named pipe are
+not exercised here — the Rust host parses but is not compiled in this sandbox.
+
+## Limits of this environment (so nothing is oversold)
+
+- No Windows, no WebView2: the Tauri window cannot be run here. The React UI *is* runnable and
+  screenshotted — in a browser, on the mock transport (see the section above).
+- The Rust host parses but is not compiled (no `tauri` crate available offline; crates.io reachable,
+  but a Tauri 2 build needs the Windows toolchain for a Windows target).
+- No API keys: real model calls are unverified by design; fixtures prove the pipeline.
+- Bengali STT quality: not measured.

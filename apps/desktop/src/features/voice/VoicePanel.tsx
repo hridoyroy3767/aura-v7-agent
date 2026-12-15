@@ -1,0 +1,208 @@
+import { invoke, isTauri } from '@tauri-apps/api/core'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useLiveVoice, type LiveEvent } from './use-live-voice'
+import './voice.css'
+
+type Line = { role: 'user' | 'assistant'; text: string }
+type NativeVoiceToken = { token: string; model: string; setup: Record<string, unknown>; websocketUrl: string }
+
+const statusText: Record<string, string> = {
+  idle: 'কথা শুরু করতে প্রস্তুত',
+  connecting: 'ভয়েস সংযোগ তৈরি হচ্ছে…',
+  connected: 'AURA শুনছে — কথা বলুন',
+  stopping: 'কল শেষ হচ্ছে…',
+  closed: 'কল শেষ হয়েছে',
+}
+
+export default function VoicePanel() {
+  const [lines, setLines] = useState<Line[]>([])
+  const [consented, setConsented] = useState(false)
+  const [relayReady, setRelayReady] = useState<boolean | null>(null)
+  const [apiKeyDraft, setApiKeyDraft] = useState('')
+  const [keySaving, setKeySaving] = useState(false)
+  const [nativeError, setNativeError] = useState<string | null>(null)
+  const [launching, setLaunching] = useState(false)
+  const endRef = useRef<HTMLDivElement>(null)
+  const devRelay = import.meta.env.DEV
+  const inTauri = isTauri()
+
+  const onEvent = useCallback((event: LiveEvent) => {
+    const content = event.serverContent
+    const entries: Array<[Line['role'], string | undefined]> = [
+      ['user', content?.inputTranscription?.text],
+      ['assistant', content?.outputTranscription?.text],
+    ]
+    for (const [role, text] of entries) {
+      if (!text?.trim()) continue
+      setLines((previous) => {
+        const last = previous[previous.length - 1]
+        if (last?.role === role) return [...previous.slice(0, -1), { role, text: last.text + text }]
+        return [...previous, { role, text }]
+      })
+    }
+    if (event.type === 'app.closed') setConsented(false)
+  }, [])
+  const voice = useLiveVoice({ onEvent })
+  const canStart = voice.status === 'idle' || voice.status === 'closed'
+  const canUseVoice = devRelay ? relayReady === true : inTauri && relayReady === true
+
+  useEffect(() => {
+    if (devRelay) {
+      const controller = new AbortController()
+      void fetch('/api/live/status', { cache: 'no-store', signal: controller.signal })
+        .then((response) => response.ok ? response.json() as Promise<{ configured?: boolean }> : { configured: false })
+        .then((status) => setRelayReady(status.configured === true))
+        .catch(() => { if (!controller.signal.aborted) setRelayReady(false) })
+      return () => controller.abort()
+    }
+    if (!inTauri) {
+      setRelayReady(false)
+      return
+    }
+    let active = true
+    void invoke<boolean>('voice_key_status')
+      .then((configured) => { if (active) setRelayReady(configured) })
+      .catch(() => { if (active) { setRelayReady(false); setNativeError('OS credential store পাওয়া যায়নি।') } })
+    return () => { active = false }
+  }, [devRelay, inTauri])
+
+  useEffect(() => {
+    const end = endRef.current
+    if (typeof end?.scrollIntoView === 'function') end.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [lines])
+
+  async function saveKey(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!inTauri || apiKeyDraft.trim().length < 20 || keySaving) return
+    setKeySaving(true)
+    setNativeError(null)
+    try {
+      await invoke('save_gemini_api_key', { apiKey: apiKeyDraft })
+      setApiKeyDraft('')
+      setRelayReady(true)
+    } catch {
+      setNativeError('Key OS credential store-এ সংরক্ষণ করা যায়নি।')
+    } finally {
+      setKeySaving(false)
+    }
+  }
+
+  async function removeKey() {
+    if (!inTauri || keySaving) return
+    setKeySaving(true)
+    setNativeError(null)
+    try {
+      await invoke('remove_gemini_api_key')
+      setRelayReady(false)
+      setApiKeyDraft('')
+      setConsented(false)
+    } catch {
+      setNativeError('OS credential store থেকে key সরানো যায়নি।')
+    } finally {
+      setKeySaving(false)
+    }
+  }
+
+  async function begin() {
+    if (!consented || !canUseVoice || launching) return
+    setLines([])
+    setNativeError(null)
+    setConsented(false)
+    if (inTauri && !devRelay) {
+      setLaunching(true)
+      try {
+        const session = await invoke<NativeVoiceToken>('create_gemini_live_token')
+        const endpoint = new URL(session.websocketUrl)
+        endpoint.searchParams.set('access_token', session.token)
+        voice.start({ url: endpoint.href, direct: true, setup: session.setup })
+      } catch {
+        setNativeError('Gemini Live token তৈরি হয়নি। সংরক্ষিত API key ও Gemini Live access যাচাই করুন।')
+      } finally {
+        setLaunching(false)
+      }
+      return
+    }
+    voice.start()
+  }
+
+  return (
+    <section className="card voice-panel" aria-labelledby="voice-title">
+      <header className="voice-head">
+        <div>
+          <h2 id="voice-title">লাইভ ভয়েস</h2>
+          <p>দুই-মুখী বাংলা/ইংরেজি কথোপকথন · এই মোড কম্পিউটারে কোনো কাজ চালায় না</p>
+        </div>
+        <span className={'voice-status ' + voice.status} role="status">{statusText[voice.status]}</span>
+      </header>
+
+      <div className="voice-disclosure">
+        <b>গোপনীয়তা ও খরচ:</b> সম্মতি দিয়ে Start চাপলে মাইক্রোফোন চালু হবে; অডিও ও transcript সরাসরি Google Gemini Live API-তে যাবে এবং usage charge হতে পারে। Tauri-তে দীর্ঘমেয়াদি API key OS credential store-এ থাকে; browser-এ শুধু একবার ব্যবহারযোগ্য সীমাবদ্ধ token যায়। Development preview-তে key Vite server-এর environment-এ থাকে।
+      </div>
+
+      {!devRelay && !inTauri && <p className="voice-notice">এই preview-তে voice relay নেই; Tauri desktop app-এ চালান।</p>}
+      {(devRelay || inTauri) && relayReady === null && <p className="voice-notice" role="status">ভয়েস সংযোগ যাচাই হচ্ছে…</p>}
+      {devRelay && relayReady === false && <p className="voice-notice" role="status">Vite server-এ <code>GEMINI_API_KEY</code> নেই বা voice relay চালু নয়। Key browser-এ দেবেন না; server environment-এ সেট করুন।</p>}
+      {inTauri && !devRelay && (
+        <div className="voice-key-setup">
+          {relayReady === true
+            ? <p className="voice-notice" role="status">Gemini API key এই ডিভাইসের OS credential store-এ সংরক্ষিত আছে; key-টি UI-তে ফেরত পড়া হয় না।</p>
+            : <p className="voice-notice" role="status">Gemini API key দিতে হবে। এটি শুধু OS credential store-এ সংরক্ষিত হবে।</p>}
+          <form className="voice-key-form" onSubmit={(event) => void saveKey(event)}>
+            <label htmlFor="gemini-api-key">Gemini API key</label>
+            <input
+              id="gemini-api-key"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={512}
+              value={apiKeyDraft}
+              onChange={(event) => setApiKeyDraft(event.target.value)}
+              placeholder="AIza…"
+              aria-label="Gemini API key"
+            />
+            <div className="voice-controls">
+              <button className="btn" type="submit" disabled={keySaving || apiKeyDraft.trim().length < 20}>
+                {keySaving ? 'সংরক্ষণ হচ্ছে…' : 'OS-এ সুরক্ষিতভাবে সংরক্ষণ'}
+              </button>
+              {relayReady === true && <button className="btn danger" type="button" disabled={keySaving} onClick={() => void removeKey()}>সংরক্ষিত key মুছুন</button>}
+            </div>
+          </form>
+        </div>
+      )}
+      {(devRelay || inTauri) && canStart && (
+        <label className="voice-consent">
+          <input type="checkbox" checked={consented} onChange={(e) => setConsented(e.target.checked)} />
+          <span>আমি বুঝেছি—এই কলের জন্য অডিও Google Gemini Live API-তে পাঠাতে সম্মতি দিচ্ছি।</span>
+        </label>
+      )}
+      {(nativeError || voice.error) && <p className="voice-error" role="alert">{nativeError ?? `ভয়েস সংযোগে সমস্যা: ${voice.error}`}</p>}
+
+      <div className="voice-controls">
+        {canStart ? (
+          <button className="btn primary" disabled={!consented || !canUseVoice || launching} onClick={() => void begin()}>
+            {launching ? 'নিরাপদ সংযোগ তৈরি হচ্ছে…' : 'কথা শুরু করুন'}
+          </button>
+        ) : (
+          <>
+            <button className="btn" disabled={voice.status !== 'connected'} onClick={() => voice.setMuted(!voice.muted)}>
+              {voice.muted ? 'মাইক চালু করুন' : 'মাইক বন্ধ করুন'}
+            </button>
+            <button className="btn danger" disabled={voice.status === 'stopping'} onClick={voice.stop}>কল শেষ করুন</button>
+          </>
+        )}
+        {voice.playbackBlocked && <button className="btn" onClick={voice.resumePlayback}>আওয়াজ চালু করুন</button>}
+      </div>
+      <audio ref={voice.audioRef} className="voice-audio" />
+
+      <div className="voice-transcript" aria-live="polite">
+        <h3>কথোপকথনের transcript</h3>
+        {lines.length === 0 ? <p>কথা শুরু হলে এখানে transcript দেখা যাবে।</p> : (
+          <ol>{lines.map((line, i) => <li key={`${line.role}-${i}`} className={line.role}>
+            <b>{line.role === 'user' ? 'আপনি' : 'AURA'}</b><span>{line.text}</span>
+          </li>)}</ol>
+        )}
+        <div ref={endRef} />
+      </div>
+    </section>
+  )
+}

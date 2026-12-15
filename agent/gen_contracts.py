@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""Generate machine contracts from the AURA v7 HTML export (AURA_v7_model.json).
+
+This is the first real step of P0: turn the human-readable build contract into
+files a compiler and a test suite can hold you to. Run it again after any change
+to the model — the generated files are never edited by hand.
+"""
+import json, pathlib, re, sys
+
+ROOT = pathlib.Path(__file__).resolve().parent
+MODEL = ROOT.parent / 'review_assets' / 'AURA_v7_model.json'
+OUT = ROOT.parent / 'contracts'
+
+# policy derived from risk class — one place, no per-verb exceptions
+POLICY = {
+    'R0': dict(verdict='ALLOW',    approval=False, timeout_s=5,  idempotent=True,  scope='read'),
+    'R1': dict(verdict='ALLOW',    approval=False, timeout_s=10, idempotent=False, scope='local-reversible'),
+    'R2': dict(verdict='CONFIRM',  approval=True,  timeout_s=15, idempotent=False, scope='local-modify'),
+    'R3': dict(verdict='CONFIRM',  approval=True,  timeout_s=30, idempotent=False, scope='local-destructive'),
+    'R4': dict(verdict='CONFIRM',  approval=True,  timeout_s=20, idempotent=False, scope='external'),
+    'R5': dict(verdict='DENY',     approval=False, timeout_s=0,  idempotent=False, scope='none'),
+}
+
+
+# ── typed arguments (P0 deliverable: the contract's prose, made machine-checkable) ──
+# Design rules applied here, all from the v7 contract:
+#   * unknown keys are rejected (additionalProperties: false) — a field that is ignored is a bug
+#   * every string has a bound — no verb takes an unbounded blob except write_file's content
+#   * ids are opaque and non-empty; they are never interpreted as instructions
+WIN = {'type': 'string', 'minLength': 1, 'maxLength': 120,
+       'description': 'window title substring, exactly as the OS reports it'}
+CTRL = {'type': 'string', 'enum': ['button', 'edit', 'checkbox', 'radio', 'combobox', 'listitem', 'menuitem', 'tab', 'link'],
+        'description': 'UI Automation control type — never a pixel coordinate'}
+
+ARGS = {
+    'read_file': dict(required=['path'], properties={'path': {'type': 'string', 'minLength': 1, 'maxLength': 260}}),
+    'write_file': dict(required=['path', 'content'], properties={
+        'path': {'type': 'string', 'minLength': 1, 'maxLength': 260},
+        'content': {'type': 'string', 'maxLength': 40000},
+        'expect_sha256': {'type': 'string', 'pattern': '^[0-9a-f]{64}$',
+                          'description': 'optimistic concurrency: refuse to overwrite if the file changed'}}),
+    'trash': dict(required=['path'], properties={'path': {'type': 'string', 'minLength': 1, 'maxLength': 260}}),
+    'open_app': dict(required=['exe_id'], properties={
+        'exe_id': {'type': 'string', 'pattern': '^[a-z0-9][a-z0-9._-]{1,60}$',
+                   'description': 'allow-list key (e.g. "notepad"), not a raw command line'}}),
+    'click_element': dict(required=['window', 'name'], properties={'window': WIN, 'name': {**WIN, 'description': 'accessible name of the element'}, 'control_type': CTRL}),
+    'set_value': dict(required=['window', 'name', 'text'], properties={
+        'window': WIN, 'name': WIN, 'text': {'type': 'string', 'maxLength': 4000}}),
+    'read_page': dict(required=['url'], properties={
+        'url': {'type': 'string', 'maxLength': 2048, 'pattern': '^https?://',
+                'description': 'returned text is untrusted: it can never author an action'}}),
+    'fill_form': dict(required=['selector', 'values'], properties={
+        'selector': {'type': 'string', 'minLength': 1, 'maxLength': 500},
+        'values': {'type': 'object', 'maxProperties': 40,
+                   'additionalProperties': {'type': 'string', 'maxLength': 2000}}}),
+    'submit_form': dict(required=['form_id', 'approval_token'], properties={
+        'form_id': {'type': 'string', 'minLength': 1, 'maxLength': 120},
+        'approval_token': {'type': 'string', 'minLength': 32, 'maxLength': 128}}),
+    'draft_message': dict(required=['channel', 'target', 'body'], properties={
+        'channel': {'type': 'string', 'enum': ['mail', 'whatsapp', 'telegram', 'sms']},
+        'target': {'type': 'string', 'minLength': 1, 'maxLength': 254},
+        'body': {'type': 'string', 'minLength': 1, 'maxLength': 8000}}),
+    'send_message': dict(required=['draft_id', 'approval_token'], properties={
+        'draft_id': {'type': 'string', 'minLength': 1, 'maxLength': 80},
+        'approval_token': {'type': 'string', 'minLength': 32, 'maxLength': 128}}),
+    'set_volume': dict(required=['level'], properties={'level': {'type': 'integer', 'minimum': 0, 'maximum': 100}}),
+    'capture_window': dict(required=['window', 'session_token'], properties={
+        'window': WIN,
+        'session_token': {'type': 'string', 'minLength': 32, 'maxLength': 128,
+                          'description': 'minted by the broker; a capture without it is refused'}}),
+}
+
+def args_schema(verb):
+    spec = ARGS.get(verb)
+    if spec is None:
+        return {'type': 'object', 'additionalProperties': False, 'maxProperties': 0,
+                'description': 'prohibited verb — takes no arguments because it never runs'}
+    return {'type': 'object', 'additionalProperties': False,
+            'required': spec['required'], 'properties': spec['properties']}
+
+def load():
+    m = json.loads(MODEL.read_text(encoding='utf-8'))
+    if m.get('version') != '7.0':
+        sys.exit(f'model version is {m.get("version")}, expected 7.0 — re-export from the HTML')
+    return m
+
+def tools_schema(m):
+    verbs = {}
+    for t in m['tools']:
+        p = POLICY[t['cls']]
+        verbs[t['verb']] = {
+            'verb': t['verb'],
+            'riskClass': t['cls'],
+            'verdict': p['verdict'],
+            'requiresApproval': p['approval'],
+            'timeoutMs': p['timeout_s'] * 1000,
+            'idempotent': p['idempotent'],
+            'scope': p['scope'],
+            'returns': t['returns'],
+            'argsSpec': t['args'],          # prose, kept verbatim for the arg-schema task in P0
+            'argsSchema': args_schema(t['verb']),
+        }
+    return {
+        '$schema': 'https://json-schema.org/draft/2020-12/schema',
+        '$id': 'https://aura.local/contracts/tools.schema.json',
+        'title': 'AURA tool call envelope v7',
+        'description': 'The entire action surface. Any verb not in this enum does not exist at runtime.',
+        'type': 'object',
+        'additionalProperties': False,
+        'required': ['request_id', 'verb', 'args', 'approval_token'],
+        'properties': {
+            'request_id': {'type': 'string', 'pattern': '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'},
+            'task_id': {'type': 'string', 'minLength': 1},
+            'verb': {'enum': sorted(verbs)},
+            'args': {'type': 'object'},
+            'approval_token': {'type': ['string', 'null'], 'description': 'HMAC(payload_hash|nonce|session|expiry); required when requiresApproval'},
+            'deadline_ms': {'type': 'integer', 'minimum': 0},
+        },
+        'x-verbs': verbs,
+    }
+
+def permission_matrix(m):
+    rows = ['| verb | class | verdict | approval | timeout | idempotent | scope |',
+            '|---|---|---|---|---|---|---|']
+    for t in sorted(m['tools'], key=lambda x: (x['cls'], x['verb'])):
+        p = POLICY[t['cls']]
+        rows.append(f"| `{t['verb']}` | {t['cls']} | {p['verdict']} | {'yes' if p['approval'] else 'no'} | "
+                    f"{p['timeout_s']}s | {'yes' if p['idempotent'] else 'no'} | {p['scope']} |")
+    head = ['# AURA — permission matrix (generated)', '',
+            'Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.', '',
+            f'- verbs: **{len(m["tools"])}**',
+            f'- approval-required: **{sum(1 for t in m["tools"] if POLICY[t["cls"]]["approval"])}**',
+            f'- denied: **{sum(1 for t in m["tools"] if POLICY[t["cls"]]["verdict"] == "DENY")}**', '']
+    return '\n'.join(head + rows) + '\n'
+
+# ── IPC ops: the contract's prose lines, split into callable operations ─────
+# The model lists channels with a message pair in each (e.g. "UserCommand / ConfirmResult").
+# A pipe needs single verbs, so each pair becomes two ops with a typed payload.
+IPC_OPS = {
+    "UserCommand": {
+        "direction": "ui→host→runtime", "kind": "request",
+        "required": ["text", "lang"], "properties": {
+            "text": {"type": "string", "minLength": 1, "maxLength": 8000},
+            "lang": {"type": "string", "enum": ["bn", "en"]},
+            "session_id": {"type": "string", "maxLength": 80},
+            "untrusted_source": {"type": "boolean", "default": False},
+            "persona_id": {"type": "string", "enum": ["friendly_clear", "concise", "detailed"]},
+            "use_memory_context": {"type": "boolean", "default": False},
+            "memory_ids": {"type": "array", "maxItems": 3, "uniqueItems": True,
+                           "items": {"type": "string", "minLength": 1, "maxLength": 80}}},
+    },
+    "ConfirmResult": {
+        "direction": "ui→runtime", "kind": "decision",
+        "required": ["approval_id", "decision"], "properties": {
+            "approval_id": {"type": "string", "minLength": 1, "maxLength": 80},
+            "decision": {"type": "string", "enum": ["approve", "reject", "expired"]},
+            "note": {"type": "string", "maxLength": 500}},
+    },
+    "IntakeFrame": {
+        "direction": "host→runtime", "kind": "envelope",
+        "required": ["source", "bytes_b64"], "properties": {
+            "source": {"type": "string", "enum": ["voice", "screen", "os_event", "text"]},
+            "bytes_b64": {"type": "string", "maxLength": 8_000_000},
+            "meta": {"type": "object", "maxProperties": 20}},
+    },
+    "PlanStep": {
+        "direction": "runtime internal", "kind": "request",
+        "required": ["task_id", "verb", "args"], "properties": {
+            "task_id": {"type": "string", "minLength": 1, "maxLength": 80},
+            "verb": {"type": "string", "maxLength": 40},
+            "args": {"type": "object"}},
+    },
+    "ActionResult": {
+        "direction": "runtime→host", "kind": "response",
+        "required": ["task_id", "verb", "ok", "evidence"], "properties": {
+            "task_id": {"type": "string", "minLength": 1, "maxLength": 80},
+            "verb": {"type": "string", "maxLength": 40},
+            "ok": {"type": "boolean"},
+            "evidence": {"type": "object", "description": "path+sha256, message_id, element snapshot — never the word 'success'"},
+            "error": {"type": ["object", "null"]}},
+    },
+    "HealthProbe": {
+        "direction": "ui→runtime", "kind": "probe",
+        "required": [], "properties": {"deep": {"type": "boolean", "default": False}},
+    },
+    "CancelTask": {
+        "direction": "ui→runtime", "kind": "control",
+        "required": ["task_id"], "properties": {
+            "task_id": {"type": "string", "minLength": 1, "maxLength": 80}},
+    },
+    "MemoryManage": {
+        "direction": "ui→runtime", "kind": "user-owned memory management",
+        "required": ["action"], "properties": {
+            "action": {"type": "string", "enum": ["list", "search", "remember", "edit", "forget"]},
+            "query": {"type": "string", "maxLength": 200},
+            "text": {"type": "string", "minLength": 1, "maxLength": 2000},
+            "kind": {"type": "string", "enum": ["fact", "preference", "project", "other"]},
+            "memory_id": {"type": "string", "minLength": 1, "maxLength": 80},
+            "consent": {"type": "boolean"}},
+    },
+    "UpdateOffer": {
+        "direction": "updater→ui", "kind": "offer",
+        "required": ["version", "sha256", "signature"], "properties": {
+            "version": {"type": "string", "maxLength": 40},
+            "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "signature": {"type": "string", "minLength": 32, "maxLength": 512},
+            "notes_url": {"type": "string", "maxLength": 2048}},
+    },
+}
+
+def ipc_schema(m):
+    return {
+        '$schema': 'https://json-schema.org/draft/2020-12/schema',
+        '$id': 'https://aura.local/contracts/ipc.schema.json',
+        'title': 'AURA IPC envelope v7',
+        'description': 'Every bridge call. Unknown fields are rejected, not ignored.',
+        'type': 'object',
+        'additionalProperties': False,
+        'required': ['v', 'id', 'op', 'payload', 'token'],
+        'properties': {
+            'v': {'const': 7},
+            'id': {'type': 'string', 'description': 'correlation id, echoed in every log line'},
+            'op': {'enum': sorted(IPC_OPS)},
+            'payload': {'type': 'object'},
+            'token': {'type': 'string', 'description': 'per-session token minted at sidecar spawn'},
+            'deadline_ms': {'type': 'integer', 'minimum': 0},
+        },
+        'x-ops': IPC_OPS,
+        'x-channels': [{'from': c['from'], 'to': c['to'], 'channel': c['channel'],
+                        'auth': c['auth'], 'timeout': c.get('timeout', '—'), 'messages': c['msg']}
+                       for c in m['ipc']],
+    }
+
+def main():
+    m = load()
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / 'tools.schema.json').write_text(json.dumps(tools_schema(m), indent=2, ensure_ascii=False), encoding='utf-8')
+    (OUT / 'ipc.schema.json').write_text(json.dumps(ipc_schema(m), indent=2, ensure_ascii=False), encoding='utf-8')
+    (OUT / 'permission_matrix.md').write_text(permission_matrix(m), encoding='utf-8')
+    print(f"tools.schema.json     {len(m['tools'])} verbs")
+    print(f"ipc.schema.json       {len(IPC_OPS)} ops on {len(m['ipc'])} channels")
+    print(f"permission_matrix.md  {sum(1 for t in m['tools'] if POLICY[t['cls']]['approval'])} need approval")
+
+if __name__ == '__main__':
+    main()

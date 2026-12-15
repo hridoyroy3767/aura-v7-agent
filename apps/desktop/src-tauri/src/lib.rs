@@ -1,0 +1,71 @@
+// The Tauri library entrypoint is used by desktop/mobile targets; keep host setup here.
+mod bridge;
+mod sidecar;
+mod transport;
+mod voice;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tauri::Manager;
+
+pub struct AppState {
+    pub runtime: Mutex<Option<bridge::RuntimeClient>>,
+    pub sidecar: Mutex<sidecar::Supervisor>,
+    pub token: String,
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let token = sidecar::new_session_token();
+    let sup = sidecar::Supervisor::new(token.clone());
+
+    let monitor_shutdown = Arc::new(AtomicBool::new(false));
+    let setup_shutdown = Arc::clone(&monitor_shutdown);
+    let event_shutdown = Arc::clone(&monitor_shutdown);
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .manage(AppState {
+            runtime: Mutex::new(None),
+            sidecar: Mutex::new(sup),
+            token,
+        })
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            sidecar::spawn_and_supervise(handle.clone())?;
+            let stop = Arc::clone(&setup_shutdown);
+            std::thread::Builder::new()
+                .name("aura-sidecar-monitor".into())
+                .spawn(move || {
+                    while !stop.load(Ordering::Relaxed) {
+                        std::thread::sleep(Duration::from_millis(500));
+                        if let Ok(state) = handle.try_state::<AppState>() {
+                            if let Ok(mut supervisor) = state.sidecar.lock() {
+                                supervisor.tick();
+                            }
+                        }
+                    }
+                })?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            bridge::ipc_call,
+            bridge::send_user_command,
+            bridge::send_confirm_result,
+            bridge::health_probe,
+            bridge::cancel_task,
+            sidecar::sidecar_status,
+            voice::voice_key_status,
+            voice::save_gemini_api_key,
+            voice::remove_gemini_api_key,
+            voice::create_gemini_live_token,
+        ])
+        .build(tauri::generate_context!())
+        .expect("AURA host failed to build")
+        .run(move |_app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                event_shutdown.store(true, Ordering::Relaxed);
+            }
+        });
+}

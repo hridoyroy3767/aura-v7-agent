@@ -1,0 +1,432 @@
+"""The runtime object the host talks to: IPC in, tasks out, evidence back.
+
+This is the seam P1 asks for. `Runtime.wire(bridge)` registers exactly the ops that exist in
+contracts/ipc.schema.json, and every command goes through the same five steps:
+
+    task → planner → policy gate → executor → verifier
+
+Nothing in this file can skip a step, and nothing returns "success" without evidence.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import pathlib
+import sys
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+from .api.ipc import Bridge, IpcError, require_payload_fields
+from .errors import AuraError, Code, StepBudgetExceeded, UpgradeRefused
+from .diagnostics.health import health_report
+from .orchestration.input_router import AgentRequest, Router as InputRouter
+from .orchestration.planner import PlanResult, Planner
+from .orchestration.persona import get_persona
+from .orchestration.session import SessionManager
+from .orchestration.verifier import Verifier
+from .memory.manager import MemoryManager
+from .perception.capture import Frame
+from .perception.ocr import ContextExtractor
+from .policy.policy import Approval, PolicyEngine, Verdict, load_registry
+from .providers.router import Message, Router
+from .storage.db import Store
+from .task import TRANSITIONS, IllegalTransition, State, Task
+from .tools.executor import Evidence, Executor
+
+log = logging.getLogger("aura.runtime")
+
+
+@dataclass
+class Runtime:
+    router: Router
+    store: Store
+    engine: PolicyEngine = field(default_factory=PolicyEngine)
+    executor: Executor | None = None
+    bridge: Bridge | None = None
+    tasks: dict[str, Task] = field(default_factory=dict)
+    pending: dict[str, dict] = field(default_factory=dict)      # approval_id → {task_id, verb, args}
+    ran_prefix: dict[str, set[int]] = field(default_factory=dict)  # task_id → ALLOW step indexes already run
+    inbox: "InputRouter" = field(default_factory=InputRouter)
+    extractor: ContextExtractor = field(default_factory=ContextExtractor)
+    verifier: Verifier = field(default_factory=Verifier)
+    sessions: SessionManager | None = None
+    memory_manager: MemoryManager | None = None
+    contexts: list[AgentRequest] = field(default_factory=list)  # bounded, latest last
+
+    def __post_init__(self):
+        self.executor = self.executor or Executor(engine=self.engine)
+        # one store, one truth: drafts are written to the same SQLite the traces go to
+        self.executor.outbox.store = self.store
+        self.sessions = self.sessions or SessionManager(self.store)
+        self.memory_manager = self.memory_manager or MemoryManager(self.store)
+        self.planner = Planner(self.router, self.engine, load_registry())
+
+    # ── plumbing ───────────────────────────────────────────────────────────
+    def wire(self, bridge: Bridge) -> Bridge:
+        """Register the contract's ops. Any op that is not in the contract cannot be wired."""
+        self.bridge = bridge
+
+        @bridge.op("UserCommand")
+        async def user_command(payload: dict) -> dict:
+            return await self.handle_command(payload["text"], lang=payload.get("lang", "bn"),
+                                             session_id=payload.get("session_id"),
+                                             untrusted=payload.get("untrusted_source", False),
+                                             persona_id=payload.get("persona_id"),
+                                             use_memory_context=payload.get("use_memory_context", False),
+                                             memory_ids=payload.get("memory_ids"))
+
+        @bridge.op("ConfirmResult")
+        async def confirm_result(payload: dict) -> dict:
+            return self.handle_confirm(payload["approval_id"], payload["decision"])
+
+        @bridge.op("CancelTask")
+        async def cancel_task(payload: dict) -> dict:
+            t = self.tasks.get(payload["task_id"])
+            if not t or t.terminal:
+                raise AuraError("no such task", code=Code.E_CANCELLED)
+            t.to(State.CANCELLED)
+            self.store.trace(t.id, 99, "cancelled", {"by": "user"})
+            return {"task_id": t.id, "state": t.state.value}
+
+        @bridge.op("HealthProbe")
+        async def health(payload: dict) -> dict:
+            return self.health(deep=bool(payload.get("deep")))
+
+        @bridge.op("MemoryManage")
+        async def memory_manage(payload: dict) -> dict:
+            return self.handle_memory_manage(payload)
+
+        @bridge.op("IntakeFrame")
+        async def intake_frame(payload: dict) -> dict:
+            return self.handle_intake(payload)
+
+        @bridge.op("UpdateOffer")
+        async def update_offer(payload: dict) -> dict:
+            """An offer is *verified*, never installed, from this path.
+
+            Installing touches the installed binary, which the runtime process must not do
+            while it is running: the host applies it after the user accepts. So this handler
+            answers "is this offer signed, newer, and for my channel?" and refuses everything
+            else with E_UPGRADE_REFUSED.
+            """
+            return self.check_update_offer(payload)
+
+        return bridge
+
+    # ── intake (P6) ────────────────────────────────────────────────────────
+    def handle_intake(self, payload: dict) -> dict:
+        """A frame from the host: size-bounded, PII-redacted, labelled untrusted.
+
+        `source` decides what it means: `text` is decoded as UTF-8 and read; `screen` is a
+        captured PNG that needs an OCR backend or a UI tree — with neither, this raises
+        `E_TOOL_FAILED` rather than describing a screen it cannot see.
+        """
+        import base64
+        source = str(payload.get("source", "text"))
+        try:
+            blob = base64.b64decode(payload.get("bytes_b64") or "", validate=True)
+        except Exception as exc:
+            raise AuraError(f"bytes_b64 is not valid base64: {exc}", code=Code.E_SCHEMA_INVALID) from exc
+        if len(blob) > 4 * 1024 * 1024:
+            raise AuraError(f"frame is {len(blob)} bytes > 4 MB", code=Code.E_PAYLOAD_TOO_LARGE)
+
+        meta = payload.get("meta") or {}
+        if source == "text":
+            try:
+                text = blob.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise AuraError("text frame is not UTF-8", code=Code.E_SCHEMA_INVALID) from exc
+            req = self.inbox.admit(text=text, source=f"ipc:text:{meta.get('origin', 'host')}",
+                                   trusted_user_text=False)
+        elif source == "screen":
+            frame = Frame(png=blob, dpi=int(meta.get("dpi", 96)),
+                          window_title=str(meta.get("window", ""))[:120])
+            raw = self.extractor.extract(frame)          # raises E_TOOL_FAILED with no backend
+            req = self.inbox.admit(text=raw.text, source=raw.source)
+        elif source == "voice":
+            # no STT backend exists in this build; a transcript frame is text, an audio frame is not
+            try:
+                text = blob.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise AuraError("no speech-to-text backend installed",
+                                code=Code.E_TOOL_FAILED) from exc
+            req = self.inbox.admit(text=text, source="ipc:voice-transcript")
+        else:                                              # os_event
+            try:
+                text = blob.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise AuraError("os_event frame is not UTF-8", code=Code.E_SCHEMA_INVALID) from exc
+            req = self.inbox.admit(text=text, source="ipc:os_event")
+
+        self.contexts.append(req)
+        del self.contexts[:-20]                            # bounded: latest 20
+        self.store.trace("intake", len(self.contexts), "intake_frame", req.to_dict())
+        return {**req.to_dict(), "suspicious": bool(req.signals)}
+
+    # ── updates ────────────────────────────────────────────────────────────
+    def check_update_offer(self, payload: dict) -> dict:
+        """Verify an UpdateOffer against the trusted key ring. Never installs."""
+        try:
+            from installer.updater import KeyRing, Updater, UpgradeRefused as Refused
+        except ImportError:
+            # installer/ sits at the repo root, which is not always on sys.path when the
+            # runtime is imported from runtime/. One explicit, narrow fallback — and if that
+            # fails too, the refusal is still E_UPGRADE_REFUSED rather than a crash.
+            root = pathlib.Path(__file__).resolve().parents[2]
+            if str(root) not in sys.path:
+                sys.path.insert(0, str(root))
+            try:
+                from installer.updater import KeyRing, Updater, UpgradeRefused as Refused
+            except ImportError as exc:
+                raise UpgradeRefused(f"updater unavailable: {exc}") from exc
+
+        home = pathlib.Path(os.environ.get("AURA_HOME", pathlib.Path.home() / ".aura"))
+        up = Updater(keyring=KeyRing.load(home / "keys.json"),
+                     state_path=home / "update_state.json")
+        try:
+            result = up.check(payload)
+        except Refused as exc:
+            raise UpgradeRefused(exc.reason) from exc
+        self.store.trace("update", 1, "offer_checked",
+                         {"version": result["version"], "newer": result["newer"],
+                          "key_id": result["key_id"]})
+        return result
+
+    # ── the five steps ─────────────────────────────────────────────────────
+    async def handle_command(self, text: str, *, lang: str = "bn", session_id: str | None = None,
+                             untrusted: bool = False, persona_id: str | None = None,
+                             use_memory_context: bool = False,
+                             memory_ids: list[str] | None = None) -> dict:
+        task = Task(uuid.uuid4().hex[:12])
+        self.tasks[task.id] = task
+        sid = session_id or self.store.create_session(title=text[:60])
+        history = self.sessions.context(sid) if self.sessions else None
+        self.store.add_turn(sid, "user", text, lang=lang, trace_id=task.id, trusted=not untrusted)
+        self.store.trace(task.id, 1, "received", {"text": text, "lang": lang, "untrusted": untrusted})
+
+        try:
+            task.to(State.INTERPRETING)
+            try:
+                get_persona(persona_id)
+            except ValueError as exc:
+                raise AuraError("unsupported persona profile", code=Code.E_SCHEMA_INVALID) from exc
+            selected_memories: list[dict] = []
+            if memory_ids and not use_memory_context:
+                raise AuraError("memory IDs require explicit per-request consent", code=Code.E_POLICY_DENY)
+            if use_memory_context:
+                selected_memories = self.memory_manager.select_for_context(memory_ids or [], consent=True)
+            plan: PlanResult = await self.planner.plan(text, lang=lang, persona_id=persona_id,
+                                                       context=history.messages if history else None,
+                                                       untrusted_blocks=[text] if untrusted else None,
+                                                       memory_context=selected_memories)
+        except StepBudgetExceeded as exc:
+            task.to(State.FAILED); task.error_code = exc.code.value
+            self.store.trace(task.id, 2, "failed", {"code": exc.code.value})
+            return {"task_id": task.id, "session_id": sid, "state": task.state.value, "error": exc.to_dict()}
+        except AuraError as exc:
+            task.to(State.FAILED); task.error_code = exc.code.value
+            self.store.trace(task.id, 2, "failed", {"code": exc.code.value, "msg": str(exc)})
+            return {"task_id": task.id, "session_id": sid, "state": task.state.value, "error": exc.to_dict()}
+
+        task.to(State.PLANNING)
+        self.store.trace(task.id, 2, "plan", plan.to_dict())
+
+        # everything in the plan must survive the gate before a human is even asked
+        if plan.denied:
+            task.to(State.POLICY_CHECK)
+            task.to(State.CANCELLED)
+            self.store.trace(task.id, 3, "denied", {"steps": [s.verb for s in plan.steps if s.decision.verdict is Verdict.DENY]})
+            return {"task_id": task.id, "session_id": sid, "state": task.state.value, "plan": plan.to_dict(),
+                    "error": {"code": Code.E_POLICY_DENY.value, "message": "plan contains a denied step"}}
+
+        task.to(State.POLICY_CHECK)
+        if plan.needs_approval:
+            task.to(State.AWAITING_APPROVAL)
+            approvals = []
+            for idx, s in enumerate(plan.steps):
+                if s.decision.verdict is Verdict.CONFIRM:
+                    ap = self.engine.minter.mint(s.verb, s.args, s.decision.scope, self.engine.session)
+                    aid = uuid.uuid4().hex
+                    self.pending[aid] = {"task_id": task.id, "verb": s.verb, "args": s.args,
+                                         "approval": ap, "step_index": idx,
+                                         "prefix": plan.steps[:idx]}
+                    approvals.append({"approval_id": aid, "verb": s.verb, "args": s.args,
+                                      "risk_class": s.decision.risk_class, "expires_at": ap.expires_at})
+                    self.store.conn.execute(
+                        "INSERT INTO approvals(id,action_hash,nonce,expires_at,decision) VALUES(?,?,?,?,NULL)",
+                        (aid, ap.action_hash, ap.nonce, ap.expires_at))
+            task.approval_id = approvals[0]["approval_id"] if approvals else None
+            self.store.trace(task.id, 3, "awaiting_approval", {"count": len(approvals)})
+            return {"task_id": task.id, "session_id": sid, "state": task.state.value, "plan": plan.to_dict(),
+                    "approvals": approvals}
+
+        result = self._execute(task, plan)
+        result["session_id"] = sid
+        return result
+
+    def _verified_evidence(self, evidence: Evidence) -> tuple[dict, Any]:
+        result = evidence.to_dict()
+        verification = self.verifier.verify(result)
+        result["verification"] = verification.to_dict()
+        return result, verification
+
+    def _execute(self, task: Task, plan: PlanResult) -> dict:
+        task.to(State.EXECUTING)
+        results: list[dict] = []
+        for i, step in enumerate(plan.steps):
+            if step.decision.verdict is not Verdict.ALLOW:
+                continue
+            task.count_step()
+            if task.state is State.FAILED:
+                return {"task_id": task.id, "state": task.state.value, "results": results,
+                        "error": {"code": Code.E_STEP_BUDGET.value, "message": "step budget exceeded"}}
+            try:
+                # tasks that reach here were ALLOW-only, so no token is needed or accepted
+                ev: Evidence = self.executor.execute(step.verb, step.args)
+                verified, verdict = self._verified_evidence(ev)
+                results.append(verified)
+                if not verdict.ok:
+                    task.to(State.FAILED); task.error_code = Code.E_VERIFY_FAILED.value
+                    self.store.trace(task.id, 5, "verification_uncertain",
+                                     {"verb": step.verb, "reason": verdict.reason})
+                    return {"task_id": task.id, "state": task.state.value, "results": results,
+                            "error": {"code": Code.E_VERIFY_FAILED.value, "message": verdict.reason}}
+                self.store.conn.execute(
+                    "INSERT INTO actions(task_id,verb,args_hash,risk_class,verdict,result,ms,created_at) "
+                    "VALUES(?,?,?,?,?,?,?,?)",
+                    (task.id, step.verb, "", step.decision.risk_class, "ALLOW",
+                     str(ev.data)[:500], ev.ms, time.time()))
+            except AuraError as exc:
+                task.to(State.FAILED); task.error_code = exc.code.value
+                self.store.trace(task.id, 4, "tool_failed", {"verb": step.verb, **exc.to_dict()})
+                return {"task_id": task.id, "state": task.state.value, "results": results,
+                        "error": exc.to_dict()}
+        task.to(State.VERIFYING)
+        task.to(State.COMPLETED)
+        self.store.trace(task.id, 5, "completed", {"steps": len(results)})
+        return {"task_id": task.id, "state": task.state.value, "results": results}
+
+    def handle_confirm(self, approval_id: str, decision: str) -> dict:
+        entry = self.pending.get(approval_id)
+        if entry is None:
+            raise AuraError("unknown or already-used approval", code=Code.E_APPROVAL_MISMATCH)
+        task = self.tasks[entry["task_id"]]
+        self.store.conn.execute("UPDATE approvals SET decision=?, decided_at=? WHERE id=?",
+                                (decision, time.time(), approval_id))
+        if decision != "approve":
+            self.pending.pop(approval_id, None)
+            if task.state is State.AWAITING_APPROVAL:
+                task.to(State.CANCELLED)
+            return {"task_id": task.id, "state": task.state.value, "decision": decision}
+
+        # The human said yes to exactly this payload. One approval runs one action: the
+        # remaining steps of a multi-step plan each get their own decision, which is what
+        # "approval is bound to the payload" means in practice.
+        task.to(State.EXECUTING)
+        self.pending.pop(approval_id, None)
+        # A plan like [read_page (ALLOW), fill_form (CONFIRM)] is one intention, not two. The
+        # ALLOW steps before the approved one need no approval and must exist for the approved
+        # one to make sense (the page has to be open before the form is filled), so they run
+        # here — now that the human said yes and the task is legitimately EXECUTING. They may
+        # never run *before* the card: the contract's state machine has no executing→awaiting
+        # edge, and nothing a human has not approved should start early anyway.
+        pre: list[dict] = []
+        ran = self.ran_prefix.setdefault(task.id, set())
+        for i, st in enumerate(entry.get("prefix") or []):
+            if i in ran or st.decision.verdict is not Verdict.ALLOW:
+                continue
+            try:
+                pev = self.executor.execute(st.verb, st.args)
+            except AuraError as exc:
+                task.to(State.FAILED); task.error_code = exc.code.value
+                self.store.trace(task.id, 4, "tool_failed", {"verb": st.verb, **exc.to_dict()})
+                return {"task_id": task.id, "state": task.state.value, "error": exc.to_dict(),
+                        "results": pre}
+            pre_item, pre_verdict = self._verified_evidence(pev)
+            pre.append(pre_item)
+            if not pre_verdict.ok:
+                task.to(State.FAILED); task.error_code = Code.E_VERIFY_FAILED.value
+                self.store.trace(task.id, 4, "verification_uncertain",
+                                 {"verb": st.verb, "reason": pre_verdict.reason})
+                return {"task_id": task.id, "state": task.state.value, "error": {
+                    "code": Code.E_VERIFY_FAILED.value, "message": pre_verdict.reason}, "results": pre}
+            ran.add(i)
+            self.store.conn.execute(
+                "INSERT INTO actions(task_id,verb,args_hash,risk_class,verdict,result,ms,created_at) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (task.id, st.verb, "", st.decision.risk_class, "ALLOW",
+                 str(pev.data)[:500], pev.ms, time.time()))
+        try:
+            ev = self.executor.execute(entry["verb"], entry["args"], approval=entry["approval"])
+        except AuraError as exc:
+            # The human said yes and the tool still failed. That is a real outcome, not an
+            # exception to leak: record it, leave the task FAILED, and tell the UI the code.
+            task.to(State.FAILED); task.error_code = exc.code.value
+            self.store.trace(task.id, 4, "tool_failed",
+                             {"verb": entry["verb"], "id": approval_id, **exc.to_dict()})
+            return {"task_id": task.id, "state": task.state.value, "error": exc.to_dict()}
+        verified, verdict = self._verified_evidence(ev)
+        if not verdict.ok:
+            task.to(State.FAILED); task.error_code = Code.E_VERIFY_FAILED.value
+            self.store.trace(task.id, 4, "verification_uncertain",
+                             {"verb": entry["verb"], "id": approval_id, "reason": verdict.reason})
+            return {"task_id": task.id, "state": task.state.value, "evidence": verified,
+                    "results": pre, "error": {"code": Code.E_VERIFY_FAILED.value,
+                                                "message": verdict.reason}}
+        # A plan may hold more than one CONFIRM step. "Approval is bound to the payload" means one
+        # yes runs one action — so if the plan still has approved-but-undecided steps, the task
+        # parks on the next card instead of closing. Without this, the second yes hit a
+        # COMPLETED task and `completed → executing` raised IllegalTransition out of the IPC
+        # handler. The arrow is declared in task.CONTRACT_EXTENSIONS (executing → awaiting_approval).
+        remaining = [aid for aid, e in self.pending.items()
+                     if e["task_id"] == task.id and e["step_index"] > entry["step_index"]]
+        if remaining:
+            task.approval_deadline = None          # next card gets its own fresh window
+            task.to(State.AWAITING_APPROVAL)
+            self.store.trace(task.id, 4, "approved_action", {"verb": entry["verb"],
+                                                             "id": approval_id,
+                                                             "remaining": len(remaining)})
+            return {"task_id": task.id, "state": task.state.value, "evidence": verified,
+                    "results": pre, "remaining_approvals": remaining}
+        task.to(State.VERIFYING)
+        task.to(State.COMPLETED)
+        self.store.trace(task.id, 4, "approved_action", {"verb": entry["verb"], "id": approval_id})
+        return {"task_id": task.id, "state": task.state.value, "evidence": verified,
+                "results": pre}
+
+    # ── user-owned memory ops ──────────────────────────────────────────────
+    def handle_memory_manage(self, payload: dict) -> dict:
+        """Expose explicit memory CRUD, never implicit extraction or plan-context injection."""
+        action = payload.get("action")
+        manager = self.memory_manager
+        if manager is None:
+            raise AuraError("memory manager unavailable", code=Code.E_RUNTIME_DOWN)
+        if action == "list":
+            return {"items": manager.list()}
+        if action == "search":
+            return {"items": manager.search(payload.get("query", ""))}
+        consent = payload.get("consent") is True
+        if action == "remember":
+            if "text" not in payload:
+                raise AuraError("remember requires text", code=Code.E_SCHEMA_INVALID)
+            memory_id = manager.remember(payload["text"], kind=payload.get("kind", "fact"),
+                                         consent=consent)
+            return {"memory_id": memory_id, "item": manager.store.get_memory(memory_id)}
+        if action == "edit":
+            if "memory_id" not in payload or "text" not in payload:
+                raise AuraError("edit requires memory_id and text", code=Code.E_SCHEMA_INVALID)
+            ok = manager.edit(payload["memory_id"], payload["text"],
+                              kind=payload.get("kind"), consent=consent)
+            return {"updated": ok, "item": manager.store.get_memory(payload["memory_id"]) if ok else None}
+        if action == "forget":
+            if "memory_id" not in payload:
+                raise AuraError("forget requires memory_id", code=Code.E_SCHEMA_INVALID)
+            return {"forgotten": manager.forget(payload["memory_id"], consent=consent)}
+        raise AuraError("unknown memory action", code=Code.E_SCHEMA_INVALID)
+
+    # ── ops ────────────────────────────────────────────────────────────────
+    def health(self, deep: bool = False) -> dict:
+        return health_report(store=self.store, engine=self.engine,
+                             providers=self.router.providers, deep=deep)
