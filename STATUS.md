@@ -5,17 +5,17 @@ Last updated: 2026-12-13 · every number below is reproducible with the commands
 ## দ্রুত অগ্রগতি (বাংলা)
 
 - **যা কাজ করছে:** নিরাপদ approval/policy core, Python runtime, desktop UI, Memory Explorer, ৩টি fixed persona profile, এবং reference-ধাঁচের dev live-voice UI/relay। Voice call কেবল স্পষ্ট সম্মতিতে শুরু হয়; স্মৃতি নির্বাচিত না হলে plan-এ যায় না।
-- **যাচাই:** audit 90/90; Python tests 206 passed; 1 Windows-only test skipped locally (207 collected); desktop tests 51/51; Cargo metadata/rustfmt ও Tauri config valid। Native Rust compile/keyring ও Gemini/Grok live calls এখনো পরীক্ষা হয়নি।
+- **যাচাই:** audit 90/90; Python tests 207 passed; 1 Windows-only test skipped locally (208 collected); desktop tests 51/51; Cargo metadata/rustfmt ও Tauri config valid। First GitHub Windows run #1 timed out/cancelled after 45m04; its named-pipe shutdown hit `NameError: time is not defined`. Fixed the missing import and added a regression test locally; next Windows run pending. Native Rust compile/keyring ও Gemini/Grok live calls এখনো পরীক্ষা হয়নি।
 - **P2 provider কাজ:** Gemini/Grok request handling, secret-safe errors, bounded responses, transient error-এ একবার bounded retry ও provider fallback; Grok এখন xAI Responses API (`grok-4.7`) ও planner JSON Schema mode ব্যবহার করে। Mocked/offline tests pass; **real provider behavior remains NOT TESTED**. No key or paid call used.
 - **যা এখনো অসম্পূর্ণ/অযাচাইকৃত:** Tauri host compile/Windows build; Tauri native build/keyring/live-call verification; named pipe; বাস্তব Windows UIA/OCR/observer backend, MSI apply, OS-level sandbox; Gemini/Grok real calls। NPM audit-এ 6টি advisory আছে; fix-এর জন্য Vite/Vitest major upgrade লাগবে।
-- **পরের বড় ধাপ:** Windows runner-এ `.github/workflows/windows-p1.yml` চালানো বাকি। এই workspace-এ Git checkout/GitHub execution connector নেই, তাই remote dispatch করা যায়নি; GitHub Actions থেকে workflow চালিয়ে run URL/result দিলে আমি ফল যাচাই করে status বন্ধ করব। এরপর provider live smoke-test কেবল স্পষ্ট অনুমোদনে।
+- **পরের বড় ধাপ:** `runtime/myagent/api/server.py`-এর clock import fix ও regression test GitHub-এ push করে Windows workflow আবার চালানো; #1 run 45m04-এ timeout/cancel হয়েছিল, কোনো PASS নয়। এরপর provider live smoke-test কেবল স্পষ্ট অনুমোদনে।
 - **অগ্রগতি বোঝার নিয়ম:** প্রতিটি Gate-এ `PASS`, `PARTIAL` বা `NOT TESTED` দেখুন; `PASS` মানে শুধু পাশে লেখা evidence পর্যন্ত যাচাই হয়েছে। কোনো সামগ্রিক শতাংশ নেই—scope-এর সব কাজের ওজন/estimate এখনো নির্ধারিত নয়।
 
 ## Run it
 
 ```bash
 bash audit.sh                 # 90 checks (contract, safety, UI, bridge, P5 verbs, P7, P6, P8 browser, verifier, health, session, memory context, voice relay, native IPC, gates) — PASS
-python3 -m pytest -q          # 207 runtime + installer + perception + browser + verifier + health + session + memory + persona tests (1 Windows named-pipe test skips off Windows)
+python3 -m pytest -q          # 208 runtime + installer + perception + browser + verifier + health + session + memory + persona tests (1 Windows named-pipe test skips off Windows)
 python3 scripts/gen_sbom.py > SBOM.json    # regenerate the SBOM (a test fails if it is stale)
 python3 scripts/smoke_e2e.py  # real socket: IPC → plan → approval → write → SQLite → trace
 python3 scripts/dev_bridge_check.py   # UI ⇄ real runtime over the socket, 11 checks
@@ -47,7 +47,7 @@ cd apps/desktop && npm run dev        # http://<host>:5180 — chip reads RUNTIM
 | Encrypted turns at rest, FTS5, redacted replayable traces | **PASS** | `tests/test_storage.py` |
 | Untrusted content cannot author R2+ action | **PASS** | `tests/test_perception.py`, `test_planner.py` |
 | End-to-end over the socket | **PASS** | `scripts/smoke_e2e.py` → 6/6 |
-| Rust host / authenticated IPC | **PARTIAL (Windows runner pending)** | Local preflight: workflow YAML parses, `cargo fmt --check` passes, desktop verify 51/51, IPC tests 17 passed + Windows pipe skipped on Linux. Host `RuntimeClient`/token/sidecar supervision and Python current-user ACL pipe are wired; native Windows MSVC compile and named-pipe round-trip still untested. Workspace has no Git checkout and GitHub execution connector is unsupported here, so no remote run was triggered (`ADR-023`) |
+| Rust host / authenticated IPC | **PARTIAL (Windows retest pending)** | GitHub Windows run #1 reached IPC/named-pipe step but timed out/cancelled at 45m04 with `NameError: time is not defined` in pipe shutdown. Added missing `time` import and a regression test; local IPC tests: 18 passed + Windows pipe skipped; native MSVC compile/round-trip remain unverified (`ADR-023`) |
 | React UI (approval card, command center, Memory Explorer, persona and memory-context selectors) | **PARTIAL** | `apps/desktop` — 51 UI tests, including direct Tauri/Gemini WebSocket setup handshake; memory-context UI requires per-request consent and exact record selection; Tauri `invoke` path wired but native host build remains unverified |
 | Live voice (reference-inspired UI, direct Gemini) | **PARTIAL (native path not build-verified)** | Dev: PCM client + Vite same-origin relay using server env key. Packaged path: password input → OS credential store → native one-use Gemini token with locked setup and `tools: []`; mic consent, mute/stop, transcript. Rust compile and real keyring/live call still unverified (`ADR-022`, `ADR-024`) |
 | Per-op IPC payload contract | **PASS** | `require_payload_fields` in `api/ipc.py`; unknown/missing/wrong-typed payload fields → `E_SCHEMA_INVALID` (3 new tests) |
@@ -100,7 +100,7 @@ apps/desktop/src-tauri/        Tauri v2 host IPC/token handoff + sidecar supervi
 .github/workflows/windows-p1.yml Windows MSVC compile + named-pipe smoke + UI verification; local preflight passes, GitHub Actions run pending (no remote dispatch access here)
 docs/adr/                      24 ADRs, each pointing at the code and test that implements it
 docs/threat-model.md           STRIDE over 9 trust zones, marked ✅ / 🟡 / ⬜ honestly
-tests/                         207 tests in 18 files; Windows named-pipe smoke test is runner-only
+tests/                         208 tests in 18 files; Windows named-pipe smoke test is runner-only
 ```
 
 ## Next three sessions (in this order, because the gates depend on it)

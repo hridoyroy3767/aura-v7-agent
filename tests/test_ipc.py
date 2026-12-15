@@ -52,6 +52,18 @@ def test_host_bridge_refuses_missing_session_token():
         bridge_for_host("")
 
 
+def test_named_pipe_shutdown_deadline_has_a_clock():
+    from myagent.api.server import _WindowsNamedPipeServer
+
+    class StoppedWorker:
+        def is_alive(self):
+            return False
+
+    server = object.__new__(_WindowsNamedPipeServer)
+    server.worker = StoppedWorker()
+    server._wake_worker()  # regression guard for the shutdown deadline path
+
+
 def test_wrong_token_is_refused():
     b = make_bridge()
     env = new_envelope('UserCommand', {"text": "x", "lang": "bn"}, "not-the-token")

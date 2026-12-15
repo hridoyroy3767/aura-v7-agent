@@ -34,10 +34,13 @@ but `src-tauri/src/lib.rs`, `build.rs`, and `tauri.conf.json` were absent.
   sidecar; Python consumes that token, Windows has a current-user ACL named-pipe server, and calls
   run on Tauri's blocking pool with per-session serialization. Local preflight (2026-12-13):
   workflow YAML parsed; `cargo fmt --check` passed; desktop `npm run verify` passed (51 tests + build);
-  `python -m pytest tests/test_ipc.py tests/test_windows_pipe.py -q` passed 17 tests with the
-  Windows-only pipe test skipped on Linux. Native MSVC compile and actual pipe round-trip remain
-  unverified. No Git checkout or GitHub execution connector is available in this workspace, so the
-  prepared `.github/workflows/windows-p1.yml` was not dispatched to GitHub Actions.
+  IPC tests passed locally with the Windows-only pipe test skipped. GitHub Actions run #1 was then
+  triggered by push on `main`; it reached `Verify runtime IPC contract and actual Windows named
+  pipe` but hung during shutdown and was cancelled at the 45m04 job timeout. The log identified
+  `NameError: name 'time' is not defined` in the pipe wake/shutdown path. Added `import time` to
+  `runtime/myagent/api/server.py` and a cross-platform regression test for the deadline path; local
+  IPC tests now pass (18 passed, 1 Windows-only skip). Native MSVC compile and actual pipe round-trip
+  remain unverified until the fix is pushed and Windows run #2 completes.
 
 ## Next steps
 
