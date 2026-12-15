@@ -48,7 +48,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --disable-pip-version-check -r requirements.lock pyinstaller
-          python -m PyInstaller --noconfirm --clean --onefile --name aura-runtime --paths runtime --collect-submodules myagent --distpath apps/desktop/src-tauri/runtime runtime/packaged_entry.py
+          python -m PyInstaller --noconfirm --clean --onefile --name aura-runtime --paths runtime --collect-submodules myagent --add-data "contracts/ipc.schema.json;contracts" --distpath apps/desktop/src-tauri/runtime runtime/packaged_entry.py
           if (!(Test-Path apps/desktop/src-tauri/runtime/aura-runtime.exe)) { throw 'Frozen runtime executable was not created' }
 
       - name: Build Windows MSI
