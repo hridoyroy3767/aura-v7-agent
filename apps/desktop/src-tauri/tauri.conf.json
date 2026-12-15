@@ -26,6 +26,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all"
+    "targets": ["msi"],
+    "resources": {
+      "runtime/aura-runtime.exe": "runtime/aura-runtime.exe"
+    }
   }
 }

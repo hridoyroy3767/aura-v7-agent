@@ -140,6 +140,17 @@ impl Drop for Supervisor {
 }
 
 pub fn spawn_and_supervise(app: tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    if !cfg!(debug_assertions) && std::env::var_os("AURA_RUNTIME_BIN").is_none() {
+        let runtime = app
+            .path()
+            .resource_dir()?
+            .join("runtime")
+            .join("aura-runtime.exe");
+        if !runtime.is_file() {
+            return Err(format!("packaged runtime missing: {}", runtime.display()).into());
+        }
+        std::env::set_var("AURA_RUNTIME_BIN", runtime);
+    }
     let state: tauri::State<crate::AppState> = app.state();
     let token = state.token.clone();
     let spawn_result = state.sidecar.lock().unwrap().spawn();
