@@ -4,7 +4,7 @@
 //! Safe mode is not a crash screen: the shell stays up, the status chip says why.
 
 use std::path::PathBuf;
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 use tauri::Manager;
 
@@ -87,6 +87,12 @@ impl Supervisor {
         cmd.env("AURA_HOME", &home)
             .env("AURA_SESSION_TOKEN", &self.token)
             .current_dir(cwd);
+        let log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(home.join("runtime.log"))?;
+        cmd.stdout(Stdio::from(log.try_clone()?))
+            .stderr(Stdio::from(log));
         self.child = Some(cmd.spawn()?);
         self.status = Status::Running;
         Ok(())
@@ -141,14 +147,28 @@ impl Drop for Supervisor {
 
 pub fn spawn_and_supervise(app: tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     if !cfg!(debug_assertions) && std::env::var_os("AURA_RUNTIME_BIN").is_none() {
-        let runtime = app
+        let resource_candidate = app
             .path()
             .resource_dir()?
             .join("runtime")
             .join("aura-runtime.exe");
-        if !runtime.is_file() {
-            return Err(format!("packaged runtime missing: {}", runtime.display()).into());
-        }
+        let exe_dir = std::env::current_exe()?
+            .parent()
+            .ok_or("could not determine AURA executable directory")?
+            .to_path_buf();
+        let install_candidate = exe_dir.join("runtime").join("aura-runtime.exe");
+        let runtime = if resource_candidate.is_file() {
+            resource_candidate
+        } else if install_candidate.is_file() {
+            install_candidate
+        } else {
+            return Err(format!(
+                "packaged runtime missing; checked {} and {}",
+                resource_candidate.display(),
+                install_candidate.display()
+            )
+            .into());
+        };
         std::env::set_var("AURA_RUNTIME_BIN", runtime);
     }
     let state: tauri::State<crate::AppState> = app.state();
