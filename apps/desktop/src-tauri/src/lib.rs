@@ -40,7 +40,7 @@ pub fn run() {
                 .spawn(move || {
                     while !stop.load(Ordering::Relaxed) {
                         std::thread::sleep(Duration::from_millis(500));
-                        if let Ok(state) = handle.try_state::<AppState>() {
+                        if let Some(state) = handle.try_state::<AppState>() {
                             if let Ok(mut supervisor) = state.sidecar.lock() {
                                 supervisor.tick();
                             }
