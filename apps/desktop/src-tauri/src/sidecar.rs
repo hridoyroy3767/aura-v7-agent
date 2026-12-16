@@ -9,6 +9,9 @@ use std::time::Duration;
 use tauri::Manager;
 use zeroize::Zeroizing;
 
+#[cfg(windows)]
+mod job;
+
 const GEMINI_KEYRING_SERVICE: &str = "ai.arena.aura.desktop";
 const GEMINI_KEYRING_USER: &str = "gemini-api-key";
 
@@ -36,6 +39,14 @@ pub struct Supervisor {
     child: Option<Child>,
     token: String,
     restarts: u32,
+    /// Test-only launch hook: lets the restart state machine be exercised
+    /// without spawning the real Python runtime.
+    #[cfg(test)]
+    spawn_override: Option<Box<dyn FnMut() -> std::io::Result<Child> + Send>>,
+    /// Windows-only kill-on-close Job Object: a crashed host cannot leave the
+    /// runtime child behind (see `job.rs` for the honest scope).
+    #[cfg(windows)]
+    job: Option<job::Job>,
 }
 
 pub fn runtime_home() -> PathBuf {
@@ -60,6 +71,10 @@ impl Supervisor {
             child: None,
             token,
             restarts: 0,
+            #[cfg(test)]
+            spawn_override: None,
+            #[cfg(windows)]
+            job: None,
         }
     }
 
@@ -67,6 +82,12 @@ impl Supervisor {
     /// Packaged builds set AURA_RUNTIME_BIN to the frozen runtime executable. Debug builds use
     /// `python -m myagent.api.server` from the source tree so relative imports work on Windows too.
     pub fn spawn(&mut self) -> std::io::Result<()> {
+        #[cfg(test)]
+        if let Some(launch) = self.spawn_override.as_mut() {
+            self.child = Some(launch()?);
+            self.status = Status::Running;
+            return Ok(());
+        }
         let home = runtime_home();
         std::fs::create_dir_all(&home)?;
         let mut cmd;
@@ -113,6 +134,13 @@ impl Supervisor {
         cmd.stdout(Stdio::from(log.try_clone()?))
             .stderr(Stdio::from(log));
         self.child = Some(cmd.spawn()?);
+        #[cfg(windows)]
+        {
+            if let Some(child) = self.child.as_mut() {
+                // Best effort: an unassignable child runs unbound, never fails launch.
+                self.job = job::Job::attach(child);
+            }
+        }
         self.status = Status::Running;
         Ok(())
     }
@@ -214,4 +242,113 @@ pub fn spawn_and_supervise(app: tauri::AppHandle) -> Result<(), Box<dyn std::err
 pub fn sidecar_status(state: tauri::State<crate::AppState>) -> Status {
     let mut sup = state.sidecar.lock().unwrap();
     sup.tick()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// A live-but-idle child: mirrors how `spawn()` picks a Python interpreter.
+    fn sleeper() -> Child {
+        let python = if cfg!(windows) { "python" } else { "python3" };
+        Command::new(python)
+            .args(["-c", "import time; time.sleep(300)"])
+            .spawn()
+            .expect("test sleeper process")
+    }
+
+    fn supervisor_with<F>(launch: F) -> Supervisor
+    where
+        F: FnMut() -> std::io::Result<Child> + Send + 'static,
+    {
+        let mut sup = Supervisor::new(new_session_token());
+        sup.spawn_override = Some(Box::new(launch));
+        sup
+    }
+
+    /// Kill the current child and leave no child behind, so the next `tick()`
+    /// observes exactly one death — the way a crashed runtime looks.
+    fn kill_child(sup: &mut Supervisor) {
+        if let Some(mut child) = sup.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
+    #[test]
+    fn a_live_child_is_not_restarted() {
+        let mut sup = supervisor_with(|| Ok(sleeper()));
+        sup.spawn().expect("initial spawn");
+        assert_eq!(sup.status, Status::Running);
+        for _ in 0..5 {
+            assert_eq!(sup.tick(), Status::Running);
+        }
+        assert_eq!(sup.restarts, 0, "a healthy child must never be restarted");
+        assert!(sup.child.is_some());
+    }
+
+    #[test]
+    fn a_killed_child_is_restarted_until_the_cap_then_safe_mode() {
+        let mut sup = supervisor_with(|| Ok(sleeper()));
+        sup.spawn().expect("initial spawn");
+        for expected in 1..=MAX_RESTARTS {
+            kill_child(&mut sup);
+            let status = sup.tick();
+            assert_eq!(sup.restarts, expected, "restart #{expected} must be counted");
+            assert_eq!(status, Status::Running, "respawn must succeed before the cap");
+            assert!(sup.child.is_some(), "respawn must leave a live child behind");
+        }
+        kill_child(&mut sup);
+        assert_eq!(sup.tick(), Status::SafeMode, "the {MAX_RESTARTS}-th death caps it");
+        assert_eq!(sup.restarts, MAX_RESTARTS);
+        assert_eq!(sup.tick(), Status::SafeMode, "safe mode is sticky");
+    }
+
+    #[test]
+    fn failed_respawns_report_restarting_and_then_safe_mode() {
+        let mut calls = 0u32;
+        let mut sup = supervisor_with(move || {
+            calls += 1;
+            if calls == 1 {
+                Ok(sleeper())
+            } else {
+                Err(std::io::Error::other("simulated spawn failure"))
+            }
+        });
+        sup.spawn().expect("first spawn succeeds");
+        kill_child(&mut sup);
+        // 1st failed respawn: below the cap → visible Restarting state, not silent.
+        assert_eq!(sup.tick(), Status::Restarting(1));
+        // The child is still down → the next tick dies again, fails again.
+        assert_eq!(sup.tick(), Status::Restarting(2));
+        // The 3rd failed attempt hits MAX_RESTARTS → safe mode instead of a loop.
+        assert_eq!(sup.tick(), Status::SafeMode);
+        assert_eq!(sup.restarts, MAX_RESTARTS);
+        assert_eq!(sup.tick(), Status::SafeMode, "safe mode is sticky");
+    }
+
+    #[test]
+    fn a_failed_respawn_waits_out_its_backoff_before_retrying() {
+        let mut calls = 0u32;
+        let mut sup = supervisor_with(move || {
+            calls += 1;
+            if calls == 1 {
+                Ok(sleeper())
+            } else {
+                Err(std::io::Error::other("simulated spawn failure"))
+            }
+        });
+        sup.spawn().expect("first spawn succeeds");
+        kill_child(&mut sup);
+        let started = Instant::now();
+        let status = sup.tick(); // Restarting(1): the first backoff (250ms * 2) runs here
+        let waited = started.elapsed();
+        assert_eq!(status, Status::Restarting(1));
+        assert!(
+            waited >= Duration::from_millis(400),
+            "must wait out the backoff before retrying, waited {waited:?}"
+        );
+        assert!(waited < Duration::from_secs(10), "backoff must stay bounded, waited {waited:?}");
+    }
 }

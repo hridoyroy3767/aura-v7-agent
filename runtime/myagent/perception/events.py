@@ -18,6 +18,7 @@ Rules enforced here rather than promised elsewhere:
 from __future__ import annotations
 
 import collections
+import os
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -40,6 +41,33 @@ class Event:
 
     def to_dict(self) -> dict:
         return {"kind": self.kind, "window": self.window, "detail": self.detail}
+
+
+def windows_foreground() -> str | None:
+    """Current foreground window title via user32 — the real Windows provider.
+
+    Headless runners (CI session 0) legitimately have no foreground window and
+    return None. This never raises: an unreadable foreground is "no event", not
+    a crash. Window-level titles only — no keys, no HWND reuse outside the call.
+    """
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return None
+        length = int(user32.GetWindowTextLengthW(hwnd))
+        if length <= 0:
+            return None
+        buffer = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, buffer, length + 1)
+        title = buffer.value.strip()
+        return title or None
+    except Exception:
+        return None
 
 
 @dataclass
