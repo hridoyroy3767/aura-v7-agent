@@ -83,10 +83,12 @@ impl Supervisor {
     /// `python -m myagent.api.server` from the source tree so relative imports work on Windows too.
     pub fn spawn(&mut self) -> std::io::Result<()> {
         #[cfg(test)]
-        if let Some(launch) = self.spawn_override.as_mut() {
-            self.child = Some(launch()?);
-            self.status = Status::Running;
-            return Ok(());
+        {
+            if let Some(launch) = self.spawn_override.as_mut() {
+                self.child = Some(launch()?);
+                self.status = Status::Running;
+                return Ok(());
+            }
         }
         let home = runtime_home();
         std::fs::create_dir_all(&home)?;
