@@ -11,7 +11,8 @@ Last updated: 2026-12-16 · every number below is reproducible with the commands
 - **PR #8 (2026-12-16) — P1 lifecycle proof + P4 export + Windows-half:** `sidecar.rs`-এ প্রথম lifecycle tests (cfg(test) spawn hook): live child restart হয় না; kill → backoff-সহ restart → MAX_RESTARTS=3-এ sticky SafeMode; failed respawn-এ `Restarting(n)`; প্রথম backoff ঘড়িতে মাপা। নতুন `sidecar/job.rs`: kill-on-close Windows Job Object (kernel32 FFI, নতুন crate ছাড়া, SDK layout compile-time assert 64/48/144) — crash হলেও runtime child orphan হয় না; CI test-এ job drop করে child মরা প্রমাণিত। P4: Memory Explorer-এ client-side JSON export (versioned payload) + ২ test। Windows-half: real `windows_foreground()` (user32) + `tests/test_windows_half.py` (guards সব OS-এ, real OS calls শুধু Windows runner-এ)। CI সবুজ: PR run 49803763922, main p1 49804869808, main MSI 49804869833 (artifact `AURA-Windows-MSI`)। Desktop tests 68/68। sandbox report-এর honesty text Job Object অবস্থা অনুযায়ী হালনাগাদ।
 - **যা এখনো অসম্পূর্ণ/অযাচাইকৃত:** Tauri window launch/shutdown ও packaged sidecar path (CI compile-only); Tauri native keyring/live-call verification; বাস্তব Windows UIA/OCR/observer backend, MSI apply, OS-level sandbox; Gemini/Grok real calls (harness প্রস্তুত, user-এর secret+Run অপেক্ষা)। NPM audit-এ 6টি advisory আছে; fix-এর জন্য Vite/Vitest major upgrade লাগবে।
 - **PR #10 (2026-12-16) — dashboard + P7 MSI apply/e2e:** নতুন `features/dashboard` — রানটাইম/provider/মেমরি/নীতি KPI tile, স্মৃতি-বিন্যাস bar, live যাচাই তালিকা, Bengali অঙ্ক; শুধু HealthProbe(deep)+MemoryManage পড়ে, ব্যর্থতা ব্যর্থতাই দেখায় (সবুজ শূন্য নয়) +৬ test → UI 74/74। P7: `installer/updater.py`-এ `msiexec_command`/`msiexec_apply` (`/qn /norestart /l*v`, injected runner, non-zero → `E_UPGRADE_REFUSED` rollback-point-intact সহ) +৫ test → updater 26/26। **CI-তে আসল e2e:** windows-installer workflow নির্মাণ-পরবর্তী MSI সত্যিকারের Windows runner-এ silent install **ও** uninstall করে (exit 0/0) — roadmap-এর "MSI apply end-to-end" এখন প্রমাণিত। Runs: PR 49826048115, main p1 49827108132, main MSI 49827108153।
-- **পরের বড় ধাপ:** P5/P6 আসল Windows backend (pywinauto/OCR — CI-তে install করে যাচাই), P7 signed release + advisories, তারপর P1/P4 installed-UI manual acceptance smoke test। Provider live smoke-test কেবল স্পষ্ট অনুমোদনে (user নিজে secret + Run workflow)।
+- **PR #13 (2026-12-16) — P5/P6 আসল Windows backend প্রমাণিত:** CI runner-এ আসল WinForms window তৈরি করে `WindowsUiaBackend` দিয়ে পুরো `Uia.click` path (নামে খোঁজ → describe → আসল InvokePattern) — click-এ button label বদলেছে, মানে সত্যিই কাজ করেছে; নাম না থাকলে জোরালো refusal। P6: `WindowsOrcBackend` নয় — `WindowsOcrBackend` (Windows.Media.Ocr via `winsdk`) OS font-এ আঁকা PNG-তে "AURA OCR 42" পড়েছে + `ContextExtractor` দিয়ে end-to-end (`kind=ocr`)। CI `pywinauto`+`winsdk` শুধু এই test-এর জন্য ইনস্টল করে — `requirements.lock` ও frozen runtime অক্ষত (প্যাকিং আলাদা ধাপ)। SBOM regenerate। Runs: PR 49837087031, main p1 49838218014, main MSI 49838218049।
+- **পরের বড় ধাপ:** OCR/UIA provider-গুলো frozen `aura-runtime.exe`-তে প্যাক করা (requirements.lock + PyInstaller), P7 signed release + advisories, তারপর P1/P4 installed-UI manual acceptance smoke test। Provider live smoke-test কেবল স্পষ্ট অনুমোদনে (user নিজে secret + Run workflow)।
 - **অগ্রগতি বোঝার নিয়ম:** প্রতিটি Gate-এ `PASS`, `PARTIAL` বা `NOT TESTED` দেখুন; `PASS` মানে শুধু পাশে লেখা evidence পর্যন্ত যাচাই হয়েছে। কোনো সামগ্রিক শতাংশ নেই—scope-এর সব কাজের ওজন/estimate এখনো নির্ধারিত নয়।
 
 ## Run it
@@ -115,12 +116,15 @@ tests/                         218 tests in 18 files; Windows named-pipe smoke t
    full Python suite with the named-pipe round-trip, and the frozen `aura-runtime.exe` build.
    Still unproven: Tauri window launch/shutdown and the packaged sidecar path inside an
    installed app — these need a real Windows desktop run.
-2. **The Windows half — closed by PR #8, and what remains.** Closed: the foreground-window
+2. **The Windows half — closed through PR #13, and what remains.** Closed: the foreground-window
    observer backend (`windows_foreground`, real user32) and the kill-on-close Job Object
-   (`sidecar/job.rs`) are built and CI-tested on `windows-latest`, and the OCR/UIA guard
-   refusals are proven on that real runner (`tests/test_windows_half.py`). Still open: real
-   OCR/UIA backends are not installed or exercised (pywinauto/Windows OCR), MSI apply via
-   msiexec, Authenticode signing, and the Tauri window itself.
+   (`sidecar/job.rs`) are CI-tested; the OCR/UIA guard refusals *and the real backends* now run
+   on the real runner — a live pywinauto click that changes a real window
+   (`tests/test_windows_uia_real.py`) and Windows.Media.Ocr reading a generated PNG through
+   `ContextExtractor` (PR #13); msiexec apply is built and the freshly built MSI installs and
+   uninstalls silently on that runner (PR #10). Still open: Authenticode signing, shipping the
+   OCR/UIA providers inside the frozen runtime, a real audio device for pycaw, and the Tauri
+   window itself.
 3. **Voice + core orchestration validation.** Selected memory context is now a per-request opt-in
    in the UI and is tagged untrusted at the Planner. The reference-style live voice path is present
    in the development UI, but needs a configured server key for a real call and a packaged relay
