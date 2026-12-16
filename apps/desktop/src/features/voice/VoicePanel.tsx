@@ -16,6 +16,8 @@ const statusText: Record<string, string> = {
 
 export default function VoicePanel() {
   const [lines, setLines] = useState<Line[]>([])
+  const [editingIndex, setEditingIndex] = useState<number | null>(null)
+  const [editDraft, setEditDraft] = useState('')
   const [consented, setConsented] = useState(false)
   const [relayReady, setRelayReady] = useState<boolean | null>(null)
   const [apiKeyDraft, setApiKeyDraft] = useState('')
@@ -103,9 +105,22 @@ export default function VoicePanel() {
     }
   }
 
+  function beginEdit(index: number) {
+    setEditingIndex(index)
+    setEditDraft(lines[index]?.text ?? '')
+  }
+
+  function saveEdit(index: number) {
+    const text = editDraft.trim()
+    if (!text) return
+    setLines((previous) => previous.map((line, i) => (i === index ? { ...line, text } : line)))
+    setEditingIndex(null)
+  }
+
   async function begin() {
     if (!consented || !canUseVoice || launching) return
     setLines([])
+    setEditingIndex(null)
     setNativeError(null)
     setConsented(false)
     if (inTauri && !devRelay) {
@@ -132,7 +147,9 @@ export default function VoicePanel() {
           <h2 id="voice-title">লাইভ ভয়েস</h2>
           <p>দুই-মুখী বাংলা/ইংরেজি কথোপকথন · এই মোড কম্পিউটারে কোনো কাজ চালায় না</p>
         </div>
-        <span className={'voice-status ' + voice.status} role="status">{statusText[voice.status]}</span>
+        <span className={'voice-status ' + voice.status} role="status">
+          {statusText[voice.status]}{voice.muted && voice.status === 'connected' ? ' · মাইক বন্ধ' : ''}
+        </span>
       </header>
 
       <div className="voice-disclosure">
@@ -198,7 +215,32 @@ export default function VoicePanel() {
         <h3>কথোপকথনের transcript</h3>
         {lines.length === 0 ? <p>কথা শুরু হলে এখানে transcript দেখা যাবে।</p> : (
           <ol>{lines.map((line, i) => <li key={`${line.role}-${i}`} className={line.role}>
-            <b>{line.role === 'user' ? 'আপনি' : 'AURA'}</b><span>{line.text}</span>
+            <b>{line.role === 'user' ? 'আপনি' : 'AURA'}</b>
+            {editingIndex === i ? (
+              <span className="voice-transcript-edit">
+                <textarea
+                  aria-label={`লাইন ${i + 1} সংশোধন`}
+                  rows={2}
+                  maxLength={2000}
+                  value={editDraft}
+                  onChange={(event) => setEditDraft(event.target.value)}
+                />
+                <span className="voice-transcript-edit-actions">
+                  <button className="btn" type="button" disabled={!editDraft.trim()} onClick={() => saveEdit(i)}>সংরক্ষণ</button>
+                  <button className="btn" type="button" onClick={() => setEditingIndex(null)}>বাতিল</button>
+                </span>
+              </span>
+            ) : (
+              <>
+                <span>{line.text}</span>
+                <button
+                  className="voice-transcript-edit-btn"
+                  type="button"
+                  aria-label={`লাইন ${i + 1} সংশোধন করুন`}
+                  onClick={() => beginEdit(i)}
+                >সংশোধন</button>
+              </>
+            )}
           </li>)}</ol>
         )}
         <div ref={endRef} />
