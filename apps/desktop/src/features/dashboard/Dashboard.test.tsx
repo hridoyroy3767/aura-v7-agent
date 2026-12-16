@@ -46,7 +46,11 @@ describe('Dashboard', () => {
   it('shows runtime state, provider count, memory total and the kind breakdown', async () => {
     const { transport } = dashStub()
     render(<Dashboard transport={transport} />)
-    expect((await screen.findByTestId('runtime-state')).textContent).toContain('প্রস্তুত')
+    // Wait for the probe's verdict, not just the tile: the state element exists
+    // from the very first (loading) render, so element-existence waits race the
+    // probe and were flaky under CI load.
+    await screen.findByText('প্রস্তুত')
+    expect(screen.getByTestId('runtime-state').textContent).toContain('প্রস্তুত')
     expect(screen.getByTestId('memory-total').textContent).toContain('৩টি')
     expect(screen.getByText('১টি চালু')).toBeTruthy()
     // legend: two facts, one preference
@@ -60,7 +64,10 @@ describe('Dashboard', () => {
   it('re-probes on refresh', async () => {
     const { transport, counts } = dashStub()
     render(<Dashboard transport={transport} />)
-    await screen.findByTestId('runtime-state')
+    // The refresh label only appears once the initial probe has settled —
+    // waiting for it (instead of the always-present state tile) removes the
+    // race that made this test flaky on loaded CI machines.
+    await screen.findByRole('button', { name: /হালনাগাদ/ })
     const before = counts.HealthProbe
     fireEvent.click(screen.getByRole('button', { name: /হালনাগাদ/ }))
     await waitFor(() => expect(counts.HealthProbe).toBeGreaterThan(before))
@@ -70,8 +77,9 @@ describe('Dashboard', () => {
   it('a failed probe shows the runtime as down with a loud alert — never a green lie', async () => {
     const { transport } = dashStub({ probeOk: false })
     render(<Dashboard transport={transport} />)
-    expect((await screen.findByTestId('runtime-state')).textContent).toContain('নেই')
-    expect(screen.getByRole('alert')).toBeTruthy()
+    // The alert only exists after the failed probe lands; wait for it first.
+    await screen.findByRole('alert')
+    expect(screen.getByTestId('runtime-state').textContent).toContain('নেই')
     // memory still loads: one failure must not blank the other tile
     expect(screen.getByTestId('memory-total').textContent).toContain('৩টি')
   })
@@ -79,7 +87,10 @@ describe('Dashboard', () => {
   it('a failed memory load says so instead of showing zero', async () => {
     const { transport } = dashStub({ memoryOk: false })
     render(<Dashboard transport={transport} />)
-    const total = await screen.findByTestId('memory-total')
+    // Wait for the failure verdict itself — the total tile exists (with a
+    // placeholder) before the probe settles.
+    await screen.findByText('লোড ব্যর্থ')
+    const total = screen.getByTestId('memory-total')
     expect(total.textContent).toContain('লোড ব্যর্থ')
     expect(total.textContent).not.toContain('০টি')
     expect(screen.getByText(/আনা যায়নি/)).toBeTruthy()

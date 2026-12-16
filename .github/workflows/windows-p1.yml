@@ -80,12 +80,17 @@ jobs:
 
       - name: Verify frontend
         working-directory: apps/desktop
+        # shell: bash (-e): typecheck, tests and build must EACH pass — the
+        # default pwsh only returns the last command's exit code, which once
+        # let a failing vitest run ship behind a successful build.
+        shell: bash
         run: |
           npm run typecheck
           npm test -- --pool=forks --maxWorkers=1
           npm run build
 
       - name: Run full Python suite including Windows named pipe and Gemini planner mocks
+        shell: bash
         run: |
           python -m pip install --disable-pip-version-check -r requirements-dev.txt
           python -m playwright install chromium
