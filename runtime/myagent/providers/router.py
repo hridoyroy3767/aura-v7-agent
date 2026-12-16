@@ -96,10 +96,24 @@ def _http_failure(provider: str, status: int) -> ProviderError:
 
 class GeminiProvider:
     name = "gemini"
-    model = "gemini-2.0-flash"
+    DEFAULT_MODEL = "gemini-3.8-flash"
+    # Only expose text-generation model IDs verified in Google's model catalog.
+    # Live/TTS/image-only endpoints are intentionally excluded from this text planner.
+    MODEL_OPTIONS = (
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemma-4-31b-it",
+        "gemma-4-26b-a4b-it",
+    )
 
-    def __init__(self, api_key: str | None = None, client: Any = None):
+    def __init__(self, api_key: str | None = None, client: Any = None,
+                 model: str | None = None):
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY")
+        requested_model = model or os.environ.get("AURA_GEMINI_MODEL") or self.DEFAULT_MODEL
+        self.model = requested_model if requested_model in self.MODEL_OPTIONS else self.DEFAULT_MODEL
         self._client = client
 
     def configured(self) -> bool:

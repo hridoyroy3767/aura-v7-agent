@@ -122,6 +122,18 @@ def test_no_provider_configured_says_so_instead_of_faking():
     assert 'unconfigured' in str(err.value)
 
 
+@pytest.mark.parametrize("model_id", GeminiProvider.MODEL_OPTIONS)
+def test_gemini_model_options_are_allowlisted_and_environment_selectable(monkeypatch, model_id):
+    monkeypatch.setenv("AURA_GEMINI_MODEL", model_id)
+    provider = GeminiProvider(api_key="test-key")
+    assert provider.model == model_id
+
+
+def test_unknown_gemini_model_falls_back_to_documented_default(monkeypatch):
+    monkeypatch.setenv("AURA_GEMINI_MODEL", "not-a-model")
+    assert GeminiProvider(api_key="test-key").model == GeminiProvider.DEFAULT_MODEL
+
+
 def test_gemini_key_is_header_only_and_json_request_is_parsed_offline(monkeypatch):
     import urllib.request
 
@@ -144,11 +156,32 @@ def test_gemini_key_is_header_only_and_json_request_is_parsed_offline(monkeypatc
     result = run(GeminiProvider(api_key="gemini-secret").complete(
         [Message("system", "sys"), Message("user", "hello")], json_mode=True))
     assert json.loads(result.text) == {"steps": [], "blocked": [], "question": None}
-    assert captured["url"] == "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
+    assert captured["url"] == "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"
     assert "key=" not in captured["url"] and "gemini-secret" not in captured["url"]
     assert captured["api_key"] == "gemini-secret"
     assert captured["body"]["generationConfig"]["responseMimeType"] == "application/json"
     assert captured["read_limit"] == 5 * 1024 * 1024 + 1
+
+
+def test_gemini_selected_model_is_used_in_request_url(monkeypatch):
+    import urllib.request
+    captured = {}
+
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self, limit):
+            return json.dumps({"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}).encode()
+
+    def fake_urlopen(request, timeout):
+        captured["url"] = request.full_url
+        return Response()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setenv("AURA_GEMINI_MODEL", "gemini-4-hydrogen")
+    result = run(GeminiProvider(api_key="test-key").complete([Message("user", "hello")]))
+    assert result.model == "gemini-4-hydrogen"
+    assert captured["url"].endswith("/models/gemini-4-hydrogen:generateContent")
 
 
 def test_gemini_http_and_malformed_failures_are_sanitized(monkeypatch):
