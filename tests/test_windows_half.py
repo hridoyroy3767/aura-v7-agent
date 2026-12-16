@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import pathlib
+import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "runtime"))
@@ -71,3 +72,46 @@ def test_real_uia_backend_guard_on_windows():
     # No pywinauto in CI → the import guard refuses. If someone installs it,
     # "no window matches" is the same loud refusal one layer deeper.
     assert "UIA backend unavailable" in message or "no window matches" in message
+
+
+# ── Windows-only: the real OCR provider (P6) ────────────────────────────────
+def _render_text_png(tmp_path, text: str) -> bytes:
+    """A crisp PNG with known text, drawn by the OS's own font engine."""
+    out = tmp_path / "ocr-target.png"
+    script = f'''
+Add-Type -AssemblyName System.Drawing
+$bmp = New-Object System.Drawing.Bitmap(640, 140)
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.Clear([System.Drawing.Color]::White)
+$font = New-Object System.Drawing.Font("Arial", 36, [System.Drawing.FontStyle]::Bold)
+$g.DrawString("{text}", $font, [System.Drawing.Brushes]::Black, 16, 30)
+$g.Dispose()
+$bmp.Save("{out}", [System.Drawing.Imaging.ImageFormat]::Png)
+'''
+    proc = subprocess.run(["powershell", "-NoProfile", "-Command", script],
+                          capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, f"image generation failed: {proc.stderr[-800:]}"
+    return out.read_bytes()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows.Media.Ocr only exists on Windows")
+def test_real_windows_ocr_reads_a_generated_image(tmp_path):
+    pytest.importorskip("winsdk", reason="winsdk is not installed — CI installs it for this file")
+    from myagent.perception.ocr import WindowsOcrBackend
+
+    png = _render_text_png(tmp_path, "AURA OCR 42")
+    text = WindowsOcrBackend().read(png)
+    assert "AURA" in text.upper(), f"OCR read {text!r}"
+    assert "42" in text, f"OCR read {text!r}"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows.Media.Ocr only exists on Windows")
+def test_extractor_end_to_end_through_the_real_ocr(tmp_path):
+    pytest.importorskip("winsdk", reason="winsdk is not installed — CI installs it for this file")
+    from myagent.perception.ocr import ContextExtractor, WindowsOcrBackend
+
+    png = _render_text_png(tmp_path, "AURA OCR 42")
+    frame = Frame(png=png, dpi=96, window_title="untitled")
+    raw = ContextExtractor(ocr=WindowsOcrBackend()).extract(frame)
+    assert raw.kind == "ocr"
+    assert "AURA" in raw.text.upper(), f"extractor read {raw.text!r}"
