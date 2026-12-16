@@ -99,12 +99,17 @@ jobs:
       - name: Compile Tauri host for Windows
         shell: bash
         run: |
+          echo "::notice title=diag::annotation channel live"
           set +e
           cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --target x86_64-pc-windows-msvc --all-targets 2>&1 | tee check-output.log
           status=${PIPESTATUS[0]}
+          echo "::notice title=diag::cargo check exit=$status log_bytes=$(wc -c < check-output.log 2>/dev/null || echo missing)"
           if [ "$status" -ne 0 ]; then
-            awk '/^error/{print; n=5; next} n>0{print; n--}' check-output.log | head -120 \
-              | sed -e 's/\r//' -e 's/%/%25/g' -e 's/^/::error::/'
+            {
+              printf '::error title=cargo check tail::'
+              tail -n 60 check-output.log 2>/dev/null | sed -e 's/\r//' -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n'
+              printf '\n'
+            }
             exit "$status"
           fi
 
