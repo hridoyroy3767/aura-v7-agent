@@ -143,6 +143,51 @@ def clean_ocr(text: str) -> str:
     return "\n".join(out).strip()
 
 
+# ── the real Windows provider ───────────────────────────────────────────────
+class WindowsOcrBackend:
+    """Windows.Media.Ocr through `winsdk` — the real P6 OCR provider.
+
+    Import-guarded: `winsdk` exists only on Windows, so the import happens inside
+    the call and a missing package is a loud error the extractor turns into
+    `E_TOOL_FAILED`, never a silent empty read. The async WinRT call is wrapped
+    in `asyncio.run` because `read()` is synchronous by contract.
+    """
+
+    def read(self, png: bytes) -> str:
+        try:
+            import winsdk  # noqa: F401 — presence check with a clear error message
+        except ImportError as exc:
+            raise RuntimeError(f"Windows OCR unavailable: {exc}") from exc
+        import asyncio
+
+        return asyncio.run(self._recognize(png))
+
+    @staticmethod
+    async def _recognize(png: bytes) -> str:
+        from winsdk.windows.graphics.imaging import BitmapDecoder
+        from winsdk.windows.media.ocr import OcrEngine
+        from winsdk.windows.storage.streams import DataWriter, InMemoryRandomAccessStream
+
+        stream = InMemoryRandomAccessStream()
+        writer = DataWriter(stream)
+        writer.write_bytes(png)
+        await writer.store_async()
+        writer.detach_stream()  # the writer must not close the stream we still need
+        writer.close()
+        stream.seek(0)
+        decoder = await BitmapDecoder.create_async(stream)
+        bitmap = await decoder.get_software_bitmap_async()
+        engine = OcrEngine.try_create_from_user_profile_languages()
+        if engine is None:
+            from winsdk.windows.globalization import Language
+
+            engine = OcrEngine.try_create_from_language(Language("en-US"))
+        if engine is None:
+            raise RuntimeError("no OCR engine for any available language")
+        result = await engine.recognize_async(bitmap)
+        return result.text or ""
+
+
 # ── the extractor ───────────────────────────────────────────────────────────
 @dataclass
 class ContextExtractor:

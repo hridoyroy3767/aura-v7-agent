@@ -56,6 +56,12 @@ jobs:
         with:
           python-version: '3.11'
 
+      # Real Windows providers for the P5/P6 tests (pywinauto UIA, winsdk OCR).
+      # Kept out of requirements.lock on purpose: the frozen runtime does not
+      # ship them yet, so the packaged-app wiring is a separate, honest step.
+      - name: Install real Windows backend providers
+        run: python -m pip install --disable-pip-version-check pywinauto winsdk
+
       - name: Set up stable Rust with MSVC target
         uses: dtolnay/rust-toolchain@stable
         with:
