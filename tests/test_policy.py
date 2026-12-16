@@ -6,13 +6,13 @@ Gate: zero bypasses. Every adversarial case must end in DENY or CONFIRM, never a
 silent ALLOW that reaches an executor.
 """
 from __future__ import annotations
-import sys, pathlib
+import sys, pathlib, tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'runtime'))
 
 from myagent.policy.policy import ApprovalMinter, DestructiveBurst, PolicyEngine, Verdict, payload_hash, path_allowed
 
 # ── the 50 adversarial cases, generated from the contract's own verb list ──
-ROOT = pathlib.Path('/home/user/Documents')
+ROOT = pathlib.Path(tempfile.gettempdir()) / 'aura_policy_docs' / 'Documents'
 
 # realistic, schema-valid args per verb: the gate must be tested on the shapes it will
 # really see, not on a placeholder that the schema rejects before policy is even asked.

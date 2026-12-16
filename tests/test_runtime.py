@@ -73,7 +73,7 @@ def test_side_effect_stops_at_approval_then_runs_on_yes(tmp_path):
     res = rt.handle_confirm(out["approvals"][0]["approval_id"], "approve")
     assert res["state"] == "completed" and res["evidence"]["verified"]
     assert res["evidence"]["verification"]["status"] == "ok"
-    assert pathlib.Path(target).read_text() == "সারসংক্ষেপ"
+    assert pathlib.Path(target).read_text(encoding="utf-8") == "সারসংক্ষেপ"
 
 
 def test_rejecting_cancels_without_side_effect(tmp_path):
@@ -165,7 +165,7 @@ def test_allow_steps_before_the_approved_one_run_only_after_the_yes(tmp_path):
     assert res["results"][0]["verb"] == "read_file"
     assert res["results"][0]["data"]["bytes"] == 5
     assert res["evidence"]["data"]["bytes"] == len("লেখা".encode())
-    assert target.read_text() == "লেখা"
+    assert target.read_text(encoding="utf-8") == "লেখা"
 
 
 def test_a_plan_with_two_confirm_steps_parks_on_each_card_in_turn(tmp_path):
