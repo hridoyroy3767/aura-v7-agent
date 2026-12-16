@@ -306,8 +306,13 @@ def test_grok_http_failures_map_and_redact_provider_details(monkeypatch):
 
 
 def test_fixture_adapter_replays_a_recorded_plan():
-    txt = FIX.read_text(encoding='utf-8').replace('__ROOT__', str(ROOT))
-    tmp = ROOT / 'aura_fixture_plan.json'; tmp.write_text(txt, encoding='utf-8')
+    # Windows roots contain backslashes, which are invalid JSON escapes if
+    # substituted into the raw file text. Decode the wrapper, JSON-escape the
+    # root inside the recorded plan string, then re-serialize the wrapper.
+    data = json.loads(FIX.read_text(encoding='utf-8'))
+    data['text'] = data['text'].replace('__ROOT__', json.dumps(str(ROOT))[1:-1])
+    tmp = ROOT / 'aura_fixture_plan.json'
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
     pl = Planner(Router([FixtureProvider(tmp)]), engine(), load_registry())
     r = run(pl.plan("লিখে রাখো"))
     assert r.provider == "fixture" and len(r.steps) == 2
