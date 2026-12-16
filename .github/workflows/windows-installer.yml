@@ -2,6 +2,12 @@ name: Build Windows installer
 
 on:
   workflow_dispatch:
+  # Workflow-file edits must be validated before merge too (this is how the
+  # optional signing step gets exercised without secrets on every PR that
+  # touches it); full e2e on main pushes stays as before.
+  pull_request:
+    paths:
+      - '.github/workflows/windows-installer.yml'
   push:
     branches: [main]
     paths:
