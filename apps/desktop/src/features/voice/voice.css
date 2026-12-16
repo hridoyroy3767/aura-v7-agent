@@ -27,3 +27,11 @@
 .voice-transcript li.user { margin-left: auto; text-align: right; }
 .voice-transcript li b { color: var(--fg-3); font-size: 10px; }
 .voice-transcript li span { color: var(--fg); font-size: 13px; line-height: 1.5; }
+.voice-transcript li .voice-transcript-edit-btn { justify-self: start; margin-top: 4px; border: 1px solid var(--line); border-radius: 7px; background: transparent; color: var(--fg-3); font-size: 11px; padding: 3px 9px; cursor: pointer; }
+.voice-transcript li.user .voice-transcript-edit-btn { justify-self: end; }
+.voice-transcript li .voice-transcript-edit-btn:hover { color: var(--fg); border-color: var(--accent, #20d9e8); }
+.voice-transcript-edit { display: grid; gap: 6px; }
+.voice-transcript-edit textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; color: var(--fg); background: var(--bg); font: inherit; font-size: 13px; line-height: 1.5; resize: vertical; }
+.voice-transcript-edit textarea:focus { outline: 2px solid var(--accent, #20d9e8); outline-offset: 1px; }
+.voice-transcript-edit-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.voice-transcript-edit-actions .btn { font-size: 11px; padding: 4px 10px; }
