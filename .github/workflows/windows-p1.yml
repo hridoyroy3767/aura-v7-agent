@@ -12,6 +12,8 @@ on:
       - 'tests/test_planner.py'
       - 'tests/test_windows_pipe.py'
       - 'SBOM.json'
+      - 'scripts/gen_sbom.py'
+      - 'tests/test_updater.py'
       - 'contracts/ipc.schema.json'
   push:
     branches: [main]
@@ -24,6 +26,8 @@ on:
       - 'tests/test_planner.py'
       - 'tests/test_windows_pipe.py'
       - 'SBOM.json'
+      - 'scripts/gen_sbom.py'
+      - 'tests/test_updater.py'
       - 'contracts/ipc.schema.json'
 
 permissions:

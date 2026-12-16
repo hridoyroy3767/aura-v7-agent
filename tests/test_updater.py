@@ -258,6 +258,8 @@ def test_sbom_lists_every_third_party_import_and_is_regenerable():
     assert {"cryptography", "jsonschema"} <= names
     npm = {c["name"] for c in doc["components"] if c["group"] == "npm"}
     assert {"react", "react-dom"} <= npm
+    assert all("\\" not in prop["value"] for component in doc["components"]
+               if component["group"] == "python" for prop in component.get("properties", []))
     on_disk = json.loads((root / "SBOM.json").read_text(encoding="utf-8"))
     on_disk["metadata"]["timestamp"] = "x"          # the timestamp is the only thing that varies
     doc["metadata"]["timestamp"] = "x"

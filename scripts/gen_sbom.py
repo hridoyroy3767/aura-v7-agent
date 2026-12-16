@@ -39,7 +39,8 @@ def python_imports() -> dict[str, set[str]]:
                 name = match.group(1)
                 if name in STDLIB or name.startswith("_"):
                     continue
-                found.setdefault(name, set()).add(str(path.relative_to(ROOT)))
+                # Canonical separators keep the committed SBOM byte-for-byte stable on Windows/Linux.
+                found.setdefault(name, set()).add(path.relative_to(ROOT).as_posix())
     return found
 
 
