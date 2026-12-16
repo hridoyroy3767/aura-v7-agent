@@ -54,7 +54,8 @@ def pip_freeze() -> dict[str, str]:
             if not line or line.startswith("-") or "==" not in line:
                 continue
             name, version = line.split("==", 1)
-            out[name.strip().lower().replace("_", "-")] = version.strip()
+            # Strip any platform marker ("; sys_platform == ...") from the version.
+            out[name.strip().lower().replace("_", "-")] = version.split(";", 1)[0].strip()
         return out
     # Backward-compatible fallback for an un-locked checkout; such an SBOM is environment-specific.
     import importlib.metadata as md
