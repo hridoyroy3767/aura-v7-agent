@@ -164,6 +164,13 @@ def test_payload_hash_is_order_independent():
     assert payload_hash('write_file', {'a': 1, 'b': 2}) == payload_hash('write_file', {'b': 2, 'a': 1})
     assert payload_hash('write_file', {'a': 1}) != payload_hash('write_file', {'a': 1, 'b': 2})
 
+def test_path_allow_list_resolves_configured_root_aliases():
+    padding = ROOT.parent / "padding"
+    padding.mkdir(parents=True, exist_ok=True)
+    aliased_root = padding / ".." / ROOT.name
+    assert path_allowed(str(ROOT / "notes.txt"), (aliased_root,))
+
+
 def test_path_allow_list_rules():
     assert path_allowed(str(ROOT / 'notes.txt'), (ROOT,))
     assert path_allowed(str(ROOT / 'sub' / 'deep.txt'), (ROOT,))

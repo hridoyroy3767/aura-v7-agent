@@ -222,9 +222,12 @@ def path_allowed(raw: str, roots: tuple[pathlib.Path, ...]) -> bool:
         return False
     try:
         p = pathlib.Path(raw).expanduser().resolve(strict=False)
+        # Normalize configured roots too: Windows may resolve 8.3 aliases/symlinks
+        # differently from the textual root supplied by the host or test harness.
+        resolved_roots = tuple(pathlib.Path(root).expanduser().resolve(strict=False) for root in roots)
     except (OSError, RuntimeError):
         return False
-    return any(p == r or r in p.parents for r in roots)
+    return any(p == root or root in p.parents for root in resolved_roots)
 
 
 # ── the gate ────────────────────────────────────────────────────────────────
