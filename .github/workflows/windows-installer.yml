@@ -2,6 +2,12 @@ name: Build Windows installer
 
 on:
   workflow_dispatch:
+  # Workflow-file edits must be validated before merge too (this is how the
+  # optional signing step gets exercised without secrets on every PR that
+  # touches it); full e2e on main pushes stays as before.
+  pull_request:
+    paths:
+      - '.github/workflows/windows-installer.yml'
   push:
     branches: [main]
     paths:
@@ -54,6 +60,38 @@ jobs:
       - name: Build Windows MSI
         working-directory: apps/desktop
         run: npx --yes @tauri-apps/cli@^2 build --bundles msi
+
+      # Optional Authenticode signing (P7): runs only when the repository has
+      # configured RELEASE_SIGNING_CERT (base64 PFX) + RELEASE_SIGNING_PASSWORD;
+      # otherwise it prints a skip line and the unsigned MSI ships as before.
+      # Neither secret is ever echoed; the PFX lives only in the runner's temp
+      # directory and is deleted in a finally block. See RELEASE.md.
+      - name: Sign the MSI (optional, when signing secrets are configured)
+        shell: pwsh
+        env:
+          RELEASE_SIGNING_CERT: ${{ secrets.RELEASE_SIGNING_CERT }}
+          RELEASE_SIGNING_PASSWORD: ${{ secrets.RELEASE_SIGNING_PASSWORD }}
+        run: |
+          if (-not $env:RELEASE_SIGNING_CERT -or -not $env:RELEASE_SIGNING_PASSWORD) {
+            Write-Host "signing secrets not configured — skipping (see RELEASE.md)"
+            exit 0
+          }
+          $msi = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi/*.msi" | Select-Object -First 1
+          if (-not $msi) { Write-Host "::error::no MSI was produced by the build"; throw "no MSI produced" }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "release-signing.pfx"
+          try {
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:RELEASE_SIGNING_CERT))
+            $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" |
+              Sort-Object FullName -Descending | Select-Object -First 1
+            if (-not $signtool) { Write-Host "::error::signtool.exe not found on the runner"; throw "signtool missing" }
+            & $signtool.FullName sign /f $pfxPath /p $env:RELEASE_SIGNING_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $msi.FullName
+            if ($LASTEXITCODE -ne 0) { Write-Host "::error::signtool sign failed with $LASTEXITCODE"; throw "signing failed" }
+            & $signtool.FullName verify /pa $msi.FullName
+            if ($LASTEXITCODE -ne 0) { Write-Host "::error::signature verification failed with $LASTEXITCODE"; throw "verification failed" }
+            Write-Host "signed and verified: $($msi.Name)"
+          } finally {
+            Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+          }
 
       # P7 end-to-end proof: the MSI just built must install silently on a real
       # Windows box and uninstall just as quietly — no UI, no forced reboot.

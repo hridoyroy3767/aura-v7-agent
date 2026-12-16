@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/windows-p1.yml'
       - '.github/workflows/gemini-smoke.yml'
+      - '.github/workflows/windows-installer.yml'
       - 'apps/desktop/**'
       - 'runtime/**'
       - 'tests/**'
@@ -19,6 +20,7 @@ on:
     paths:
       - '.github/workflows/windows-p1.yml'
       - '.github/workflows/gemini-smoke.yml'
+      - '.github/workflows/windows-installer.yml'
       - 'apps/desktop/**'
       - 'runtime/**'
       - 'tests/**'
