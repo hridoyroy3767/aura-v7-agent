@@ -295,12 +295,26 @@ mod tests {
         for expected in 1..=MAX_RESTARTS {
             kill_child(&mut sup);
             let status = sup.tick();
-            assert_eq!(sup.restarts, expected, "restart #{expected} must be counted");
-            assert_eq!(status, Status::Running, "respawn must succeed before the cap");
-            assert!(sup.child.is_some(), "respawn must leave a live child behind");
+            assert_eq!(
+                sup.restarts, expected,
+                "restart #{expected} must be counted"
+            );
+            assert_eq!(
+                status,
+                Status::Running,
+                "respawn must succeed before the cap"
+            );
+            assert!(
+                sup.child.is_some(),
+                "respawn must leave a live child behind"
+            );
         }
         kill_child(&mut sup);
-        assert_eq!(sup.tick(), Status::SafeMode, "the {MAX_RESTARTS}-th death caps it");
+        assert_eq!(
+            sup.tick(),
+            Status::SafeMode,
+            "the {MAX_RESTARTS}-th death caps it"
+        );
         assert_eq!(sup.restarts, MAX_RESTARTS);
         assert_eq!(sup.tick(), Status::SafeMode, "safe mode is sticky");
     }
@@ -349,6 +363,9 @@ mod tests {
             waited >= Duration::from_millis(400),
             "must wait out the backoff before retrying, waited {waited:?}"
         );
-        assert!(waited < Duration::from_secs(10), "backoff must stay bounded, waited {waited:?}");
+        assert!(
+            waited < Duration::from_secs(10),
+            "backoff must stay bounded, waited {waited:?}"
+        );
     }
 }
