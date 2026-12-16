@@ -93,8 +93,34 @@ jobs:
           python -m PyInstaller --noconfirm --clean --onefile --name aura-runtime --paths runtime --collect-submodules myagent --add-data "contracts/ipc.schema.json;contracts" --add-data "contracts/tools.schema.json;contracts" --distpath apps/desktop/src-tauri/runtime runtime/packaged_entry.py
           if (!(Test-Path apps/desktop/src-tauri/runtime/aura-runtime.exe)) { throw 'Frozen runtime executable was not created' }
 
+      # On failure the compiler/test errors are re-emitted as annotations so the
+      # diagnosis is visible without digging through raw logs; the exit code is
+      # preserved, so this never turns a red step green.
       - name: Compile Tauri host for Windows
-        run: cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --target x86_64-pc-windows-msvc --all-targets
+        shell: bash
+        run: |
+          echo "::notice title=diag::annotation channel live"
+          set +e
+          cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --target x86_64-pc-windows-msvc --all-targets 2>&1 | tee check-output.log
+          status=${PIPESTATUS[0]}
+          echo "::notice title=diag::cargo check exit=$status log_bytes=$(wc -c < check-output.log 2>/dev/null || echo missing)"
+          if [ "$status" -ne 0 ]; then
+            {
+              printf '::error title=cargo check tail::'
+              tail -n 60 check-output.log 2>/dev/null | sed -e 's/\r//' -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n'
+              printf '\n'
+            }
+            exit "$status"
+          fi
 
       - name: Run native Rust tests
-        run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --target x86_64-pc-windows-msvc --lib
+        shell: bash
+        run: |
+          set +e
+          cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --target x86_64-pc-windows-msvc --lib 2>&1 | tee test-output.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            awk '/^error|^failures:|^---- .* stdout ----|panicked/{print; n=5; next} n>0{print; n--}' test-output.log | head -150 \
+              | sed -e 's/\r//' -e 's/%/%25/g' -e 's/^/::error::/'
+            exit "$status"
+          fi

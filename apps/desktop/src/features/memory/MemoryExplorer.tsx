@@ -61,6 +61,31 @@ export default function MemoryExplorer({ transport }: Props) {
     setEditing(item.id); setPendingDelete(null); setText(item.text); setKind(item.kind); setConsent(false)
   }
 
+  function exportJson() {
+    // P4 gate: the user can export what they can see. Read-only, no consent needed —
+    // it never leaves the machine except as a file the user asked for.
+    if (items.length === 0) return
+    const payload = {
+      format: 'aura-memory-export',
+      version: 1,
+      exported_at: new Date().toISOString(),
+      count: items.length,
+      items: items.map((item) => ({
+        id: item.id, text: item.text, kind: item.kind,
+        provenance: item.provenance, created_at: item.created_at,
+      })),
+    }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = 'aura-memory-export.json'
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    URL.revokeObjectURL(url)
+  }
+
   return (
     <section className="card memory" aria-labelledby="memory-title">
       <header className="memory-head">
@@ -115,6 +140,11 @@ export default function MemoryExplorer({ transport }: Props) {
       )}
 
       {error && <p className="memory-error" role="alert">{error}</p>}
+      <div className="memory-export">
+        <button type="button" className="memory-quiet" disabled={busy || items.length === 0}
+          onClick={exportJson}>রপ্তানি (JSON)</button>
+        <span className="memory-count">{items.length}টি স্মৃতি দেখা যাচ্ছে</span>
+      </div>
       <div className="memory-list" aria-live="polite">
         {busy && items.length === 0 ? <p className="memory-empty">লোড হচ্ছে…</p> : items.length === 0
           ? <p className="memory-empty">এখনো কোনো স্মৃতি নেই। চাইলে উপরে স্পষ্ট সম্মতি দিয়ে যোগ করুন।</p>
