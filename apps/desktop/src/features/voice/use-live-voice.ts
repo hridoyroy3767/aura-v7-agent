@@ -107,6 +107,19 @@ function pcmBase64(samples: Int16Array): string {
   return btoa(binary);
 }
 
+function describeFrame(data: unknown): string {
+  // Shape and size only — never the payload (it may be audio or transcript).
+  if (data === null) return "null";
+  if (Array.isArray(data)) return "array";
+  const type = typeof data;
+  if (type !== "object") return type;
+  const tag = Object.prototype.toString.call(data).slice(8, -1);
+  const sized = data as { byteLength?: unknown; size?: unknown };
+  if (typeof sized.byteLength === "number") return `${tag}(${sized.byteLength})`;
+  if (typeof sized.size === "number") return `${tag}(${sized.size})`;
+  return tag;
+}
+
 export async function decodeLiveEvent(data: unknown): Promise<LiveEvent> {
   let text: string;
   if (typeof data === "string") {
@@ -129,11 +142,19 @@ export async function decodeLiveEvent(data: unknown): Promise<LiveEvent> {
       });
     }
   } else {
-    throw new TypeError("unsupported Gemini Live message type");
+    throw new TypeError(`unsupported Gemini Live message type: ${describeFrame(data)}`);
   }
-  const event: unknown = JSON.parse(text);
-  if (!event || typeof event !== "object" || Array.isArray(event)) throw new TypeError("invalid Gemini Live message");
-  return event as LiveEvent;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    // Fixed wording on purpose: JSON.parse messages echo payload snippets.
+    throw new TypeError("Gemini Live response was not valid JSON");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new TypeError("Gemini Live response was not a JSON object");
+  }
+  return parsed as LiveEvent;
 }
 
 function createLiveVoice(options: VoiceOptions) {
@@ -169,9 +190,9 @@ function createLiveVoice(options: VoiceOptions) {
     if (context && context.state !== "closed") void context.close();
     emit({ type: "app.closed" });
   }
-  function fail(message: string) {
+  function fail(message: string, reason: string) {
     if (state === "closed" || state === "stopping") return;
-    emit({ type: "app.error", error: { message } });
+    emit({ type: "app.error", reason, error: { message } });
     release();
   }
   function playPcm(encoded: string) {
@@ -227,18 +248,19 @@ function createLiveVoice(options: VoiceOptions) {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       if (state !== "starting") return release();
       socket = new WebSocket(options.url);
-      timeout = setTimeout(() => fail("Gemini Live setup timed out. আবার চেষ্টা করুন।"), 25_000);
+      timeout = setTimeout(() => fail("Gemini Live setup timed out. আবার চেষ্টা করুন।", "timeout"), 25_000);
       socket.onopen = () => {
         if (!options.direct) return;
-        if (!options.setup) return fail("Gemini Live setup configuration is missing");
+        if (!options.setup) return fail("Gemini Live setup configuration is missing", "setup");
         send({ setup: options.setup });
       };
       socket.onmessage = async ({ data }) => {
         let event: LiveEvent;
         try {
           event = await decodeLiveEvent(data);
-        } catch {
-          fail("Gemini Live response format could not be decoded");
+        } catch (error) {
+          const cause = error instanceof Error ? error.message : "unknown decode failure";
+          fail(`Gemini Live response format could not be decoded [${describeFrame(data)}: ${cause}]`, "response-decode");
           return;
         }
         try {
@@ -251,18 +273,21 @@ function createLiveVoice(options: VoiceOptions) {
             activate();
             return;
           }
-          if (event.type === "app.error") return fail(event.error?.message ?? "Gemini Live connection failed");
-          if ("error" in event) return fail("Gemini Live rejected the session setup or input");
+          if (event.type === "app.error") return fail(event.error?.message ?? "Gemini Live connection failed", "relay");
+          if ("error" in event) return fail("Gemini Live rejected the session setup or input", "server-rejected");
           if (event.serverContent?.interrupted) stopPlayback();
           const parts = event.serverContent?.modelTurn?.parts ?? [];
           for (const part of parts) if (part.inlineData?.data) playPcm(part.inlineData.data);
           emit(event);
-        } catch { fail("Gemini Live message could not be processed"); }
+        } catch (error) {
+          const cause = error instanceof Error && error.message ? error.message : "unknown processing failure";
+          fail(`Gemini Live message could not be processed [${cause}]`, "response-process");
+        }
       };
-      socket.onerror = () => fail("Gemini Live server-এ সংযোগ হয়নি");
-      socket.onclose = () => { if (state !== "stopping" && state !== "closed") fail("Gemini Live connection বন্ধ হয়েছে"); };
+      socket.onerror = () => fail("Gemini Live server-এ সংযোগ হয়নি", "socket");
+      socket.onclose = () => { if (state !== "stopping" && state !== "closed") fail("Gemini Live connection বন্ধ হয়েছে", "socket"); };
     } catch (error) {
-      fail(error instanceof Error ? error.message : "Microphone startup failed");
+      fail(error instanceof Error ? error.message : "Microphone startup failed", "startup");
     }
   }
   function stop() {
