@@ -1,5 +1,5 @@
 """P2 gate: a model output can never become an action by itself."""
-import asyncio, json, pathlib, sys
+import asyncio, json, pathlib, sys, tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'runtime'))
 
 import pytest
@@ -9,8 +9,8 @@ from myagent.policy.policy import ApprovalMinter, PolicyEngine, load_registry, V
 from myagent.providers.router import (FixtureProvider, GeminiProvider, GrokProvider, Message,
                                       ProviderRateLimited, ProviderUnavailable, Router, build_messages)
 
-ROOT = pathlib.Path('/tmp/aura_test_docs')
-ROOT.mkdir(exist_ok=True)
+ROOT = pathlib.Path(tempfile.gettempdir()) / 'aura_test_docs'
+ROOT.mkdir(parents=True, exist_ok=True)
 FIX = pathlib.Path(__file__).parent / 'fixtures' / 'plan_write.json'
 
 
@@ -307,7 +307,7 @@ def test_grok_http_failures_map_and_redact_provider_details(monkeypatch):
 
 def test_fixture_adapter_replays_a_recorded_plan():
     txt = FIX.read_text(encoding='utf-8').replace('__ROOT__', str(ROOT))
-    tmp = pathlib.Path('/tmp/aura_fixture_plan.json'); tmp.write_text(txt, encoding='utf-8')
+    tmp = ROOT / 'aura_fixture_plan.json'; tmp.write_text(txt, encoding='utf-8')
     pl = Planner(Router([FixtureProvider(tmp)]), engine(), load_registry())
     r = run(pl.plan("লিখে রাখো"))
     assert r.provider == "fixture" and len(r.steps) == 2
