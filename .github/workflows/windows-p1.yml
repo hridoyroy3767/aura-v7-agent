@@ -9,11 +9,16 @@ on:
       - 'runtime/myagent/api/**'
       - 'runtime/myagent/providers/**'
       - 'runtime/myagent/policy/**'
+      - 'runtime/myagent/tools/**'
+      - 'tests/test_browser.py'
       - 'tests/test_ipc.py'
       - 'tests/test_planner.py'
       - 'tests/test_policy.py'
       - 'tests/test_runtime.py'
       - 'tests/test_windows_pipe.py'
+      - 'tests/fixtures/**'
+      - 'requirements-dev.txt'
+      - 'requirements.lock'
       - 'SBOM.json'
       - 'scripts/gen_sbom.py'
       - 'tests/test_updater.py'
@@ -26,11 +31,16 @@ on:
       - 'runtime/myagent/api/**'
       - 'runtime/myagent/providers/**'
       - 'runtime/myagent/policy/**'
+      - 'runtime/myagent/tools/**'
+      - 'tests/test_browser.py'
       - 'tests/test_ipc.py'
       - 'tests/test_planner.py'
       - 'tests/test_policy.py'
       - 'tests/test_runtime.py'
       - 'tests/test_windows_pipe.py'
+      - 'tests/fixtures/**'
+      - 'requirements-dev.txt'
+      - 'requirements.lock'
       - 'SBOM.json'
       - 'scripts/gen_sbom.py'
       - 'tests/test_updater.py'
@@ -88,6 +98,7 @@ jobs:
       - name: Run full Python suite including Windows named pipe and Gemini planner mocks
         run: |
           python -m pip install --disable-pip-version-check -r requirements-dev.txt
+          python -m playwright install chromium
           python -m pytest -q
 
       - name: Check Rust formatting
