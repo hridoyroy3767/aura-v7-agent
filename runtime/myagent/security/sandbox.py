@@ -2,8 +2,10 @@
 
 Honest scope: this is *resource* isolation enforced in-process — wall-clock deadline, payload
 size cap, step budget, and a kill switch. It is **not** OS process isolation: the contract's
-Windows Job Object / restricted-token claim needs the Rust host and a compiled target, and is
-not built here. This module exists so that a runaway tool is stopped deterministically and the
+Windows Job Object / restricted-token claim needs the Rust host and a compiled target. The
+process-lifetime half (kill-on-close Job Object) now lives in the Rust host —
+`src-tauri/src/sidecar/job.rs`, CI-tested; restricted-token/resource isolation is still not
+built here. This module exists so that a runaway tool is stopped deterministically and the
 stop is recorded, not so that a claim of "sandboxed" can be made loosely.
 
 The rule it enforces: a limit that cannot be observed is not a limit. Every stop leaves a trace.
@@ -67,4 +69,5 @@ class Ceiling:
 
     def report(self) -> dict:
         return {"seconds": round(self.elapsed(), 3), "steps": self.steps, "max_steps": self.max_steps,
-                "tripped": self.tripped, "os_isolation": "not built (needs Windows host + Job Object)"}
+                "tripped": self.tripped,
+                "os_isolation": "kill-on-close Job Object in Rust host; restricted-token not built"}
