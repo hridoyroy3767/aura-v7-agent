@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import CommandCenter from './features/command-center/CommandCenter'
+import Dashboard from './features/dashboard/Dashboard'
 import UpdateOffer from './features/status/UpdateOffer'
 import ScreenHud from './features/screen/ScreenHud'
 import MemoryExplorer from './features/memory/MemoryExplorer'
@@ -109,6 +110,7 @@ export default function App() {
       ) : (
         <main className="main">
           <div className="col">
+            <Dashboard transport={transport} offline={offline} />
             <VoicePanel />
             <CommandCenter transport={transport} offline={offline} runtime={transport.kind === 'runtime'} />
             <ScreenHud transport={transport} />

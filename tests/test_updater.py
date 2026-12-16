@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import pathlib
 import sys
 
@@ -16,7 +17,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 import pytest
 from installer.updater import (KeyRing, Offer, UpdateState, Updater, UpgradeRefused,
-                               is_newer, parse_version, sign_offer, verify_signature)
+                               is_newer, msiexec_apply, msiexec_command, parse_version,
+                               sign_offer, verify_signature)
 
 
 def keypair():
@@ -264,3 +266,52 @@ def test_sbom_lists_every_third_party_import_and_is_regenerable():
     on_disk["metadata"]["timestamp"] = "x"          # the timestamp is the only thing that varies
     doc["metadata"]["timestamp"] = "x"
     assert on_disk == doc, "SBOM.json is stale — run: python3 scripts/gen_sbom.py > SBOM.json"
+
+
+# ── the msiexec apply backend (P7: MSI apply, fail-closed) ─────────────────
+def test_msiexec_command_is_quiet_logged_and_never_reboots(tmp_path):
+    cmd = msiexec_command(tmp_path / "AURA_x64.msi", log=tmp_path / "install.log")
+    assert cmd[0] == "msiexec"
+    assert "/i" in cmd and str(tmp_path / "AURA_x64.msi") in cmd
+    assert "/qn" in cmd, "the update must not throw UI at the user"
+    assert "/norestart" in cmd, "a reboot is reported, never obeyed"
+    assert cmd[cmd.index("/l*v") + 1] == str(tmp_path / "install.log"), "silent needs a log"
+
+
+def test_apply_runs_exactly_that_command(tmp_path):
+    pkg = tmp_path / "AURA_x64.msi"
+    pkg.write_bytes(b"msi-bytes")
+    seen: list[list[str]] = []
+    msiexec_apply(Offer(version="1.2.0", sha256="0" * 64, signature=""), pkg,
+                  run=lambda argv: seen.append(argv) or 0)
+    assert len(seen) == 1
+    assert seen[0] == msiexec_command(pkg)
+
+
+def test_a_failed_msiexec_is_a_refusal_with_the_rollback_point_kept(tmp_path):
+    up, offer, pkg, applied, *_ = make(tmp_path)
+    up.apply_fn = lambda o, p: msiexec_apply(o, p, run=lambda argv: 1603)
+    with pytest.raises(UpgradeRefused) as e:
+        up.install(offer, pkg)
+    assert "1603" in e.value.reason
+    assert "previous version intact" in e.value.reason
+    st = UpdateState.load(up.state_path)
+    assert st.current == "1.1.0", "the version never moved"
+    assert st.previous == "1.1.0" and st.staged is not None, "rollback point survived the failure"
+    assert applied == [], "the fake recorder never ran — refusal happened inside apply"
+
+
+def test_apply_refuses_a_package_that_is_not_a_file(tmp_path):
+    with pytest.raises(UpgradeRefused) as e:
+        msiexec_apply(Offer(version="1.2.0", sha256="0" * 64, signature=""),
+                      tmp_path / "missing.msi", run=lambda argv: 0)
+    assert "not a file" in e.value.reason
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the real path runs msiexec; this proves the guard")
+def test_apply_without_injection_off_windows_is_refused(tmp_path):
+    pkg = tmp_path / "AURA_x64.msi"
+    pkg.write_bytes(b"msi-bytes")
+    with pytest.raises(UpgradeRefused) as e:
+        msiexec_apply(Offer(version="1.2.0", sha256="0" * 64, signature=""), pkg)
+    assert "only on Windows" in e.value.reason

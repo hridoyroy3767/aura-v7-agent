@@ -253,6 +253,50 @@ class Updater:
         return {"rolled_back_to": st.current, "was": st.previous}
 
 
+# ── the Windows apply backend ──────────────────────────────────────────────
+def msiexec_command(package: pathlib.Path, *, log: pathlib.Path | None = None) -> list[str]:
+    """The exact argv Windows Installer gets.
+
+    `/qn` = no UI, `/norestart` = never reboot the user's machine on its own;
+    a reboot-required result is reported, not obeyed. The log is verbose (`/l*v`)
+    because a silent install that went wrong must still leave evidence.
+    """
+    cmd = ["msiexec", "/i", str(package), "/qn", "/norestart"]
+    if log is not None:
+        cmd += ["/l*v", str(log)]
+    return cmd
+
+
+def _run_msiexec(argv: list[str]) -> int:
+    import subprocess  # noqa: PLC0415 — deliberately local: the verifier runs pre-install
+    try:
+        proc = subprocess.run(argv, capture_output=True, text=True, timeout=600, check=False)
+    except OSError as exc:
+        raise UpgradeRefused(f"msiexec could not run: {exc}") from exc
+    return int(proc.returncode)
+
+
+def msiexec_apply(offer: Offer, package: pathlib.Path, *,
+                  run: Callable[[list[str]], int] | None = None,
+                  log: pathlib.Path | None = None) -> None:
+    """Replace the install with `package` through Windows Installer.
+
+    The hash check already happened in `Updater.install` before this is called, and the
+    rollback point is already on disk: a failed `msiexec` therefore leaves the state
+    pointing at the previous version, and Windows Installer's own transaction undoes a
+    half-applied copy. Any non-zero exit (1603 included) is a refusal — never a shrug.
+    """
+    if run is None and os.name != "nt":
+        raise UpgradeRefused("msiexec apply exists only on Windows")
+    if not str(package) or not pathlib.Path(package).is_file():
+        raise UpgradeRefused(f"package is not a file: {package!s}")
+    code = run(msiexec_command(pathlib.Path(package), log=log)) if run is not None \
+        else _run_msiexec(msiexec_command(pathlib.Path(package), log=log))
+    if code != 0:
+        raise UpgradeRefused(
+            f"msiexec exited {code} — install refused, rollback point kept, previous version intact")
+
+
 def _sha256_file(path: pathlib.Path) -> str:
     h = hashlib.sha256()
     try:

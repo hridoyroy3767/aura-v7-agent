@@ -55,6 +55,32 @@ jobs:
         working-directory: apps/desktop
         run: npx --yes @tauri-apps/cli@^2 build --bundles msi
 
+      # P7 end-to-end proof: the MSI just built must install silently on a real
+      # Windows box and uninstall just as quietly — no UI, no forced reboot.
+      # Failure logs are surfaced as annotations so they are readable without
+      # digging through raw logs; the step still fails on a bad exit code.
+      - name: Verify MSI installs and uninstalls silently (P7)
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi/*.msi" | Select-Object -First 1
+          if (-not $msi) { Write-Host "::error::no MSI was produced by the build"; throw "no MSI produced" }
+          $log = Join-Path $PWD "msi-verify-install.log"
+          $p = Start-Process msiexec -ArgumentList @("/i", $msi.FullName, "/qn", "/norestart", "/l*v", $log) -Wait -PassThru
+          Write-Host "::notice title=msiexec install exit::$($p.ExitCode)"
+          if ($p.ExitCode -notin 0, 3010) {
+            if (Test-Path $log) {
+              Get-Content $log -Tail 60 | ForEach-Object { Write-Host ("::error::" + ($_ -replace '%', '%25')) }
+            }
+            throw "MSI install failed with exit $($p.ExitCode)"
+          }
+          $u = Start-Process msiexec -ArgumentList @("/x", $msi.FullName, "/qn", "/norestart") -Wait -PassThru
+          Write-Host "::notice title=msiexec uninstall exit::$($u.ExitCode)"
+          if ($u.ExitCode -notin 0, 3010) {
+            Write-Host ("::error::MSI uninstall failed with exit " + $u.ExitCode)
+            throw "MSI uninstall failed with exit $($u.ExitCode)"
+          }
+          Write-Host "MSI install + uninstall verified end-to-end"
+
       - name: Upload MSI installer
         uses: actions/upload-artifact@v4
         with:
