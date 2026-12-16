@@ -107,6 +107,35 @@ function pcmBase64(samples: Int16Array): string {
   return btoa(binary);
 }
 
+export async function decodeLiveEvent(data: unknown): Promise<LiveEvent> {
+  let text: string;
+  if (typeof data === "string") {
+    text = data;
+  } else if (typeof data === "object" && data !== null && Object.prototype.toString.call(data) === "[object ArrayBuffer]") {
+    text = new TextDecoder().decode(new Uint8Array(data as ArrayBuffer));
+  } else if (ArrayBuffer.isView(data)) {
+    text = new TextDecoder().decode(data as ArrayBufferView);
+  } else if (typeof data === "object" && data !== null &&
+      (Object.prototype.toString.call(data) === "[object Blob]" || typeof (data as { text?: unknown }).text === "function")) {
+    const blob = data as Blob;
+    if (typeof blob.text === "function") {
+      text = await blob.text();
+    } else {
+      text = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ""));
+        reader.onerror = () => reject(new Error("Live response could not be read"));
+        reader.readAsText(blob);
+      });
+    }
+  } else {
+    throw new TypeError("unsupported Gemini Live message type");
+  }
+  const event: unknown = JSON.parse(text);
+  if (!event || typeof event !== "object" || Array.isArray(event)) throw new TypeError("invalid Gemini Live message");
+  return event as LiveEvent;
+}
+
 function createLiveVoice(options: VoiceOptions) {
   let state: "starting" | "active" | "stopping" | "closed" = "starting";
   let socket: WebSocket | undefined;
@@ -204,9 +233,15 @@ function createLiveVoice(options: VoiceOptions) {
         if (!options.setup) return fail("Gemini Live setup configuration is missing");
         send({ setup: options.setup });
       };
-      socket.onmessage = ({ data }) => {
+      socket.onmessage = async ({ data }) => {
+        let event: LiveEvent;
         try {
-          const event = JSON.parse(String(data)) as LiveEvent;
+          event = await decodeLiveEvent(data);
+        } catch {
+          fail("Gemini Live response format could not be decoded");
+          return;
+        }
+        try {
           if (event.type === "app.connected") {
             activate();
             emit(event);
@@ -222,7 +257,7 @@ function createLiveVoice(options: VoiceOptions) {
           const parts = event.serverContent?.modelTurn?.parts ?? [];
           for (const part of parts) if (part.inlineData?.data) playPcm(part.inlineData.data);
           emit(event);
-        } catch { fail("Gemini Live response পড়া যায়নি"); }
+        } catch { fail("Gemini Live message could not be processed"); }
       };
       socket.onerror = () => fail("Gemini Live server-এ সংযোগ হয়নি");
       socket.onclose = () => { if (state !== "stopping" && state !== "closed") fail("Gemini Live connection বন্ধ হয়েছে"); };

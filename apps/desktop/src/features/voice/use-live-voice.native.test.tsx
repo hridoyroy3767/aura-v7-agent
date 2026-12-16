@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { useLiveVoice } from './use-live-voice'
+import { decodeLiveEvent, useLiveVoice } from './use-live-voice'
 
 class FakeWebSocket {
   static latest: FakeWebSocket | null = null
@@ -38,6 +38,22 @@ function VoiceHarness() {
 afterEach(() => {
   vi.unstubAllGlobals()
   FakeWebSocket.latest = null
+})
+
+describe('Gemini Live response decoding', () => {
+  it('parses a JSON text frame', async () => {
+    await expect(decodeLiveEvent('{"setupComplete":{}}')).resolves.toEqual({ setupComplete: {} })
+  })
+
+  it('parses a JSON Blob frame', async () => {
+    const event = { serverContent: { modelTurn: { parts: [] } } }
+    await expect(decodeLiveEvent(new Blob([JSON.stringify(event)]))).resolves.toEqual(event)
+  })
+
+  it('parses a JSON ArrayBuffer frame', async () => {
+    const bytes = new TextEncoder().encode('{"setupComplete":{}}')
+    await expect(decodeLiveEvent(bytes.buffer)).resolves.toEqual({ setupComplete: {} })
+  })
 })
 
 describe('Tauri direct Gemini Live handshake', () => {
