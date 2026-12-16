@@ -53,10 +53,12 @@ GitHub Advisory data). Re-run before every release:
 
 ```bash
 python3 - <<'EOF'
-import json, urllib.request, re
-for line in open("requirements.lock"):
-    name, _, ver = line.strip().partition("==")
-    if not name: continue
+import json, urllib.request
+for raw in open("requirements.lock"):
+    line = raw.split("#", 1)[0].strip()          # drop comments
+    if "==" not in line: continue
+    name, _, ver = line.partition("==")
+    ver = ver.split(";", 1)[0].strip()            # drop platform markers
     with urllib.request.urlopen(f"https://pypi.org/pypi/{name}/{ver}/json") as r:
         vulns = json.load(r).get("vulnerabilities") or []
     print(f"{name}=={ver}: {len(vulns)} known vulnerabilities")

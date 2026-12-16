@@ -98,8 +98,17 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --disable-pip-version-check -r requirements.lock pyinstaller
-          python -m PyInstaller --noconfirm --clean --onefile --name aura-runtime --paths runtime --collect-submodules myagent --add-data "contracts/ipc.schema.json;contracts" --add-data "contracts/tools.schema.json;contracts" --distpath apps/desktop/src-tauri/runtime runtime/packaged_entry.py
+          python -m PyInstaller --noconfirm --clean --onefile --name aura-runtime --paths runtime --collect-submodules myagent --collect-all winsdk --add-data "contracts/ipc.schema.json;contracts" --add-data "contracts/tools.schema.json;contracts" --distpath apps/desktop/src-tauri/runtime runtime/packaged_entry.py
           if (!(Test-Path apps/desktop/src-tauri/runtime/aura-runtime.exe)) { throw 'Frozen runtime executable was not created' }
+
+      # Phase B proof: the packaged exe must contain the Windows providers —
+      # import them inside the frozen bundle, not just on the host interpreter.
+      - name: Self-test the frozen runtime (providers must import inside it)
+        shell: pwsh
+        run: |
+          $env:AURA_SELFTEST = '1'
+          & apps/desktop/src-tauri/runtime/aura-runtime.exe
+          if ($LASTEXITCODE -ne 0) { throw "frozen runtime self-test failed with $LASTEXITCODE" }
 
       # On failure the compiler/test errors are re-emitted as annotations so the
       # diagnosis is visible without digging through raw logs; the exit code is

@@ -1,2 +1,7 @@
 cryptography==51.0.1
 jsonschema==4.26.0
+# Windows-only runtime providers (Phase B): the frozen sidecar ships them so the
+# packaged app's UIA/OCR tools work without a dev install. Markers keep Linux
+# dev installs working; CI installs them on windows-latest.
+pywinauto==0.6.9; sys_platform == "win32"
+winsdk==1.0.0b10; sys_platform == "win32"

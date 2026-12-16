@@ -3,7 +3,7 @@
  "specVersion": "1.5",
  "version": 1,
  "metadata": {
-  "timestamp": "2026-12-16T15:45:18+00:00",
+  "timestamp": "2026-12-16T22:18:59+00:00",
   "component": {
    "type": "application",
    "name": "AURA",
@@ -81,7 +81,7 @@
    "type": "library",
    "name": "pywinauto",
    "group": "python",
-   "version": "unpinned",
+   "version": "0.6.9",
    "properties": [
     {
      "name": "used_by",
@@ -93,7 +93,7 @@
    "type": "library",
    "name": "winsdk",
    "group": "python",
-   "version": "unpinned",
+   "version": "1.0.0b10",
    "properties": [
     {
      "name": "used_by",
@@ -139,9 +139,7 @@
   "unpinned": [
    "mss",
    "playwright",
-   "pygetwindow",
-   "pywinauto",
-   "winsdk"
+   "pygetwindow"
   ],
   "generated_from": [
    "source Python imports (excluding tests/build caches)",
