@@ -5,6 +5,7 @@ import ApprovalCard from '../approval/ApprovalCard'
 import { stateBn } from '../command-center/CommandCenter'
 import { loadPersona } from '../../lib/persona'
 import type { CommandResult, Transport } from '../../lib/ipc'
+import { errorHint } from '../../lib/ipc'
 import './voice.css'
 
 type Line = { role: 'user' | 'assistant'; text: string }
@@ -322,7 +323,10 @@ export default function VoicePanel({ transport }: { transport: Transport }) {
             </p>
             {commandResult.error && (
               <p role="alert" className="voice-command-error">
-                {commandResult.error.code}{commandResult.error.message ? `: ${commandResult.error.message}` : ''}
+                {commandResult.error.code}
+                {commandResult.error.message || errorHint(commandResult.error.code)
+                  ? `: ${commandResult.error.message ?? errorHint(commandResult.error.code)}`
+                  : ''}
               </p>
             )}
             {commandResult.plan?.steps.map((step, i) => (

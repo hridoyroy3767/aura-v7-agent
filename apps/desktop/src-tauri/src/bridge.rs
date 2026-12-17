@@ -59,12 +59,25 @@ impl RuntimeClient {
     }
 }
 
+/// Per-op budgets, owned by this side of the pipe — the webview cannot ask for more time.
+///
+/// `UserCommand` runs the planner, whose provider call may itself wait up to 45 s on its
+/// socket; `ConfirmResult` runs the approved steps. Everything else is a fast local query.
+/// The old hard-coded 15 s for *every* op is what turned a slow plan into E_TIMEOUT in
+/// the UI (both the Command Center and the voice bridge hit it).
+fn deadline_ms_for(op: &str) -> u64 {
+    match op {
+        "UserCommand" | "ConfirmResult" => 60_000,
+        _ => 15_000,
+    }
+}
+
 async fn send_envelope(
     client: RuntimeClient,
     op: &str,
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    let envelope = client.envelope(op, payload, 15_000);
+    let envelope = client.envelope(op, payload, deadline_ms_for(op));
     let endpoint = client.socket;
     let transport_lock = client.transport_lock;
     let raw = tauri::async_runtime::spawn_blocking(move || {
@@ -161,4 +174,24 @@ pub async fn ipc_call(
         .cloned()
         .ok_or_else(|| "E_RUNTIME_DOWN".to_string())?;
     send_envelope(client, &op, payload).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::deadline_ms_for;
+
+    #[test]
+    fn planning_and_confirm_get_a_real_budget() {
+        // a plan is an LLM round-trip; 15 s was the bug this map exists to fix
+        assert_eq!(deadline_ms_for("UserCommand"), 60_000);
+        assert_eq!(deadline_ms_for("ConfirmResult"), 60_000);
+    }
+
+    #[test]
+    fn everything_else_stays_on_the_tight_default() {
+        assert_eq!(deadline_ms_for("HealthProbe"), 15_000);
+        assert_eq!(deadline_ms_for("MemoryManage"), 15_000);
+        assert_eq!(deadline_ms_for("IntakeFrame"), 15_000);
+        assert_eq!(deadline_ms_for("SomethingNew"), 15_000);
+    }
 }
