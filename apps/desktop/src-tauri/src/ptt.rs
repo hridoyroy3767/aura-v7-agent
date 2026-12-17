@@ -150,7 +150,10 @@ mod tests {
         for value in ALLOWED_SHORTCUTS {
             assert!(validate_shortcut(value).is_ok());
         }
-        assert_eq!(validate_shortcut("Alt+Space").unwrap_err(), "E_SCHEMA_INVALID");
+        assert_eq!(
+            validate_shortcut("Alt+Space").unwrap_err(),
+            "E_SCHEMA_INVALID"
+        );
         assert_eq!(validate_shortcut("Ctrl+C").unwrap_err(), "E_SCHEMA_INVALID");
     }
 
