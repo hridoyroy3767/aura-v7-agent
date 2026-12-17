@@ -1,25 +1,21 @@
-"""Frozen-executable entry point for the packaged AURA runtime sidecar."""
+"""Frozen-executable entry point for the packaged AURA runtime sidecar.
+
+The real backends are wired by `myagent.wiring` (the composition root) — this
+file only boots the server and reports what was wired.
+"""
 import asyncio
 import logging
 import os
 from pathlib import Path
 
 from myagent.api.server import bridge_for_host, serve
-from myagent.policy.policy import PolicyEngine
-from myagent.providers.router import GeminiProvider, GrokProvider, Router
-from myagent.runtime import Runtime
-from myagent.storage.db import Store
+from myagent.wiring import build_runtime
 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
-    data_dir = Path(os.environ.get("AURA_HOME", Path.home() / ".aura"))
-    data_dir.mkdir(parents=True, exist_ok=True)
-    runtime = Runtime(
-        router=Router([GeminiProvider(), GrokProvider()]),
-        store=Store(data_dir / "aura.db"),
-        engine=PolicyEngine(),
-    )
+    runtime, report = build_runtime()
+    print(f"wiring: {report.summary()}", flush=True)
     bridge = runtime.wire(bridge_for_host())
 
     async def run_server() -> None:

@@ -3,7 +3,7 @@
  "specVersion": "1.5",
  "version": 1,
  "metadata": {
-  "timestamp": "2026-12-17T02:09:32+00:00",
+  "timestamp": "2026-12-17T03:21:07+00:00",
   "component": {
    "type": "application",
    "name": "AURA",
@@ -45,7 +45,7 @@
    "type": "library",
    "name": "mss",
    "group": "python",
-   "version": "unpinned",
+   "version": "10.2.0",
    "properties": [
     {
      "name": "used_by",
@@ -69,7 +69,7 @@
    "type": "library",
    "name": "pygetwindow",
    "group": "python",
-   "version": "unpinned",
+   "version": "0.0.9",
    "properties": [
     {
      "name": "used_by",
@@ -137,9 +137,7 @@
    "winsdk"
   ],
   "unpinned": [
-   "mss",
-   "playwright",
-   "pygetwindow"
+   "playwright"
   ],
   "generated_from": [
    "source Python imports (excluding tests/build caches)",
