@@ -42,7 +42,11 @@ def make(tmp_path, *, version="1.2.0", content=b"installer-bytes", key_id="k1", 
     offer = {"version": version, "sha256": digest,
              "signature": sign_offer(version, digest, priv, key_id, "https://aura.local/notes"),
              "notes_url": "https://aura.local/notes"}
-    st = UpdateState(current="1.1.0", channel=channel)
+    # 1.1.0 is the version already installed: its package file must exist too,
+    # because rollback re-applies a real file (never an empty path).
+    kept = tmp_path / "AURA_1.1.0_x64.msi"
+    kept.write_bytes(b"previous-installer-bytes")
+    st = UpdateState(current="1.1.0", channel=channel, current_package=str(kept))
     sp = tmp_path / "update_state.json"
     st.save(sp)
     applied: list[str] = []
@@ -182,6 +186,42 @@ def test_rollback_with_no_history_is_refused(tmp_path):
     with pytest.raises(UpgradeRefused) as e:
         up.rollback()
     assert "nothing to roll back" in e.value.reason
+
+
+def test_install_records_the_package_that_is_now_installed(tmp_path):
+    up, offer, pkg, *_ = make(tmp_path)
+    up.install(offer, pkg)
+    st = UpdateState.load(up.state_path)
+    assert st.current_package == str(pkg)
+    assert st.previous == "1.1.0"
+    # the file that installed the protected version is kept for rollback
+    assert st.previous_package is not None
+    assert st.previous_package.endswith("AURA_1.1.0_x64.msi")
+
+
+def test_rollback_reapplies_the_kept_package_file(tmp_path):
+    up, offer, pkg, *_ = make(tmp_path)
+    seen: list[tuple[str, pathlib.Path]] = []
+    up.apply_fn = lambda o, p: seen.append((o.version, pathlib.Path(p)))
+    up.install(offer, pkg)
+    out = up.rollback()
+    assert out == {"rolled_back_to": "1.1.0", "was": "1.2.0"}
+    assert seen[0] == ("1.2.0", pkg), "install applies the offered package"
+    version, path = seen[1]
+    assert version == "1.1.0"
+    assert path.name == "AURA_1.1.0_x64.msi" and path.is_file(), \
+        "rollback must re-apply the kept file, never an empty path"
+
+
+def test_rollback_without_a_kept_package_is_refused(tmp_path):
+    up, offer, pkg, *_ = make(tmp_path)
+    up.install(offer, pkg)
+    st = UpdateState.load(up.state_path)
+    st.previous_package = None          # a state file from before package tracking
+    st.save(up.state_path)
+    with pytest.raises(UpgradeRefused) as e:
+        up.rollback()
+    assert "no previous package kept" in e.value.reason
 
 
 # ── state file integrity ─────────────────────────────────────────────────────
