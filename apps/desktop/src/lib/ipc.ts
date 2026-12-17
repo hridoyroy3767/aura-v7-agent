@@ -161,6 +161,17 @@ export function tauriTransport(): Transport | null {
   }
 }
 
+/**
+ * A plain-language next step for the codes users actually hit. The Rust host crosses the
+ * language boundary with a bare code (the message never survives), so the UI shows this
+ * instead of a blank. Null means: use the caller's default copy.
+ */
+export function errorHint(code: string): string | null {
+  if (code === 'E_TIMEOUT') return 'সময় শেষ হয়েছে — নেটওয়ার্ক ও API key দেখে আবার চেষ্টা করুন'
+  if (code === 'E_RUNTIME_DOWN') return 'রানটাইম চালু নেই — অ্যাপটা বন্ধ করে আবার খুলুন'
+  return null
+}
+
 /** Tauri rejects with whatever the command returned in Err(..) — here, a bare code string. */
 export function errorCode(e: unknown): string {
   const s = typeof e === 'string' ? e : e instanceof Error ? e.message : String(e ?? '')

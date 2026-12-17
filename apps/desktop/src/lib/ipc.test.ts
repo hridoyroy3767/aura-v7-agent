@@ -4,7 +4,7 @@
  * crossed eventually. So the UI validates first, and these tests prove it.
  */
 import { describe, expect, it } from 'vitest'
-import { envelope, errorCode, expiresAtMs, validate } from './ipc'
+import { errorHint, envelope, errorCode, expiresAtMs, validate } from './ipc'
 import type { Reply, Transport } from './ipc'
 import { createMock, type MockState } from './mock'
 
@@ -36,6 +36,14 @@ describe('envelope', () => {
     expect(e.id.length).toBeGreaterThan(8)
     expect(e.deadline_ms).toBeGreaterThan(0)
     expect(e.token).toBe('tok')
+  })
+})
+
+describe('errorHint (the host crosses with a bare code — the UI owes the user words)', () => {
+  it('explains a timeout and a dead runtime, and stays quiet otherwise', () => {
+    expect(errorHint('E_TIMEOUT')).toContain('আবার চেষ্টা করুন')
+    expect(errorHint('E_RUNTIME_DOWN')).toContain('রানটাইম')
+    expect(errorHint('E_POLICY_DENY')).toBeNull()
   })
 })
 

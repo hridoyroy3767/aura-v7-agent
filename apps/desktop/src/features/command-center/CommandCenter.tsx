@@ -9,6 +9,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import type { CommandResult, MemoryItem, MemoryManageResult, PersonaId, Transport } from '../../lib/ipc'
+import { errorHint } from '../../lib/ipc'
 import { loadPersona, PERSONA_OPTIONS, savePersona } from '../../lib/persona'
 import ApprovalCard from '../approval/ApprovalCard'
 
@@ -255,7 +256,7 @@ export default function CommandCenter({ transport, offline, runtime }: Props) {
       {error && (
         <div className="card err" role="alert">
           <b>{error.code}</b>
-          <span>{error.message ?? 'রণটাইম উত্তর দেয়নি'}</span>
+          <span>{error.message ?? errorHint(error.code) ?? 'রণটাইম উত্তর দেয়নি'}</span>
         </div>
       )}
 
