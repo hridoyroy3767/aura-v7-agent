@@ -211,3 +211,46 @@ html[data-aura-overlay="true"], html[data-aura-overlay="true"] body, html[data-a
 @keyframes companion-orbit { to { rotate: 360deg; } }
 @keyframes companion-breathe { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-3px) scale(1.055); } }
 @media (prefers-reduced-motion: reduce) { .companion-orbit, .companion-core { animation: none !important; } }
+
+/* Screenshot-inspired AURA desktop workspace: world context / modules / stage / voice. */
+.topbar-nav { display: flex; align-items: center; gap: 5px; margin-left: clamp(8px, 3vw, 42px); margin-right: auto; }
+.topbar-nav button { padding: 6px 8px; border: 1px solid transparent; border-radius: 7px; color: #718a9c; font: 8px var(--mono); letter-spacing: .08em; transition: color .16s, border-color .16s, background .16s; }
+.topbar-nav button:hover, .topbar-nav button[aria-current="page"] { border-color: rgba(79, 181, 198, .18); color: #c7f5f8; background: rgba(26, 98, 111, .12); }
+.manual-context-pill { display: inline-flex; align-items: center; gap: 5px; padding: 5px 7px; border: 1px solid rgba(83, 146, 155, .18); border-radius: 999px; color: #83a4a9; font: 7px var(--mono); letter-spacing: .07em; white-space: nowrap; }
+.manual-context-pill i { width: 5px; height: 5px; border-radius: 50%; background: #65d9aa; box-shadow: 0 0 7px rgba(101, 217, 170, .55); }
+.workspace-layout.workspace-home { grid-template-columns: minmax(225px, 270px) minmax(0, 1fr) minmax(320px, 365px); align-items: stretch; gap: 12px; max-width: 1900px; padding: 12px 12px 18px; }
+.workspace-layout.workspace-home .main-view { display: block; align-self: stretch; }
+.workspace-layout.workspace-home .right-rail.voice-mode { position: sticky; top: 82px; display: block; align-self: start; gap: 0; }
+.workspace-layout.workspace-voice { grid-template-columns: 184px minmax(0, 1fr) minmax(330px, 385px); align-items: start; }
+.workspace-layout.workspace-voice .right-rail.voice-mode { position: sticky; top: 82px; display: block; grid-template-columns: 1fr; align-self: start; gap: 0; }
+.main-view.home-main { display: block; }
+.right-rail-standard { display: grid; gap: 12px; min-width: 0; }
+.right-rail-standard[hidden] { display: none !important; }
+
+@media (max-width: 1320px) {
+  .workspace-layout.workspace-home { grid-template-columns: minmax(205px, 245px) minmax(0, 1fr) minmax(300px, 330px); gap: 10px; padding: 12px 10px 16px; }
+  .workspace-layout.workspace-voice { grid-template-columns: 165px minmax(0, 1fr) minmax(300px, 330px); gap: 12px; }
+}
+@media (max-width: 1050px) {
+  .workspace-layout.workspace-home { grid-template-columns: minmax(195px, 240px) minmax(0, 1fr); }
+  .workspace-layout.workspace-home .right-rail.voice-mode { position: static; grid-column: 1 / -1; }
+  .workspace-layout.workspace-home .home-voice-shell { height: 560px; min-height: 0; }
+  .workspace-layout.workspace-voice { grid-template-columns: 165px minmax(0, 1fr); }
+  .workspace-layout.workspace-voice .right-rail.voice-mode { position: static; grid-column: 1 / -1; }
+  .workspace-layout.workspace-voice .home-voice-shell { height: 560px; min-height: 0; }
+}
+@media (max-width: 800px) {
+  .topbar-nav { gap: 1px; margin-left: 4px; }
+  .topbar-nav button { padding: 5px 5px; font-size: 7px; }
+  .manual-context-pill { display: none; }
+  .workspace-layout.workspace-home, .workspace-layout.workspace-voice { display: flex; flex-direction: column; gap: 13px; padding: 13px 8px 22px; }
+  .workspace-layout.workspace-home .main-view, .workspace-layout.workspace-voice .main-view { width: 100%; }
+  .workspace-layout.workspace-home .right-rail.voice-mode, .workspace-layout.workspace-voice .right-rail.voice-mode { width: 100%; }
+  .workspace-layout.workspace-home .home-voice-shell, .workspace-layout.workspace-voice .home-voice-shell { height: 620px; }
+}
+@media (max-width: 560px) {
+  .topbar-nav { display: none; }
+  .topbar { justify-content: space-between; }
+  .topbar-right { margin-left: auto; }
+  .workspace-layout.workspace-home .home-voice-shell, .workspace-layout.workspace-voice .home-voice-shell { height: 590px; }
+}
