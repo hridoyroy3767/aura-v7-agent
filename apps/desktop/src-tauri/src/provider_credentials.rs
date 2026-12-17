@@ -106,6 +106,9 @@ mod tests {
         assert_eq!(validate_api_key("short").unwrap_err(), "E_SCHEMA_INVALID");
         let spaced = format!("{} {}", "k".repeat(20), "k".repeat(20));
         assert_eq!(validate_api_key(&spaced).unwrap_err(), "E_SCHEMA_INVALID");
-        assert_eq!(validate_api_key(&"k".repeat(513)).unwrap_err(), "E_SCHEMA_INVALID");
+        assert_eq!(
+            validate_api_key(&"k".repeat(513)).unwrap_err(),
+            "E_SCHEMA_INVALID"
+        );
     }
 }
