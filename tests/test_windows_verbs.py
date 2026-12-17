@@ -21,6 +21,7 @@ from myagent.policy.policy import ApprovalMinter, PolicyEngine
 from myagent.tools.executor import Executor
 from myagent.tools.messaging import Outbox
 from myagent.tools.system import SystemControl
+from myagent.tools.windows_input import WindowsInput
 from myagent.tools.windows_uia import Snapshot, Uia
 
 
@@ -72,12 +73,14 @@ class FakeUia:
                         value_before=el.value)
 
 
-def build(tmp_path, *, backend=None, foreground=None, broker_backend=None, outbox_backend=None):
+def build(tmp_path, *, backend=None, foreground=None, broker_backend=None, outbox_backend=None,
+          input_backend=None):
     eng = PolicyEngine(allow_roots=(tmp_path.resolve(),))
     ex = Executor(engine=eng, trash_dir=tmp_path / "trash",
                   uia=Uia(backend=backend, foreground=foreground),
                   broker=Broker(backend=broker_backend),
-                  outbox=Outbox(backend=outbox_backend))
+                  outbox=Outbox(backend=outbox_backend),
+                  inputs=WindowsInput(backend=input_backend))
     return ex
 
 
@@ -357,7 +360,13 @@ def test_every_windows_verb_fails_loudly_when_no_backend_is_installed(tmp_path):
     """This is the state on the sandbox and on any machine without the backends. Say so."""
     ex = build(tmp_path)
     cases = {"click_element": {"window": "Notepad", "name": "Save"},
-             "set_value": {"window": "Notepad", "name": "Text Editor", "text": "x"}}
+             "set_value": {"window": "Notepad", "name": "Text Editor", "text": "x"},
+             "focus_window": {"window": "Notepad"},
+             "close_window": {"window": "Notepad"},
+             "move_window": {"window": "Notepad", "x": 0, "y": 0, "width": 800, "height": 600},
+             "type_keys": {"window": "Notepad", "keys": "x"},
+             "click_at": {"window": "Notepad", "x": 1, "y": 1},
+             "scroll": {"window": "Notepad", "x": 1, "y": 1, "amount": 1}}
     for verb, args in cases.items():
         with pytest.raises(AuraError) as e:
             ex.execute(verb, args, approval=approved(ex, verb, args))
@@ -375,3 +384,136 @@ def test_a_draft_is_single_use_even_through_memory_only_outbox():
     with pytest.raises(AuraError) as e:
         ob.load(d["draft_id"])
     assert e.value.code is Code.E_APPROVAL_MISMATCH
+
+
+# ── Phase 3: window management + keyboard/mouse (ADR-011) ────────────────────
+@dataclass
+class FakeInput:
+    """In-memory windows. The real one is pygetwindow + pywinauto on Windows; contract is the same."""
+    windows: dict = field(default_factory=dict)      # title -> state dict
+    foreground: str = ""
+
+    def _match(self, title):
+        hits = [t for t, st in self.windows.items() if title in t and not st.get("closed")]
+        if not hits:
+            raise AuraError(f"no window matches {title!r}", code=Code.E_TOOL_FAILED)
+        if len(hits) > 1:
+            raise AuraError(f"{len(hits)} windows match {title!r} — refusing to guess",
+                            code=Code.E_TOOL_FAILED)
+        return hits[0]
+
+    def focus(self, window):
+        t = self._match(window)
+        self.windows[t]["focused"] = True
+        self.foreground = t
+        return {"window": t, "focused": True}
+
+    def close(self, window):
+        t = self._match(window)
+        self.windows[t]["closed"] = True
+        return {"window": t, "closed": True}
+
+    def move(self, window, x, y, width, height):
+        t = self._match(window)
+        self.windows[t]["rect"] = (x, y, width, height)
+        return {"window": t, "left": x, "top": y, "width": width, "height": height}
+
+    def type_keys(self, window, keys):
+        t = self._match(window)
+        self.windows[t].setdefault("typed", []).append(keys)
+        return {"window": t, "keys": keys, "sent": True, "characters": len(keys)}
+
+    def click_at(self, window, x, y):
+        t = self._match(window)
+        self.windows[t].setdefault("clicks", []).append((x, y))
+        return {"window": t, "x": x, "y": y, "clicked": True}
+
+    def scroll(self, window, x, y, amount):
+        if amount == 0:
+            raise AuraError("scroll amount must be non-zero", code=Code.E_TOOL_FAILED)
+        t = self._match(window)
+        self.windows[t]["scrolled"] = amount
+        return {"window": t, "x": x, "y": y, "amount": amount, "scrolled": True}
+
+
+def test_focus_window_is_reversible_and_allowed_without_approval(tmp_path):
+    be = FakeInput(windows={"Notepad": {"focused": False}})
+    ex = build(tmp_path, input_backend=be)
+    ev = ex.execute("focus_window", {"window": "Notepad"})          # R1: no token needed
+    assert ev.ok and ev.data == {"window": "Notepad", "focused": True}
+    assert be.windows["Notepad"]["focused"] is True
+
+
+def test_focus_window_without_a_backend_fails_loudly(tmp_path):
+    ex = build(tmp_path)                                            # no backend installed
+    with pytest.raises(AuraError) as e:
+        ex.execute("focus_window", {"window": "Notepad"})
+    assert e.value.code is Code.E_TOOL_FAILED
+    assert "no window/input backend installed" in str(e.value)
+
+
+def test_close_window_needs_approval_and_closes_nothing_without_it(tmp_path):
+    be = FakeInput(windows={"Notepad": {"focused": False}})
+    ex = build(tmp_path, input_backend=be)
+    args = {"window": "Notepad"}
+    with pytest.raises(AuraError) as e:
+        ex.execute("close_window", args)
+    assert e.value.code is Code.E_POLICY_DENY
+    assert not be.windows["Notepad"].get("closed"), "nothing may close before the human decides"
+    ev = ex.execute("close_window", args, approval=approved(ex, "close_window", args))
+    assert ev.ok and ev.data["closed"] is True
+
+
+def test_type_keys_sends_only_after_approval(tmp_path):
+    be = FakeInput(windows={"Notepad": {"focused": False}})
+    ex = build(tmp_path, input_backend=be)
+    args = {"window": "Notepad", "keys": "নমস্কার{ENTER}"}
+    with pytest.raises(AuraError):
+        ex.execute("type_keys", args)
+    assert be.windows["Notepad"].get("typed") is None, "keystrokes may not fire before the human decides"
+    ev = ex.execute("type_keys", args, approval=approved(ex, "type_keys", args))
+    assert ev.ok and be.windows["Notepad"]["typed"] == ["নমস্কার{ENTER}"]
+    assert ev.data["characters"] == len(args["keys"])
+
+
+def test_click_at_lands_inside_the_named_window_only(tmp_path):
+    be = FakeInput(windows={"Notepad": {}, "Browser": {}})
+    ex = build(tmp_path, input_backend=be)
+    args = {"window": "Notepad", "x": 40, "y": 60}
+    ev = ex.execute("click_at", args, approval=approved(ex, "click_at", args))
+    assert ev.ok and be.windows["Notepad"]["clicks"] == [(40, 60)]
+    assert "clicks" not in be.windows["Browser"], "a click may never leak into another window"
+
+
+def test_move_and_scroll_are_r1_reversible_and_need_no_approval(tmp_path):
+    be = FakeInput(windows={"Notepad": {}})
+    ex = build(tmp_path, input_backend=be)
+    ev = ex.execute("move_window", {"window": "Notepad", "x": 10, "y": 20, "width": 800, "height": 600})
+    assert ev.ok and be.windows["Notepad"]["rect"] == (10, 20, 800, 600)
+    ev = ex.execute("scroll", {"window": "Notepad", "x": 5, "y": 5, "amount": -3})
+    assert ev.ok and ev.data["amount"] == -3 and ev.data["scrolled"] is True
+
+
+def test_input_verbs_refuse_to_guess_between_windows(tmp_path):
+    be = FakeInput(windows={"Notepad": {}, "Notepad++": {}})
+    ex = build(tmp_path, input_backend=be)
+    with pytest.raises(AuraError) as e:
+        ex.execute("focus_window", {"window": "Notepad"})
+    assert e.value.code is Code.E_TOOL_FAILED
+    assert "refusing to guess" in str(e.value)
+
+
+def test_untrusted_screen_text_cannot_author_keystrokes_or_clicks(tmp_path):
+    """Untrusted content (voice, page text) may never author R2 input; R1 focus still works."""
+    be = FakeInput(windows={"Notepad": {}})
+    ex = build(tmp_path, input_backend=be)
+    for verb, args in (("type_keys", {"window": "Notepad", "keys": "x"}),
+                       ("click_at", {"window": "Notepad", "x": 1, "y": 1}),
+                       ("close_window", {"window": "Notepad"})):
+        with pytest.raises(AuraError) as e:
+            ex.execute(verb, args, untrusted_source=True)
+        assert e.value.code is Code.E_UNTRUSTED_INSTRUCTION
+    assert not be.windows["Notepad"].get("typed")
+    assert not be.windows["Notepad"].get("closed")
+    ev = ex.execute("focus_window", {"window": "Notepad"}, untrusted_source=True)
+    assert ev.ok, "voice can still steer the view — focus is reversible"

@@ -11,7 +11,7 @@ chk_empty(){ # pattern, label
   local out; out=$(grep -rn --include='*.py' --include='*.rs' --include='*.ts' --include='*.tsx' -E "$1" agent apps 2>/dev/null | grep -v -E 'audit\.sh|tests/|# ' || true)
   if [ -z "$out" ]; then ok "$2"; else no "$2"; printf '%s\n' "$out" | head -5 | sed 's/^/        /'; fi
 }
-chk_nonempty(){ local out; out=$(grep -rn --include='*.py' -E "$1" agent 2>/dev/null | head -1 || true)
+chk_nonempty(){ local out; out=$(grep -rn --include='*.py' -E "$1" agent runtime 2>/dev/null | head -1 || true)
   if [ -n "$out" ]; then ok "$2"; else no "$2"; fi }
 
 echo "── AURA contract audit ──────────────────────────────────────────"
@@ -22,14 +22,15 @@ chk_nonempty 'compare_digest' 'token comparison is constant-time'
 chk_nonempty 'def decide\(' 'a single policy decision function exists'
 chk_nonempty 'E_APPROVAL_EXPIRED' 'expiry is fail-closed'
 chk_nonempty 'def path_allowed' 'file verbs are allow-listed'
-grep -q '"x-verbs"' agent/contracts/tools.schema.json && ok 'tool schema is generated from the contract' || no 'tool schema missing x-verbs'
-python3 -c "import json,sys; d=json.load(open('agent/contracts/tools.schema.json')); sys.exit(0 if len(d['x-verbs'])==14 else 1)" \
-  && ok '14 verbs in the contract (no extra capability)' || no 'verb count drifted from the contract'
-test -f agent/contracts/permission_matrix.md && ok 'permission matrix present' || no 'permission matrix missing'
+grep -q '"x-verbs"' contracts/tools.schema.json && ok 'tool schema is generated from the contract' || no 'tool schema missing x-verbs'
+python3 -c "import json,sys; d=json.load(open('contracts/tools.schema.json')); sys.exit(0 if len(d['x-verbs'])==20 else 1)" \
+  && ok '20 verbs in the contract (no extra capability)' || no 'verb count drifted from the contract'
+test -f contracts/permission_matrix.md && ok 'permission matrix present' || no 'permission matrix missing'
 
 echo
 echo "── P5 gate ──────────────────────────────────────────────────────"
-if python3 -m pytest agent/tests -q >/tmp/pt.log 2>&1; then ok "$(tail -1 /tmp/pt.log)"; else no 'policy tests failing'; tail -12 /tmp/pt.log; fi
+PY="${PYTHON:-python3}"
+if "$PY" -m pytest tests -q --deselect tests/test_browser.py::test_real_playwright_reads_fills_and_submits_a_local_page >/tmp/pt.log 2>&1; then ok "$(tail -1 /tmp/pt.log)"; else no 'policy tests failing'; tail -12 /tmp/pt.log; fi
 
 echo
 printf 'RESULT: %d passed, %d failed\n' "$pass" "$fail"

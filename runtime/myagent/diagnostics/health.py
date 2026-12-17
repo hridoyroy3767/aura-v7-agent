@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..policy.policy import load_registry
+
 
 CORE_CHECKS = ("store", "policy")
 
@@ -18,9 +20,17 @@ def health_report(*, store: Any, engine: Any, providers: list[Any], deep: bool =
     configured or reachable. Provider health is a degraded capability, never a safe-mode
     trigger. A deep FTS failure is reported as degraded while the rest of the runtime stays up.
     """
+    # "policy" means: the engine carries exactly the contract's verbs — no partial load,
+    # no invented extras. The contract is read live; a missing/unreadable contract is a
+    # fail-closed False, never a default "fine".
+    try:
+        contract_verbs = set(load_registry())
+    except Exception:
+        contract_verbs = set()
+    registry = set(getattr(engine, "registry", None) or {})
     checks: dict[str, bool | int] = {
         "store": store is not None,
-        "policy": bool(engine is not None and len(getattr(engine, "registry", {})) == 14),
+        "policy": bool(engine is not None and contract_verbs and registry == contract_verbs),
         "providers_configured": sum(1 for provider in providers if provider.configured()),
     }
     if deep:

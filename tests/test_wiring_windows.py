@@ -17,6 +17,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "runtime"))
 from myagent.perception.capture import WindowsCaptureBackend  # noqa: E402
 from myagent.perception.ocr import WindowsOcrBackend  # noqa: E402
 from myagent.tools.browser import PlaywrightBackend  # noqa: E402
+from myagent.tools.windows_input import WindowsInputBackend  # noqa: E402
 from myagent.tools.windows_uia import WindowsUiaBackend  # noqa: E402
 from myagent.wiring import build_runtime  # noqa: E402
 
@@ -26,8 +27,10 @@ def test_packaged_runtime_wires_the_real_backends_on_windows(tmp_path, monkeypat
     runtime, report = build_runtime()
     assert report.degraded == [], f"nothing may degrade on the runner: {report.summary()}"
     assert report.uia and report.foreground and report.capture and report.ocr and report.browser
+    assert report.inputs, f"window/input must be wired on Windows: {report.summary()}"
     assert isinstance(runtime.executor.uia.backend, WindowsUiaBackend)
     assert isinstance(runtime.executor.broker.backend, WindowsCaptureBackend)
     assert isinstance(runtime.executor.browser.backend, PlaywrightBackend)
+    assert isinstance(runtime.executor.inputs.backend, WindowsInputBackend)
     assert isinstance(runtime.extractor.ocr, WindowsOcrBackend)
     assert runtime.executor.engine is runtime.engine

@@ -26,6 +26,7 @@ from .perception.events import windows_foreground
 from .perception.ocr import ContextExtractor, WindowsOcrBackend
 from .tools.browser import Browser, PlaywrightBackend
 from .tools.executor import Executor
+from .tools.windows_input import WindowsInput, WindowsInputBackend
 from .tools.windows_uia import Uia, WindowsUiaBackend
 
 log = logging.getLogger("aura.wiring")
@@ -51,10 +52,11 @@ class WiringReport:
     capture: bool = False
     ocr: bool = False
     browser: bool = False
+    inputs: bool = False
     degraded: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
-        on = [n for n in ("uia", "foreground", "capture", "ocr", "browser")
+        on = [n for n in ("uia", "foreground", "capture", "ocr", "browser", "inputs")
               if getattr(self, n)]
         return f"wired={','.join(on) or 'none'}; degraded={'; '.join(self.degraded) or 'none'}"
 
@@ -63,7 +65,8 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
     report = WiringReport()
     ex = Executor(engine=engine)
     if not _is_windows():
-        report.degraded = ["uia", "foreground", "capture", "browser (not Windows)"]
+        report.degraded = ["uia", "foreground", "capture", "browser (not Windows)",
+                           "input (not Windows)"]
         return ex, report
     try:
         ex.uia = Uia(backend=WindowsUiaBackend(), foreground=_foreground_holds)
@@ -82,6 +85,13 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
         report.browser = True
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"browser: {exc}")
+    try:
+        # window + keyboard/mouse verbs (Phase 3): pygetwindow/pywinauto are in
+        # the lock; construction imports nothing, the verbs import on first use.
+        ex.inputs = WindowsInput(backend=WindowsInputBackend())
+        report.inputs = True
+    except Exception as exc:  # noqa: BLE001
+        report.degraded.append(f"input: {exc}")
     return ex, report
 
 

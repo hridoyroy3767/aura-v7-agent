@@ -1808,6 +1808,48 @@
       "why": "সেশন টোকেন ছাড়া ক্যাপচার নেই"
     },
     {
+      "verb": "focus_window",
+      "cls": "R1",
+      "args": "window",
+      "returns": "window + focused",
+      "why": "ফোকাস সহজেই ফিরে আসে — কিছুই নষ্ট হয় না"
+    },
+    {
+      "verb": "move_window",
+      "cls": "R1",
+      "args": "window, x, y, width, height",
+      "returns": "window + left/top/width/height",
+      "why": "জ্যামিতি বদলানো যেকোনো সময় ফিরে যায়"
+    },
+    {
+      "verb": "scroll",
+      "cls": "R1",
+      "args": "window, x, y, amount",
+      "returns": "window + amount + scrolled",
+      "why": "শুধু স্ক্রল — টাইপ বা ক্লিক কিছুই হয় না"
+    },
+    {
+      "verb": "close_window",
+      "cls": "R2",
+      "args": "window",
+      "returns": "window + closed",
+      "why": "না-সংরক্ষিত কাজ যেতে পারে — তাই মানুষের অনুমোদন বাধ্যতামূলক"
+    },
+    {
+      "verb": "type_keys",
+      "cls": "R2",
+      "args": "window, keys",
+      "returns": "window + keys + sent + characters",
+      "why": "যেকোনো window-এ টাইপ যেকোনো কিছুতেই পৌঁছাতে পারে — মানুষের সিদ্ধান্ত ছাড়া নয়"
+    },
+    {
+      "verb": "click_at",
+      "cls": "R2",
+      "args": "window, x, y",
+      "returns": "window + x + y + clicked",
+      "why": "নাম নয়, পিক্সেল কোণে ক্লিক — ভুল জায়গায় চাপ পড়তে পারে"
+    },
+    {
       "verb": "run_shell",
       "cls": "R5",
       "args": "—",

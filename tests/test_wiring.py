@@ -18,6 +18,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "runtime"))
 from myagent.perception.capture import WindowsCaptureBackend  # noqa: E402
 from myagent.perception.ocr import ContextExtractor, WindowsOcrBackend  # noqa: E402
 from myagent.tools.browser import PlaywrightBackend  # noqa: E402
+from myagent.tools.windows_input import WindowsInputBackend  # noqa: E402
 from myagent.tools.windows_uia import Uia, WindowsUiaBackend  # noqa: E402
 from myagent.wiring import WiringReport, build_executor, build_extractor, build_runtime  # noqa: E402
 
@@ -28,7 +29,9 @@ def test_off_windows_every_backend_degrades_to_fail_closed_defaults():
     assert ex.uia.backend is None, "no UIA backend may be claimed off Windows"
     assert ex.broker.backend is None
     assert ex.browser.backend is None
+    assert ex.inputs.backend is None, "no input backend may be claimed off Windows"
     assert report.uia is False and report.capture is False and report.browser is False
+    assert report.inputs is False
     assert any("not Windows" in d for d in report.degraded), report.degraded
     extractor = build_extractor(report)
     assert extractor.ocr is None and report.ocr is False
@@ -43,7 +46,9 @@ def test_on_windows_the_real_backends_are_wired(monkeypatch):
     assert ex.uia.foreground("any-title") in (True, False), "check must answer, not raise"
     assert isinstance(ex.broker.backend, WindowsCaptureBackend)
     assert isinstance(ex.browser.backend, PlaywrightBackend)
+    assert isinstance(ex.inputs.backend, WindowsInputBackend)
     assert report.uia and report.foreground and report.capture and report.browser
+    assert report.inputs is True
     assert report.degraded == [], report.degraded
 
 
@@ -69,7 +74,8 @@ def test_build_runtime_shares_one_engine_and_injects_everything(monkeypatch, tmp
     assert runtime.executor.engine is runtime.engine
     assert isinstance(runtime.executor.uia.backend, WindowsUiaBackend)
     assert isinstance(runtime.extractor.ocr, WindowsOcrBackend)
-    assert report.uia and report.ocr and report.capture and report.browser
+    assert isinstance(runtime.executor.inputs.backend, WindowsInputBackend)
+    assert report.uia and report.ocr and report.capture and report.browser and report.inputs
     assert "wired=" in report.summary()
 
 
