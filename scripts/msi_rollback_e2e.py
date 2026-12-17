@@ -187,9 +187,17 @@ def main() -> int:
     down_log = logs / "04-downgrade.log"
     rc = msiexec(old, log=down_log)
     expect(rc != 0, "installing the old MSI over the newer one must exit non-zero")
-    log_text = down_log.read_text(encoding="utf-8", errors="replace") if down_log.exists() else ""
-    expect("A newer version of AURA is already installed." in log_text,
-           f"downgrade refused without the template's message (rc={rc}); see {down_log.name}")
+    # msiexec verbose logs are UTF-16LE (NUL between ASCII bytes); decode both
+    # ways and strip NULs so the template's message is findable either way.
+    raw_log = down_log.read_bytes() if down_log.exists() else b""
+    if raw_log.startswith((b"\xff\xfe", b"\xfe\xff")):
+        log_text = raw_log.decode("utf-16", errors="replace")
+    else:
+        log_text = raw_log.decode("utf-8", errors="replace")
+    log_flat = log_text.replace("\x00", "")
+    if "A newer version of AURA is already installed." not in log_flat:
+        fail(f"downgrade rc={rc}, log_exists={down_log.exists()} bytes={len(raw_log)} "
+             f"head={log_flat[:180]!r}")
     entries = aura_entries()
     expect(list(entries.values()) == [new_ver], f"still expected {new_ver}, got {entries}")
 
