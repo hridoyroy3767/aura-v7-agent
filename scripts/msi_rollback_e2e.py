@@ -161,13 +161,19 @@ def main() -> int:
     expect(st.previous_package == str(old), "the OLD package must be kept as the rollback file")
 
     # 3 — rollback right after a *successful* upgrade: the MSI's own downgrade
-    # guard must refuse it; nothing may change silently.
+    # guard must refuse it; nothing may change silently. (Requires
+    # bundle.windows.allowDowngrades=false — without it the template emits
+    # AllowDowngrades=yes and an old MSI would silently replace a newer one.)
     step("rollback() after success is refused by the downgrade guard")
+    rolled = None
     try:
-        up.rollback()
-        fail("rollback silently downgraded — the MSI guard must refuse this")
+        rolled = up.rollback()
     except UpgradeRefused as e:
         expect("msiexec exited" in e.reason, f"unexpected refusal: {e.reason}")
+    if rolled is not None:
+        fail(f"rollback silently downgraded (returned {rolled}); entries={aura_entries()} "
+             f"previous_package={UpdateState.load(state_path).previous_package} "
+             f"— is bundle.windows.allowDowngrades=false in tauri.conf?")
     entries = aura_entries()
     expect(list(entries.values()) == [new_ver],
            f"refused rollback must leave {new_ver} installed, got {entries}")
@@ -175,10 +181,15 @@ def main() -> int:
     expect(st.current == new_ver and st.previous == old_ver,
            f"refused rollback must not touch state, got {st.__dict__}")
 
-    # 4 — the same guard via raw msiexec (the pure Windows Installer property)
+    # 4 — the same guard via raw msiexec (the pure Windows Installer property),
+    # including the template's own refusal message in the verbose log.
     step("raw msiexec OLD over NEW is refused")
-    rc = msiexec(old, log=logs / "04-downgrade.log")
+    down_log = logs / "04-downgrade.log"
+    rc = msiexec(old, log=down_log)
     expect(rc != 0, "installing the old MSI over the newer one must exit non-zero")
+    log_text = down_log.read_text(encoding="utf-8", errors="replace") if down_log.exists() else ""
+    expect("A newer version of AURA is already installed." in log_text,
+           f"downgrade refused without the template's message (rc={rc}); see {down_log.name}")
     entries = aura_entries()
     expect(list(entries.values()) == [new_ver], f"still expected {new_ver}, got {entries}")
 
