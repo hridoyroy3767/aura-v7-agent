@@ -38,6 +38,13 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "draft_message": ("draft_id", "channel", "target", "body_bytes", "sha256"),
     "send_message": ("message_id", "channel", "to", "sha256", "bytes"),
     "set_volume": ("level", "requested", "changed"),
+    # Phase 3 — window + keyboard/mouse: each verb's proof that the OS actually did it
+    "focus_window": ("window", "focused"),
+    "close_window": ("window", "closed"),
+    "move_window": ("window", "left", "top", "width", "height"),
+    "type_keys": ("window", "keys", "sent", "characters"),
+    "click_at": ("window", "x", "y", "clicked"),
+    "scroll": ("window", "x", "y", "amount", "scrolled"),
     "read_page": ("url", "title", "chars", "truncated", "sha256", "trust", "text"),
     "fill_form": ("form_id", "selector", "fields", "values", "snapshot"),
     "submit_form": ("confirmation_id", "form_id", "fields", "snapshot"),
@@ -86,6 +93,27 @@ def _valid(result: Mapping, verb: str, data: Mapping) -> bool:
         return data.get("trust") == "untrusted"
     if verb == "fill_form":
         return isinstance(data["values"], Mapping) and set(data["fields"]) == set(data["values"])
+    if verb == "focus_window":
+        return data.get("focused") is True
+    if verb == "close_window":
+        return data.get("closed") is True
+    if verb == "move_window":
+        ints = all(isinstance(data.get(k), int) and not isinstance(data.get(k), bool)
+                   for k in ("left", "top", "width", "height"))
+        return ints and data["width"] >= 1 and data["height"] >= 1
+    if verb == "type_keys":
+        return (data.get("sent") is True and isinstance(data.get("keys"), str) and bool(data["keys"])
+                and isinstance(data.get("characters"), int) and not isinstance(data.get("characters"), bool)
+                and data["characters"] >= 1)
+    if verb == "click_at":
+        xy = all(isinstance(data.get(k), int) and not isinstance(data.get(k), bool)
+                 and 0 <= data[k] <= 32767 for k in ("x", "y"))
+        return data.get("clicked") is True and xy
+    if verb == "scroll":
+        xy = all(isinstance(data.get(k), int) and not isinstance(data.get(k), bool)
+                 and 0 <= data[k] <= 32767 for k in ("x", "y"))
+        amt = isinstance(data.get("amount"), int) and not isinstance(data.get("amount"), bool)
+        return data.get("scrolled") is True and xy and amt and data["amount"] != 0
     if verb == "set_volume":
         return (isinstance(data["level"], int) and 0 <= data["level"] <= 100 and
                 isinstance(data["requested"], int) and isinstance(data["changed"], bool))

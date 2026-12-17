@@ -29,6 +29,12 @@ VALID_ARGS = {
     'draft_message': {'channel': 'mail', 'target': 'a@b.co', 'body': 'hey'},
     'send_message': {'draft_id': 'd1', 'approval_token': 'x' * 40},
     'set_volume': {'level': 30},
+    'focus_window': {'window': 'Notepad'},
+    'close_window': {'window': 'Notepad'},
+    'move_window': {'window': 'Notepad', 'x': 10, 'y': 20, 'width': 800, 'height': 600},
+    'type_keys': {'window': 'Notepad', 'keys': 'hello{ENTER}'},
+    'click_at': {'window': 'Notepad', 'x': 40, 'y': 60},
+    'scroll': {'window': 'Notepad', 'x': 5, 'y': 5, 'amount': 3},
     'capture_window': {'window': 'Notepad', 'session_token': 's' * 40},
     'run_shell': {},
 }

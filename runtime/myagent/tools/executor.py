@@ -25,6 +25,7 @@ from ..policy.policy import (Approval, DestructiveBurst, PolicyEngine, Verdict, 
 from ..perception.capture import Broker
 from .browser import Browser
 from .messaging import Outbox
+from .windows_input import WindowsInput
 from .windows_uia import Uia
 
 
@@ -55,6 +56,7 @@ class Executor:
     # P5 backends. Each defaults to "nothing installed" so a verb that needs Windows fails
     # loudly instead of pretending. Tests inject deterministic ones; the app injects real ones.
     uia: Uia = field(default_factory=Uia)
+    inputs: WindowsInput = field(default_factory=WindowsInput)
     broker: Broker = field(default_factory=Broker)
     outbox: Outbox = field(default_factory=Outbox)
     browser: Browser = field(default_factory=Browser)
@@ -166,6 +168,30 @@ def _set_volume(ex: Executor, a: dict) -> dict:
     return ctl.set_volume(int(a["level"]))
 
 
+def _focus_window(ex: Executor, a: dict) -> dict:
+    return ex.inputs.focus(a["window"])
+
+
+def _close_window(ex: Executor, a: dict) -> dict:
+    return ex.inputs.close(a["window"])
+
+
+def _move_window(ex: Executor, a: dict) -> dict:
+    return ex.inputs.move(a["window"], a["x"], a["y"], a["width"], a["height"])
+
+
+def _type_keys(ex: Executor, a: dict) -> dict:
+    return ex.inputs.type_keys(a["window"], a["keys"])
+
+
+def _click_at(ex: Executor, a: dict) -> dict:
+    return ex.inputs.click_at(a["window"], a["x"], a["y"])
+
+
+def _scroll(ex: Executor, a: dict) -> dict:
+    return ex.inputs.scroll(a["window"], a["x"], a["y"], a["amount"])
+
+
 def _read_page(ex: Executor, a: dict) -> dict:
     return ex.browser.read_page(a["url"])
 
@@ -191,6 +217,14 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "draft_message": _draft_message,
     "send_message": _send_message,
     "set_volume": _set_volume,
+    # Phase 3 — window + keyboard/mouse (ADR-011): injected backend, never a fabricated success.
+    # focus/move/scroll are R1 (reversible); close/type/click are R2 (the human decides).
+    "focus_window": _focus_window,
+    "close_window": _close_window,
+    "move_window": _move_window,
+    "type_keys": _type_keys,
+    "click_at": _click_at,
+    "scroll": _scroll,
     # browser pack: read is R0, fill is R2, submit is R4 — fill never sends
     "read_page": _read_page,
     "fill_form": _fill_form,

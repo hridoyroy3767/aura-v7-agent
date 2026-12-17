@@ -3,7 +3,7 @@
  "specVersion": "1.5",
  "version": 1,
  "metadata": {
-  "timestamp": "2026-12-17T03:21:07+00:00",
+  "timestamp": "2026-12-17T11:18:57+00:00",
   "component": {
    "type": "application",
    "name": "AURA",
@@ -73,7 +73,7 @@
    "properties": [
     {
      "name": "used_by",
-     "value": "runtime/myagent/perception/capture.py"
+     "value": "runtime/myagent/perception/capture.py, runtime/myagent/tools/windows_input.py"
     }
    ]
   },
@@ -85,7 +85,7 @@
    "properties": [
     {
      "name": "used_by",
-     "value": "runtime/myagent/tools/windows_uia.py"
+     "value": "runtime/myagent/tools/windows_input.py, runtime/myagent/tools/windows_uia.py"
     }
    ]
   },

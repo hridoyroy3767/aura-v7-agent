@@ -68,6 +68,33 @@ ARGS = {
         'window': WIN,
         'session_token': {'type': 'string', 'minLength': 32, 'maxLength': 128,
                           'description': 'minted by the broker; a capture without it is refused'}}),
+    # Phase 3 — window management + keyboard/mouse (ADR-011: injected backend, fail loudly).
+    # Coordinates: click/scroll are pixels from the window's outer top-left; move is screen space
+    # (a monitor left of the primary has negative x). Nothing here ever guesses a window.
+    'focus_window': dict(required=['window'], properties={'window': WIN}),
+    'move_window': dict(required=['window', 'x', 'y', 'width', 'height'], properties={
+        'window': WIN,
+        'x': {'type': 'integer', 'minimum': -32768, 'maximum': 32767, 'description': 'screen pixels'},
+        'y': {'type': 'integer', 'minimum': -32768, 'maximum': 32767, 'description': 'screen pixels'},
+        'width': {'type': 'integer', 'minimum': 1, 'maximum': 32767},
+        'height': {'type': 'integer', 'minimum': 1, 'maximum': 32767}}),
+    'scroll': dict(required=['window', 'x', 'y', 'amount'], properties={
+        'window': WIN,
+        'x': {'type': 'integer', 'minimum': 0, 'maximum': 32767},
+        'y': {'type': 'integer', 'minimum': 0, 'maximum': 32767},
+        'amount': {'type': 'integer', 'minimum': -20, 'maximum': 20, 'not': {'const': 0},
+                   'description': 'scroll lines; negative = down'}}),
+    'close_window': dict(required=['window'], properties={'window': WIN}),
+    'type_keys': dict(required=['window', 'keys'], properties={
+        'window': WIN,
+        'keys': {'type': 'string', 'minLength': 1, 'maxLength': 500,
+                 'description': 'pywinauto send_keys syntax: literal text plus {ENTER}-style tokens'}}),
+    'click_at': dict(required=['window', 'x', 'y'], properties={
+        'window': WIN,
+        'x': {'type': 'integer', 'minimum': 0, 'maximum': 32767,
+              'description': "pixels from the window's outer top-left corner"},
+        'y': {'type': 'integer', 'minimum': 0, 'maximum': 32767,
+              'description': "pixels from the window's outer top-left corner"}}),
 }
 
 def args_schema(verb):

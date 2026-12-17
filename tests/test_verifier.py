@@ -42,3 +42,28 @@ def test_file_write_requires_complete_hash_and_result_shape():
     assert Verifier().verify(result("write_file", data)).status == "ok"
     data["sha256"] = "short"
     assert Verifier().verify(result("write_file", data)).status == "uncertain"
+
+def test_window_and_input_verb_evidence_shapes():
+    v = Verifier()
+    cases = {
+        "focus_window": {"window": "Notepad", "focused": True},
+        "close_window": {"window": "Notepad", "closed": True},
+        "move_window": {"window": "Notepad", "left": 10, "top": 20, "width": 800, "height": 600},
+        "type_keys": {"window": "Notepad", "keys": "hi{ENTER}", "sent": True, "characters": 9},
+        "click_at": {"window": "Notepad", "x": 40, "y": 60, "clicked": True},
+        "scroll": {"window": "Notepad", "x": 5, "y": 5, "amount": -3, "scrolled": True},
+    }
+    for verb, data in cases.items():
+        assert v.verify(result(verb, data)).status == "ok", verb
+
+
+def test_window_verb_evidence_is_uncertain_when_the_os_did_not_do_it():
+    v = Verifier()
+    assert v.verify(result("focus_window", {"window": "Notepad", "focused": False})).status == "uncertain"
+    assert v.verify(result("close_window", {"window": "Notepad"})).status == "uncertain"
+    assert v.verify(result("type_keys", {"window": "Notepad", "keys": "x", "sent": False,
+                                         "characters": 1})).status == "uncertain"
+    assert v.verify(result("scroll", {"window": "Notepad", "x": 1, "y": 1, "amount": 0,
+                                      "scrolled": True})).status == "uncertain"
+    assert v.verify(result("click_at", {"window": "Notepad", "x": -1, "y": 0,
+                                        "clicked": True})).status == "uncertain"

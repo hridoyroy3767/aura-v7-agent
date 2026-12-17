@@ -23,18 +23,24 @@
     "verb": {
       "enum": [
         "capture_window",
+        "click_at",
         "click_element",
+        "close_window",
         "draft_message",
         "fill_form",
+        "focus_window",
+        "move_window",
         "open_app",
         "read_file",
         "read_page",
         "run_shell",
+        "scroll",
         "send_message",
         "set_value",
         "set_volume",
         "submit_form",
         "trash",
+        "type_keys",
         "write_file"
       ]
     },
@@ -467,6 +473,231 @@
             "minLength": 32,
             "maxLength": 128,
             "description": "minted by the broker; a capture without it is refused"
+          }
+        }
+      }
+    },
+    "focus_window": {
+      "verb": "focus_window",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "window + focused",
+      "argsSpec": "window",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "window"
+        ],
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "window title substring, exactly as the OS reports it"
+          }
+        }
+      }
+    },
+    "move_window": {
+      "verb": "move_window",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "window + left/top/width/height",
+      "argsSpec": "window, x, y, width, height",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "window",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "window title substring, exactly as the OS reports it"
+          },
+          "x": {
+            "type": "integer",
+            "minimum": -32768,
+            "maximum": 32767,
+            "description": "screen pixels"
+          },
+          "y": {
+            "type": "integer",
+            "minimum": -32768,
+            "maximum": 32767,
+            "description": "screen pixels"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32767
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32767
+          }
+        }
+      }
+    },
+    "scroll": {
+      "verb": "scroll",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "window + amount + scrolled",
+      "argsSpec": "window, x, y, amount",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "window",
+          "x",
+          "y",
+          "amount"
+        ],
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "window title substring, exactly as the OS reports it"
+          },
+          "x": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 32767
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 32767
+          },
+          "amount": {
+            "type": "integer",
+            "minimum": -20,
+            "maximum": 20,
+            "not": {
+              "const": 0
+            },
+            "description": "scroll lines; negative = down"
+          }
+        }
+      }
+    },
+    "close_window": {
+      "verb": "close_window",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "window + closed",
+      "argsSpec": "window",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "window"
+        ],
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "window title substring, exactly as the OS reports it"
+          }
+        }
+      }
+    },
+    "type_keys": {
+      "verb": "type_keys",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "window + keys + sent + characters",
+      "argsSpec": "window, keys",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "window",
+          "keys"
+        ],
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "window title substring, exactly as the OS reports it"
+          },
+          "keys": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "pywinauto send_keys syntax: literal text plus {ENTER}-style tokens"
+          }
+        }
+      }
+    },
+    "click_at": {
+      "verb": "click_at",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "window + x + y + clicked",
+      "argsSpec": "window, x, y",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "window",
+          "x",
+          "y"
+        ],
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "window title substring, exactly as the OS reports it"
+          },
+          "x": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 32767,
+            "description": "pixels from the window's outer top-left corner"
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 32767,
+            "description": "pixels from the window's outer top-left corner"
           }
         }
       }
