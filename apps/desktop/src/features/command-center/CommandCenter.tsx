@@ -69,6 +69,8 @@ export default function CommandCenter({ transport, offline, runtime }: Props) {
   const modeLabel = offline ? 'mock ( ডেমো)' : runtime ? 'ডেভ রানটাইম · recorded fixture' : 'tauri host'
   const [text, setText] = useState('')
   const [untrusted, setUntrusted] = useState(false)
+  const [screenOn, setScreenOn] = useState(false)
+  const [screenWindow, setScreenWindow] = useState('')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<CommandResult | null>(null)
   const [sessionId, setSessionId] = useState<string | null>(null)
@@ -120,6 +122,10 @@ export default function CommandCenter({ transport, offline, runtime }: Props) {
   async function send() {
     const value = text.trim()
     if (!value || busy || (memoryEnabled && selectedMemoryIds.size === 0)) return
+    if (screenOn && !screenWindow.trim()) {
+      setError({ code: 'E_SCHEMA_INVALID', message: 'স্ক্রিন কনটেক্সটের জন্য window-এর নাম লিখুন' })
+      return
+    }
     setBusy(true); setError(null); setResult(null); setHandled(new Set())
     const useMemoryContext = memoryEnabled
     const memoryIds = [...selectedMemoryIds]
@@ -129,6 +135,7 @@ export default function CommandCenter({ transport, offline, runtime }: Props) {
       text: value, lang: 'bn', untrusted_source: untrusted, persona_id: personaId,
       use_memory_context: useMemoryContext,
       ...(useMemoryContext ? { memory_ids: memoryIds } : {}),
+      ...(screenOn ? { use_screen_context: true, screen_window: screenWindow.trim() } : {}),
       ...(sessionId ? { session_id: sessionId } : {}),
     })
     setBusy(false)
@@ -242,6 +249,23 @@ export default function CommandCenter({ transport, offline, runtime }: Props) {
             {busy ? 'পরিকল্পনা হচ্ছে…' : 'প্ল্যান করো'}
           </button>
         </div>
+        <div className="row screen-row">
+          <label className="toggle">
+            <input type="checkbox" checked={screenOn}
+              onChange={(e) => setScreenOn(e.target.checked)} />
+            <span>স্ক্রিন কনটেক্সট ব্যবহার করো (untrusted · সম্মতি দিলেই একটি window ধরে ক্যাপচার হবে)</span>
+          </label>
+          {screenOn && (
+            <label className="screen-window" htmlFor="screen-window">
+              window
+              <input id="screen-window" value={screenWindow} placeholder="যেমন: Notepad"
+                onChange={(e) => setScreenWindow(e.target.value)} />
+            </label>
+          )}
+        </div>
+        {screenOn && (
+          <p className="hint">স্ক্রিন থেকে পাওয়া লেখা untrusted context — সাইড-ইফেক্টিং (R2+) ধাপ নিষিদ্ধ থাকবে, নীতিই তাই</p>
+        )}
         <p className="hint">Ctrl/⌘ + Enter · কিছুই তোমার অনুমতি ছাড়া চলবে না</p>
       </div>
 
@@ -268,6 +292,13 @@ export default function CommandCenter({ transport, offline, runtime }: Props) {
             <span className="prov">উৎস: {result.plan.provider} · {modeLabel}</span>
             <span className={'statec s-' + result.state}>{stateBn(result.state)}</span>
           </header>
+          {result.screen && (
+            <p className="screen-ctx">
+              স্ক্রিন কনটেক্সট: <b>{result.screen.window}</b> থেকে {result.screen.chars} অক্ষর · untrusted
+              {result.screen.kind ? ` (${result.screen.kind})` : ''}
+              {result.screen.suspicious ? ' · ⚠ সন্দেহজনক সংকেত পাওয়া গেছে' : ''}
+            </p>
+          )}
           {result.plan.blocked.length > 0 && (
             <ul className="blocked">
               {result.plan.blocked.map((b) => <li key={b}>⛔ {b}</li>)}

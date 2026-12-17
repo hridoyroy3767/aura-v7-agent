@@ -174,7 +174,12 @@ IPC_OPS = {
             "persona_id": {"type": "string", "enum": ["friendly_clear", "concise", "detailed"]},
             "use_memory_context": {"type": "boolean", "default": False},
             "memory_ids": {"type": "array", "maxItems": 3, "uniqueItems": True,
-                           "items": {"type": "string", "minLength": 1, "maxLength": 80}}},
+                           "items": {"type": "string", "minLength": 1, "maxLength": 80}},
+            "use_screen_context": {"type": "boolean", "default": False,
+                                   "description": "consent: capture the named window, OCR it, "
+                                                  "and pass the text to the plan as untrusted context"},
+            "screen_window": {"type": "string", "minLength": 1, "maxLength": 120,
+                              "description": "window title substring; required with use_screen_context"}},
     },
     "ConfirmResult": {
         "direction": "ui→runtime", "kind": "decision",

@@ -8,10 +8,10 @@ ok(){ printf '  PASS  %s\n' "$1"; pass=$((pass+1)); }
 no(){ printf '  FAIL  %s\n' "$1"; fail=$((fail+1)); }
 
 chk_empty(){ # pattern, label
-  local out; out=$(grep -rn --include='*.py' --include='*.rs' --include='*.ts' --include='*.tsx' -E "$1" agent apps 2>/dev/null | grep -v -E 'audit\.sh|tests/|# ' || true)
+  local out; out=$(grep -rn --exclude-dir=node_modules --exclude-dir=target --include='*.py' --include='*.rs' --include='*.ts' --include='*.tsx' -E "$1" agent apps 2>/dev/null | grep -v -E 'audit\.sh|tests/|# ' || true)
   if [ -z "$out" ]; then ok "$2"; else no "$2"; printf '%s\n' "$out" | head -5 | sed 's/^/        /'; fi
 }
-chk_nonempty(){ local out; out=$(grep -rn --include='*.py' -E "$1" agent runtime 2>/dev/null | head -1 || true)
+chk_nonempty(){ local out; out=$(grep -rn --exclude-dir=node_modules --exclude-dir=__pycache__ --include='*.py' -E "$1" agent runtime 2>/dev/null | head -1 || true)
   if [ -n "$out" ]; then ok "$2"; else no "$2"; fi }
 
 echo "── AURA contract audit ──────────────────────────────────────────"

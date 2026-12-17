@@ -54,3 +54,50 @@ describe('command persona preference', () => {
     expect((screen.getByLabelText('এই অনুরোধে নির্বাচিত স্মৃতি ব্যবহার করতে সম্মতি দিচ্ছি') as HTMLInputElement).checked).toBe(false)
   })
 })
+
+describe('screen context consent (G2)', () => {
+  function screenStub() {
+    const calls: { op: string; payload: Record<string, unknown> }[] = []
+    const transport: Transport = {
+      kind: 'runtime',
+      async call(op, payload) {
+        calls.push({ op, payload })
+        if (op === 'UserCommand') {
+          return { v: 7, id: 't', op, ok: true, result: {
+            task_id: 't1', session_id: 's1', state: 'completed',
+            plan: { provider: 'fixture', steps: [], blocked: [], needs_approval: 0, denied: 0 },
+            screen: { window: 'Notepad', kind: 'ocr', chars: 42, untrusted: true, suspicious: false },
+          } } as never
+        }
+        return { v: 7, id: 't', op, ok: true, result: {} } as never
+      },
+    }
+    return { transport, calls }
+  }
+
+  it('sends the consent fields only when ticked and shows what the runtime saw', async () => {
+    const { transport, calls } = screenStub()
+    render(<CommandCenter transport={transport} offline={false} runtime />)
+    fireEvent.change(screen.getByLabelText('কী করতে হবে লিখো'), { target: { value: 'স্ক্রিনে কী আছে বলো' } })
+    fireEvent.click(screen.getByLabelText(/^স্ক্রিন কনটেক্সট ব্যবহার করো/))
+    fireEvent.change(screen.getByLabelText('window'), { target: { value: 'Notepad' } })
+    fireEvent.click(screen.getByRole('button', { name: 'প্ল্যান করো' }))
+
+    await screen.findByText(/স্ক্রিন কনটেক্সট/)
+    const cmd = calls.find((c) => c.op === 'UserCommand')
+    expect(cmd?.payload.use_screen_context).toBe(true)
+    expect(cmd?.payload.screen_window).toBe('Notepad')
+    expect(screen.getByText(/42 অক্ষর · untrusted/)).toBeTruthy()
+  })
+
+  it('refuses to plan when consent is ticked but no window is named', async () => {
+    const { transport, calls } = screenStub()
+    render(<CommandCenter transport={transport} offline={false} runtime />)
+    fireEvent.change(screen.getByLabelText('কী করতে হবে লিখো'), { target: { value: 'স্ক্রিনে কী আছে' } })
+    fireEvent.click(screen.getByLabelText(/^স্ক্রিন কনটেক্সট ব্যবহার করো/))
+    fireEvent.click(screen.getByRole('button', { name: 'প্ল্যান করো' }))
+
+    await screen.findByText('স্ক্রিন কনটেক্সটের জন্য window-এর নাম লিখুন')
+    expect(calls.some((c) => c.op === 'UserCommand')).toBe(false)
+  })
+})
