@@ -213,9 +213,12 @@
 .visual-hub-copy ul { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .visual-hub-copy li { display: flex; align-items: center; gap: 7px; padding: 5px 0; border-bottom: 1px solid rgba(95, 140, 155, .13); color: #8da7b0; font-size: 7px; }
 .visual-hub-copy li span { color: var(--accent); font: 7px var(--mono); }
-.visual-hub-copy > button { justify-self: start; margin-top: 2px; padding: 6px 8px; border: 1px solid rgba(63, 188, 208, .29); border-radius: 7px; color: #a5e7ef; font-size: 8px; background: rgba(18, 86, 101, .16); }
-.visual-hub-copy > button:hover { border-color: var(--accent); background: rgba(18, 86, 101, .3); }
-.visual-hub-copy > button span { padding-left: 4px; color: var(--accent); }
+.visual-hub-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+.visual-hub-actions button { justify-self: start; padding: 6px 8px; border: 1px solid rgba(63, 188, 208, .29); border-radius: 7px; color: #a5e7ef; font-size: 8px; background: rgba(18, 86, 101, .16); }
+.visual-hub-actions button:hover { border-color: var(--accent); background: rgba(18, 86, 101, .3); }
+.visual-hub-actions button span { padding-left: 4px; color: var(--accent); }
+.visual-hub-actions .visual-hub-secondary { border-color: rgba(100, 143, 160, .2); color: var(--fg-3); background: transparent; }
+.visual-hub-actions .visual-hub-secondary:hover { color: var(--fg-1); background: rgba(255, 255, 255, .035); }
 .home-health-details { overflow: hidden; border: 1px solid rgba(83, 132, 151, .16); border-radius: 11px; background: rgba(8, 15, 23, .66); }
 .home-health-details summary { padding: 9px 11px; color: var(--fg-3); font: 8px var(--mono); letter-spacing: .04em; cursor: pointer; }
 .home-health-details[open] { display: grid; gap: 8px; padding: 0 8px 8px; }

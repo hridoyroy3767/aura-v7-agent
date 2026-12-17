@@ -227,7 +227,7 @@ export default function HomeDashboard({ transport, offline, health, safeMode, pr
           <section className="home-visual-hub" aria-labelledby="visual-hub-title">
             <header className="visual-hub-header">
               <div><span className="visual-hub-kicker">AURA · VISUAL HUB</span><h2 id="visual-hub-title">স্ক্রিন প্রসঙ্গ</h2></div>
-              <span className="visual-hub-state"><i /> MANUAL · READY</span>
+              <span className="visual-hub-state"><i /> CONSENT-GATED</span>
             </header>
             <div className="visual-hub-body">
               <div className="visual-hub-art" aria-hidden="true">
@@ -251,13 +251,16 @@ export default function HomeDashboard({ transport, offline, health, safeMode, pr
               <div className="visual-hub-copy">
                 <span className="visual-hub-overline">EXPLICIT CONSENT · ONE WINDOW</span>
                 <h3>স্ক্রিনে কী আছে বুঝতে চাও?</h3>
-                <p>একটি নির্দিষ্ট window বেছে নাও। OCR text untrusted থাকবে; background capture হয় না।</p>
+                <p>কোনো task-এর সময় একটি নির্দিষ্ট window বেছে সম্মতি দিলে context পাঠানো হয়। OCR text untrusted থাকে; background capture হয় না।</p>
                 <ul>
                   <li><span>01</span> প্রতি অনুরোধে তুমি সম্মতি দাও</li>
                   <li><span>02</span> শুধু বাছা window-এর context</li>
                   <li><span>03</span> sensitive তথ্য redacted হয়</li>
                 </ul>
-                <button type="button" onClick={() => onNavigate('screen')}>কনটেক্সট সেটিংস <span aria-hidden>↗</span></button>
+                <div className="visual-hub-actions">
+                  <button type="button" onClick={() => onNavigate('assistant')}>কাজে screen context যোগ <span aria-hidden>↗</span></button>
+                  <button type="button" className="visual-hub-secondary" onClick={() => onNavigate('screen')}>ইনটেক preview</button>
+                </div>
               </div>
             </div>
           </section>
