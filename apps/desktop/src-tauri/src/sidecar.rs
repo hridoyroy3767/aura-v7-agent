@@ -3,26 +3,14 @@
 //! Contract: 3 restart attempts with backoff, then safe mode (chat unavailable, app usable).
 //! Safe mode is not a crash screen: the shell stays up, the status chip says why.
 
+use crate::provider_credentials;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 use tauri::Manager;
-use zeroize::Zeroizing;
 
 #[cfg(windows)]
 mod job;
-
-const GEMINI_KEYRING_SERVICE: &str = "ai.arena.aura.desktop";
-const GEMINI_KEYRING_USER: &str = "gemini-api-key";
-
-fn stored_gemini_key() -> Option<Zeroizing<String>> {
-    keyring::Entry::new(GEMINI_KEYRING_SERVICE, GEMINI_KEYRING_USER)
-        .ok()?
-        .get_password()
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .map(Zeroizing::new)
-}
 
 pub const MAX_RESTARTS: u32 = 3;
 
@@ -123,11 +111,13 @@ impl Supervisor {
         cmd.env("AURA_HOME", &home)
             .env("AURA_SESSION_TOKEN", &self.token)
             .current_dir(cwd);
-        // Reuse the user's already consented Gemini credential for text planning.
-        // The key is read only from the OS credential store, is never logged or returned to UI,
-        // and is zeroized in the host after it has been copied to the sidecar's environment.
-        if let Some(api_key) = stored_gemini_key() {
+        // Reuse credentials only from the OS credential store. They are never logged or
+        // returned to the webview, and each host-side copy is zeroized after child spawn.
+        if let Some(api_key) = provider_credentials::stored_api_key("gemini") {
             cmd.env("GEMINI_API_KEY", api_key.trim());
+        }
+        if let Some(api_key) = provider_credentials::stored_api_key("grok") {
+            cmd.env("XAI_API_KEY", api_key.trim());
         }
         let log = std::fs::OpenOptions::new()
             .create(true)

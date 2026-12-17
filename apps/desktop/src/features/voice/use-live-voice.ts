@@ -40,7 +40,7 @@ export function useLiveVoice(options: { url?: string; onEvent?: (event: LiveEven
     };
   }, []);
 
-  const start = useCallback((session?: { url?: string; direct?: boolean; setup?: Record<string, unknown> }) => {
+  const start = useCallback((session?: { url?: string; direct?: boolean; setup?: Record<string, unknown>; muted?: boolean }) => {
     if (!mounted.current || controller.current) return;
     let endpoint: URL;
     try {
@@ -52,7 +52,8 @@ export function useLiveVoice(options: { url?: string; onEvent?: (event: LiveEven
       setCall({ ...initialState, error: "Invalid voice connection URL." });
       return;
     }
-    const voice = createLiveVoice({ url: endpoint.href, direct: session?.direct === true, setup: session?.setup, onEvent(event) {
+    const initiallyMuted = session?.muted === true
+    const voice = createLiveVoice({ url: endpoint.href, direct: session?.direct === true, setup: session?.setup, muted: initiallyMuted, onEvent(event) {
       if (!mounted.current || controller.current !== voice) return;
       if (event.type === "app.connected") setCall((p) => ({ ...p, status: "connected" }));
       else if (event.type === "app.stopping") setCall((p) => ({ ...p, status: "stopping" }));
@@ -65,7 +66,7 @@ export function useLiveVoice(options: { url?: string; onEvent?: (event: LiveEven
       try { void Promise.resolve(latest.current.onEvent?.(event)).catch(() => {}); } catch { /* UI callback is isolated */ }
     } });
     controller.current = voice;
-    setCall({ ...initialState, status: "connecting" });
+    setCall({ ...initialState, status: "connecting", muted: initiallyMuted });
     void voice.start();
   }, []);
 
@@ -77,7 +78,7 @@ export function useLiveVoice(options: { url?: string; onEvent?: (event: LiveEven
   return { ...call, audioRef, start, stop, setMuted, resumePlayback };
 }
 
-type VoiceOptions = { url: string; direct?: boolean; setup?: Record<string, unknown>; onEvent: (event: LiveEvent) => void };
+type VoiceOptions = { url: string; direct?: boolean; setup?: Record<string, unknown>; muted?: boolean; onEvent: (event: LiveEvent) => void };
 const TARGET_RATE = 16_000;
 
 function downsample(samples: Float32Array, fromRate: number): Int16Array {
@@ -166,7 +167,7 @@ function createLiveVoice(options: VoiceOptions) {
   let source: MediaStreamAudioSourceNode | undefined;
   let muteNode: GainNode | undefined;
   let timeout: ReturnType<typeof setTimeout> | undefined;
-  let muted = false;
+  let muted = options.muted === true;
   let nextPlayTime = 0;
   const playing = new Set<AudioBufferSourceNode>();
 
@@ -246,6 +247,7 @@ function createLiveVoice(options: VoiceOptions) {
       context = new AudioContextCtor();
       await context.resume();
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      if (muted) stream.getAudioTracks().forEach((track) => { track.enabled = false; });
       if (state !== "starting") return release();
       socket = new WebSocket(options.url);
       timeout = setTimeout(() => fail("Gemini Live setup timed out. আবার চেষ্টা করুন।", "timeout"), 25_000);

@@ -3,14 +3,12 @@
 //! The long-lived Gemini key is stored in the platform credential store and never returned to
 //! the webview. The webview receives only a one-use, short-lived token whose complete Live setup
 //! (including an empty tools list) is locked by Google's AuthToken service.
-use keyring::Entry;
+use crate::provider_credentials;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::time::Duration;
 use zeroize::Zeroizing;
 
-const KEYRING_SERVICE: &str = "ai.arena.aura.desktop";
-const KEYRING_USER: &str = "gemini-api-key";
 const LIVE_MODEL: &str = "gemini-3.8-live";
 const AUTH_TOKEN_ENDPOINT: &str = "https://generativelanguage.googleapis.com/v1beta/auth_tokens";
 const LIVE_WS_ENDPOINT: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
@@ -24,18 +22,8 @@ pub struct VoiceToken {
     websocket_url: String,
 }
 
-fn credential_entry() -> Result<Entry, String> {
-    Entry::new(KEYRING_SERVICE, KEYRING_USER).map_err(|_| "E_CREDENTIAL_STORE".to_string())
-}
-
 fn validate_key(api_key: &str) -> Result<(), String> {
-    if !(20..=512).contains(&api_key.len())
-        || !api_key.is_ascii()
-        || api_key.bytes().any(|byte| byte.is_ascii_whitespace())
-    {
-        return Err("E_SCHEMA_INVALID".to_string());
-    }
-    Ok(())
+    provider_credentials::validate_api_key(api_key)
 }
 
 fn live_setup() -> Value {
@@ -60,14 +48,7 @@ fn live_token_request(setup: Value) -> Value {
 }
 
 fn read_key() -> Result<Zeroizing<String>, String> {
-    let entry = credential_entry()?;
-    entry
-        .get_password()
-        .map(Zeroizing::new)
-        .map_err(|error| match error {
-            keyring::Error::NoEntry => "E_CONFIG_MISSING".to_string(),
-            _ => "E_CREDENTIAL_STORE".to_string(),
-        })
+    provider_credentials::read_api_key("gemini")
 }
 
 #[tauri::command]
@@ -86,7 +67,7 @@ pub async fn save_gemini_api_key(api_key: String) -> Result<(), String> {
     let api_key = Zeroizing::new(api_key);
     validate_key(api_key.trim())?;
     tauri::async_runtime::spawn_blocking(move || {
-        credential_entry()?
+        provider_credentials::credential_entry("gemini")?
             .set_password(api_key.trim())
             .map_err(|_| "E_CREDENTIAL_STORE".to_string())
     })
@@ -96,9 +77,11 @@ pub async fn save_gemini_api_key(api_key: String) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn remove_gemini_api_key() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(|| match credential_entry()?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(_) => Err("E_CREDENTIAL_STORE".to_string()),
+    tauri::async_runtime::spawn_blocking(|| {
+        match provider_credentials::credential_entry("gemini")?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(_) => Err("E_CREDENTIAL_STORE".to_string()),
+        }
     })
     .await
     .map_err(|_| "E_CREDENTIAL_STORE".to_string())?
