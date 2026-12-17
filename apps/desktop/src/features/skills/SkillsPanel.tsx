@@ -16,6 +16,7 @@ interface Feature {
 }
 
 const PARITY_GAPS: Feature[] = [
+  { id: 'presence', name: 'Persistent character presence', description: 'এখনকার aurora একটি CSS-only স্থির visual; সবসময় থাকা animated character, expression/state sync বা voice-linked avatar নেই।', state: 'planned', marker: 'PRESENCE' },
   { id: 'ptt', name: 'Global push-to-talk', description: 'যেকোনো app-এ key ধরে কথা বলা ও system-wide overlay—এই build-এ এখনো wired নয়।', state: 'planned', marker: 'VOICE' },
   { id: 'brief', name: 'Daily web brief', description: 'Memory-ভিত্তিক scheduled web search ও প্রতিদিনের picks তৈরি করার pipeline নেই।', state: 'planned', marker: 'WORLD' },
   { id: 'remote', name: 'Phone remote', description: 'Desktop-এর একই session/voice-এ যুক্ত mobile companion এই build-এ নেই।', state: 'planned', marker: 'REMOTE' },
@@ -70,7 +71,7 @@ export default function SkillsPanel({ health }: Props) {
         </div>
       </section>
       <section className="skills-section skills-roadmap" aria-labelledby="reference-gaps">
-        <div className="skills-section-title"><div><span className="skills-kicker">REFERENCE PARITY · NOT IMPLEMENTED</span><h3 id="reference-gaps">Stonic-এর screenshots-এ আছে, AURA-তে এখনো নেই</h3></div><span className="roadmap-count">03 gaps</span></div>
+        <div className="skills-section-title"><div><span className="skills-kicker">REFERENCE PARITY · NOT IMPLEMENTED</span><h3 id="reference-gaps">Stonic-এর screenshots-এ আছে, AURA-তে এখনো নেই</h3></div><span className="roadmap-count">04 gaps</span></div>
         <div className="skills-roadmap-list">
           {PARITY_GAPS.map((item) => (
             <article key={item.id} className="skills-roadmap-item">
