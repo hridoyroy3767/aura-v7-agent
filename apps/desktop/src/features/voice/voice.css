@@ -7,6 +7,8 @@
 .voice-status.connecting, .voice-status.stopping { color: var(--warning, #f0c36a); }
 .voice-disclosure { padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; color: var(--fg-2); background: var(--bg-2); font-size: 11px; line-height: 1.5; }
 .voice-disclosure b { color: var(--fg); }
+.voice-ptt-note, .voice-ptt-state { margin: 0; padding: 8px 10px; border: 1px solid color-mix(in oklab, var(--accent) 38%, var(--line)); border-radius: 9px; color: var(--accent); background: color-mix(in oklab, var(--bg-2) 78%, var(--accent) 22%); font-size: 11px; line-height: 1.5; }
+.voice-ptt-state { display: inline-flex; align-items: center; }
 .voice-notice, .voice-error { margin: 0; color: var(--warning, #f0c36a); font-size: 12px; line-height: 1.5; }
 .voice-error { color: var(--danger, #ff7777); }
 .voice-key-setup { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-2); }

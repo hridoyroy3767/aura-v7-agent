@@ -18,6 +18,8 @@ describe('provider Settings', () => {
     expect(screen.getByText(/browser preview/)).toBeTruthy()
     expect((screen.getByLabelText('Google Gemini API key') as HTMLInputElement).disabled).toBe(true)
     expect((screen.getByLabelText('xAI Grok API key') as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByLabelText('Global push-to-talk shortcut') as HTMLSelectElement).disabled).toBe(true)
+    expect((screen.getByLabelText('Show floating AURA desktop character') as HTMLInputElement).disabled).toBe(true)
     expect(invokeMock).not.toHaveBeenCalled()
   })
 
@@ -55,5 +57,29 @@ describe('provider Settings', () => {
     fireEvent.click(remove[1]!)
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('remove_provider_api_key', { provider: 'grok' }))
     expect(await screen.findByText(/xAI Grok key OS credential store থেকে সরানো হয়েছে/)).toBeTruthy()
+  })
+
+  it('registers global PTT only after explicit selection and controls the optional overlay', async () => {
+    isTauriMock.mockReturnValue(true)
+    invokeMock.mockImplementation(async (command: string) => {
+      if (command === 'ptt_shortcut_status') return null
+      if (command === 'companion_overlay_status') return false
+      if (command === 'provider_key_status') return false
+      return undefined
+    })
+    const onPttShortcutChange = vi.fn()
+    render(<SettingsPanel onPttShortcutChange={onPttShortcutChange} />)
+
+    const shortcut = screen.getByLabelText('Global push-to-talk shortcut') as HTMLSelectElement
+    await waitFor(() => expect(shortcut.disabled).toBe(false))
+    fireEvent.change(shortcut, { target: { value: 'Alt+Shift+Space' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Push-to-talk চালু করুন' }))
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('configure_ptt_shortcut', { shortcut: 'Alt+Shift+Space' }))
+    expect(onPttShortcutChange).toHaveBeenCalledWith('Alt+Shift+Space')
+    expect(await screen.findByText(/Voice session সম্মতি ছাড়া শুরু হবে না/)).toBeTruthy()
+
+    const companion = screen.getByLabelText('Show floating AURA desktop character') as HTMLInputElement
+    fireEvent.click(companion)
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('set_companion_overlay', { enabled: true }))
   })
 })

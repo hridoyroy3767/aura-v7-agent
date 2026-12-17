@@ -1,4 +1,5 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLiveVoice, type LiveEvent } from './use-live-voice'
 import ApprovalCard from '../approval/ApprovalCard'
@@ -10,6 +11,7 @@ import './voice.css'
 
 type Line = { role: 'user' | 'assistant'; text: string }
 type NativeVoiceToken = { token: string; model: string; setup: Record<string, unknown>; websocketUrl: string }
+export type VoicePresence = 'idle' | 'connecting' | 'active' | 'muted'
 
 const statusText: Record<string, string> = {
   idle: 'কথা শুরু করতে প্রস্তুত',
@@ -19,7 +21,15 @@ const statusText: Record<string, string> = {
   closed: 'কল শেষ হয়েছে',
 }
 
-export default function VoicePanel({ transport }: { transport: Transport }) {
+export default function VoicePanel({
+  transport,
+  onPresenceChange,
+  pttShortcut = null,
+}: {
+  transport: Transport
+  onPresenceChange?: (presence: VoicePresence) => void
+  pttShortcut?: string | null
+}) {
   const [lines, setLines] = useState<Line[]>([])
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
   const [editDraft, setEditDraft] = useState('')
@@ -36,6 +46,7 @@ export default function VoicePanel({ transport }: { transport: Transport }) {
   const [keySaving, setKeySaving] = useState(false)
   const [nativeError, setNativeError] = useState<string | null>(null)
   const [launching, setLaunching] = useState(false)
+  const [pttPressed, setPttPressed] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
   const devRelay = import.meta.env.DEV
   const inTauri = isTauri()
@@ -58,6 +69,42 @@ export default function VoicePanel({ transport }: { transport: Transport }) {
   }, [])
   const voice = useLiveVoice({ onEvent })
   const canStart = voice.status === 'idle' || voice.status === 'closed'
+  const voicePresence: VoicePresence = voice.status === 'connecting'
+    ? 'connecting'
+    : voice.status === 'connected' ? (voice.muted ? 'muted' : 'active') : 'idle'
+  const pttEnabled = Boolean(pttShortcut)
+
+  useEffect(() => { onPresenceChange?.(voicePresence) }, [onPresenceChange, voicePresence])
+  useEffect(() => () => onPresenceChange?.('idle'), [onPresenceChange])
+  useEffect(() => {
+    if (!inTauri || !pttEnabled) {
+      setPttPressed(false)
+      return
+    }
+    let cancelled = false
+    let unlisten: (() => void) | undefined
+    void listen<boolean>('aura-ptt', (event) => setPttPressed(event.payload))
+      .then((stopListening) => {
+        if (cancelled) stopListening()
+        else unlisten = stopListening
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+      unlisten?.()
+    }
+  }, [inTauri, pttEnabled])
+
+  const previousPttEnabled = useRef(pttEnabled)
+  useEffect(() => {
+    const changed = previousPttEnabled.current !== pttEnabled
+    previousPttEnabled.current = pttEnabled
+    if (changed && voice.status === 'connected') voice.setMuted(true)
+  }, [pttEnabled, voice.status, voice.setMuted])
+  useEffect(() => {
+    if (pttEnabled && voice.status === 'connected') voice.setMuted(!pttPressed)
+  }, [pttEnabled, pttPressed, voice.status, voice.setMuted])
+
   const canUseVoice = devRelay ? relayReady === true : inTauri && relayReady === true
 
   useEffect(() => {
@@ -189,7 +236,7 @@ export default function VoicePanel({ transport }: { transport: Transport }) {
         const session = await invoke<NativeVoiceToken>('create_gemini_live_token')
         const endpoint = new URL(session.websocketUrl)
         endpoint.searchParams.set('access_token', session.token)
-        voice.start({ url: endpoint.href, direct: true, setup: session.setup })
+        voice.start({ url: endpoint.href, direct: true, setup: session.setup, muted: pttEnabled })
       } catch {
         setNativeError('Gemini Live token তৈরি হয়নি। সংরক্ষিত API key ও Gemini Live access যাচাই করুন।')
       } finally {
@@ -197,7 +244,7 @@ export default function VoicePanel({ transport }: { transport: Transport }) {
       }
       return
     }
-    voice.start()
+    voice.start({ muted: pttEnabled })
   }
 
   return (
@@ -215,6 +262,9 @@ export default function VoicePanel({ transport }: { transport: Transport }) {
       <div className="voice-disclosure">
         <b>গোপনীয়তা ও খরচ:</b> সম্মতি দিয়ে Start চাপলে মাইক্রোফোন চালু হবে; অডিও ও transcript সরাসরি Google Gemini Live API-তে যাবে এবং usage charge হতে পারে। Tauri-তে দীর্ঘমেয়াদি API key OS credential store-এ থাকে; browser-এ শুধু একবার ব্যবহারযোগ্য সীমাবদ্ধ token যায়। Development preview-তে key Vite server-এর environment-এ থাকে।
       </div>
+      {pttEnabled && inTauri && <p className="voice-ptt-note" role="status">
+        Push-to-talk সক্রিয়: {pttShortcut} ধরে রাখলে শুধু এই সম্মতিপ্রাপ্ত live session-এ মাইক খুলবে; ছাড়লে মাইক বন্ধ হবে। Shortcut voice session শুরু বা background recording চালু করে না।
+      </p>}
 
       {!devRelay && !inTauri && <p className="voice-notice">এই preview-তে voice relay নেই; Tauri desktop app-এ চালান।</p>}
       {(devRelay || inTauri) && relayReady === null && <p className="voice-notice" role="status">ভয়েস সংযোগ যাচাই হচ্ছে…</p>}
@@ -261,9 +311,11 @@ export default function VoicePanel({ transport }: { transport: Transport }) {
           </button>
         ) : (
           <>
-            <button className="btn" disabled={voice.status !== 'connected'} onClick={() => voice.setMuted(!voice.muted)}>
-              {voice.muted ? 'মাইক চালু করুন' : 'মাইক বন্ধ করুন'}
-            </button>
+            {pttEnabled && inTauri
+              ? <span className="voice-ptt-state" role="status">{pttPressed ? 'Shortcut ধরা আছে' : 'Shortcut ছাড়া মাইক বন্ধ'}</span>
+              : <button className="btn" disabled={voice.status !== 'connected'} onClick={() => voice.setMuted(!voice.muted)}>
+                  {voice.muted ? 'মাইক চালু করুন' : 'মাইক বন্ধ করুন'}
+                </button>}
             <button className="btn danger" disabled={voice.status === 'stopping'} onClick={voice.stop}>কল শেষ করুন</button>
           </>
         )}

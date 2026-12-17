@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import VoicePanel from './VoicePanel'
+import VoicePanel, { type VoicePresence } from './VoicePanel'
 import type { Transport } from '../../lib/ipc'
 
 class FakeWebSocket {
@@ -41,7 +41,11 @@ function stubTransport(
   }
 }
 
-async function startConnectedVoice(transport?: Transport) {
+async function startConnectedVoice(
+  transport?: Transport,
+  onPresenceChange?: (presence: VoicePresence) => void,
+  pttShortcut: string | null = null,
+) {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ configured: true }) }))
   vi.stubGlobal('WebSocket', FakeWebSocket)
   const track = { enabled: true, stop: vi.fn() }
@@ -58,14 +62,14 @@ async function startConnectedVoice(transport?: Transport) {
     createGain = vi.fn(() => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }))
   }
   vi.stubGlobal('AudioContext', FakeAudioContext)
-  const view = render(<VoicePanel transport={transport ?? stubTransport()} />)
+  const view = render(<VoicePanel transport={transport ?? stubTransport()} onPresenceChange={onPresenceChange} pttShortcut={pttShortcut} />)
   fireEvent.click(screen.getByRole('checkbox'))
   await waitFor(() => expect((screen.getByRole('button', { name: 'কথা শুরু করুন' }) as HTMLButtonElement).disabled).toBe(false))
   fireEvent.click(screen.getByRole('button', { name: 'কথা শুরু করুন' }))
   await waitFor(() => expect(FakeWebSocket.latest).not.toBeNull())
   const socket = FakeWebSocket.latest!
   socket.open()
-  return { view, socket }
+  return { view, socket, track }
 }
 
 function feed(socket: FakeWebSocket, payload: unknown) {
@@ -166,6 +170,26 @@ describe('transcript correction (P3 gate: read and correct)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'মাইক চালু করুন' }))
     expect(screen.getByRole('status').textContent).not.toContain('মাইক বন্ধ')
+    view.unmount()
+  })
+
+  it('publishes voice activity to the persistent character and resets it on close', async () => {
+    const onPresenceChange = vi.fn<(presence: VoicePresence) => void>()
+    const { view, socket } = await startConnectedVoice(undefined, onPresenceChange)
+    await feed(socket, { setupComplete: {} })
+    await waitFor(() => expect(onPresenceChange).toHaveBeenLastCalledWith('active'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'মাইক বন্ধ করুন' }))
+    await waitFor(() => expect(onPresenceChange).toHaveBeenLastCalledWith('muted'))
+    view.unmount()
+    expect(onPresenceChange).toHaveBeenLastCalledWith('idle')
+  })
+
+  it('starts muted when push-to-talk is explicitly enabled', async () => {
+    const { view, socket, track } = await startConnectedVoice(undefined, undefined, 'Alt+Shift+Space')
+    await feed(socket, { setupComplete: {} })
+    expect(track.enabled).toBe(false)
+    expect(screen.getByRole('status').textContent).toContain('মাইক বন্ধ')
     view.unmount()
   })
 })

@@ -3,13 +3,15 @@
  * The shell remains usable in safe mode so provider settings and status are visible even if the
  * Python runtime is unavailable. Feature actions continue to fail closed through the transport.
  */
+import { invoke, isTauri } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useState } from 'react'
 import CommandCenter from './features/command-center/CommandCenter'
 import Dashboard from './features/dashboard/Dashboard'
 import UpdateOffer from './features/status/UpdateOffer'
 import ScreenHud from './features/screen/ScreenHud'
 import MemoryExplorer from './features/memory/MemoryExplorer'
-import VoicePanel from './features/voice/VoicePanel'
+import VoicePanel, { type VoicePresence } from './features/voice/VoicePanel'
+import CompanionOverlay from './features/voice/CompanionOverlay'
 import SettingsPanel from './features/settings/SettingsPanel'
 import CharacterPanel from './features/character/CharacterPanel'
 import SkillsPanel from './features/skills/SkillsPanel'
@@ -108,6 +110,12 @@ function Overview({ transport, offline, onNavigate }: OverviewProps) {
 }
 
 export default function App() {
+  const overlayRoute = new URLSearchParams(window.location.search).get('overlay') === 'companion'
+  if (overlayRoute) return <CompanionOverlay />
+  return <WorkspaceApp />
+}
+
+function WorkspaceApp() {
   // Order matters: Tauri host if we are inside it, else the dev runtime if it is running,
   // else the mock (with a MOCK badge so nobody mistakes it for the real gate).
   const [transport, setTransport] = useState<Transport | null>(null)
@@ -115,7 +123,18 @@ export default function App() {
   const [health, setHealth] = useState<Health | null>(null)
   const [runtimeDown, setRuntimeDown] = useState(false)
   const [view, setView] = useState<View>('home')
+  const [voicePresence, setVoicePresence] = useState<VoicePresence>('idle')
+  const [pttShortcut, setPttShortcut] = useState<string | null>(null)
   const offline = transport?.kind === 'mock'
+
+  useEffect(() => {
+    if (!isTauri()) return
+    let active = true
+    void invoke<string | null>('ptt_shortcut_status')
+      .then((shortcut) => { if (active) setPttShortcut(shortcut) })
+      .catch(() => { if (active) setPttShortcut(null) })
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     let alive = true
@@ -142,6 +161,13 @@ export default function App() {
 
   const safeMode = runtimeDown || (health !== null && !health.alive)
   const meta = VIEW_META[view]
+  const presenceMode = safeMode ? 'safe' : voicePresence
+  const presenceCopy = safeMode
+    ? 'Runtime এই মুহূর্তে সংযুক্ত নয়'
+    : voicePresence === 'connecting' ? 'নিরাপদ ভয়েস সংযোগ তৈরি হচ্ছে…'
+      : voicePresence === 'active' ? 'কথোপকথন চলছে; মাইক খোলা আছে।'
+        : voicePresence === 'muted' ? 'কথোপকথন চলছে; মাইক বন্ধ।'
+          : 'প্রস্তুত, কিন্তু কাজের আগে তোমার অনুমতি নেবে।'
 
   return (
     <div className="shell">
@@ -199,11 +225,13 @@ export default function App() {
             )}
             <div className={`view-content view-${view}`}>
               {view === 'home' && <Overview transport={transport} offline={offline ?? false} onNavigate={setView} />}
-              {view === 'assistant' && <div className="assistant-stack">
-                <div className="assistant-note"><span aria-hidden>◈</span><p>Voice আলাদা কথোপকথন। Computer action-এর জন্য transcript থেকে explicit command পাঠাতে হবে; plan ও policy approval আগের মতোই প্রযোজ্য।</p></div>
-                <VoicePanel transport={transport} />
-                <CommandCenter transport={transport} offline={offline ?? false} runtime={transport.kind === 'runtime'} />
-              </div>}
+              {view === 'assistant' && <div className="assistant-note"><span aria-hidden>◈</span><p>Voice আলাদা কথোপকথন। Computer action-এর জন্য transcript থেকে explicit command পাঠাতে হবে; plan ও policy approval আগের মতোই প্রযোজ্য।</p></div>}
+              <div className="assistant-stack">
+                <div className="persistent-voice-host" hidden={view !== 'assistant'}>
+                  <VoicePanel transport={transport} onPresenceChange={setVoicePresence} pttShortcut={pttShortcut} />
+                </div>
+                {view === 'assistant' && <CommandCenter transport={transport} offline={offline ?? false} runtime={transport.kind === 'runtime'} />}
+              </div>
               {view === 'screen' && <div className="screen-page-stack">
                 <div className="assistant-note"><span aria-hidden>◈</span><p>স্ক্রিন থেকে নেওয়া লেখা untrusted data। প্রকৃত selected-window capture task composer-এ consent ও window name দিয়ে চালু হয়; এখানে intake/redaction preview করা যায়।</p></div>
                 <ScreenHud transport={transport} />
@@ -211,16 +239,16 @@ export default function App() {
               {view === 'memory' && <MemoryExplorer transport={transport} />}
               {view === 'skills' && <SkillsPanel health={health} />}
               {view === 'character' && <CharacterPanel />}
-              {view === 'settings' && <SettingsPanel />}
+              {view === 'settings' && <SettingsPanel onPttShortcutChange={setPttShortcut} />}
             </div>
           </main>
 
           <aside className="right-rail" aria-label="AURA status and safety">
-            <section className="character-presence">
-              <div className="presence-visual"><div className="presence-ring presence-ring-a" /><div className="presence-ring presence-ring-b" /><div className="presence-core"><i /><b /></div></div>
+            <section className="character-presence" data-presence={presenceMode} aria-label="AURA companion">
+              <div className="presence-visual" aria-hidden><div className="presence-ring presence-ring-a" /><div className="presence-ring presence-ring-b" /><div className="presence-core"><i /><b /></div></div>
               <span className="presence-eyebrow">YOUR DESKTOP COMPANION</span>
               <h2>AURA</h2>
-              <p>{safeMode ? 'Runtime এই মুহূর্তে সংযুক্ত নয়' : 'প্রস্তুত, কিন্তু কাজের আগে তোমার অনুমতি নেবে।'}</p>
+              <p aria-live="polite">{presenceCopy}</p>
               <div className="presence-actions">
                 <button onClick={() => setView('assistant')}>কথা বলো <span aria-hidden>↗</span></button>
                 <button onClick={() => setView('character')}>চরিত্র <span aria-hidden>↗</span></button>

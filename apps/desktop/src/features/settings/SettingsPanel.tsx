@@ -6,6 +6,13 @@ type ProviderId = 'gemini' | 'grok'
 type ProviderState = Record<ProviderId, boolean | null>
 type DraftState = Record<ProviderId, string>
 
+type PttShortcut = 'Alt+Shift+Space' | 'Ctrl+Alt+Space' | 'Alt+Shift+F9'
+const PTT_SHORTCUTS: { value: PttShortcut; label: string }[] = [
+  { value: 'Alt+Shift+Space', label: 'Alt + Shift + Space' },
+  { value: 'Ctrl+Alt+Space', label: 'Ctrl + Alt + Space' },
+  { value: 'Alt+Shift+F9', label: 'Alt + Shift + F9' },
+]
+
 const PROVIDERS: { id: ProviderId; name: string; model: string; detail: string; icon: string }[] = [
   {
     id: 'gemini', name: 'Google Gemini', model: 'gemini-3.8-flash',
@@ -20,8 +27,20 @@ const PROVIDERS: { id: ProviderId; name: string; model: string; detail: string; 
 const EMPTY_STATUS: ProviderState = { gemini: null, grok: null }
 const EMPTY_DRAFT: DraftState = { gemini: '', grok: '' }
 
-export default function SettingsPanel() {
+export default function SettingsPanel({
+  onPttShortcutChange,
+}: {
+  onPttShortcutChange?: (shortcut: PttShortcut | null) => void
+} = {}) {
   const inTauri = isTauri()
+  const [pttShortcut, setPttShortcut] = useState<PttShortcut | null>(null)
+  const [shortcutDraft, setShortcutDraft] = useState('')
+  const [companionEnabled, setCompanionEnabled] = useState(false)
+  const [pttLoading, setPttLoading] = useState(inTauri)
+  const [pttBusy, setPttBusy] = useState(false)
+  const [overlayBusy, setOverlayBusy] = useState(false)
+  const [pttNotice, setPttNotice] = useState<string | null>(null)
+  const [pttError, setPttError] = useState<string | null>(null)
   const [configured, setConfigured] = useState<ProviderState>(EMPTY_STATUS)
   const [drafts, setDrafts] = useState<DraftState>(EMPTY_DRAFT)
   const [busyProvider, setBusyProvider] = useState<ProviderId | null>(null)
@@ -48,6 +67,65 @@ export default function SettingsPanel() {
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [inTauri])
+
+  useEffect(() => {
+    if (!inTauri) { setPttLoading(false); return }
+    let active = true
+    void Promise.all([
+      invoke<string | null>('ptt_shortcut_status'),
+      invoke<boolean>('companion_overlay_status'),
+    ])
+      .then(([shortcut, overlay]) => {
+        if (!active) return
+        const selected = PTT_SHORTCUTS.some((item) => item.value === shortcut) ? shortcut as PttShortcut : null
+        setPttShortcut(selected)
+        setShortcutDraft(selected ?? '')
+        setCompanionEnabled(overlay === true)
+        setPttError(null)
+      })
+      .catch(() => { if (active) setPttError('Desktop shortcut বা character status পড়া যায়নি।') })
+      .finally(() => { if (active) setPttLoading(false) })
+    return () => { active = false }
+  }, [inTauri])
+
+  async function applyPttShortcut(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!inTauri || pttBusy || pttLoading) return
+    const next = shortcutDraft ? shortcutDraft as PttShortcut : null
+    setPttBusy(true)
+    setPttError(null)
+    setPttNotice(null)
+    try {
+      await invoke('configure_ptt_shortcut', { shortcut: next })
+      setPttShortcut(next)
+      onPttShortcutChange?.(next)
+      setPttNotice(next
+        ? `${next} এখন AURA খোলা থাকা পর্যন্ত push-to-talk নিয়ন্ত্রণ করবে। Voice session সম্মতি ছাড়া শুরু হবে না।`
+        : 'Global push-to-talk বন্ধ করা হয়েছে।')
+    } catch {
+      setPttError('Global shortcut নিবন্ধন করা যায়নি; OS বা অন্য app-এর shortcut conflict হতে পারে।')
+    } finally {
+      setPttBusy(false)
+    }
+  }
+
+  async function toggleCompanion(enabled: boolean) {
+    if (!inTauri || overlayBusy) return
+    setOverlayBusy(true)
+    setPttError(null)
+    setPttNotice(null)
+    try {
+      await invoke('set_companion_overlay', { enabled })
+      setCompanionEnabled(enabled)
+      setPttNotice(enabled
+        ? 'Floating AURA character এই run-এ desktop-এর ওপর থাকবে; বন্ধ করতে এখানে ফিরে আসুন বা overlay-এর × চাপুন।'
+        : 'Floating AURA character লুকানো হয়েছে।')
+    } catch {
+      setPttError('Desktop character overlay দেখানো বা লুকানো যায়নি।')
+    } finally {
+      setOverlayBusy(false)
+    }
+  }
 
   async function saveProvider(event: FormEvent<HTMLFormElement>, provider: ProviderId) {
     event.preventDefault()
@@ -107,6 +185,50 @@ export default function SettingsPanel() {
 
       <div className="settings-layout">
         <div className="settings-main-column">
+          <section className="settings-section" aria-labelledby="ptt-title">
+            <div className="settings-section-head">
+              <div><span className="settings-kicker">00 / DESKTOP PRESENCE</span><h3 id="ptt-title">Desktop character & push-to-talk</h3></div>
+              <span className="settings-small-status" role="status">
+                {pttLoading ? 'যাচাই হচ্ছে…' : !inTauri ? 'TAURI DESKTOP ONLY' : pttShortcut ? 'PUSH-TO-TALK ON' : 'SHORTCUT OFF'}
+              </span>
+            </div>
+            {!inTauri && <p className="settings-section-copy">Desktop window, global shortcut ও native overlay এই web-only preview-তে চালু করা যায় না।</p>}
+            <form className="ptt-form" onSubmit={(event) => void applyPttShortcut(event)}>
+              <label className="persona-setting" htmlFor="ptt-shortcut">Global push-to-talk shortcut</label>
+              <select
+                id="ptt-shortcut"
+                aria-label="Global push-to-talk shortcut"
+                value={shortcutDraft}
+                onChange={(event) => setShortcutDraft(event.target.value)}
+                disabled={!inTauri || pttLoading || pttBusy}
+              >
+                <option value="">বন্ধ · কোনো global microphone control নয়</option>
+                {PTT_SHORTCUTS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+              </select>
+              <p className="persona-description">
+                {pttShortcut
+                  ? `বর্তমানে ${pttShortcut} নিবন্ধিত। Voice session চললে ধরে রাখলে মাইক খোলে, ছাড়লে মিউট হয়।`
+                  : 'শুধু এখানে বেছে নিয়ে প্রয়োগ করলে shortcut নিবন্ধিত হবে।'}
+                {' '}Shortcut বর্তমান run-এই থাকে; AURA বন্ধ হলে unregister হয়। এটি session শুরু করে না, background-এ microphone শোনে না।
+              </p>
+              <button className="btn primary" type="submit" disabled={!inTauri || pttLoading || pttBusy || shortcutDraft === (pttShortcut ?? '')}>
+                {pttBusy ? 'প্রয়োগ হচ্ছে…' : shortcutDraft ? pttShortcut ? 'Shortcut বদলান' : 'Push-to-talk চালু করুন' : 'Shortcut বন্ধ করুন'}
+              </button>
+            </form>
+            <label className="companion-toggle">
+              <input
+                type="checkbox"
+                aria-label="Show floating AURA desktop character"
+                checked={companionEnabled}
+                disabled={!inTauri || pttLoading || overlayBusy}
+                onChange={(event) => void toggleCompanion(event.target.checked)}
+              />
+              <span><b>Show floating AURA desktop character</b><small>Always-on-top animated character. Visible only while AURA is open; enabled only by your choice.</small></span>
+            </label>
+            {pttNotice && <p className="settings-notice" role="status">{pttNotice}</p>}
+            {pttError && <p className="settings-error" role="alert">{pttError}</p>}
+          </section>
+
           <section className="settings-section" aria-labelledby="providers-title">
             <div className="settings-section-head">
               <div><span className="settings-kicker">01 / CONNECTIVITY</span><h3 id="providers-title">AI providers</h3></div>

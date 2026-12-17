@@ -16,8 +16,8 @@ interface Feature {
 }
 
 const PARITY_GAPS: Feature[] = [
-  { id: 'presence', name: 'Persistent character presence', description: 'এখনকার aurora একটি CSS-only স্থির visual; সবসময় থাকা animated character, expression/state sync বা voice-linked avatar নেই।', state: 'planned', marker: 'PRESENCE' },
-  { id: 'ptt', name: 'Global push-to-talk', description: 'যেকোনো app-এ key ধরে কথা বলা ও system-wide overlay—এই build-এ এখনো wired নয়।', state: 'planned', marker: 'VOICE' },
+  { id: 'presence', name: 'Persistent animated character', description: 'In-workspace avatar state ও opt-in always-on-top desktop orb আছে; expressive face/body rig বা speech-synced lips এখনো নেই।', state: 'needs-setup', marker: 'PRESENCE' },
+  { id: 'ptt', name: 'Global push-to-talk + overlay', description: 'Desktop Settings-এ allowlisted global shortcut বেছে নাও; active, consented voice session-এ hold-to-talk, release-to-mute. Shortcut session শুরু করে না এবং app বন্ধ হলে unregister হয়।', state: 'needs-setup', marker: 'VOICE' },
   { id: 'brief', name: 'Daily web brief', description: 'Memory-ভিত্তিক scheduled web search ও প্রতিদিনের picks তৈরি করার pipeline নেই।', state: 'planned', marker: 'WORLD' },
   { id: 'remote', name: 'Phone remote', description: 'Desktop-এর একই session/voice-এ যুক্ত mobile companion এই build-এ নেই।', state: 'planned', marker: 'REMOTE' },
 ]
@@ -71,13 +71,13 @@ export default function SkillsPanel({ health }: Props) {
         </div>
       </section>
       <section className="skills-section skills-roadmap" aria-labelledby="reference-gaps">
-        <div className="skills-section-title"><div><span className="skills-kicker">REFERENCE PARITY · NOT IMPLEMENTED</span><h3 id="reference-gaps">Stonic-এর screenshots-এ আছে, AURA-তে এখনো নেই</h3></div><span className="roadmap-count">04 gaps</span></div>
+        <div className="skills-section-title"><div><span className="skills-kicker">REFERENCE PARITY · HONEST STATUS</span><h3 id="reference-gaps">Stonic reference: AURA-র status ও বাকি অংশ</h3></div><span className="roadmap-count">04 items</span></div>
         <div className="skills-roadmap-list">
           {PARITY_GAPS.map((item) => (
             <article key={item.id} className="skills-roadmap-item">
               <span className="skills-roadmap-marker">{item.marker}</span>
               <div><h4>{item.name}</h4><p>{item.description}</p></div>
-              <span className="skill-state state-planned">{stateText[item.state]}</span>
+              <span className={`skill-state state-${item.state}`}>{stateText[item.state]}</span>
             </article>
           ))}
         </div>

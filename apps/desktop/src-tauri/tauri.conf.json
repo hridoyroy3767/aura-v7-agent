@@ -13,11 +13,32 @@
     "withGlobalTauri": true,
     "windows": [
       {
+        "label": "main",
         "title": "AURA",
         "width": 1280,
         "height": 860,
         "minWidth": 980,
         "minHeight": 680
+      },
+      {
+        "label": "companion-overlay",
+        "title": "AURA desktop companion",
+        "url": "index.html?overlay=companion",
+        "width": 300,
+        "height": 124,
+        "minWidth": 300,
+        "minHeight": 124,
+        "maxWidth": 300,
+        "maxHeight": 124,
+        "x": 36,
+        "y": 72,
+        "visible": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false
       }
     ],
     "security": {
