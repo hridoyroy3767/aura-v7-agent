@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 const { invokeMock, isTauriMock } = vi.hoisted(() => ({ invokeMock: vi.fn(), isTauriMock: vi.fn() }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock, isTauri: isTauriMock }))
 import VoicePanel from './VoicePanel'
+import type { Transport } from '../../lib/ipc'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -28,7 +29,7 @@ describe('packaged Tauri voice credential flow', () => {
       throw new Error('unexpected native command')
     })
 
-    render(<VoicePanel />)
+    render(<VoicePanel transport={{ kind: 'mock', async call() { return { v: 7, id: 'test', ok: true } as never } } as Transport} />)
     await screen.findByText(/Gemini API key দিতে হবে/)
     const keyField = screen.getByLabelText('Gemini API key') as HTMLInputElement
     expect(keyField.type).toBe('password')

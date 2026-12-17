@@ -1,6 +1,10 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLiveVoice, type LiveEvent } from './use-live-voice'
+import ApprovalCard from '../approval/ApprovalCard'
+import { stateBn } from '../command-center/CommandCenter'
+import { loadPersona } from '../../lib/persona'
+import type { CommandResult, Transport } from '../../lib/ipc'
 import './voice.css'
 
 type Line = { role: 'user' | 'assistant'; text: string }
@@ -14,10 +18,17 @@ const statusText: Record<string, string> = {
   closed: 'কল শেষ হয়েছে',
 }
 
-export default function VoicePanel() {
+export default function VoicePanel({ transport }: { transport: Transport }) {
   const [lines, setLines] = useState<Line[]>([])
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
   const [editDraft, setEditDraft] = useState('')
+  // Voice → command bridge: a user transcript line becomes a command only on an
+  // explicit send, through the same UserCommand IPC as the Command Center.
+  const [sendingIndex, setSendingIndex] = useState<number | null>(null)
+  const [commandResult, setCommandResult] = useState<CommandResult | null>(null)
+  const [handled, setHandled] = useState<Set<string>>(new Set())
+  const [sessionId, setSessionId] = useState<string | null>(null)
+  const [personaId] = useState(() => loadPersona())
   const [consented, setConsented] = useState(false)
   const [relayReady, setRelayReady] = useState<boolean | null>(null)
   const [apiKeyDraft, setApiKeyDraft] = useState('')
@@ -117,6 +128,54 @@ export default function VoicePanel() {
     setEditingIndex(null)
   }
 
+  // The bridge (gap G3): explicit user confirmation per command, the same
+  // UserCommand path as typed input — policy and approvals apply unchanged.
+  // The transcript travelled through Google's Live API, so it is always untrusted.
+  async function sendAsCommand(index: number) {
+    const line = lines[index]
+    const value = line?.text.trim() ?? ''
+    if (!value || line?.role !== 'user' || sendingIndex !== null) return
+    setSendingIndex(index)
+    setCommandResult(null)
+    setHandled(new Set())
+    try {
+      const r = await transport.call<CommandResult>('UserCommand', {
+        text: value, lang: 'bn', untrusted_source: true, persona_id: personaId,
+        ...(sessionId ? { session_id: sessionId } : {}),
+      })
+      if (r.ok && r.result) {
+        setCommandResult(r.result)
+        if (r.result.session_id) setSessionId(r.result.session_id)
+      } else {
+        setCommandResult({
+          task_id: '', state: 'failed',
+          error: r.error ?? { code: 'E_TOOL_FAILED', message: '' },
+        })
+      }
+    } catch {
+      setCommandResult({
+        task_id: '', state: 'failed',
+        error: { code: 'E_TOOL_FAILED', message: 'রানটাইমের সাথে সংযোগ হয়নি' },
+      })
+    } finally {
+      setSendingIndex(null)
+    }
+  }
+
+  async function decide(approvalId: string, decision: 'approve' | 'reject') {
+    setHandled((previous) => new Set(previous).add(approvalId))
+    try {
+      const r = await transport.call<CommandResult>('ConfirmResult', { approval_id: approvalId, decision })
+      if (!r.ok) {
+        setHandled((previous) => { const n = new Set(previous); n.delete(approvalId); return n })
+        return
+      }
+      if (r.result) setCommandResult(r.result)
+    } catch {
+      setHandled((previous) => { const n = new Set(previous); n.delete(approvalId); return n })
+    }
+  }
+
   async function begin() {
     if (!consented || !canUseVoice || launching) return
     setLines([])
@@ -145,7 +204,7 @@ export default function VoicePanel() {
       <header className="voice-head">
         <div>
           <h2 id="voice-title">লাইভ ভয়েস</h2>
-          <p>দুই-মুখী বাংলা/ইংরেজি কথোপকথন · এই মোড কম্পিউটারে কোনো কাজ চালায় না</p>
+          <p>দুই-মুখী বাংলা/ইংরেজি কথোপকথন · কাজ চালাতে transcript-এ আপনার লাইন থেকে «কমান্ড হিসেবে পাঠান» — একই নীতি ও অনুমোদন প্রযোজ্য</p>
         </div>
         <span className={'voice-status ' + voice.status} role="status">
           {statusText[voice.status]}{voice.muted && voice.status === 'connected' ? ' · মাইক বন্ধ' : ''}
@@ -233,15 +292,64 @@ export default function VoicePanel() {
             ) : (
               <>
                 <span>{line.text}</span>
-                <button
-                  className="voice-transcript-edit-btn"
-                  type="button"
-                  aria-label={`লাইন ${i + 1} সংশোধন করুন`}
-                  onClick={() => beginEdit(i)}
-                >সংশোধন</button>
+                <span className="voice-transcript-actions">
+                  <button
+                    className="voice-transcript-edit-btn"
+                    type="button"
+                    aria-label={`লাইন ${i + 1} সংশোধন করুন`}
+                    onClick={() => beginEdit(i)}
+                  >সংশোধন</button>
+                  {line.role === 'user' && (
+                    <button
+                      className="voice-transcript-cmd-btn"
+                      type="button"
+                      aria-label={`লাইন ${i + 1} কমান্ড হিসেবে পাঠান`}
+                      disabled={sendingIndex !== null}
+                      onClick={() => void sendAsCommand(i)}
+                    >{sendingIndex === i ? 'পাঠানো হচ্ছে…' : 'কমান্ড হিসেবে পাঠান'}</button>
+                  )}
+                </span>
               </>
             )}
           </li>)}</ol>
+        )}
+        {commandResult && (
+          <div className="voice-command-result" aria-live="polite">
+            <h4>কমান্ডের ফল</h4>
+            <p className="voice-command-state">
+              {stateBn(commandResult.state)}
+              {commandResult.plan ? ` · পরিকল্পনা ${commandResult.plan.steps.length} ধাপ` : ''}
+            </p>
+            {commandResult.error && (
+              <p role="alert" className="voice-command-error">
+                {commandResult.error.code}{commandResult.error.message ? `: ${commandResult.error.message}` : ''}
+              </p>
+            )}
+            {commandResult.plan?.steps.map((step, i) => (
+              <p key={`${step.verb}-${i}`} className="voice-command-step">
+                <b>{step.verdict}</b> {step.verb}{step.why ? ` — ${step.why}` : ''}
+              </p>
+            ))}
+            {commandResult.plan && (commandResult.plan.blocked.length > 0 || commandResult.plan.denied > 0) && (
+              <p className="voice-command-step">
+                ব্লক: {commandResult.plan.blocked.join(', ') || '—'} · নিষিদ্ধ: {commandResult.plan.denied}
+              </p>
+            )}
+            {(commandResult.approvals ?? [])
+              .filter((approval) => !handled.has(approval.approval_id))
+              .map((approval, index, all) => (
+                <ApprovalCard
+                  key={approval.approval_id}
+                  approval={approval}
+                  index={index}
+                  total={all.length}
+                  onDecide={(id, decision) => void decide(id, decision)}
+                />
+              ))}
+            {commandResult.evidence && (
+              <p className="voice-command-step">✓ {commandResult.evidence.verb}</p>
+            )}
+          </div>
         )}
         <div ref={endRef} />
       </div>
