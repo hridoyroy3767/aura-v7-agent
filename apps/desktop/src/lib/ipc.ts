@@ -65,6 +65,8 @@ export interface CommandResult {
   results?: { verb: string; ok: boolean; data: Record<string, unknown>; ms: number; verified: boolean }[]
   evidence?: { verb: string; ok: boolean; data: Record<string, unknown>; ms: number; verified: boolean }
   error?: { code: string; message?: string; retryable?: boolean }
+  /** Present when the command carried consented screen context (G2). */
+  screen?: { window: string; kind?: string; chars: number; untrusted?: boolean; suspicious?: boolean }
 }
 
 export interface MemoryItem {
@@ -91,7 +93,7 @@ export interface Transport {
 }
 
 const OP_SCHEMA: Record<Op, { required: string[]; allowed: string[] }> = {
-  UserCommand: { required: ['text'], allowed: ['text', 'lang', 'session_id', 'untrusted_source', 'persona_id', 'use_memory_context', 'memory_ids'] },
+  UserCommand: { required: ['text'], allowed: ['text', 'lang', 'session_id', 'untrusted_source', 'persona_id', 'use_memory_context', 'memory_ids', 'use_screen_context', 'screen_window'] },
   ConfirmResult: { required: ['approval_id', 'decision'], allowed: ['approval_id', 'decision', 'note'] },
   CancelTask: { required: ['task_id'], allowed: ['task_id'] },
   HealthProbe: { required: [], allowed: ['deep'] },

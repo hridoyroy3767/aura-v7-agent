@@ -39,6 +39,13 @@ describe('envelope', () => {
   })
 })
 
+describe('screen consent fields (G2)', () => {
+  it('validate accepts use_screen_context/screen_window and still rejects unknown keys', () => {
+    expect(validate('UserCommand', { text: 'x', use_screen_context: true, screen_window: 'Notepad' })).toBeNull()
+    expect(validate('UserCommand', { text: 'x', screen: 'desktop' })?.code).toBe('E_SCHEMA_INVALID')
+  })
+})
+
 describe('errorHint (the host crosses with a bare code — the UI owes the user words)', () => {
   it('explains a timeout and a dead runtime, and stays quiet otherwise', () => {
     expect(errorHint('E_TIMEOUT')).toContain('আবার চেষ্টা করুন')

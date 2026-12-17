@@ -64,6 +64,24 @@ def test_named_pipe_shutdown_deadline_has_a_clock():
     server._wake_worker()  # regression guard for the shutdown deadline path
 
 
+def test_user_command_accepts_the_screen_consent_fields():
+    """G2: use_screen_context/screen_window are contract fields, not smuggled extras."""
+    b = make_bridge()
+    env = new_envelope('UserCommand', {"text": "x", "lang": "bn",
+                                       "use_screen_context": True,
+                                       "screen_window": "Notepad"}, b.token.value)
+    reply = run(b.call(env))
+    assert reply["ok"] and reply["result"]["accepted"]
+
+
+def test_user_command_still_rejects_unknown_fields():
+    b = make_bridge()
+    env = new_envelope('UserCommand', {"text": "x", "screen": "whole-desktop"}, b.token.value)
+    with pytest.raises(Exception) as e:
+        run(b.call(env))
+    assert getattr(e.value, 'code', None) is Code.E_SCHEMA_INVALID
+
+
 def test_wrong_token_is_refused():
     b = make_bridge()
     env = new_envelope('UserCommand', {"text": "x", "lang": "bn"}, "not-the-token")

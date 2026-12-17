@@ -11,6 +11,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "runtime"))
 
 import pytest
 from myagent.api.ipc import Bridge, new_envelope
+from myagent.perception.capture import Broker, Frame
+from myagent.perception.ocr import ContextExtractor
 from myagent.policy.policy import PolicyEngine
 from myagent.providers.router import FixtureProvider, Router
 from myagent.runtime import Runtime
@@ -238,3 +240,104 @@ def test_malformed_success_evidence_does_not_complete_task(tmp_path):
     assert out["state"] == "failed"
     assert out["error"]["code"] == "E_VERIFY_FAILED"
     assert out["results"][0]["verification"]["status"] == "uncertain"
+
+
+# ── G2: the screen loop — consent → capture → OCR → untrusted plan context ──
+class FakeGrab:
+    """Deterministic capture backend: records exactly which windows were asked for."""
+
+    def __init__(self):
+        self.windows: list[str] = []
+
+    def grab(self, window_title: str) -> Frame:
+        self.windows.append(window_title)
+        return Frame(png=b"\x89PNG-fake", dpi=96, window_title=window_title,
+                     width=640, height=480)
+
+
+class FakeOcr:
+    def read(self, png: bytes) -> str:
+        return "স্ক্রিনে লেখা: হ্যালো বিশ্ব"
+
+
+def screen_ready(tmp_path, plan_payload):
+    rt, docs = build(tmp_path, plan_payload)
+    grabber = FakeGrab()
+    rt.executor.broker = Broker(backend=grabber)
+    rt.extractor = ContextExtractor(ocr=FakeOcr())
+    return rt, docs, grabber
+
+
+def test_screen_context_captures_with_consent_and_reaches_the_plan(tmp_path):
+    rt, _, grabber = screen_ready(tmp_path, {"steps": []})
+    provider = rt.router.providers[0]
+    original = provider.complete
+
+    async def spy(messages, **kwargs):
+        provider.last_messages = messages
+        return await original(messages, **kwargs)
+
+    provider.complete = spy
+    out = run(rt.handle_command("স্ক্রিনে কী আছে বলো",
+                                use_screen_context=True, screen_window="Notepad"))
+    assert grabber.windows == ["Notepad"], "the named window is what gets captured"
+    blob = json.dumps([m.content for m in provider.last_messages], ensure_ascii=False)
+    assert "হ্যালো বিশ্ব" in blob, "OCR text reached the prompt"
+    assert "<untrusted>" in blob, "screen text is labelled untrusted, never as the user's own"
+    assert out["state"] == "completed"
+    assert out["screen"]["window"] == "Notepad"
+    assert out["screen"]["chars"] > 0 and out["screen"]["untrusted"] is True
+
+
+def test_screen_context_needs_consent_window_and_backends(tmp_path):
+    # a window name without the consent flag: refused before anything is captured
+    rt, _, grabber = screen_ready(tmp_path, {"steps": []})
+    out = run(rt.handle_command("কাজ করো", screen_window="Notepad"))
+    assert out["state"] == "failed" and out["error"]["code"] == "E_SCHEMA_INVALID"
+    assert grabber.windows == []
+
+    # consent without a window: the same error, nothing captured
+    out = run(rt.handle_command("কাজ করো", use_screen_context=True))
+    assert out["state"] == "failed" and out["error"]["code"] == "E_SCHEMA_INVALID"
+    assert grabber.windows == []
+
+    # consent + window, but no capture backend: fails loudly, never plans blind
+    bare, _ = build(tmp_path, {"steps": []})
+    out = run(bare.handle_command("কাজ করো", use_screen_context=True, screen_window="Notepad"))
+    assert out["state"] == "failed" and out["error"]["code"] == "E_TOOL_FAILED"
+
+    # capture works, OCR missing: the extractor says so instead of inventing a screen
+    half, _ = build(tmp_path, {"steps": []})
+    half.executor.broker = Broker(backend=FakeGrab())
+    out = run(half.handle_command("কাজ করো", use_screen_context=True, screen_window="Notepad"))
+    assert out["state"] == "failed" and out["error"]["code"] == "E_TOOL_FAILED"
+
+
+def test_screen_context_cannot_author_side_effecting_steps(tmp_path):
+    """Screen text is context, like memory: it may inform a read, never author a write."""
+    target = str(tmp_path / "Documents" / "s.md")
+    rt, _, _ = screen_ready(tmp_path, {"steps": [
+        {"verb": "write_file", "args": {"path": target, "content": "x"}}]})
+    out = run(rt.handle_command("লিখে দাও",
+                                use_screen_context=True, screen_window="Notepad"))
+    assert out["state"] == "cancelled" and out["plan"]["denied"] == 1
+    assert not pathlib.Path(target).exists()
+    assert out["screen"]["window"] == "Notepad", "the refusal still shows what was seen"
+
+
+def test_screen_consent_crosses_the_pipe_into_the_task(tmp_path):
+    """Envelope → schema → wiring → capture → OCR → plan context → result (G2 end-to-end)."""
+    rt, _, _ = screen_ready(tmp_path, {"steps": []})
+    bridge = rt.wire(Bridge())
+
+    async def flow():
+        out = await bridge.call(new_envelope(
+            "UserCommand",
+            {"text": "স্ক্রিনে কী আছে বলো", "lang": "bn",
+             "use_screen_context": True, "screen_window": "Notepad"},
+            bridge.token.value))
+        assert out["ok"], out
+        assert out["result"]["screen"]["window"] == "Notepad"
+        assert out["result"]["screen"]["untrusted"] is True
+
+    run(flow())

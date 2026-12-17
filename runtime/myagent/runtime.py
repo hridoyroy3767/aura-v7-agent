@@ -75,7 +75,9 @@ class Runtime:
                                              untrusted=payload.get("untrusted_source", False),
                                              persona_id=payload.get("persona_id"),
                                              use_memory_context=payload.get("use_memory_context", False),
-                                             memory_ids=payload.get("memory_ids"))
+                                             memory_ids=payload.get("memory_ids"),
+                                             use_screen_context=payload.get("use_screen_context", False),
+                                             screen_window=payload.get("screen_window"))
 
         @bridge.op("ConfirmResult")
         async def confirm_result(payload: dict) -> dict:
@@ -198,7 +200,9 @@ class Runtime:
     async def handle_command(self, text: str, *, lang: str = "bn", session_id: str | None = None,
                              untrusted: bool = False, persona_id: str | None = None,
                              use_memory_context: bool = False,
-                             memory_ids: list[str] | None = None) -> dict:
+                             memory_ids: list[str] | None = None,
+                             use_screen_context: bool = False,
+                             screen_window: str | None = None) -> dict:
         task = Task(uuid.uuid4().hex[:12])
         self.tasks[task.id] = task
         sid = session_id or self.store.create_session(title=text[:60])
@@ -206,6 +210,8 @@ class Runtime:
         self.store.add_turn(sid, "user", text, lang=lang, trace_id=task.id, trusted=not untrusted)
         self.store.trace(task.id, 1, "received", {"text": text, "lang": lang, "untrusted": untrusted})
 
+        screen_info: dict | None = None
+        screen_block: str | None = None
         try:
             task.to(State.INTERPRETING)
             try:
@@ -217,9 +223,32 @@ class Runtime:
                 raise AuraError("memory IDs require explicit per-request consent", code=Code.E_POLICY_DENY)
             if use_memory_context:
                 selected_memories = self.memory_manager.select_for_context(memory_ids or [], consent=True)
+            # G2 — the screen loop: consent + a named window, then capture → OCR → admit.
+            # A capture without consent (or consent without a window) is a schema error, not
+            # a silent no-op; a missing backend fails the task loudly (E_TOOL_FAILED).
+            if use_screen_context or screen_window:
+                if not (use_screen_context and screen_window):
+                    raise AuraError(
+                        "screen capture needs both consent and a named window "
+                        "(use_screen_context together with screen_window)",
+                        code=Code.E_SCHEMA_INVALID)
+                broker = self.executor.broker
+                frame = broker.capture(screen_window, broker.token)   # runtime-owned token
+                raw = self.extractor.extract(frame)                  # raises with no backend
+                req = self.inbox.admit(text=raw.text, source=raw.source)
+                self.contexts.append(req)
+                del self.contexts[:-20]                              # bounded: latest 20
+                screen_block = req.text                              # redacted, always untrusted
+                screen_info = {"window": frame.window_title or screen_window, "kind": raw.kind,
+                               "chars": len(req.text), "untrusted": True,
+                               "suspicious": bool(req.signals)}
+                self.store.trace("intake", len(self.contexts), "screen_context", screen_info)
+            blocks = ([text] if untrusted else [])
+            if screen_block is not None:
+                blocks.append(screen_block)
             plan: PlanResult = await self.planner.plan(text, lang=lang, persona_id=persona_id,
                                                        context=history.messages if history else None,
-                                                       untrusted_blocks=[text] if untrusted else None,
+                                                       untrusted_blocks=blocks or None,
                                                        memory_context=selected_memories)
         except StepBudgetExceeded as exc:
             task.to(State.FAILED); task.error_code = exc.code.value
@@ -239,6 +268,7 @@ class Runtime:
             task.to(State.CANCELLED)
             self.store.trace(task.id, 3, "denied", {"steps": [s.verb for s in plan.steps if s.decision.verdict is Verdict.DENY]})
             return {"task_id": task.id, "session_id": sid, "state": task.state.value, "plan": plan.to_dict(),
+                    **({"screen": screen_info} if screen_info else {}),
                     "error": {"code": Code.E_POLICY_DENY.value, "message": "plan contains a denied step"}}
 
         task.to(State.POLICY_CHECK)
@@ -260,10 +290,13 @@ class Runtime:
             task.approval_id = approvals[0]["approval_id"] if approvals else None
             self.store.trace(task.id, 3, "awaiting_approval", {"count": len(approvals)})
             return {"task_id": task.id, "session_id": sid, "state": task.state.value, "plan": plan.to_dict(),
+                    **({"screen": screen_info} if screen_info else {}),
                     "approvals": approvals}
 
         result = self._execute(task, plan)
         result["session_id"] = sid
+        if screen_info:
+            result["screen"] = screen_info
         return result
 
     def _verified_evidence(self, evidence: Evidence) -> tuple[dict, Any]:

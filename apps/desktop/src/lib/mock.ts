@@ -144,7 +144,12 @@ export function createMock(): Transport & { state: MockState } {
         state.turn += 1
         const text = String(payload.text ?? '')
         const untrusted = Boolean(payload.untrusted_source)
-        return { v: 7, id, op, ok: true, result: planFor(text, untrusted) as unknown as T }
+        const result = planFor(text, untrusted) as unknown as Record<string, unknown>
+        if (payload.use_screen_context) {
+          result.screen = { window: String(payload.screen_window ?? ''), kind: 'ocr',
+                            chars: 42, untrusted: true, suspicious: false }
+        }
+        return { v: 7, id, op, ok: true, result: result as unknown as T }
       }
 
       if (op === 'ConfirmResult') {
