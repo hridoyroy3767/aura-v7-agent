@@ -82,6 +82,10 @@ class UpdateState:
     mid-upgrade and be readable by a human when something went wrong."""
     current: str = "0.0.0"
     previous: str | None = None
+    #: the package file that installed `current` / `previous` — rollback has to
+    #: re-apply a real file, and an empty path is not one.
+    current_package: str | None = None
+    previous_package: str | None = None
     channel: str = "stable"
     last_check: float = 0.0
     staged: dict | None = None
@@ -98,6 +102,8 @@ class UpdateState:
             raise UpgradeRefused(f"update state is unreadable: {exc}") from exc
         return cls(current=str(raw.get("current", "0.0.0")),
                    previous=raw.get("previous"),
+                   current_package=raw.get("current_package"),
+                   previous_package=raw.get("previous_package"),
                    channel=str(raw.get("channel", "stable")),
                    last_check=float(raw.get("last_check", 0.0)),
                    staged=raw.get("staged"))
@@ -231,11 +237,13 @@ class Updater:
         if self.apply_fn is None:
             raise UpgradeRefused("no apply backend — this build cannot replace itself")
         # Record the rollback point *before* touching anything: if apply dies mid-way the
-        # next start knows what to go back to.
-        st.previous, st.staged = st.current, {"version": offer.version, "sha256": offer.sha256}
+        # next start knows what to go back to — including the exact package file that
+        # installed the version being protected.
+        st.previous, st.previous_package = st.current, st.current_package
+        st.staged = {"version": offer.version, "sha256": offer.sha256}
         st.save(self.state_path)
         self.apply_fn(offer, package)
-        st.current = offer.version
+        st.current, st.current_package = offer.version, str(package)
         st.staged = None
         st.save(self.state_path)
         return {"installed": offer.version, "previous": st.previous, "key_id": key_id}
@@ -245,10 +253,16 @@ class Updater:
         st = self.state()
         if not st.previous:
             raise UpgradeRefused("no previous version recorded — nothing to roll back to")
+        if not st.previous_package:
+            # Without the kept file there is nothing real to re-apply; an empty path
+            # would only produce a confusing msiexec error later.
+            raise UpgradeRefused("no previous package kept — nothing to roll back to")
         if self.apply_fn is None:
             raise UpgradeRefused("no apply backend — cannot roll back from this build")
-        self.apply_fn(Offer(version=st.previous, sha256="", signature=""), pathlib.Path(""))
+        self.apply_fn(Offer(version=st.previous, sha256="", signature=""),
+                      pathlib.Path(st.previous_package))
         st.current, st.previous = st.previous, st.current
+        st.current_package, st.previous_package = st.previous_package, st.current_package
         st.save(self.state_path)
         return {"rolled_back_to": st.current, "was": st.previous}
 

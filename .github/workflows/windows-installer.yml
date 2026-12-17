@@ -128,6 +128,38 @@ jobs:
           }
           Write-Host "MSI install + uninstall verified end-to-end"
 
+      # P7 version-rollback e2e: build a second, newer MSI (temp copy of the
+      # tree's version), then drive the REAL updater against REAL msiexec —
+      # upgrade, refused downgrade (the MSI's own guard), refused corrupt
+      # package, rollback re-applying the kept package, clean uninstall.
+      # The rebuilt MSI is moved out of the bundle directory so Upload still
+      # ships exactly what Build produced. Driver: scripts/msi_rollback_e2e.py
+      # (7 steps; every failure is a ::error annotation, never a silent pass).
+      - name: Version-rollback e2e with real msiexec (P7)
+        shell: pwsh
+        run: |
+          $conf = "apps/desktop/src-tauri/tauri.conf.json"
+          $bundle = "apps/desktop/src-tauri/target/release/bundle/msi"
+          $oldVer = python -c "import json,sys; print(json.load(open(sys.argv[1]))['version'])" $conf
+          $newVer = python -c "import json,sys; v=json.load(open(sys.argv[1]))['version'].split('.'); print('%s.%d.0' % (v[0], int(v[1]) + 1))" $conf
+          $work = Join-Path $env:RUNNER_TEMP "rollback-e2e"
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $oldMsi = Join-Path $work "AURA-old.msi"
+          $first = Get-ChildItem "$bundle/*.msi" | Select-Object -First 1
+          if (-not $first) { Write-Host "::error::no MSI in $bundle"; throw "no MSI to test" }
+          Copy-Item $first.FullName $oldMsi
+          # Build the newer MSI beside it (bumped version, same source).
+          python -c "import json,sys; p=sys.argv[1]; c=json.load(open(p)); c['version']=sys.argv[2]; json.dump(c, open(p, 'w'), indent=2)" $conf $newVer
+          Push-Location apps/desktop
+          npx --yes @tauri-apps/cli@^2 build --bundles msi
+          Pop-Location
+          $newFile = Get-ChildItem "$bundle/*.msi" | Where-Object { $_.Name -like "*_${newVer}_*" } | Select-Object -First 1
+          if (-not $newFile) { Write-Host "::error::rebuilt MSI for ${newVer} not found"; throw "new MSI missing" }
+          $newMsi = Join-Path $work "AURA-new.msi"
+          Move-Item $newFile.FullName $newMsi -Force
+          git checkout -- apps/desktop/src-tauri/tauri.conf.json
+          python scripts/msi_rollback_e2e.py $oldMsi $newMsi $oldVer $newVer
+
       - name: Upload MSI installer
         uses: actions/upload-artifact@v4
         with:
