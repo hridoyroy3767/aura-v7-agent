@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import VoicePanel from './VoicePanel'
+import type { Transport } from '../../lib/ipc'
 
 class FakeWebSocket {
   static latest: FakeWebSocket | null = null
@@ -28,7 +29,19 @@ afterEach(() => {
   FakeWebSocket.latest = null
 })
 
-async function startConnectedVoice() {
+function stubTransport(
+  call?: (op: string, payload: Record<string, unknown>) => Promise<unknown>,
+): Transport {
+  return {
+    kind: 'mock',
+    async call(op, payload) {
+      if (call) return await call(op, payload) as never
+      return { v: 7, id: 'test', op, ok: true } as never
+    },
+  }
+}
+
+async function startConnectedVoice(transport?: Transport) {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ configured: true }) }))
   vi.stubGlobal('WebSocket', FakeWebSocket)
   const track = { enabled: true, stop: vi.fn() }
@@ -45,7 +58,7 @@ async function startConnectedVoice() {
     createGain = vi.fn(() => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }))
   }
   vi.stubGlobal('AudioContext', FakeAudioContext)
-  const view = render(<VoicePanel />)
+  const view = render(<VoicePanel transport={transport ?? stubTransport()} />)
   fireEvent.click(screen.getByRole('checkbox'))
   await waitFor(() => expect((screen.getByRole('button', { name: 'কথা শুরু করুন' }) as HTMLButtonElement).disabled).toBe(false))
   fireEvent.click(screen.getByRole('button', { name: 'কথা শুরু করুন' }))
@@ -62,18 +75,19 @@ function feed(socket: FakeWebSocket, payload: unknown) {
 describe('live voice UI consent', () => {
   it('does not request microphone access until the user acknowledges the disclosure and relay is configured', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ configured: true }) }))
-    render(<VoicePanel />)
+    render(<VoicePanel transport={stubTransport()} />)
     const start = screen.getByRole('button', { name: 'কথা শুরু করুন' }) as HTMLButtonElement
     expect(start.disabled).toBe(true)
     expect(screen.getByText(/অডিও ও transcript সরাসরি Google Gemini Live API/)).toBeTruthy()
-    expect(screen.getByText(/এই মোড কম্পিউটারে কোনো কাজ চালায় না/)).toBeTruthy()
+    expect(screen.getByText(/একই নীতি ও অনুমোদন প্রযোজ্য/)).toBeTruthy()
+    expect(screen.getByText(/কমান্ড হিসেবে পাঠান/)).toBeTruthy()
     fireEvent.click(screen.getByRole('checkbox'))
     await waitFor(() => expect(start.disabled).toBe(false))
   })
 
   it('keeps the microphone button disabled when the server has no relay key', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ configured: false }) }))
-    render(<VoicePanel />)
+    render(<VoicePanel transport={stubTransport()} />)
     await screen.findByText(/GEMINI_API_KEY/)
     expect((screen.getByRole('button', { name: 'কথা শুরু করুন' }) as HTMLButtonElement).disabled).toBe(true)
   })
@@ -89,7 +103,7 @@ describe('live voice UI consent', () => {
       close = vi.fn(async () => {})
     }
     vi.stubGlobal('AudioContext', FakeAudioContext)
-    const view = render(<VoicePanel />)
+    const view = render(<VoicePanel transport={stubTransport()} />)
     const start = screen.getByRole('button', { name: 'কথা শুরু করুন' }) as HTMLButtonElement
     expect(start.disabled).toBe(true)
     expect(getUserMedia).not.toHaveBeenCalled()
@@ -152,6 +166,89 @@ describe('transcript correction (P3 gate: read and correct)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'মাইক চালু করুন' }))
     expect(screen.getByRole('status').textContent).not.toContain('মাইক বন্ধ')
+    view.unmount()
+  })
+})
+
+describe('voice → command bridge (gap G3)', () => {
+  const userLine = { serverContent: { inputTranscription: { text: 'ফাইলটা পড়ে শোনাও' } } }
+  const assistantLine = { serverContent: { outputTranscription: { text: 'ঠিক আছে' } } }
+  const plan = {
+    provider: 'fixture',
+    steps: [{ verb: 'read', args: { path: 'a.txt' }, verdict: 'ALLOW', risk_class: 'R0', scope: 'read' }],
+    blocked: [], needs_approval: 0, denied: 0,
+  }
+
+  it('offers the bridge only on user lines and sends the text as untrusted through UserCommand', async () => {
+    const calls: { op: string; payload: Record<string, unknown> }[] = []
+    const transport = stubTransport(async (op, payload) => {
+      calls.push({ op, payload })
+      return { v: 7, id: 'test', op, ok: true, result: { task_id: 't1', state: 'completed', plan } }
+    })
+    const { view, socket } = await startConnectedVoice(transport)
+    await feed(socket, userLine)
+    await feed(socket, assistantLine)
+    await screen.findByText('ফাইলটা পড়ে শোনাও')
+
+    expect(screen.getByRole('button', { name: 'লাইন 1 কমান্ড হিসেবে পাঠান' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'লাইন 2 কমান্ড হিসেবে পাঠান' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'লাইন 1 কমান্ড হিসেবে পাঠান' }))
+    await screen.findByText('কমান্ডের ফল')
+    expect(calls).toHaveLength(1)
+    const first = calls[0]
+    expect(first?.op).toBe('UserCommand')
+    expect(first?.payload).toMatchObject({
+      text: 'ফাইলটা পড়ে শোনাও', lang: 'bn', untrusted_source: true,
+    })
+    expect(typeof first?.payload.persona_id).toBe('string')
+    expect(screen.getByText(/সম্পন্ন/)).toBeTruthy()
+    expect(screen.getByText('ALLOW')).toBeTruthy()
+    view.unmount()
+  })
+
+  it('an approval raised by a voice command is decided right here through ConfirmResult', async () => {
+    const calls: { op: string; payload: Record<string, unknown> }[] = []
+    const transport = stubTransport(async (op, payload) => {
+      calls.push({ op, payload })
+      if (op === 'UserCommand') {
+        return {
+          v: 7, id: 'test', op, ok: true,
+          result: {
+            task_id: 't2', state: 'awaiting_approval', plan,
+            approvals: [{ approval_id: 'ap1', verb: 'write', args: { path: 'x' }, risk_class: 'R2', expires_at: 4102444800 }],
+          },
+        }
+      }
+      return { v: 7, id: 'test', op, ok: true, result: { task_id: 't2', state: 'completed' } }
+    })
+    const { view, socket } = await startConnectedVoice(transport)
+    await feed(socket, userLine)
+    await screen.findByText('ফাইলটা পড়ে শোনাও')
+    fireEvent.click(screen.getByRole('button', { name: 'লাইন 1 কমান্ড হিসেবে পাঠান' }))
+
+    const approve = await screen.findByRole('button', { name: 'হ্যাঁ, চালাও' })
+    fireEvent.click(approve)
+    await waitFor(() => expect(calls).toHaveLength(2))
+    expect(calls[1]).toMatchObject({
+      op: 'ConfirmResult', payload: { approval_id: 'ap1', decision: 'approve' },
+    })
+    await screen.findByText(/সম্পন্ন/)
+    view.unmount()
+  })
+
+  it('a refused command shows the error honestly instead of a silent nothing', async () => {
+    const transport = stubTransport(async (op) => ({
+      v: 7, id: 'test', op, ok: false,
+      error: { code: 'E_POLICY_DENY', message: 'এই কাজের অনুমোদন নেই' },
+    }))
+    const { view, socket } = await startConnectedVoice(transport)
+    await feed(socket, userLine)
+    await screen.findByText('ফাইলটা পড়ে শোনাও')
+    fireEvent.click(screen.getByRole('button', { name: 'লাইন 1 কমান্ড হিসেবে পাঠান' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('E_POLICY_DENY')
+    expect(alert.textContent).toContain('এই কাজের অনুমোদন নেই')
     view.unmount()
   })
 })

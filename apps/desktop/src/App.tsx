@@ -111,7 +111,7 @@ export default function App() {
         <main className="main">
           <div className="col">
             <Dashboard transport={transport} offline={offline} />
-            <VoicePanel />
+            <VoicePanel transport={transport} />
             <CommandCenter transport={transport} offline={offline} runtime={transport.kind === 'runtime'} />
             <ScreenHud transport={transport} />
             <MemoryExplorer transport={transport} />
