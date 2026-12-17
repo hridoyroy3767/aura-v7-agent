@@ -1,5 +1,6 @@
 // The Tauri library entrypoint is used by desktop/mobile targets; keep host setup here.
 mod bridge;
+mod provider_credentials;
 mod sidecar;
 mod transport;
 mod voice;
@@ -60,6 +61,9 @@ pub fn run() {
             voice::save_gemini_api_key,
             voice::remove_gemini_api_key,
             voice::create_gemini_live_token,
+            provider_credentials::provider_key_status,
+            provider_credentials::save_provider_api_key,
+            provider_credentials::remove_provider_api_key,
         ])
         .build(tauri::generate_context!())
         .expect("AURA host failed to build")
