@@ -29,15 +29,24 @@
         "draft_message",
         "fill_form",
         "focus_window",
+        "get_latest_news",
+        "get_system_status",
+        "get_volume",
         "move_window",
         "open_app",
+        "open_windows_settings",
         "read_file",
         "read_page",
         "run_shell",
         "scroll",
+        "search_contact",
+        "search_web",
         "send_message",
+        "set_bluetooth_state",
+        "set_mute",
         "set_value",
         "set_volume",
+        "set_wifi_state",
         "submit_form",
         "trash",
         "type_keys",
@@ -372,7 +381,8 @@
               "mail",
               "whatsapp",
               "telegram",
-              "sms"
+              "sms",
+              "messenger"
             ]
           },
           "target": {
@@ -698,6 +708,229 @@
             "minimum": 0,
             "maximum": 32767,
             "description": "pixels from the window's outer top-left corner"
+          }
+        }
+      }
+    },
+    "get_volume": {
+      "verb": "get_volume",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "level + muted",
+      "argsSpec": "—",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "set_mute": {
+      "verb": "set_mute",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "muted (read back)",
+      "argsSpec": "muted: bool",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "muted"
+        ],
+        "properties": {
+          "muted": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "get_system_status": {
+      "verb": "get_system_status",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "battery/disk/ram/cpu/network snapshot",
+      "argsSpec": "—",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "open_windows_settings": {
+      "verb": "open_windows_settings",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "section + uri + shell_accepted",
+      "argsSpec": "section: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "section"
+        ],
+        "properties": {
+          "section": {
+            "type": "string",
+            "enum": [
+              "bluetooth",
+              "wifi",
+              "display",
+              "sound",
+              "personalization",
+              "windows_update",
+              "network",
+              "apps",
+              "privacy"
+            ],
+            "description": "ms-settings destination; the URI map lives in tools/status.py"
+          }
+        }
+      }
+    },
+    "set_wifi_state": {
+      "verb": "set_wifi_state",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "radio + state_after",
+      "argsSpec": "enabled: bool",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "set_bluetooth_state": {
+      "verb": "set_bluetooth_state",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "radio + state_after",
+      "argsSpec": "enabled: bool",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "search_web": {
+      "verb": "search_web",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "results[] (title,url,snippet,date?)",
+      "argsSpec": "query: str (2..200)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "get_latest_news": {
+      "verb": "get_latest_news",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "articles[] (title,url,published?,source)",
+      "argsSpec": "topic: str (2..120)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "topic"
+        ],
+        "properties": {
+          "topic": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          }
+        }
+      }
+    },
+    "search_contact": {
+      "verb": "search_contact",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "matches[] (exact/ambiguous)",
+      "argsSpec": "name: str, platform?: whatsapp|messenger|telegram|sms|mail",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "whatsapp",
+              "messenger",
+              "telegram",
+              "sms",
+              "mail"
+            ]
           }
         }
       }

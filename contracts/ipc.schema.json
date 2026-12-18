@@ -29,6 +29,7 @@
         "IntakeFrame",
         "MemoryManage",
         "PlanStep",
+        "ToolInvoke",
         "UpdateOffer",
         "UserCommand"
       ]
@@ -241,6 +242,29 @@
         "task_id": {
           "type": "string",
           "minLength": 1,
+          "maxLength": 80
+        }
+      }
+    },
+    "ToolInvoke": {
+      "direction": "voice-relay→runtime",
+      "kind": "request",
+      "description": "structured tool call from the live voice session — untrusted by construction, so only R0/R1 verbs can ever run this way",
+      "required": [
+        "verb",
+        "args"
+      ],
+      "properties": {
+        "verb": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "args": {
+          "type": "object",
+          "maxProperties": 20
+        },
+        "session_id": {
+          "type": "string",
           "maxLength": 80
         }
       }

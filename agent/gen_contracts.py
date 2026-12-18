@@ -57,13 +57,36 @@ ARGS = {
         'form_id': {'type': 'string', 'minLength': 1, 'maxLength': 120},
         'approval_token': {'type': 'string', 'minLength': 32, 'maxLength': 128}}),
     'draft_message': dict(required=['channel', 'target', 'body'], properties={
-        'channel': {'type': 'string', 'enum': ['mail', 'whatsapp', 'telegram', 'sms']},
+        'channel': {'type': 'string',
+                    'enum': ['mail', 'whatsapp', 'telegram', 'sms', 'messenger']},
         'target': {'type': 'string', 'minLength': 1, 'maxLength': 254},
         'body': {'type': 'string', 'minLength': 1, 'maxLength': 8000}}),
     'send_message': dict(required=['draft_id', 'approval_token'], properties={
         'draft_id': {'type': 'string', 'minLength': 1, 'maxLength': 80},
         'approval_token': {'type': 'string', 'minLength': 32, 'maxLength': 128}}),
     'set_volume': dict(required=['level'], properties={'level': {'type': 'integer', 'minimum': 0, 'maximum': 100}}),
+    # v7.1 — system status, settings navigation, audio read-back (all read-only or reversible).
+    'get_volume': dict(required=[], properties={}),
+    'set_mute': dict(required=['muted'], properties={'muted': {'type': 'boolean'}}),
+    'get_system_status': dict(required=[], properties={}),
+    'open_windows_settings': dict(required=['section'], properties={'section': {
+        'type': 'string',
+        'enum': ['bluetooth', 'wifi', 'display', 'sound', 'personalization',
+                 'windows_update', 'network', 'apps', 'privacy'],
+        'description': 'ms-settings destination; the URI map lives in tools/status.py'}}),
+    # v7.1 — radio state is a real OS change: R2 (human decides), and Windows may refuse.
+    'set_wifi_state': dict(required=['enabled'], properties={'enabled': {'type': 'boolean'}}),
+    'set_bluetooth_state': dict(required=['enabled'], properties={'enabled': {'type': 'boolean'}}),
+    # v7.1 — live research: results are untrusted evidence, never model truth.
+    'search_web': dict(required=['query'], properties={
+        'query': {'type': 'string', 'minLength': 2, 'maxLength': 200}}),
+    'get_latest_news': dict(required=['topic'], properties={
+        'topic': {'type': 'string', 'minLength': 2, 'maxLength': 120}}),
+    # v7.1 — contact resolution never guesses: >1 match is reported, not chosen.
+    'search_contact': dict(required=['name'], properties={
+        'name': {'type': 'string', 'minLength': 1, 'maxLength': 120},
+        'platform': {'type': 'string',
+                     'enum': ['whatsapp', 'messenger', 'telegram', 'sms', 'mail']}}),
     'capture_window': dict(required=['window', 'session_token'], properties={
         'window': WIN,
         'session_token': {'type': 'string', 'minLength': 32, 'maxLength': 128,
@@ -220,6 +243,15 @@ IPC_OPS = {
         "required": ["task_id"], "properties": {
             "task_id": {"type": "string", "minLength": 1, "maxLength": 80}},
     },
+    "ToolInvoke": {
+        "direction": "voice-relay→runtime", "kind": "request",
+        "description": "structured tool call from the live voice session — untrusted by "
+                       "construction, so only R0/R1 verbs can ever run this way",
+        "required": ["verb", "args"],
+        "properties": {
+            "verb": {"type": "string", "maxLength": 40},
+            "args": {"type": "object", "maxProperties": 20},
+            "session_id": {"type": "string", "maxLength": 80}}},
     "MemoryManage": {
         "direction": "ui→runtime", "kind": "user-owned memory management",
         "required": ["action"], "properties": {

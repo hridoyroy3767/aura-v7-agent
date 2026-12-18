@@ -1850,6 +1850,69 @@
       "why": "নাম নয়, পিক্সেল কোণে ক্লিক — ভুল জায়গায় চাপ পড়তে পারে"
     },
     {
+      "verb": "get_volume",
+      "cls": "R0",
+      "args": "—",
+      "returns": "level + muted",
+      "why": "শব্দের মাত্রা ও mute অবস্থা পড়ে দেখাও — কিছু বদলায় না"
+    },
+    {
+      "verb": "set_mute",
+      "cls": "R1",
+      "args": "muted: bool",
+      "returns": "muted (read back)",
+      "why": "মিউট চালু/বন্ধ করো, OS থেকে পড়ে যাচাই সহ"
+    },
+    {
+      "verb": "get_system_status",
+      "cls": "R0",
+      "args": "—",
+      "returns": "battery/disk/ram/cpu/network snapshot",
+      "why": "ব্যাটারি, ডিস্ক, RAM, CPU ও নেটওয়ার্ক — শুধু পড়া, কিছু বদলায় না"
+    },
+    {
+      "verb": "open_windows_settings",
+      "cls": "R1",
+      "args": "section: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy",
+      "returns": "section + uri + shell_accepted",
+      "why": "Windows Settings-এর ঠিক সেকশন খোলো (ms-settings URI)"
+    },
+    {
+      "verb": "set_wifi_state",
+      "cls": "R2",
+      "args": "enabled: bool",
+      "returns": "radio + state_after",
+      "why": "Wi-Fi রেডিও চালু/বন্ধ — Windows না মানলে সৎভাবে ব্যর্থ, কখনো নকল সাফল্য নয়"
+    },
+    {
+      "verb": "set_bluetooth_state",
+      "cls": "R2",
+      "args": "enabled: bool",
+      "returns": "radio + state_after",
+      "why": "Bluetooth রেডিও চালু/বন্ধ — Windows না মানলে সৎভাবে ব্যর্থ, কখনো নকল সাফল্য নয়"
+    },
+    {
+      "verb": "search_web",
+      "cls": "R0",
+      "args": "query: str (2..200)",
+      "returns": "results[] (title,url,snippet,date?)",
+      "why": "লাইভ ওয়েব সার্চ — ফলাফল URL ও তারিখসহ, সবসময় untrusted"
+    },
+    {
+      "verb": "get_latest_news",
+      "cls": "R0",
+      "args": "topic: str (2..120)",
+      "returns": "articles[] (title,url,published?,source)",
+      "why": "সাম্প্রতিক খবর খুঁজো — প্রকাশকাল যাচাই সহ, কোনো তথ্য বা তারিখ বানাবে না"
+    },
+    {
+      "verb": "search_contact",
+      "cls": "R0",
+      "args": "name: str, platform?: whatsapp|messenger|telegram|sms|mail",
+      "returns": "matches[] (exact/ambiguous)",
+      "why": "নাম দিয়ে contact খোঁজো — একাধিক মিল হলে guess নয়, মানুষকে জিজ্ঞেস করো"
+    },
+    {
       "verb": "run_shell",
       "cls": "R5",
       "args": "—",
