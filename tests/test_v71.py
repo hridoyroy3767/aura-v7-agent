@@ -183,6 +183,9 @@ def test_radio_backend_names_an_unknown_radio_before_touching_windows():
 
 
 def test_pycaw_backend_says_the_library_is_missing_off_windows():
+    if sys.platform == "win32":
+        pytest.skip("on Windows pycaw is installed; the real read-back needs an "
+                    "audio device and is claimed only after a hardware run")
     with pytest.raises(ToolFailed) as e:
         PycawBackend().get_level()
     # off Windows pycaw/comtypes are absent (win32-marked in the lock)
