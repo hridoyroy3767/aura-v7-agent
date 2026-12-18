@@ -64,7 +64,9 @@ mod imp {
         f.flush().map_err(|e| format!("E_RUNTIME_DOWN: {e}"))?;
         let mut reader = BufReader::new(f);
         let mut out = String::new();
-        reader.read_line(&mut out).map_err(|e| format!("E_RUNTIME_DOWN: {e}"))?;
+        reader
+            .read_line(&mut out)
+            .map_err(|e| format!("E_RUNTIME_DOWN: {e}"))?;
         Ok(out)
     }
 }
@@ -77,7 +79,7 @@ mod transport_error_tests {
     fn a_missing_endpoint_is_a_shaped_runtime_down_not_a_raw_os_error() {
         // open/connect AND write/read must all come back as E_RUNTIME_DOWN: … so the
         // UI shows a friendly hint instead of a raw Win32/io string as the "code".
-        let err = imp::roundtrip("aura-runtime-no-such-endpoint", "{}").unwrap_err();
+        let err = imp::roundtrip("aura-missing", "{}").unwrap_err();
         assert!(err.starts_with("E_RUNTIME_DOWN"), "got: {err}");
     }
 }
@@ -94,7 +96,9 @@ mod imp {
             .map_err(|e| format!("E_RUNTIME_DOWN: {e}"))?;
         let mut reader = BufReader::new(s);
         let mut out = String::new();
-        reader.read_line(&mut out).map_err(|e| format!("E_RUNTIME_DOWN: {e}"))?;
+        reader
+            .read_line(&mut out)
+            .map_err(|e| format!("E_RUNTIME_DOWN: {e}"))?;
         Ok(out)
     }
 }
