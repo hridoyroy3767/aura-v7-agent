@@ -23,6 +23,39 @@
   --shadow: 0 12px 32px -18px rgba(0, 0, 0, 0.9);
   --focus: 0 0 0 2px var(--bg-0), 0 0 0 4px var(--accent);
 }
+
+/* Light theme — same token contract, daylight values. Set by the pre-paint script in
+   index.html (data-theme) so components never need to know which theme is active. */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg-0: #f3f6fb;
+  --bg-1: #ffffff;
+  --bg-2: #e9eff7;
+  --line: #d9e2ee;
+  --line-strong: #bccbdb;
+  --fg-0: #0b1524;
+  --fg-1: #22344a;
+  --fg-2: #46596f;
+  --fg-3: #64788f;
+  --accent: #0e7490;
+  --accent-soft: rgba(14, 116, 144, 0.12);
+  --ok: #047857;
+  --warn: #b45309;
+  --danger: #be123c;
+  --r0: #64748b; --r1: #0284c7; --r2: #b45309; --r3: #c2410c; --r4: #be123c; --r5: #6d28d9;
+  --shadow: 0 12px 32px -20px rgba(15, 35, 60, 0.45);
+  --focus: 0 0 0 2px var(--bg-0), 0 0 0 4px var(--accent);
+  /* Aliases used by a few feature files via fallbacks; defined here so light gets
+     readable values instead of the dark-theme pastels. */
+  --fg: var(--fg-1);
+  --bg: var(--bg-1);
+  --good: #047857;
+  --warning: #b45309;
+}
+:root[data-theme='light'] body {
+  background: radial-gradient(ellipse at 30% -10%, #e6f1fa, var(--bg-0) 60%);
+  color: var(--fg-1);
+}
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 body {

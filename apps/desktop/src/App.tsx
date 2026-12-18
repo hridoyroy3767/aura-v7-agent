@@ -19,6 +19,7 @@ import SkillsPanel from './features/skills/SkillsPanel'
 import { createMock } from './lib/mock'
 import { tauriTransport, type Transport } from './lib/ipc'
 import { isDev, runtimeTransport } from './lib/runtime'
+import { applyTheme, initialTheme, storeTheme, toggleTheme, type Theme } from './lib/theme'
 import './design-system/tokens.css'
 import './features/approval/approval.css'
 import './features/command-center/cc.css'
@@ -26,6 +27,7 @@ import './features/settings/settings.css'
 import './features/character/character.css'
 import './features/skills/skills.css'
 import './app.css'
+import './design-system/light.css'
 
 interface Health {
   alive: boolean
@@ -73,7 +75,12 @@ function WorkspaceApp() {
   // Right rail: the chat box is the default; live voice is one click away, notes is a tab.
   const [railTab, setRailTab] = useState<'voice' | 'notes'>('voice')
   const [voiceOpen, setVoiceOpen] = useState(false)
+  const [theme, setTheme] = useState<Theme>(() => initialTheme())
   const offline = transport?.kind === 'mock'
+
+  useEffect(() => {
+    applyTheme(theme)
+  }, [theme])
 
   useEffect(() => {
     if (!isTauri()) return
@@ -140,6 +147,19 @@ function WorkspaceApp() {
           {offline && <span className="chip mock" title="Browser preview — আসল runtime নয়">MOCK</span>}
           {runtimeMissing && <span className="chip mock" title="Dev runtime চলছে না — mock fallback">DEV MOCK</span>}
           {health?.status === 'degraded' && <span className="chip warning">DEGRADED</span>}
+          <button
+            className="topbar-theme"
+            type="button"
+            title="থিম বদলাও"
+            aria-label={theme === 'dark' ? 'লাইট থিম চালুকরো' : 'ডার্ক থিম চালুকরো'}
+            onClick={() => {
+              const next = toggleTheme(theme)
+              storeTheme(next)
+              setTheme(next)
+            }}
+          >
+            {theme === 'dark' ? '☀' : '☾'}
+          </button>
           <button className="topbar-refresh" onClick={() => void probe()} title="Runtime status আবার যাচাই" aria-label="Runtime status আবার যাচাই">↻</button>
         </div>
       </header>

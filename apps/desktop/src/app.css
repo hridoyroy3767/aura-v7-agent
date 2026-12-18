@@ -23,6 +23,8 @@
 .chip.warning { color: var(--warn); border-color: color-mix(in oklab, var(--warn) 40%, transparent); }
 .topbar-refresh { display: grid; place-items: center; width: 29px; height: 29px; border: 1px solid var(--line); border-radius: 50%; color: var(--fg-2); font-size: 16px; transition: color .18s, border-color .18s, transform .18s; }
 .topbar-refresh:hover { color: var(--accent); border-color: var(--accent); transform: rotate(30deg); }
+.topbar-theme { display: grid; place-items: center; width: 29px; height: 29px; border: 1px solid var(--line); border-radius: 50%; color: var(--fg-2); font-size: 14px; line-height: 1; transition: color .18s, border-color .18s, transform .18s; }
+.topbar-theme:hover { color: var(--accent); border-color: var(--accent); transform: rotate(24deg); }
 .workspace-layout { flex: 1; display: grid; grid-template-columns: 184px minmax(0, 1fr) 255px; align-items: start; gap: 16px; width: 100%; max-width: 1720px; margin: 0 auto; padding: 18px 14px 28px; }
 .module-nav { position: sticky; top: 82px; display: flex; flex-direction: column; min-height: calc(100vh - 108px); padding: 15px 10px 11px; border: 1px solid rgba(112, 144, 171, .12); border-radius: 17px; background: rgba(8, 14, 22, .72); }
 .nav-heading, .nav-group-label { display: block; margin: 1px 9px 10px; color: #4f718a; font: 8px var(--mono); letter-spacing: .15em; }
