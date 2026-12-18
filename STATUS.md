@@ -39,6 +39,18 @@ Last updated: 2026-12-18 · every number below is reproducible with the commands
   Gates: pytest 291 passed/8 skipped/1 deselected; audit.sh 11/11; vitest 113; typecheck clean;
   build css 104.16 kB/js 265.69 kB; npm audit 0। **বাস্তব উইন্ডোজ হার্ডওয়্যারে যাচাই বাকি**
   (স্যান্ডবক্সে নয়) — CI Windows job-এ `cargo test` চলে (নতুন transport test সহ)।
+- **v7.1.2 — ২০-সেকেন্ড নীরব-কাটার ফিক্স (2026-12-19, ইউজার স্ক্রিনশট রিপোর্ট):** নতুন MSI-তে
+  "ইউটিউব খোলো" দিলে বন্ধুত্বপূর্ণ `E_RUNTIME_DOWN` এসেছিল অথচ SYSTEM READY সবুজ — কারণ উইন্ডোজ
+  পাইপ-ওয়ার্কারের dispatch-ঘড়ি **সমতল ২০ সেকেন্ড** ছিল, আর UserCommand-এর envelope budget ৬০ সেকেন্ড
+  (provider socket ৪৫ সেকেন্ড পর্যন্ত বৈধ)। ২০ সেকেন্ডে worker চুপচাপ লাইন কেটে দিত → হোস্ট খালি লাইন
+  parse করতে না পেরে E_RUNTIME_DOWN দেখাত (HealthProbe ১৫ সেকেন্ড < ২০ তাই chip সবুজ — ঠিক সেই মিথ্যা
+  চিত্র)। ফিক্স: worker ঘড়ি এখন envelope `deadline_ms + ২ সেকেন্ড slack` (clamp ৫..৯০; deadline না থাকলে
+  runtime-ডিফল্ট ১৭ সেকেন্ড), আর timeout-এ নীরব কাটার বদলে **সৎ `E_TIMEOUT` উত্তর** (id echo, retryable,
+  warning লগ) — UI এখন "সময় শেষ হয়েছে" দেখায়, মিথ্যা "রানটাইম চালু নেই" নয়। নতুন
+  `tests/test_pipe_dispatch_timeout.py` (৩ টেস্ট)। বাগটি শুধু উইন্ডোজ-পাথে ছিল (Linux CI + Windows CI-র
+  HealthProbe exchange দুটোই ২০ সেকেন্ডের নিচে) — তাই আগে ধরা পড়েনি।
+  Gates: pytest **294 passed**/8 skipped/1 deselected; audit.sh 11/11; vitest 113; typecheck clean;
+  build css 104.16 kB/js 265.69 kB; npm audit 0।
 - **অগ্রগতি বোঝার নিয়ম:** প্রতিটি Gate-এ `PASS`, `PARTIAL` বা `NOT TESTED` দেখুন; `PASS` মানে শুধু পাশে লেখা evidence পর্যন্ত যাচাই হয়েছে। কোনো সামগ্রিক শতাংশ নেই—scope-এর সব কাজের ওজন/estimate এখনো নির্ধারিত নয়।
 
 ## Run it
