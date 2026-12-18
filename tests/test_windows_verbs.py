@@ -311,17 +311,54 @@ def test_send_without_any_configured_backend_fails_loudly(tmp_path):
     assert "backend" in str(e.value).lower()
 
 
-def test_whatsapp_and_sms_are_refused_regardless_of_backend(tmp_path):
-    be = FakeMail(wired=("mail", "whatsapp", "sms"))
+def test_sms_is_refused_and_whatsapp_sends_through_a_wired_backend(tmp_path):
+    """v7.1: sms still has no provider (refused, honestly). WhatsApp is wired to the
+    official Cloud API — with a configured backend the exact draft really sends; the
+    message id from the provider is the evidence."""
+    be = FakeMail(wired=("mail", "whatsapp"))
     ex = build(tmp_path, outbox_backend=be)
-    for channel, target in (("whatsapp", "+8801712345678"), ("sms", "+8801712345678")):
-        d = ex.execute("draft_message", {"channel": channel, "target": target, "body": "x"})
-        args = {"draft_id": d.data["draft_id"]}
-        with pytest.raises(AuraError) as e:
-            ex.execute("send_message", args, approval=approved(ex, "send_message", args))
-        assert e.value.code is Code.E_TOOL_FAILED
-        assert "no outbound backend wired" in str(e.value)
+    d = ex.execute("draft_message", {"channel": "sms", "target": "+8801712345678", "body": "x"})
+    args = {"draft_id": d.data["draft_id"]}
+    with pytest.raises(AuraError) as e:
+        ex.execute("send_message", args, approval=approved(ex, "send_message", args))
+    assert e.value.code is Code.E_TOOL_FAILED
+    assert "no outbound backend wired" in str(e.value)
     assert be.sent == []
+
+    d2 = ex.execute("draft_message", {"channel": "whatsapp",
+                                      "target": "+8801712345678", "body": "hi"})
+    args2 = {"draft_id": d2.data["draft_id"]}
+    out = ex.execute("send_message", args2,
+                     approval=approved(ex, "send_message", args2))
+    assert out.data["channel"] == "whatsapp"
+    assert out.data["message_id"] and out.data["to"] == "+8801712345678"
+    assert len(be.sent) == 1 and be.sent[0].body == "hi"
+
+
+def test_whatsapp_without_a_configured_backend_refuses_loudly(tmp_path):
+    """No Cloud API credentials → no send, and the refusal names the missing setup."""
+    ex = build(tmp_path)                    # outbox backend defaults to None
+    d = ex.execute("draft_message", {"channel": "whatsapp",
+                                     "target": "+8801712345678", "body": "x"})
+    args = {"draft_id": d.data["draft_id"]}
+    with pytest.raises(AuraError) as e:
+        ex.execute("send_message", args, approval=approved(ex, "send_message", args))
+    assert e.value.code is Code.E_TOOL_FAILED
+    assert "backend not configured" in str(e.value)
+
+
+def test_messenger_channel_is_in_the_contract_and_refuses_honestly(tmp_path):
+    """Messenger is a first-class channel now — and still refuses, with Meta app
+    review named as the reason instead of 'unknown channel'."""
+    ex = build(tmp_path, outbox_backend=FakeMail(wired=("mail",)))
+    d = ex.execute("draft_message", {"channel": "messenger",
+                                     "target": "1234567890", "body": "x"})
+    args = {"draft_id": d.data["draft_id"]}
+    with pytest.raises(AuraError) as e:
+        ex.execute("send_message", args, approval=approved(ex, "send_message", args))
+    assert e.value.code is Code.E_TOOL_FAILED
+    assert "no outbound backend wired" in str(e.value)
+    assert "app review" in str(e.value)
 
 
 def test_a_bad_target_never_becomes_a_draft(tmp_path):

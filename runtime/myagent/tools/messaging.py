@@ -10,8 +10,10 @@ human did not approve: the approval token is bound to the hash of `{draft_id, ap
 and the draft is looked up by id, so changing one character of the body after approval changes
 the payload hash and the gate refuses it.
 
-**What actually leaves the machine.** Only a backend can send. On this machine there is none, so
-`send_message` fails loudly with `E_TOOL_FAILED` and says which channel needs which backend.
+**What actually leaves the machine.** Only a backend can send. v7.1 wires the WhatsApp
+Business Cloud API (`CloudApiBackend`, credentials from env) — without them
+`send_message` fails loudly with `E_TOOL_FAILED` and says which variable is missing.
+Channels with no reviewed provider (messenger, sms) refuse with the reason.
 That is deliberate: a "sent" that never left is the worst possible evidence.
 
 ADR-007 preference order per channel:
@@ -25,22 +27,32 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pathlib
 import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+from urllib import request as urlrequest
 
 from ..errors import AuraError, Code, ToolFailed
 
-CHANNELS = ("mail", "whatsapp", "telegram", "sms")
+CHANNELS = ("mail", "whatsapp", "telegram", "sms", "messenger")
 
 #: which transport ADR-007 says to use first, and whether it is wired in this build
 TRANSPORTS = {
     "mail": {"preferred": "api", "wired": "smtp_or_api", "note": "SMTP works without OAuth; Gmail API needs a key"},
     "telegram": {"preferred": "api", "wired": "bot_api", "note": "Bot API token required"},
-    "whatsapp": {"preferred": "api", "wired": "none", "note": "Cloud API needs a business account; no browser automation"},
+    # v7.1: the official Cloud API is wired — real HTTP send, credentials from env.
+    # Without them the send fails loudly at the backend check; nothing is faked.
+    "whatsapp": {"preferred": "api", "wired": "cloud_api",
+                 "note": "WhatsApp Business Cloud API (WHATSAPP_TOKEN + WHATSAPP_PHONE_NUMBER_ID); no browser automation"},
     "sms": {"preferred": "api", "wired": "none", "note": "no provider chosen"},
+    # Messenger: the API exists but Meta app review gates page/PSID sends — honestly
+    # unwired until that review passes. The channel is in the contract so the refusal
+    # is specific, not "unknown channel".
+    "messenger": {"preferred": "api", "wired": "none",
+                  "note": "Meta Graph API needs app review for PSID sends; not wired in this build"},
 }
 
 #: a phone number is `+` and digits; an email has one `@`. Both are checked before a draft exists.
@@ -55,6 +67,8 @@ def valid_target(channel: str, target: str) -> str:
         raise AuraError(f"not an email address: {t!r}", code=Code.E_SCHEMA_INVALID)
     if channel in ("sms", "whatsapp") and not PHONE_RE.match(t.replace(" ", "")):
         raise AuraError(f"not a phone number: {t!r}", code=Code.E_SCHEMA_INVALID)
+    if channel == "messenger" and not t.isdigit():
+        raise AuraError(f"not a messenger PSID (digits): {t!r}", code=Code.E_SCHEMA_INVALID)
     if channel == "telegram" and not HANDLE_RE.match(t):
         raise AuraError(f"not a telegram handle: {t!r}", code=Code.E_SCHEMA_INVALID)
     return t
@@ -83,6 +97,60 @@ class OutboundBackend(Protocol):
 
     def available(self, channel: str) -> bool: ...
     def send(self, draft: Draft) -> str: ...        # returns a provider message id
+
+
+class CloudApiBackend:
+    """WhatsApp Business Cloud API — the official ADR-007 transport, really wired.
+
+    Credentials come from the environment (`WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`)
+    and are never stored, logged, or echoed: construction without both raises, so an
+    unconfigured machine refuses `send_message` with the exact reason instead of
+    pretending. `send` performs one HTTPS POST with stdlib urllib (no new frozen
+    dependency) and returns the Graph API's own message id — the id is the evidence.
+    """
+
+    API_VERSION = "v21.0"
+
+    def __init__(self) -> None:
+        self._token = os.environ.get("WHATSAPP_TOKEN", "").strip()
+        self._phone_id = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "").strip()
+        if not self._token or not self._phone_id:
+            raise ToolFailed("whatsapp backend not configured (needs WHATSAPP_TOKEN "
+                             "and WHATSAPP_PHONE_NUMBER_ID environment variables)")
+
+    def available(self, channel: str) -> bool:
+        return channel == "whatsapp"
+
+    def send(self, draft: Draft) -> str:
+        url = (f"https://graph.facebook.com/{self.API_VERSION}/"
+               f"{self._phone_id}/messages")
+        payload = {"messaging_product": "whatsapp", "to": draft.target.replace(" ", ""),
+                   "type": "text", "text": {"body": draft.body}}
+        req = urlrequest.Request(
+            url, data=json.dumps(payload).encode("utf-8"),
+            headers={"Authorization": f"Bearer {self._token}",
+                     "Content-Type": "application/json"},
+            method="POST")
+        try:
+            with urlrequest.urlopen(req, timeout=15) as resp:   # noqa: S310 — graph.facebook.com, https
+                status = getattr(resp, "status", 200)
+                body = resp.read(64_000)
+        except Exception as exc:  # noqa: BLE001 — transport failure, named honestly
+            raise ToolFailed(f"whatsapp cloud api request failed: {exc}") from exc
+        try:
+            data = json.loads(body.decode("utf-8", errors="replace"))
+        except json.JSONDecodeError as exc:
+            raise ToolFailed(f"whatsapp cloud api returned non-JSON (HTTP {status})") from exc
+        message_id = ""
+        if isinstance(data, dict):
+            messages = data.get("messages")
+            if isinstance(messages, list) and messages and isinstance(messages[0], dict):
+                message_id = str(messages[0].get("id") or "")
+        if not message_id:
+            err = data.get("error", {}).get("message") if isinstance(data, dict) else None
+            raise ToolFailed(f"whatsapp cloud api did not accept the message"
+                             + (f": {err}" if err else f" (HTTP {status})"))
+        return message_id
 
 
 @dataclass

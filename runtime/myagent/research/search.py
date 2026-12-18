@@ -1,0 +1,71 @@
+"""`search_web` / `get_latest_news`: fetch, clean, pass through — with the URLs intact.
+
+The researcher is the action layer of the contract: R0 verbs, no approval, no writes.
+It validates the query (non-empty, bounded), asks the provider (from env seam — DDG
+HTML for web, Bing news RSS for news by default), then enforces the contract's result
+shape on every row: `url` must be http(s), titles/snippets are length-bounded,
+`published` is the source's own date or None. Rows that cannot meet the shape are
+dropped rather than repaired — a result without a real URL is not a result.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from typing import Any
+from urllib import parse as urlparse
+
+from ..errors import ToolFailed
+from .providers import SearchError, SearchProvider, SearchResult, provider_from_env
+
+MAX_QUERY_CHARS = 400
+MAX_TITLE_CHARS = 300
+MAX_SNIPPET_CHARS = 500
+
+
+def _shape(results: list[SearchResult]) -> list[dict]:
+    rows: list[dict] = []
+    for r in results:
+        parts = urlparse.urlparse(r.url)
+        if parts.scheme not in ("http", "https") or not parts.netloc:
+            continue
+        rows.append({"url": r.url,
+                     "title": r.title[:MAX_TITLE_CHARS],
+                     "snippet": (r.snippet or "")[:MAX_SNIPPET_CHARS],
+                     "published": r.published})
+    return rows
+
+
+def _check_query(query: str) -> str:
+    if not isinstance(query, str) or not query.strip():
+        raise ToolFailed("search query must be a non-empty string")
+    if len(query) > MAX_QUERY_CHARS:
+        raise ToolFailed(f"search query longer than {MAX_QUERY_CHARS} characters")
+    return query.strip()
+
+
+@dataclass
+class WebResearcher:
+    provider: SearchProvider | None = None      # None → chosen lazily from env
+
+    def _prov(self) -> SearchProvider:
+        if self.provider is None:
+            self.provider = provider_from_env()
+        return self.provider
+
+    def _run(self, query: str, *, news: bool, max_results: int) -> dict:
+        q = _check_query(query)
+        limit = max(1, min(int(max_results), 20))
+        prov = self._prov()
+        try:
+            raw = prov.search(q, news=news, max_results=limit)
+        except SearchError as exc:
+            raise ToolFailed(f"live search unavailable: {exc}") from exc
+        rows = _shape(raw)
+        return {"query": q, "provider": prov.name, "checked_at": time.time(),
+                "live": prov.name != "fixture", "results": rows}
+
+    def search_web(self, query: str, *, max_results: int = 8) -> dict:
+        return self._run(query, news=False, max_results=max_results)
+
+    def get_latest_news(self, query: str, *, max_results: int = 8) -> dict:
+        return self._run(query, news=True, max_results=max_results)

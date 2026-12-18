@@ -61,6 +61,13 @@ class Executor:
     outbox: Outbox = field(default_factory=Outbox)
     browser: Browser = field(default_factory=Browser)
     system: Any = None
+    # v7.1 backends — None means "not installed here" and every verb below fails
+    # loudly at use time with that exact reason (same honesty rule as `system`).
+    launcher: Any = None       # AppLauncher (apps.py) — open_app / ms-settings door
+    status: Any = None         # StatusProbe (status.py) — get_system_status
+    radio: Any = None          # RadioControl (radio.py) — Wi-Fi / Bluetooth switches
+    contacts: Any = None       # ContactBook (contacts.py) — None → AURA_HOME file
+    research: Any = None       # WebResearcher (research/) — None → env-seamed provider
 
     # ── the single entry point ─────────────────────────────────────────────
     def execute(self, verb: str, args: dict, *, approval: Approval | None = None,
@@ -135,10 +142,12 @@ def _trash(ex: Executor, a: dict) -> dict:
 
 
 def _open_app(ex: Executor, a: dict) -> dict:
-    from .apps import resolve_app
+    """v7.1: really launches. Allow-list key only — the path comes from the list,
+    never from the caller, and the evidence carries the OS's own pid + window title."""
+    from .apps import AppLauncher, resolve_app
     spec = resolve_app(a["exe_id"])       # allow-list only: never a raw command line
-    return {"pid": None, "exe_id": a["exe_id"], "path": spec["path"],
-            "window_title": None, "note": "launch is host-side (Tauri); runtime only resolves"}
+    launcher = ex.launcher if ex.launcher is not None else AppLauncher()
+    return launcher.launch(a["exe_id"], spec)
 
 
 def _click_element(ex: Executor, a: dict) -> dict:
@@ -160,6 +169,67 @@ def _draft_message(ex: Executor, a: dict) -> dict:
 
 def _send_message(ex: Executor, a: dict) -> dict:
     return ex.outbox.send(a["draft_id"])
+
+
+# ── v7.1: volume get/mute, status, settings, radios, research, contacts ──────
+# Same honesty rule everywhere: injected backend or E_TOOL_FAILED naming what is
+# missing. Evidence comes back from the OS (or the live provider), never echoed.
+def _set_mute(ex: Executor, a: dict) -> dict:
+    from .system import SystemControl
+    ctl = ex.system if ex.system is not None else SystemControl()
+    return ctl.set_mute(bool(a["muted"]))
+
+
+def _get_volume(ex: Executor, a: dict) -> dict:
+    from .system import SystemControl
+    ctl = ex.system if ex.system is not None else SystemControl()
+    return ctl.get_volume()
+
+
+def _get_system_status(ex: Executor, a: dict) -> dict:
+    from .status import StatusProbe
+    probe = ex.status if ex.status is not None else StatusProbe()
+    return probe.snapshot()
+
+
+def _open_windows_settings(ex: Executor, a: dict) -> dict:
+    from .apps import AppLauncher
+    from .status import settings_uri
+    uri = settings_uri(a["section"])      # fixed map, no caller-built strings
+    launcher = ex.launcher if ex.launcher is not None else AppLauncher()
+    out = launcher.start_uri(uri)
+    return {"section": a["section"], "uri": uri, **out}
+
+
+def _set_wifi_state(ex: Executor, a: dict) -> dict:
+    from .radio import RadioControl
+    ctl = ex.radio if ex.radio is not None else RadioControl()
+    return ctl.set_state("wifi", bool(a["enabled"]))
+
+
+def _set_bluetooth_state(ex: Executor, a: dict) -> dict:
+    from .radio import RadioControl
+    ctl = ex.radio if ex.radio is not None else RadioControl()
+    return ctl.set_state("bluetooth", bool(a["enabled"]))
+
+
+def _search_web(ex: Executor, a: dict) -> dict:
+    from ..research import WebResearcher
+    researcher = ex.research if ex.research is not None else WebResearcher()
+    return researcher.search_web(a["query"], max_results=int(a.get("max_results", 8)))
+
+
+def _get_latest_news(ex: Executor, a: dict) -> dict:
+    from ..research import WebResearcher
+    researcher = ex.research if ex.research is not None else WebResearcher()
+    # the contract's slot for news is `topic` (2..120), not `query`
+    return researcher.get_latest_news(a["topic"], max_results=int(a.get("max_results", 8)))
+
+
+def _search_contact(ex: Executor, a: dict) -> dict:
+    from .contacts import ContactBook
+    book = ex.contacts if ex.contacts is not None else ContactBook()
+    return book.search(a["name"], platform=a.get("platform"))
 
 
 def _set_volume(ex: Executor, a: dict) -> dict:
@@ -217,6 +287,17 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "draft_message": _draft_message,
     "send_message": _send_message,
     "set_volume": _set_volume,
+    # v7.1 — volume read/mute, system status, settings door, radios, live research,
+    # contacts: same injection rule, all contract-registered (audit_registry enforces it).
+    "get_volume": _get_volume,
+    "set_mute": _set_mute,
+    "get_system_status": _get_system_status,
+    "open_windows_settings": _open_windows_settings,
+    "set_wifi_state": _set_wifi_state,
+    "set_bluetooth_state": _set_bluetooth_state,
+    "search_web": _search_web,
+    "get_latest_news": _get_latest_news,
+    "search_contact": _search_contact,
     # Phase 3 — window + keyboard/mouse (ADR-011): injected backend, never a fabricated success.
     # focus/move/scroll are R1 (reversible); close/type/click are R2 (the human decides).
     "focus_window": _focus_window,
