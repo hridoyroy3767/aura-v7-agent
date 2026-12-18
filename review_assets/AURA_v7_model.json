@@ -1745,6 +1745,13 @@
       "why": "whitelist করা exe, shell flag নেই"
     },
     {
+      "verb": "open_url",
+      "cls": "R1",
+      "args": "url: http|https (10..2048)",
+      "returns": "url + shell_accepted",
+      "why": "ওয়েবসাইট সিস্টেম ডিফল্ট ব্রাউজারে খোলো (ইউটিউবসহ) — শুধু http/https, অন্য সব URI প্রত্যাখ্যাত"
+    },
+    {
       "verb": "click_element",
       "cls": "R2",
       "args": "window, name, control_type",
@@ -1873,9 +1880,9 @@
     {
       "verb": "open_windows_settings",
       "cls": "R1",
-      "args": "section: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy",
+      "args": "section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — খালি হলে Settings home)",
       "returns": "section + uri + shell_accepted",
-      "why": "Windows Settings-এর ঠিক সেকশন খোলো (ms-settings URI)"
+      "why": "Windows Settings খোলো (ms-settings URI) — নাম দিলে ঠিক সেকশনে, না দিলে হোম পাতা"
     },
     {
       "verb": "set_wifi_state",

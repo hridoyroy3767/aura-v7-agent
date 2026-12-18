@@ -43,6 +43,11 @@ ARGS = {
     'open_app': dict(required=['exe_id'], properties={
         'exe_id': {'type': 'string', 'pattern': '^[a-z0-9][a-z0-9._-]{1,60}$',
                    'description': 'allow-list key (e.g. "notepad"), not a raw command line'}}),
+    # v7.1 TEST 2: open a website in the system default browser — http/https only,
+    # validated again in the handler before anything reaches ShellExecute.
+    'open_url': dict(required=['url'], properties={
+        'url': {'type': 'string', 'minLength': 10, 'maxLength': 2048,
+                'description': 'http/https url, e.g. https://www.youtube.com'}}),
     'click_element': dict(required=['window', 'name'], properties={'window': WIN, 'name': {**WIN, 'description': 'accessible name of the element'}, 'control_type': CTRL}),
     'set_value': dict(required=['window', 'name', 'text'], properties={
         'window': WIN, 'name': WIN, 'text': {'type': 'string', 'maxLength': 4000}}),
@@ -69,11 +74,13 @@ ARGS = {
     'get_volume': dict(required=[], properties={}),
     'set_mute': dict(required=['muted'], properties={'muted': {'type': 'boolean'}}),
     'get_system_status': dict(required=[], properties={}),
-    'open_windows_settings': dict(required=['section'], properties={'section': {
+    # section is optional: no section = Settings home ("সেটিংস খোলো" without naming a page)
+    'open_windows_settings': dict(required=[], properties={'section': {
         'type': 'string',
         'enum': ['bluetooth', 'wifi', 'display', 'sound', 'personalization',
                  'windows_update', 'network', 'apps', 'privacy'],
-        'description': 'ms-settings destination; the URI map lives in tools/status.py'}}),
+        'description': 'ms-settings destination; omit to open Settings home. '
+                       'The URI map lives in tools/status.py'}}),
     # v7.1 — radio state is a real OS change: R2 (human decides), and Windows may refuse.
     'set_wifi_state': dict(required=['enabled'], properties={'enabled': {'type': 'boolean'}}),
     'set_bluetooth_state': dict(required=['enabled'], properties={'enabled': {'type': 'boolean'}}),

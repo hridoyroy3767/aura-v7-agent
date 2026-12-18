@@ -22,9 +22,15 @@ pub fn runtime_endpoint() -> String {
     }
 }
 
+/// One call, with a ready window: a cold sidecar (PyInstaller onefile extracts on
+/// first run) and a pipe instance being recreated between requests both show up as
+/// transient failures — open *and* write/read — so every transport error is shaped
+/// as `E_RUNTIME_DOWN: …` and retried inside the window. After the window it is
+/// still the same shaped code, which the UI turns into a friendly Bengali hint
+/// instead of a raw Win32 string.
 pub fn call(endpoint: &str, envelope: &impl serde::Serialize) -> Result<String, String> {
     let line = serde_json::to_string(envelope).map_err(|_| "E_SCHEMA_INVALID".to_string())?;
-    let ready_deadline = Instant::now() + Duration::from_secs(2);
+    let ready_deadline = Instant::now() + Duration::from_secs(4);
     loop {
         match imp::roundtrip(endpoint, &line) {
             Ok(reply) => return Ok(reply),
@@ -50,13 +56,29 @@ mod imp {
             .write(true)
             .open(&path)
             .map_err(|e| format!("E_RUNTIME_DOWN: {e}"))?;
+        // write/read failures (233 "no process on the other end", 109 broken pipe)
+        // are transport failures too: same shaped code, same retry, never a raw
+        // Win32 string leaking into the UI as if it were an error code.
         f.write_all(format!("{line}\n").as_bytes())
-            .map_err(|e| e.to_string())?;
-        f.flush().map_err(|e| e.to_string())?;
+            .map_err(|e| format!("E_RUNTIME_DOWN: {e}"))?;
+        f.flush().map_err(|e| format!("E_RUNTIME_DOWN: {e}"))?;
         let mut reader = BufReader::new(f);
         let mut out = String::new();
-        reader.read_line(&mut out).map_err(|e| e.to_string())?;
+        reader.read_line(&mut out).map_err(|e| format!("E_RUNTIME_DOWN: {e}"))?;
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod transport_error_tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_endpoint_is_a_shaped_runtime_down_not_a_raw_os_error() {
+        // open/connect AND write/read must all come back as E_RUNTIME_DOWN: … so the
+        // UI shows a friendly hint instead of a raw Win32/io string as the "code".
+        let err = imp::roundtrip("aura-runtime-no-such-endpoint", "{}").unwrap_err();
+        assert!(err.starts_with("E_RUNTIME_DOWN"), "got: {err}");
     }
 }
 
@@ -67,11 +89,12 @@ mod imp {
 
     pub fn roundtrip(endpoint: &str, line: &str) -> Result<String, String> {
         let mut s = UnixStream::connect(endpoint).map_err(|e| format!("E_RUNTIME_DOWN: {e}"))?;
+        // same rule as Windows: a dropped connection is E_RUNTIME_DOWN, not a raw io string
         s.write_all(format!("{line}\n").as_bytes())
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| format!("E_RUNTIME_DOWN: {e}"))?;
         let mut reader = BufReader::new(s);
         let mut out = String::new();
-        reader.read_line(&mut out).map_err(|e| e.to_string())?;
+        reader.read_line(&mut out).map_err(|e| format!("E_RUNTIME_DOWN: {e}"))?;
         Ok(out)
     }
 }

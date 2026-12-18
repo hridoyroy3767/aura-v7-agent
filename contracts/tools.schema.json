@@ -34,6 +34,7 @@
         "get_volume",
         "move_window",
         "open_app",
+        "open_url",
         "open_windows_settings",
         "read_file",
         "read_page",
@@ -175,6 +176,32 @@
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9._-]{1,60}$",
             "description": "allow-list key (e.g. \"notepad\"), not a raw command line"
+          }
+        }
+      }
+    },
+    "open_url": {
+      "verb": "open_url",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "url + shell_accepted",
+      "argsSpec": "url: http|https (10..2048)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 2048,
+            "description": "http/https url, e.g. https://www.youtube.com"
           }
         }
       }
@@ -778,13 +805,11 @@
       "idempotent": false,
       "scope": "local-reversible",
       "returns": "section + uri + shell_accepted",
-      "argsSpec": "section: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy",
+      "argsSpec": "section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — খালি হলে Settings home)",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "section"
-        ],
+        "required": [],
         "properties": {
           "section": {
             "type": "string",
@@ -799,7 +824,7 @@
               "apps",
               "privacy"
             ],
-            "description": "ms-settings destination; the URI map lives in tools/status.py"
+            "description": "ms-settings destination; omit to open Settings home. The URI map lives in tools/status.py"
           }
         }
       }

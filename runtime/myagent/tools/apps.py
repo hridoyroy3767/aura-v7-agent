@@ -7,13 +7,15 @@ resolved path with `subprocess.Popen([path], shell=False)` — no shell, no argu
 user-controlled string ever reaches the command line — then looks for a visible window
 belonging to that pid so the evidence carries a real `pid` and `window_title`.
 
-`start_uri` is the ms-settings door used by `open_windows_settings`: the URI prefix is
-checked here, and only Windows' ShellExecute ever sees it.
+`start_uri` is the shared shell door: `open_windows_settings` walks it with
+`ms-settings:` URIs and `open_url` walks it with http(s) links. The prefix allow-list
+lives here — anything else (file:, javascript:, a UNC path) never reaches ShellExecute.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Protocol
+from urllib.parse import urlparse
 
 from ..errors import AuraError, Code, ToolFailed
 
@@ -64,6 +66,32 @@ def installed_path(spec: dict) -> str:
             return raw
     raise ToolFailed("application not installed here (checked: "
                      + ", ".join(candidates(spec)) + ")")
+
+
+#: the only URI shapes the shell door will ever see (v7.1: ms-settings + the web)
+SAFE_URI_PREFIXES = ("ms-settings:", "http://", "https://")
+
+MAX_URL_CHARS = 2048
+
+
+def validate_web_url(url: str) -> str:
+    """http/https only, host required — `open_url`'s contract check, before any backend.
+
+    A refusal here is `E_SCHEMA_INVALID`: the model (or a voice transcript) asked for
+    something the contract forbids, and the answer must say so rather than open a
+    file: or javascript: link through the shell.
+    """
+    if not isinstance(url, str) or not url.strip():
+        raise AuraError("url must be a non-empty string", code=Code.E_SCHEMA_INVALID)
+    url = url.strip()
+    if len(url) > MAX_URL_CHARS:
+        raise AuraError(f"url longer than {MAX_URL_CHARS} characters",
+                        code=Code.E_SCHEMA_INVALID)
+    parts = urlparse(url)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        raise AuraError(f"only http/https urls are allowed: {url!r}",
+                        code=Code.E_SCHEMA_INVALID)
+    return url
 
 
 class LauncherBackend(Protocol):
@@ -142,11 +170,11 @@ class WindowsLauncher:
         return found[0] if found else ""
 
     def start_uri(self, uri: str) -> dict:
-        if not uri.startswith("ms-settings:"):
-            raise ToolFailed(f"refusing non ms-settings uri: {uri}")
+        if not uri.startswith(SAFE_URI_PREFIXES):
+            raise ToolFailed(f"refusing unsafe uri: {uri}")
         import os
         try:
-            os.startfile(uri)          # documented ShellExecute door for Settings
+            os.startfile(uri)          # ShellExecute: ms-settings sections and http(s) links
         except OSError as exc:
             raise ToolFailed(f"Windows shell refused {uri}: {exc}") from exc
         return {"uri": uri, "shell_accepted": True}

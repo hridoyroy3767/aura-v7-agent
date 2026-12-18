@@ -21,6 +21,7 @@ VALID_ARGS = {
     'write_file': {'path': str(ROOT / 'notes.txt'), 'content': 'hello'},
     'trash': {'path': str(ROOT / 'old.txt')},
     'open_app': {'exe_id': 'notepad'},
+    'open_url': {'url': 'https://www.youtube.com'},
     'click_element': {'window': 'Notepad', 'name': 'Save'},
     'set_value': {'window': 'Notepad', 'name': 'Text Editor', 'text': 'hi'},
     'read_page': {'url': 'https://example.com'},

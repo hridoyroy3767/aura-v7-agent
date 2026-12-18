@@ -124,7 +124,14 @@ class WindowsStatusBackend:
                 "network_connected": network_connected, "checked_at": time.time()}
 
 
-def settings_uri(section: str) -> str:
+def settings_uri(section: str | None) -> str:
+    """Enum → fixed URI; **no section means Settings home** (`ms-settings:`).
+
+    "সেটিংস খোলো" without naming a page is a normal request, not an error: the
+    caller opens Settings and the human navigates from there.
+    """
+    if section is None or section == "":
+        return "ms-settings:"
     uri = SETTINGS_URIS.get(section)
     if uri is None:
         raise ToolFailed(f"unknown settings section {section!r}")
