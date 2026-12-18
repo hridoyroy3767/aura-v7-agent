@@ -20,10 +20,12 @@ from typing import Any
 
 from .api.ipc import Bridge, IpcError, require_payload_fields
 from .errors import AuraError, Code, StepBudgetExceeded, UpgradeRefused
+from .diagnostics.audit import AuditLog
 from .diagnostics.health import health_report
 from .orchestration.input_router import AgentRequest, Router as InputRouter
 from .orchestration.planner import PlanResult, Planner
 from .orchestration.persona import get_persona
+from .orchestration.recovery import Recovery
 from .orchestration.session import SessionManager
 from .orchestration.verifier import Verifier
 from .memory.manager import MemoryManager
@@ -51,6 +53,8 @@ class Runtime:
     inbox: "InputRouter" = field(default_factory=InputRouter)
     extractor: ContextExtractor = field(default_factory=ContextExtractor)
     verifier: Verifier = field(default_factory=Verifier)
+    recovery: Recovery = field(default_factory=Recovery)
+    audit: AuditLog | None = None
     sessions: SessionManager | None = None
     memory_manager: MemoryManager | None = None
     contexts: list[AgentRequest] = field(default_factory=list)  # bounded, latest last
@@ -61,6 +65,7 @@ class Runtime:
         self.executor.outbox.store = self.store
         self.sessions = self.sessions or SessionManager(self.store)
         self.memory_manager = self.memory_manager or MemoryManager(self.store)
+        self.audit = self.audit or AuditLog(self.store.conn)
         self.planner = Planner(self.router, self.engine, load_registry())
 
     # ── plumbing ───────────────────────────────────────────────────────────
@@ -281,6 +286,7 @@ class Runtime:
                     aid = uuid.uuid4().hex
                     self.pending[aid] = {"task_id": task.id, "verb": s.verb, "args": s.args,
                                          "approval": ap, "step_index": idx,
+                                         "risk_class": s.decision.risk_class,
                                          "prefix": plan.steps[:idx]}
                     approvals.append({"approval_id": aid, "verb": s.verb, "args": s.args,
                                       "risk_class": s.decision.risk_class, "expires_at": ap.expires_at})
@@ -305,6 +311,31 @@ class Runtime:
         result["verification"] = verification.to_dict()
         return result, verification
 
+    def _run_with_recovery(self, task: Task, verb: str, args: dict, *, risk_class: str = "",
+                           approval: Any = None) -> tuple[Evidence | None, dict | None]:
+        """Run one step under the recovery policy.
+
+        Returns ``(evidence, None)`` on success or ``(None, error_dict)`` when the
+        step must stop. A retryable failure is attempted at most once more, and only
+        when the contract says repeating the verb is safe; a failed attempt that is
+        not retried lands in the audit ledger with its error code.
+        """
+        attempt = 1
+        while True:
+            try:
+                return self.executor.execute(verb, args, approval=approval), None
+            except AuraError as exc:
+                spec = self.engine.registry.get(verb)
+                if self.recovery.allow_retry(exc, spec, attempt):
+                    attempt += 1
+                    self.store.trace(task.id, 4, "retry",
+                                     {"verb": verb, "code": exc.code.value,
+                                      "attempt": attempt})
+                    continue
+                self.audit.record_failure(task_id=task.id, verb=verb, args=args,
+                                          risk_class=risk_class, error=exc.to_dict())
+                return None, exc.to_dict()
+
     def _execute(self, task: Task, plan: PlanResult) -> dict:
         task.to(State.EXECUTING)
         results: list[dict] = []
@@ -315,27 +346,25 @@ class Runtime:
             if task.state is State.FAILED:
                 return {"task_id": task.id, "state": task.state.value, "results": results,
                         "error": {"code": Code.E_STEP_BUDGET.value, "message": "step budget exceeded"}}
-            try:
-                # tasks that reach here were ALLOW-only, so no token is needed or accepted
-                ev: Evidence = self.executor.execute(step.verb, step.args)
-                verified, verdict = self._verified_evidence(ev)
-                results.append(verified)
-                if not verdict.ok:
-                    task.to(State.FAILED); task.error_code = Code.E_VERIFY_FAILED.value
-                    self.store.trace(task.id, 5, "verification_uncertain",
-                                     {"verb": step.verb, "reason": verdict.reason})
-                    return {"task_id": task.id, "state": task.state.value, "results": results,
-                            "error": {"code": Code.E_VERIFY_FAILED.value, "message": verdict.reason}}
-                self.store.conn.execute(
-                    "INSERT INTO actions(task_id,verb,args_hash,risk_class,verdict,result,ms,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?)",
-                    (task.id, step.verb, "", step.decision.risk_class, "ALLOW",
-                     str(ev.data)[:500], ev.ms, time.time()))
-            except AuraError as exc:
-                task.to(State.FAILED); task.error_code = exc.code.value
-                self.store.trace(task.id, 4, "tool_failed", {"verb": step.verb, **exc.to_dict()})
+            # tasks that reach here were ALLOW-only, so no token is needed or accepted
+            ev, err = self._run_with_recovery(task, step.verb, step.args,
+                                              risk_class=step.decision.risk_class)
+            if err is not None:
+                task.to(State.FAILED); task.error_code = err["code"]
+                self.store.trace(task.id, 4, "tool_failed", {"verb": step.verb, **err})
                 return {"task_id": task.id, "state": task.state.value, "results": results,
-                        "error": exc.to_dict()}
+                        "error": err}
+            verified, verdict = self._verified_evidence(ev)
+            results.append(verified)
+            if not verdict.ok:
+                task.to(State.FAILED); task.error_code = Code.E_VERIFY_FAILED.value
+                self.store.trace(task.id, 5, "verification_uncertain",
+                                 {"verb": step.verb, "reason": verdict.reason})
+                return {"task_id": task.id, "state": task.state.value, "results": results,
+                        "error": {"code": Code.E_VERIFY_FAILED.value, "message": verdict.reason}}
+            self.audit.record(task_id=task.id, verb=step.verb, args=step.args,
+                              risk_class=step.decision.risk_class, verdict="ALLOW",
+                              result=ev.data, ms=ev.ms)
         task.to(State.VERIFYING)
         task.to(State.COMPLETED)
         self.store.trace(task.id, 5, "completed", {"steps": len(results)})
@@ -370,12 +399,12 @@ class Runtime:
         for i, st in enumerate(entry.get("prefix") or []):
             if i in ran or st.decision.verdict is not Verdict.ALLOW:
                 continue
-            try:
-                pev = self.executor.execute(st.verb, st.args)
-            except AuraError as exc:
-                task.to(State.FAILED); task.error_code = exc.code.value
-                self.store.trace(task.id, 4, "tool_failed", {"verb": st.verb, **exc.to_dict()})
-                return {"task_id": task.id, "state": task.state.value, "error": exc.to_dict(),
+            pev, perr = self._run_with_recovery(task, st.verb, st.args,
+                                                risk_class=st.decision.risk_class)
+            if perr is not None:
+                task.to(State.FAILED); task.error_code = perr["code"]
+                self.store.trace(task.id, 4, "tool_failed", {"verb": st.verb, **perr})
+                return {"task_id": task.id, "state": task.state.value, "error": perr,
                         "results": pre}
             pre_item, pre_verdict = self._verified_evidence(pev)
             pre.append(pre_item)
@@ -386,20 +415,19 @@ class Runtime:
                 return {"task_id": task.id, "state": task.state.value, "error": {
                     "code": Code.E_VERIFY_FAILED.value, "message": pre_verdict.reason}, "results": pre}
             ran.add(i)
-            self.store.conn.execute(
-                "INSERT INTO actions(task_id,verb,args_hash,risk_class,verdict,result,ms,created_at) "
-                "VALUES(?,?,?,?,?,?,?,?)",
-                (task.id, st.verb, "", st.decision.risk_class, "ALLOW",
-                 str(pev.data)[:500], pev.ms, time.time()))
-        try:
-            ev = self.executor.execute(entry["verb"], entry["args"], approval=entry["approval"])
-        except AuraError as exc:
+            self.audit.record(task_id=task.id, verb=st.verb, args=st.args,
+                              risk_class=st.decision.risk_class, verdict="ALLOW",
+                              result=pev.data, ms=pev.ms)
+        ev, aerr = self._run_with_recovery(task, entry["verb"], entry["args"],
+                                           risk_class=entry.get("risk_class", ""),
+                                           approval=entry["approval"])
+        if aerr is not None:
             # The human said yes and the tool still failed. That is a real outcome, not an
             # exception to leak: record it, leave the task FAILED, and tell the UI the code.
-            task.to(State.FAILED); task.error_code = exc.code.value
+            task.to(State.FAILED); task.error_code = aerr["code"]
             self.store.trace(task.id, 4, "tool_failed",
-                             {"verb": entry["verb"], "id": approval_id, **exc.to_dict()})
-            return {"task_id": task.id, "state": task.state.value, "error": exc.to_dict()}
+                             {"verb": entry["verb"], "id": approval_id, **aerr})
+            return {"task_id": task.id, "state": task.state.value, "error": aerr}
         verified, verdict = self._verified_evidence(ev)
         if not verdict.ok:
             task.to(State.FAILED); task.error_code = Code.E_VERIFY_FAILED.value
@@ -408,6 +436,11 @@ class Runtime:
             return {"task_id": task.id, "state": task.state.value, "evidence": verified,
                     "results": pre, "error": {"code": Code.E_VERIFY_FAILED.value,
                                                 "message": verdict.reason}}
+        # The approved action gets its own ledger row, carrying the approval it ran under —
+        # the one entry an auditor cares about most was previously missing from `actions`.
+        self.audit.record(task_id=task.id, verb=entry["verb"], args=entry["args"],
+                          risk_class=entry.get("risk_class", ""), verdict="ALLOW",
+                          approval_id=approval_id, result=ev.data, ms=ev.ms)
         # A plan may hold more than one CONFIRM step. "Approval is bound to the payload" means one
         # yes runs one action — so if the plan still has approved-but-undecided steps, the task
         # parks on the next card instead of closing. Without this, the second yes hit a
