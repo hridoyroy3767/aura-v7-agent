@@ -1,0 +1,336 @@
+/* Light theme overrides.
+   tokens.css flips every token; this file covers the surfaces that carry raw dark
+   colours in app.css / home-dashboard.css / home-chat.css. Every rule is scoped to
+   :root[data-theme='light'], so the dark theme is untouched. Decorative self-contained
+   art (orbs, the globe, the aura figure) stays as-is — it reads on any background. */
+
+:root[data-theme='light'] .shell {
+  background: linear-gradient(145deg, #f8fbfe 5%, #f2f7fc 50%, #eef4fa 100%);
+}
+
+/* Starfield: light-blue dots are invisible on white — redraw them in dusk blue. */
+:root[data-theme='light'] .ambient-stars {
+  opacity: .5;
+  background-image:
+    radial-gradient(1px 1px at 12% 18%, rgba(56, 130, 160, .55) 99%, transparent),
+    radial-gradient(1px 1px at 78% 32%, rgba(56, 130, 160, .45) 99%, transparent),
+    radial-gradient(1px 1px at 41% 76%, rgba(56, 130, 160, .35) 99%, transparent),
+    radial-gradient(1px 1px at 88% 82%, rgba(30, 147, 184, .45) 99%, transparent),
+    radial-gradient(1px 1px at 30% 47%, rgba(56, 130, 160, .3) 99%, transparent),
+    radial-gradient(1px 1px at 62% 12%, rgba(30, 147, 184, .4) 99%, transparent);
+  background-size: 380px 290px;
+}
+
+/* ── Topbar ─────────────────────────────────────────────────────────────── */
+:root[data-theme='light'] .topbar {
+  border-color: rgba(40, 70, 110, .14);
+  background: rgba(255, 255, 255, .86);
+  box-shadow: 0 10px 32px rgba(30, 55, 90, .12), inset 0 1px 0 rgba(255, 255, 255, .7);
+}
+:root[data-theme='light'] .topbar-nav button { color: #47607a; }
+:root[data-theme='light'] .topbar-nav button:hover,
+:root[data-theme='light'] .topbar-nav button[aria-current='page'] {
+  border-color: rgba(14, 116, 144, .22);
+  color: #0e7490;
+  background: rgba(14, 116, 144, .09);
+}
+:root[data-theme='light'] .manual-context-pill {
+  border-color: rgba(40, 70, 110, .16);
+  color: #4d6b78;
+}
+
+/* ── Left module nav ────────────────────────────────────────────────────── */
+:root[data-theme='light'] .module-nav {
+  border-color: rgba(40, 70, 110, .13);
+  background: rgba(255, 255, 255, .78);
+}
+:root[data-theme='light'] .nav-item:hover { background: rgba(2, 12, 24, .05); }
+:root[data-theme='light'] .nav-item.active {
+  border-color: rgba(14, 116, 144, .24);
+  color: #0c4a5e;
+  background: linear-gradient(90deg, rgba(14, 116, 144, .13), rgba(14, 116, 144, .05));
+  box-shadow: inset 0 0 18px rgba(14, 116, 144, .06);
+}
+:root[data-theme='light'] .nav-item.active .nav-icon {
+  border-color: rgba(14, 116, 144, .35);
+  color: #0e7490;
+  background: rgba(14, 116, 144, .1);
+}
+
+/* ── Right rail cards ───────────────────────────────────────────────────── */
+:root[data-theme='light'] .rail-card {
+  border-color: var(--line);
+  background: rgba(255, 255, 255, .82);
+}
+:root[data-theme='light'] .character-presence {
+  border-color: rgba(14, 116, 144, .24);
+  background: radial-gradient(ellipse at 50% 34%, rgba(24, 107, 135, .12), rgba(255, 255, 255, .92) 65%);
+}
+
+/* ── Overview hero & module cards ───────────────────────────────────────── */
+:root[data-theme='light'] .overview-hero {
+  border-color: rgba(14, 116, 144, .24);
+  background:
+    radial-gradient(ellipse at 78% 53%, rgba(13, 96, 127, .14), transparent 42%),
+    linear-gradient(135deg, rgba(255, 255, 255, .96), rgba(240, 247, 252, .94));
+}
+:root[data-theme='light'] .overview-hero h2 em { color: #0e7490; }
+:root[data-theme='light'] .hero-starfield {
+  background-image:
+    radial-gradient(1px 1px at 19% 22%, rgba(14, 116, 144, .5) 99%, transparent),
+    radial-gradient(1px 1px at 72% 14%, rgba(14, 116, 144, .4) 99%, transparent),
+    radial-gradient(1px 1px at 82% 71%, rgba(14, 116, 144, .35) 99%, transparent),
+    radial-gradient(1.4px 1.4px at 43% 84%, rgba(30, 147, 184, .5) 99%, transparent),
+    radial-gradient(1px 1px at 33% 54%, rgba(14, 116, 144, .35) 99%, transparent),
+    radial-gradient(1px 1px at 91% 43%, rgba(30, 147, 184, .45) 99%, transparent);
+}
+:root[data-theme='light'] .hero-art-label { color: rgba(70, 95, 120, .8); }
+:root[data-theme='light'] .module-card {
+  border-color: var(--line);
+  background: rgba(255, 255, 255, .87);
+}
+:root[data-theme='light'] .module-icon.cyan { color: #0e7490; background: rgba(14, 116, 144, .09); }
+:root[data-theme='light'] .module-icon.green { color: #047857; background: rgba(4, 120, 87, .09); }
+:root[data-theme='light'] .module-icon.rose { color: #be123c; background: rgba(190, 18, 60, .08); }
+:root[data-theme='light'] .module-icon.slate { color: #475569; background: rgba(71, 85, 105, .09); }
+:root[data-theme='light'] .assistant-note {
+  border-color: rgba(14, 116, 144, .2);
+  background: rgba(255, 255, 255, .72);
+}
+
+/* ── Home: YOUR WORLD panel ─────────────────────────────────────────────── */
+:root[data-theme='light'] .home-world-panel {
+  border-color: rgba(14, 116, 144, .26);
+  background:
+    radial-gradient(ellipse at 50% 25%, rgba(17, 86, 105, .09), transparent 42%),
+    linear-gradient(160deg, rgba(255, 255, 255, .98), rgba(246, 250, 254, .97));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), 0 18px 45px rgba(30, 60, 90, .12);
+}
+:root[data-theme='light'] .home-world-actions button {
+  border-color: rgba(60, 90, 120, .28);
+  background: rgba(255, 255, 255, .85);
+}
+:root[data-theme='light'] .home-world-actions button:hover:not(:disabled),
+:root[data-theme='light'] .home-avatar-toolbar > div > button:hover {
+  color: #0e4e60;
+  border-color: rgba(14, 116, 144, .5);
+  background: rgba(14, 116, 144, .1);
+}
+:root[data-theme='light'] .globe-orbit-label { color: rgba(70, 110, 130, .8); }
+:root[data-theme='light'] .home-memory-card {
+  border-color: rgba(60, 90, 120, .2);
+  background: linear-gradient(125deg, rgba(255, 255, 255, .96), rgba(241, 246, 252, .92));
+}
+:root[data-theme='light'] .home-memory-card:hover {
+  border-color: rgba(14, 116, 144, .45);
+  background: linear-gradient(125deg, rgba(255, 255, 255, .98), rgba(238, 246, 252, .95));
+}
+:root[data-theme='light'] .home-memory-meta b { color: #0e7490; }
+:root[data-theme='light'] .home-memory-text { color: #33465c; }
+:root[data-theme='light'] .home-memory-arrow { color: #52707f; }
+:root[data-theme='light'] .home-world-footer button { color: #0e7490; }
+:root[data-theme='light'] .home-world-footer button:hover { color: #0a5668; }
+
+/* ── Home: module node buttons + connectors ─────────────────────────────── */
+:root[data-theme='light'] .home-module-button {
+  border-color: rgba(60, 90, 120, .22);
+  color: #2b3d52;
+  background: linear-gradient(100deg, rgba(255, 255, 255, .97), rgba(240, 246, 252, .88));
+  box-shadow: 0 6px 17px rgba(30, 60, 90, .1), inset 0 1px 0 rgba(255, 255, 255, .75);
+}
+:root[data-theme='light'] .home-module-button:hover { filter: none; background: linear-gradient(100deg, rgba(255, 255, 255, .99), rgba(235, 244, 251, .95)); }
+:root[data-theme='light'] .module-cyan { color: #0e7490; background-image: linear-gradient(100deg, rgba(14, 116, 144, .16), rgba(240, 246, 252, .9)); }
+:root[data-theme='light'] .module-green { color: #047857; background-image: linear-gradient(100deg, rgba(4, 120, 87, .14), rgba(240, 246, 252, .9)); }
+:root[data-theme='light'] .module-rose { color: #be123c; background-image: linear-gradient(100deg, rgba(190, 18, 60, .12), rgba(240, 246, 252, .9)); }
+:root[data-theme='light'] .module-slate { color: #475569; background-image: linear-gradient(100deg, rgba(71, 85, 105, .14), rgba(240, 246, 252, .9)); }
+:root[data-theme='light'] .module-screen { color: #0369a1; background-image: linear-gradient(100deg, rgba(3, 105, 161, .14), rgba(240, 246, 252, .9)); }
+:root[data-theme='light'] .connector-dot-slate { fill: #64788f; stroke: #64788f; }
+
+/* ── Home: avatar stage ─────────────────────────────────────────────────── */
+:root[data-theme='light'] .home-avatar-card {
+  border-color: rgba(14, 116, 144, .3);
+  background:
+    radial-gradient(ellipse at 50% 49%, rgba(16, 94, 118, .12), transparent 45%),
+    linear-gradient(145deg, rgba(255, 255, 255, .98), rgba(244, 249, 253, .97));
+  box-shadow: inset 0 0 38px rgba(36, 190, 211, .06), 0 14px 33px rgba(30, 60, 90, .12);
+}
+:root[data-theme='light'] .avatar-starfield {
+  background-image:
+    radial-gradient(1px 1px at 18% 22%, rgba(14, 116, 144, .5) 99%, transparent),
+    radial-gradient(1px 1px at 72% 15%, rgba(14, 116, 144, .4) 99%, transparent),
+    radial-gradient(1px 1px at 86% 67%, rgba(14, 116, 144, .35) 99%, transparent),
+    radial-gradient(1.3px 1.3px at 37% 83%, rgba(30, 147, 184, .5) 99%, transparent),
+    radial-gradient(1px 1px at 27% 54%, rgba(14, 116, 144, .35) 99%, transparent),
+    radial-gradient(1px 1px at 91% 41%, rgba(30, 147, 184, .45) 99%, transparent),
+    radial-gradient(1px 1px at 58% 70%, rgba(14, 116, 144, .3) 99%, transparent);
+}
+:root[data-theme='light'] .avatar-float-dot {
+  background: #0e7490;
+  box-shadow: 0 0 9px rgba(14, 116, 144, .6);
+}
+:root[data-theme='light'] .home-avatar-overline { color: #4d7c8c; }
+:root[data-theme='light'] .home-avatar-footer {
+  border-top-color: rgba(85, 145, 162, .22);
+  background: rgba(14, 116, 144, .06);
+}
+:root[data-theme='light'] .home-consent-hint { color: #52707f; }
+:root[data-theme='light'] .home-open-voice {
+  border-color: rgba(14, 116, 144, .42);
+  color: #0e7490;
+  background: rgba(14, 116, 144, .1);
+}
+:root[data-theme='light'] .home-open-voice:hover { background: rgba(14, 116, 144, .18); }
+
+/* Voice-channel pill */
+:root[data-theme='light'] .voice-channel-pill {
+  border-color: rgba(14, 116, 144, .38);
+  color: #0e5f72;
+  background: rgba(255, 255, 255, .92);
+  box-shadow: 0 6px 18px rgba(30, 60, 90, .16), 0 0 14px rgba(14, 116, 144, .18);
+}
+
+/* ── Home: visual hub ───────────────────────────────────────────────────── */
+:root[data-theme='light'] .home-visual-hub {
+  border-color: rgba(14, 116, 144, .24);
+  background: linear-gradient(145deg, rgba(255, 255, 255, .96), rgba(245, 250, 254, .94));
+}
+:root[data-theme='light'] .visual-hub-kicker { color: #3a7f92; }
+:root[data-theme='light'] .visual-hub-state { color: #52707f; }
+:root[data-theme='light'] .visual-hub-copy li { border-bottom-color: rgba(95, 140, 155, .28); color: #526b80; }
+:root[data-theme='light'] .visual-hub-actions button {
+  border-color: rgba(14, 116, 144, .38);
+  color: #0e7490;
+  background: rgba(14, 116, 144, .1);
+}
+:root[data-theme='light'] .visual-hub-actions button:hover { background: rgba(14, 116, 144, .17); }
+:root[data-theme='light'] .visual-hub-actions .visual-hub-secondary {
+  border-color: rgba(60, 90, 120, .3);
+  color: var(--fg-3);
+  background: transparent;
+}
+:root[data-theme='light'] .visual-hub-actions .visual-hub-secondary:hover { color: var(--fg-1); background: rgba(2, 12, 24, .04); }
+:root[data-theme='light'] .home-health-details {
+  border-color: var(--line);
+  background: rgba(255, 255, 255, .8);
+}
+
+/* ── Home: voice shell (right rail) ─────────────────────────────────────── */
+:root[data-theme='light'] .home-voice-shell {
+  border-color: rgba(14, 116, 144, .28);
+  background: linear-gradient(160deg, rgba(255, 255, 255, .98), rgba(246, 250, 254, .97));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), 0 18px 45px rgba(30, 60, 90, .12);
+}
+:root[data-theme='light'] .home-voice-tab { color: #64788f; }
+:root[data-theme='light'] .home-voice-tab[aria-current='page'] { color: #0e7490; }
+:root[data-theme='light'] .home-voice-header-actions button:hover {
+  border-color: rgba(14, 116, 144, .35);
+  color: #0e4e60;
+  background: rgba(14, 116, 144, .09);
+}
+:root[data-theme='light'] .home-voice-footer {
+  border-top-color: rgba(79, 136, 154, .28);
+  background: rgba(14, 116, 144, .05);
+}
+:root[data-theme='light'] .home-voice-footer button {
+  border-color: rgba(14, 116, 144, .38);
+  color: #0e7490;
+}
+:root[data-theme='light'] .home-voice-footer button:hover { color: #0a5668; }
+
+/* ── Chat box ───────────────────────────────────────────────────────────── */
+:root[data-theme='light'] .home-chat-mode {
+  border-color: rgba(60, 90, 120, .35);
+  color: #52707f;
+}
+:root[data-theme='light'] .home-chat-mode.is-mock { border-color: rgba(180, 83, 9, .45); color: #b45309; }
+:root[data-theme='light'] .home-chat-msg.msg-user {
+  border-color: rgba(14, 116, 144, .35);
+  color: #0b3d4c;
+  background: linear-gradient(135deg, rgba(14, 116, 144, .16), rgba(14, 116, 144, .09));
+}
+:root[data-theme='light'] .home-chat-msg.msg-aura {
+  border-color: rgba(60, 90, 120, .22);
+  color: #2b3d52;
+  background: linear-gradient(135deg, rgba(255, 255, 255, .97), rgba(244, 249, 253, .95));
+}
+:root[data-theme='light'] .home-chat-msg.msg-error {
+  border-color: rgba(190, 18, 60, .4);
+  color: #be123c;
+}
+:root[data-theme='light'] .home-chat-msg-action {
+  border-color: rgba(14, 116, 144, .45);
+  color: #0e7490;
+  background: rgba(14, 116, 144, .1);
+}
+:root[data-theme='light'] .home-chat-msg-action:hover { background: rgba(14, 116, 144, .18); }
+:root[data-theme='light'] .home-chat-typing {
+  border-color: rgba(60, 90, 120, .24);
+  background: rgba(255, 255, 255, .96);
+}
+:root[data-theme='light'] .home-chat-compose {
+  border-top-color: rgba(79, 136, 154, .3);
+  background: rgba(14, 116, 144, .05);
+}
+:root[data-theme='light'] .home-chat-compose input {
+  border-color: rgba(60, 90, 120, .34);
+  background: rgba(255, 255, 255, .92);
+}
+:root[data-theme='light'] .home-chat-iconbtn {
+  border-color: rgba(60, 90, 120, .34);
+  color: #0e7490;
+  background: rgba(255, 255, 255, .9);
+}
+:root[data-theme='light'] .home-chat-iconbtn:hover {
+  border-color: rgba(14, 116, 144, .55);
+  color: #0a5668;
+}
+
+/* ── Notes tab + inline voice ───────────────────────────────────────────── */
+:root[data-theme='light'] .home-note-item {
+  border-color: rgba(60, 90, 120, .2);
+  background: linear-gradient(125deg, rgba(255, 255, 255, .96), rgba(241, 246, 252, .92));
+}
+:root[data-theme='light'] .home-note-item b { color: #0e7490; }
+:root[data-theme='light'] .home-note-item span { color: #33465c; }
+:root[data-theme='light'] .home-notes-footer {
+  border-top-color: rgba(79, 136, 154, .3);
+  background: rgba(14, 116, 144, .05);
+}
+:root[data-theme='light'] .home-notes-footer button {
+  border-color: rgba(14, 116, 144, .38);
+  color: #0e7490;
+}
+:root[data-theme='light'] .home-notes-footer button:hover { color: #0a5668; }
+:root[data-theme='light'] .home-voice-inline-head {
+  border-bottom-color: rgba(79, 136, 154, .3);
+  color: #0e7490;
+}
+:root[data-theme='light'] .home-voice-inline-head button {
+  border-color: rgba(60, 90, 120, .34);
+  color: #52707f;
+}
+:root[data-theme='light'] .home-voice-inline-head button:hover {
+  border-color: rgba(14, 116, 144, .5);
+  color: #0e4e60;
+}
+
+/* ── Hover/error colours: the dark-theme near-whites vanish on white ────── */
+:root[data-theme='light'] .home-memory-empty button:hover { color: #0a5668; }
+:root[data-theme='light'] .home-memory-error { color: #be123c; }
+:root[data-theme='light'] .home-world-footer button:hover { color: #0a5668; }
+:root[data-theme='light'] .home-voice-header-actions button:hover { color: #0e4e60; }
+:root[data-theme='light'] .home-voice-footer button:hover { color: #0a5668; border-color: var(--accent); }
+:root[data-theme='light'] .home-chat-msg-action:hover { color: #0a5668; border-color: var(--accent); background: rgba(14, 116, 144, .17); }
+:root[data-theme='light'] .home-chat-iconbtn:hover { color: #0a5668; border-color: var(--accent); }
+:root[data-theme='light'] .home-notes-error { color: #be123c; }
+:root[data-theme='light'] .home-notes-footer button:hover { color: #0a5668; border-color: var(--accent); }
+:root[data-theme='light'] .home-voice-inline-head button:hover { color: #0a5668; border-color: var(--accent); }
+
+/* ── Voice panel notices (dark-theme pastels are unreadable on white) ───── */
+:root[data-theme='light'] .voice-notice,
+:root[data-theme='light'] .voice-error { color: var(--warning); }
+:root[data-theme='light'] .voice-error { color: var(--danger); }
+:root[data-theme='light'] .voice-command-error { color: #be123c; }
+:root[data-theme='light'] .voice-status.connected { color: var(--ok); border-color: var(--ok); }
+:root[data-theme='light'] .voice-status.connecting,
+:root[data-theme='light'] .voice-status.stopping { color: var(--warning); }

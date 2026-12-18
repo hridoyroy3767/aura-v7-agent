@@ -4,7 +4,21 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>AURA — ডেস্কটপ এজেন্ট</title>
-  </head>
+    <!-- Pre-paint theme: apply the stored (or OS) theme before first render so the app
+       never flashes dark→light. Keep the key/logic in sync with src/lib/theme.ts. -->
+  <script>
+    try {
+      var stored = localStorage.getItem('aura.theme.v1');
+      var theme = stored === 'light' || stored === 'dark'
+        ? stored
+        : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+      document.documentElement.setAttribute('data-theme', theme);
+      document.documentElement.style.colorScheme = theme;
+    } catch (e) {
+      document.documentElement.setAttribute('data-theme', 'dark');
+    }
+  </script>
+</head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
