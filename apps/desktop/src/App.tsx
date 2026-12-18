@@ -7,6 +7,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useState } from 'react'
 import CommandCenter from './features/command-center/CommandCenter'
 import HomeDashboard, { WorldPanel, type HomeView } from './features/dashboard/HomeDashboard'
+import { HomeChat, HomeNotes } from './features/dashboard/HomeChat'
 import UpdateOffer from './features/status/UpdateOffer'
 import ScreenHud from './features/screen/ScreenHud'
 import MemoryExplorer from './features/memory/MemoryExplorer'
@@ -69,6 +70,9 @@ function WorkspaceApp() {
   const [view, setView] = useState<HomeView>('home')
   const [voicePresence, setVoicePresence] = useState<VoicePresence>('idle')
   const [pttShortcut, setPttShortcut] = useState<string | null>(null)
+  // Right rail: the chat box is the default; live voice is one click away, notes is a tab.
+  const [railTab, setRailTab] = useState<'voice' | 'notes'>('voice')
+  const [voiceOpen, setVoiceOpen] = useState(false)
   const offline = transport?.kind === 'mock'
 
   useEffect(() => {
@@ -176,6 +180,7 @@ function WorkspaceApp() {
                 health={health}
                 safeMode={safeMode}
                 presenceCopy={presenceCopy}
+                voicePresence={voicePresence}
                 onNavigate={setView}
               />
             ) : (
@@ -205,12 +210,16 @@ function WorkspaceApp() {
             )}
           </main>
 
-          <aside className={`right-rail ${voiceRail ? 'voice-mode' : ''}`} aria-label={voiceRail ? 'AURA voice and notes' : 'AURA status and safety'}>
-            <section className="home-voice-shell" hidden={!voiceRail} aria-label="AURA voice panel">
+          <aside className={`right-rail ${voiceRail ? 'voice-mode' : ''}`} aria-label={voiceRail ? 'AURA voice and chat' : 'AURA status and safety'}>
+            <section className="home-voice-shell" hidden={!voiceRail} aria-label="AURA voice and chat panel">
               <header className="home-voice-header">
                 <div className="home-voice-tabs" role="tablist" aria-label="Voice and notes">
-                  <button className="home-voice-tab" type="button" role="tab" aria-selected="true" aria-current="page" onClick={() => setView('home')}>VOICE</button>
-                  <button className="home-voice-tab" type="button" role="tab" aria-selected="false" onClick={() => setView('memory')}>NOTES</button>
+                  <button className="home-voice-tab" type="button" role="tab"
+                    aria-selected={railTab === 'voice'} aria-current={railTab === 'voice' ? 'page' : undefined}
+                    onClick={() => { setRailTab('voice'); setVoiceOpen(false) }}>VOICE</button>
+                  <button className="home-voice-tab" type="button" role="tab"
+                    aria-selected={railTab === 'notes'} aria-current={railTab === 'notes' ? 'page' : undefined}
+                    onClick={() => { setRailTab('notes'); setVoiceOpen(false) }}>NOTES</button>
                 </div>
                 <div className="home-voice-header-actions">
                   <button type="button" aria-label="কমান্ড সেন্টার খোলো" title="Text task" onClick={() => setView('assistant')}>＋</button>
@@ -218,11 +227,32 @@ function WorkspaceApp() {
                 </div>
               </header>
               <div className="home-voice-body">
-                <VoicePanel transport={transport} onPresenceChange={setVoicePresence} pttShortcut={pttShortcut} />
+                {railTab === 'voice' ? (
+                  voiceOpen ? (
+                    <div className="home-voice-inline">
+                      <div className="home-voice-inline-head">
+                        <span>লাইভ ভয়েস</span>
+                        <button type="button" aria-label="চ্যাটে ফিরো" title="চ্যাটে ফিরো" onClick={() => setVoiceOpen(false)}>×</button>
+                      </div>
+                      <VoicePanel transport={transport} onPresenceChange={setVoicePresence} pttShortcut={pttShortcut} />
+                    </div>
+                  ) : (
+                    <HomeChat transport={transport} offline={offline ?? false}
+                      onNavigate={setView} onOpenVoice={() => setVoiceOpen(true)} />
+                  )
+                ) : (
+                  <HomeNotes transport={transport} onNavigate={setView} />
+                )}
               </div>
               <footer className="home-voice-footer">
                 <span>{voicePresence === 'active' ? 'MIC · OPEN' : voicePresence === 'muted' ? 'MIC · MUTED' : voicePresence === 'connecting' ? 'CONNECTING…' : 'MIC · OFF'}</span>
-                <button type="button" onClick={() => setView('assistant')}>TYPE A TASK ↗</button>
+                {railTab === 'voice' ? (
+                  <button type="button" onClick={() => setVoiceOpen((open) => !open)}>
+                    {voiceOpen ? '← চ্যাট' : 'লাইভ ভয়েস ↗'}
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => setView('memory')}>মেমোরি ভিউ ↗</button>
+                )}
               </footer>
             </section>
 

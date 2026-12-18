@@ -1,0 +1,237 @@
+/**
+ * The right-rail chat box: type a sentence, get back what the runtime actually decided.
+ *
+ * Honesty rules (same as the Command Center): every AURA reply is composed from the real
+ * UserCommand response — plan verdicts, blocked steps, approval asks, completion evidence,
+ * or the error code. This panel never invents an answer of its own, and in mock mode the
+ * empty state says MOCK so a demo cannot be mistaken for a live model. Approvals are not
+ * decided here: the reply points at the Command Center, where the approval card lives.
+ */
+import { useEffect, useRef, useState } from 'react'
+import {
+  errorHint,
+  type CommandResult,
+  type MemoryItem,
+  type MemoryManageResult,
+  type Transport,
+} from '../../lib/ipc'
+import { stateBn } from '../command-center/CommandCenter'
+import type { HomeView } from './HomeDashboard'
+import './home-chat.css'
+
+interface ChatMessage {
+  id: number
+  role: 'user' | 'aura'
+  text: string
+  error?: boolean
+  action?: { label: string; view: HomeView }
+}
+
+/** Bengali digits for the Bengali UI — 2 becomes ২. */
+function bn(n: number): string {
+  return String(n).replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'.charAt(Number(d)))
+}
+
+/**
+ * One reply, built only from what the runtime returned. A plan is summarised with its
+ * verdict counts; a pending approval says plainly that nothing has run yet and sends the
+ * human to the approval card; a plan-level error (e.g. E_POLICY_DENY) is shown as-is.
+ */
+export function composeReply(result: CommandResult): { text: string; action?: ChatMessage['action'] } {
+  const lines: string[] = []
+  const plan = result.plan
+
+  if (result.error) {
+    lines.push(`${result.error.code} — ${result.error.message ?? errorHint(result.error.code) ?? 'কিছুই চালানো হয়নি'}`)
+  }
+
+  if (plan && plan.steps.length > 0) {
+    const counts = { ALLOW: 0, CONFIRM: 0, DENY: 0 }
+    for (const step of plan.steps) counts[step.verdict] += 1
+    lines.push(
+      `${bn(plan.steps.length)} ধাপের পরিকল্পনা · ALLOW ${bn(counts.ALLOW)} · CONFIRM ${bn(counts.CONFIRM)} · DENY ${bn(counts.DENY)}`,
+    )
+    for (const blocked of plan.blocked) lines.push(`⛔ ${blocked}`)
+    if (plan.question) lines.push(`❓ ${plan.question}`)
+  } else if (!result.error) {
+    lines.push(`অবস্থা: ${stateBn(result.state)}`)
+  }
+
+  const pending = (result.approvals ?? []).length
+  if (pending > 0) {
+    lines.push(`${bn(pending)}টি ধাপে তোমার অনুমোদন লাগবে — কিছুই এখনো চলেনি।`)
+    return { text: lines.join('\n'), action: { label: 'কমান্ড সেন্টারে সিদ্ধান্ত নাও', view: 'assistant' } }
+  }
+
+  if (result.results && result.results.length > 0) {
+    lines.push(`✓ সম্পন্ন — ${result.results.map((r) => r.verb).join(', ')}`)
+  } else if (result.state === 'completed') {
+    lines.push('✓ সম্পন্ন')
+  }
+
+  return { text: lines.join('\n') }
+}
+
+interface HomeChatProps {
+  transport: Transport
+  offline: boolean
+  onNavigate: (view: HomeView) => void
+  onOpenVoice: () => void
+}
+
+const MODE_LABEL: Record<Transport['kind'], { text: string; mock: boolean }> = {
+  tauri: { text: 'AURA HOST', mock: false },
+  runtime: { text: 'DEV RUNTIME', mock: false },
+  mock: { text: 'MOCK · ডেমো উত্তর', mock: true },
+}
+
+export function HomeChat({ transport, offline, onNavigate, onOpenVoice }: HomeChatProps) {
+  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [draft, setDraft] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [sessionId, setSessionId] = useState<string | null>(null)
+  const nextId = useRef(0)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const mode = MODE_LABEL[offline ? 'mock' : transport.kind] ?? MODE_LABEL.mock
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [messages, busy])
+
+  async function send() {
+    const value = draft.trim()
+    if (!value || busy) return
+    setDraft('')
+    setMessages((prev) => [...prev, { id: (nextId.current += 1), role: 'user', text: value }])
+    setBusy(true)
+    try {
+      const reply = await transport.call<CommandResult>('UserCommand', {
+        text: value,
+        lang: 'bn',
+        ...(sessionId ? { session_id: sessionId } : {}),
+      })
+      if (!reply.ok || !reply.result) {
+        const code = reply.error?.code ?? 'E_TOOL_FAILED'
+        const detail = reply.error?.message ?? errorHint(code) ?? 'রানটাইম উত্তর দেয়নি'
+        setMessages((prev) => [...prev, { id: (nextId.current += 1), role: 'aura', text: `${code} — ${detail}`, error: true }])
+        return
+      }
+      if (reply.result.session_id) setSessionId(reply.result.session_id)
+      const { text, action } = composeReply(reply.result)
+      setMessages((prev) => [...prev, { id: (nextId.current += 1), role: 'aura', text, action }])
+    } catch {
+      setMessages((prev) => [...prev, {
+        id: (nextId.current += 1),
+        role: 'aura',
+        text: 'E_RUNTIME_DOWN — রানটাইমের সাথে যোগাযোগ হয়নি',
+        error: true,
+      }])
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="home-chat">
+      <div className="home-chat-scroll" ref={scrollRef}>
+        {messages.length === 0 && !busy && (
+          <div className="home-chat-empty">
+            <span className="home-chat-empty-icon" aria-hidden>◈</span>
+            <b>SYSTEM READY</b>
+            <p>AURA তোমার ব্যক্তিগত সহকারী। যা করতে চাও লিখো — কাজ চালানোর আগে পরিকল্পনা আর তোমার অনুমোদন দেখাব।</p>
+            <span className={`home-chat-mode ${mode.mock ? 'is-mock' : ''}`}>{mode.text}</span>
+          </div>
+        )}
+
+        <ul className="home-chat-messages" aria-live="polite">
+          {messages.map((message) => {
+            const action = message.action
+            return (
+              <li key={message.id} className={`home-chat-msg ${message.role === 'user' ? 'msg-user' : 'msg-aura'}${message.error ? ' msg-error' : ''}`}>
+                {message.text}
+                {action && (
+                  <button type="button" className="home-chat-msg-action"
+                    onClick={() => onNavigate(action.view)}>
+                    {action.label} <span aria-hidden>↗</span>
+                  </button>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+
+        {busy && (
+          <div className="home-chat-typing" role="status">
+            <i aria-hidden /><i aria-hidden /><i aria-hidden />
+            <span>AURA পরিকল্পনা করছে…</span>
+          </div>
+        )}
+      </div>
+
+      <form className="home-chat-compose" onSubmit={(e) => { e.preventDefault(); void send() }}>
+        <button type="button" className="home-chat-iconbtn" onClick={onOpenVoice}
+          aria-label="লাইভ ভয়েস খোলো" title="লাইভ ভয়েস">◉</button>
+        <input value={draft} onChange={(e) => setDraft(e.target.value)}
+          placeholder="AURA-কে লিখো…" aria-label="বার্তা লিখো" />
+        <button type="submit" className="home-chat-send" aria-label="বার্তা পাঠাও"
+          disabled={busy || !draft.trim()}>↑</button>
+      </form>
+    </div>
+  )
+}
+
+interface HomeNotesProps {
+  transport: Transport
+  onNavigate: (view: HomeView) => void
+}
+
+/** NOTES tab: the same user-owned memories, read-only, inside the rail. */
+export function HomeNotes({ transport, onNavigate }: HomeNotesProps) {
+  const [items, setItems] = useState<MemoryItem[] | null>(null)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      const reply = await transport.call<MemoryManageResult>('MemoryManage', { action: 'list' })
+      if (!alive) return
+      if (!reply.ok || !reply.result) {
+        setFailed(true)
+        setItems(null)
+      } else {
+        setFailed(false)
+        setItems(reply.result.items ?? [])
+      }
+    })()
+    return () => { alive = false }
+  }, [transport])
+
+  return (
+    <div className="home-notes">
+      <header className="home-notes-head">
+        <b>NOTES · সংরক্ষিত নোট</b>
+        <span>শুধু তুমি যা সংরক্ষণ করেছ — নিজে থেকে কিছু তৈরি হয় না।</span>
+      </header>
+      <ul className="home-notes-list" aria-live="polite">
+        {failed && <li className="home-notes-empty home-notes-error" role="alert">নোটের তালিকা আনা যায়নি। আবার চেষ্টা করো।</li>}
+        {!failed && items === null && <li className="home-notes-empty" role="status">নোট লোড হচ্ছে…</li>}
+        {!failed && items?.length === 0 && (
+          <li className="home-notes-empty">
+            <b>এখনো কোনো নোট নেই</b>
+            <span>মেমোরি ভিউ থেকে তোমার তথ্য যোগ করো।</span>
+          </li>
+        )}
+        {items?.map((item) => (
+          <li key={item.id} className="home-note-item">
+            <b>{item.kind} · {item.provenance === 'user_explicit' ? 'তুমি যোগ করেছ' : 'সংরক্ষিত'}</b>
+            <span>{item.text}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="home-notes-footer">
+        <button type="button" onClick={() => onNavigate('memory')}>মেমোরি ভিউ খোলো <span aria-hidden>↗</span></button>
+      </div>
+    </div>
+  )
+}

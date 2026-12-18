@@ -170,6 +170,7 @@
 .home-system-state.is-safe { color: var(--danger); }
 .home-avatar-toolbar > div > button { width: 23px; height: 23px; font-size: 11px; }
 .home-avatar-art { position: relative; display: grid; place-items: center; min-height: 180px; overflow: hidden; isolation: isolate; }
+.avatar-scene { position: absolute; inset: 0; display: grid; place-items: center; }
 .avatar-starfield { position: absolute; inset: 0; opacity: .66; background-image: radial-gradient(1px 1px at 18% 22%, #b9faff 99%, transparent), radial-gradient(1px 1px at 72% 15%, #e0ffff 99%, transparent), radial-gradient(1px 1px at 86% 67%, #8bf4ff 99%, transparent), radial-gradient(1.3px 1.3px at 37% 83%, #80eaff 99%, transparent), radial-gradient(1px 1px at 27% 54%, #b4f9ff 99%, transparent), radial-gradient(1px 1px at 91% 41%, #a3e9ff 99%, transparent), radial-gradient(1px 1px at 58% 70%, #c6ffff 99%, transparent); }
 .avatar-orbit { position: absolute; left: 50%; top: 49%; width: min(78%, 310px); height: 85px; border: 1px solid rgba(59, 218, 230, .22); border-radius: 50%; transform: translate(-50%, -50%) rotate(-23deg); }
 .avatar-orbit-two { width: min(64%, 255px); height: 170px; border-color: rgba(102, 224, 234, .15); transform: translate(-50%, -50%) rotate(42deg); }
@@ -277,9 +278,105 @@
 .home-voice-footer button { padding: 6px 8px; border: 1px solid rgba(61, 177, 197, .26); border-radius: 7px; color: #9bdde5; font-size: 8px; }
 .home-voice-footer button:hover { border-color: var(--accent); color: #e2ffff; }
 
-@keyframes home-world-spin { to { transform: rotate(1turn); } }
+/* ---------- motion: every animation is CSS-only, guarded by prefers-reduced-motion ---------- */
+/* Entrances animate the `translate` property (not `transform`) so hover transforms on the
+   same elements keep working after the entrance finishes. */
+@keyframes home-rise { from { opacity: 0; translate: 0 10px; } to { opacity: 1; translate: none; } }
+@keyframes home-pill-in { from { opacity: 0; translate: -50% 10px; } to { opacity: 1; translate: -50% 0; } }
+@keyframes home-bob { 0%, 100% { transform: translateY(-3px); } 50% { transform: translateY(3px); } }
+@keyframes home-blink { 0%, 100% { opacity: .28; } 50% { opacity: 1; } }
+@keyframes home-twinkle { from { opacity: .38; } to { opacity: .82; } }
+@keyframes home-flow { to { stroke-dashoffset: -28; } }
+@keyframes home-hub-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes home-orbit-a { from { transform: translate(-50%, -50%) rotate(-23deg); } to { transform: translate(-50%, -50%) rotate(-15deg); } }
+@keyframes home-orbit-b { from { transform: translate(-50%, -50%) rotate(42deg); } to { transform: translate(-50%, -50%) rotate(50deg); } }
+@keyframes home-orbit-c { from { transform: translate(-50%, -50%) rotate(-58deg); } to { transform: translate(-50%, -50%) rotate(-66deg); } }
+@keyframes home-globe-orbit { from { transform: rotate(-24deg); } to { transform: rotate(336deg); } }
+
+/* staggered panel entrances. */
+.home-world-panel { animation: home-rise .5s ease both; }
+.home-avatar-card { animation: home-rise .55s .07s ease both; }
+.home-visual-hub { animation: home-rise .55s .15s ease both; }
+.home-voice-shell { animation: home-rise .55s .12s ease both; }
+.home-module-nav .home-module-button { animation: home-rise .45s ease both; }
+.home-module-nav .home-module-button:nth-of-type(2) { animation-delay: .06s; }
+.home-module-nav .home-module-button:nth-of-type(3) { animation-delay: .12s; }
+.home-module-nav .home-module-button:nth-of-type(4) { animation-delay: .18s; }
+.home-module-nav .home-module-button:nth-of-type(5) { animation-delay: .24s; }
+
+/* connector wires carry a slow data-flow pulse toward the stage. */
+.home-connectors path { stroke-dasharray: 5 9; animation: home-flow 1.9s linear infinite; }
+.connector-dot-main { transform-box: fill-box; transform-origin: center; animation: home-blink 1.9s ease-in-out infinite; }
+
+/* globe: the outer orbit sweeps once a lap, the marker blinks. */
+.globe-orbit-ring { transform-box: fill-box; transform-origin: center; animation: home-globe-orbit 34s linear infinite; }
+.globe-marker-ring { animation: home-blink 2.4s ease-in-out infinite; }
+
+/* stage: slow breathing everywhere, none of it required to read the UI. */
+.avatar-starfield { animation: home-twinkle 4.5s ease-in-out infinite alternate; }
+.avatar-orbit-one { animation: home-orbit-a 11s ease-in-out infinite alternate; }
+.avatar-orbit-two { animation: home-orbit-b 13s ease-in-out infinite alternate; }
+.avatar-orbit-three { animation: home-orbit-c 15s ease-in-out infinite alternate; }
+.avatar-float-dot { animation: home-bob 3.4s ease-in-out infinite; }
+.avatar-float-dot.dot-two { animation-delay: .9s; }
+.avatar-float-dot.dot-three { animation-delay: 1.7s; }
+.visual-hub-art svg { animation: home-hub-float 7s ease-in-out infinite; }
+
+/* voice-channel pill (mirrors the reference's "opening the voice channel" chip). */
+.voice-channel-pill {
+  position: absolute;
+  z-index: 3;
+  bottom: 9px;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border: 1px solid rgba(72, 205, 222, .32);
+  border-radius: 999px;
+  color: #a9e9f2;
+  font: 700 7.5px var(--mono);
+  letter-spacing: .05em;
+  white-space: nowrap;
+  background: rgba(5, 16, 25, .84);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .32), 0 0 14px rgba(45, 205, 224, .16);
+  animation: home-pill-in .45s .35s ease both;
+}
+.voice-pill-dots { display: inline-flex; gap: 3px; }
+.voice-pill-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: home-blink 1.1s ease-in-out infinite;
+}
+.voice-pill-dots i:nth-child(2) { animation-delay: .18s; }
+.voice-pill-dots i:nth-child(3) { animation-delay: .36s; }
+.voice-channel-pill.presence-connecting .voice-pill-dots i { animation-duration: .75s; }
+.voice-channel-pill.presence-active .voice-pill-dots i,
+.voice-channel-pill.presence-muted .voice-pill-dots i { background: var(--ok); }
+
 @media (prefers-reduced-motion: reduce) {
-  .avatar-aura { animation: none !important; }
+  .avatar-aura,
+  .home-world-panel,
+  .home-avatar-card,
+  .home-visual-hub,
+  .home-voice-shell,
+  .home-module-nav .home-module-button,
+  .home-connectors path,
+  .connector-dot-main,
+  .globe-orbit-ring,
+  .globe-marker-ring,
+  .avatar-starfield,
+  .avatar-orbit-one,
+  .avatar-orbit-two,
+  .avatar-orbit-three,
+  .avatar-float-dot,
+  .visual-hub-art svg,
+  .voice-channel-pill,
+  .voice-pill-dots i {
+    animation: none !important;
+  }
 }
 @media (max-width: 1220px) {
   .home-world-panel { min-height: min(720px, calc(100vh - 104px)); }

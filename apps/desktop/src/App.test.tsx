@@ -35,10 +35,17 @@ describe('AURA workspace shell', () => {
     isTauriMock.mockReturnValue(false)
     render(<App />)
     expect(await screen.findByRole('heading', { name: 'তোমার কাজের জায়গা' })).toBeTruthy()
-    const voiceHeading = screen.getByRole('heading', { name: 'লাইভ ভয়েস', hidden: true })
-    expect(voiceHeading).toBeTruthy()
-    expect(screen.getByLabelText('AURA voice panel').hasAttribute('hidden')).toBe(false)
+    // The side rail opens on the chat box, exactly like the reference layout.
+    expect(screen.getByPlaceholderText('AURA-কে লিখো…')).toBeTruthy()
+    expect(screen.getByText(/AURA\ তোমার\ ব্যক্তিগত\ সহকারী/)).toBeTruthy()
+    expect(screen.getByLabelText('AURA voice and chat panel').hasAttribute('hidden')).toBe(false)
     expect(screen.getByText('MANUAL CONTEXT')).toBeTruthy()
+
+    // Live voice stays one click away, and comes back to the chat the same way.
+    fireEvent.click(screen.getByRole('button', { name: 'লাইভ ভয়েস ↗' }))
+    expect(await screen.findByRole('heading', { name: 'লাইভ ভয়েস', hidden: true })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '← চ্যাট' }))
+    expect(screen.getByPlaceholderText('AURA-কে লিখো…')).toBeTruthy()
 
     const nav = screen.getByRole('navigation', { name: 'দ্রুত নেভিগেশন' })
     fireEvent.click(within(nav).getByRole('button', { name: /SETTINGS/ }))

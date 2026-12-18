@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { MemoryItem, MemoryManageResult, Transport } from '../../lib/ipc'
+import type { VoicePresence } from '../voice/VoicePanel'
 import Dashboard from './Dashboard'
 import './home-dashboard.css'
 
@@ -64,8 +65,8 @@ function WorldGlobe() {
       </g>
       <circle cx="120" cy="109" r="78" fill="url(#world-dots)" />
       <circle cx="163" cy="70" r="3" fill="#d7ffff" filter="url(#world-glow)" />
-      <circle cx="163" cy="70" r="8" fill="none" stroke="#82f8fa" strokeOpacity=".45" />
-      <ellipse cx="120" cy="109" rx="101" ry="38" fill="none" stroke="#35cddb" strokeOpacity=".2" transform="rotate(-24 120 109)" />
+      <circle className="globe-marker-ring" cx="163" cy="70" r="8" fill="none" stroke="#82f8fa" strokeOpacity=".45" />
+      <ellipse className="globe-orbit-ring" cx="120" cy="109" rx="101" ry="38" fill="none" stroke="#35cddb" strokeOpacity=".2" transform="rotate(-24 120 109)" />
     </svg>
   )
 }
@@ -160,10 +161,18 @@ interface HomeDashboardProps {
   health: HealthSnapshot | null
   safeMode: boolean
   presenceCopy: string
+  voicePresence: VoicePresence
   onNavigate: (view: HomeView) => void
 }
 
-export default function HomeDashboard({ transport, offline, health, safeMode, presenceCopy, onNavigate }: HomeDashboardProps) {
+const VOICE_PILL_TEXT: Record<VoicePresence, string> = {
+  idle: 'ভয়েস চ্যানেল প্রস্তুত',
+  connecting: 'ভয়েস চ্যানেল খোলা হচ্ছে…',
+  active: 'ভয়েস চ্যানেল চলছে · মাইক খোলা',
+  muted: 'ভয়েস চ্যানেল চলছে · মাইক বন্ধ',
+}
+
+export default function HomeDashboard({ transport, offline, health, safeMode, presenceCopy, voicePresence, onNavigate }: HomeDashboardProps) {
   const systemLabel = safeMode ? 'SAFE MODE' : health?.alive ? 'SYSTEM READY' : 'CONNECTING'
 
   return (
@@ -206,12 +215,20 @@ export default function HomeDashboard({ transport, offline, health, safeMode, pr
               <div><span className={`home-system-state ${safeMode ? 'is-safe' : health?.alive ? 'is-ready' : ''}`}><i />{systemLabel}</span>
                 <button type="button" aria-label="সেটিংস খোলো" title="সেটিংস" onClick={() => onNavigate('settings')}>⚙</button></div>
             </header>
-            <div className={`home-avatar-art ${safeMode ? 'avatar-safe' : ''}`} aria-hidden="true">
-              <div className="avatar-starfield" />
-              <div className="avatar-orbit avatar-orbit-one" /><div className="avatar-orbit avatar-orbit-two" /><div className="avatar-orbit avatar-orbit-three" />
-              <div className="avatar-aura"><i /><b /><span /></div>
-              <div className="avatar-aura-shadow" />
-              <span className="avatar-float-dot dot-one" /><span className="avatar-float-dot dot-two" /><span className="avatar-float-dot dot-three" />
+            <div className={`home-avatar-art ${safeMode ? 'avatar-safe' : ''}`}>
+              <div className="avatar-scene" aria-hidden="true">
+                <div className="avatar-starfield" />
+                <div className="avatar-orbit avatar-orbit-one" /><div className="avatar-orbit avatar-orbit-two" /><div className="avatar-orbit avatar-orbit-three" />
+                <div className="avatar-aura"><i /><b /><span /></div>
+                <div className="avatar-aura-shadow" />
+                <span className="avatar-float-dot dot-one" /><span className="avatar-float-dot dot-two" /><span className="avatar-float-dot dot-three" />
+              </div>
+              {!safeMode && (
+                <div className={`voice-channel-pill presence-${voicePresence}`} role="status">
+                  <span className="voice-pill-dots" aria-hidden><i /><i /><i /></span>
+                  <span>{VOICE_PILL_TEXT[voicePresence]}</span>
+                </div>
+              )}
             </div>
             <div className="home-avatar-copy">
               <span className="home-avatar-overline">YOUR DESKTOP · YOUR RULES</span>
