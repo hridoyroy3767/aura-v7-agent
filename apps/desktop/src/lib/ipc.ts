@@ -8,7 +8,7 @@
  *                  every action needs a token, decisions are single-use) so a UI bug cannot
  *                  be hidden behind a permissive fake.
  *
- * Contract: contracts/ipc.schema.json — 9 ops, unknown fields rejected, `v` must be 7.
+ * Contract: contracts/ipc.schema.json — 10 ops, unknown fields rejected, `v` must be 7.
  */
 export const PERSONA_IDS = ['friendly_clear', 'concise', 'detailed'] as const
 export type PersonaId = typeof PERSONA_IDS[number]
@@ -16,6 +16,7 @@ export type PersonaId = typeof PERSONA_IDS[number]
 export type Op =
   | 'UserCommand' | 'ConfirmResult' | 'CancelTask' | 'HealthProbe'
   | 'IntakeFrame' | 'PlanStep' | 'ActionResult' | 'UpdateOffer' | 'MemoryManage'
+  | 'ToolInvoke'
 
 export interface Envelope<T = unknown> {
   v: 7
@@ -67,6 +68,10 @@ export interface CommandResult {
   error?: { code: string; message?: string; retryable?: boolean }
   /** Present when the command carried consented screen context (G2). */
   screen?: { window: string; kind?: string; chars: number; untrusted?: boolean; suspicious?: boolean }
+  /** Present after a search verb: one citation-locked model answer over the fetched
+   *  rows (research layer). `answer: null` means no model was available — the raw
+   *  rows in `results` remain the answer of record, never a fabricated summary. */
+  research?: { answer: string | null; rows: number; provider?: string | null }
 }
 
 export interface MemoryItem {
@@ -102,6 +107,7 @@ const OP_SCHEMA: Record<Op, { required: string[]; allowed: string[] }> = {
   ActionResult: { required: ['task_id', 'verb', 'ok', 'evidence'], allowed: ['task_id', 'verb', 'ok', 'evidence', 'error'] },
   UpdateOffer: { required: ['version', 'sha256', 'signature'], allowed: ['version', 'sha256', 'signature', 'notes_url'] },
   MemoryManage: { required: ['action'], allowed: ['action', 'query', 'text', 'kind', 'memory_id', 'consent'] },
+  ToolInvoke: { required: ['verb', 'args'], allowed: ['verb', 'args'] },
 }
 
 /** Mirror of the runtime's envelope rule: reject, do not ignore. */

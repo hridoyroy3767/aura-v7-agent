@@ -1,6 +1,9 @@
 # ADR-022: Live voice uses the existing Gemini provider directly
 
-- **Status:** Accepted (development implementation; production relay not packaged)
+- **Status:** Accepted (development implementation; production relay not packaged).
+  **Amended 2026-12-18:** the "no tools are configured or forwarded" clause is
+  superseded by ADR-025 — a curated R0/R1 tool set now flows through the `ToolInvoke`
+  IPC op under the same policy gate.
 - **Date:** 2026-12-13
 
 ## Context

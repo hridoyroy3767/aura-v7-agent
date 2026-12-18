@@ -65,6 +65,15 @@ export function composeReply(result: CommandResult): { text: string; action?: Ch
 
   if (result.results && result.results.length > 0) {
     lines.push(`✓ সম্পন্ন — ${result.results.map((r) => r.verb).join(', ')}`)
+    // v7.1 research layer: the citation-locked answer, then the raw rows' links —
+    // the links stay visible even when no model was available to summarise.
+    if (result.research?.answer) lines.push(result.research.answer)
+    for (const r of result.results) {
+      const rows = (r.data as { results?: Array<{ title?: string; url?: string; published?: string }> }).results
+      for (const row of (rows ?? []).slice(0, 5)) {
+        if (row.url) lines.push(`• ${row.title ?? ''}${row.published ? ` (${row.published})` : ''} — ${row.url}`)
+      }
+    }
   } else if (result.state === 'completed') {
     lines.push('✓ সম্পন্ন')
   }
