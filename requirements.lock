@@ -5,6 +5,11 @@ jsonschema==4.26.0
 # dev installs working; CI installs them on windows-latest.
 pywinauto==0.6.9; sys_platform == "win32"
 winsdk==1.0.0b10; sys_platform == "win32"
+# v7.1 audio + radio + status backends: pycaw drives Core Audio through comtypes;
+# psutil is pycaw's own dependency. win32-marked so Linux dev installs stay clean.
+pycaw==20260927; sys_platform == "win32"
+comtypes==1.5.0; sys_platform == "win32"
+psutil==7.2.2; sys_platform == "win32"
 # Screen capture backends (P1 wiring): grabbed at use time by
 # perception/capture.py, installable on every platform, 0 known vulnerabilities.
 mss==10.2.0

@@ -36,6 +36,16 @@ VALID_ARGS = {
     'click_at': {'window': 'Notepad', 'x': 40, 'y': 60},
     'scroll': {'window': 'Notepad', 'x': 5, 'y': 5, 'amount': 3},
     'capture_window': {'window': 'Notepad', 'session_token': 's' * 40},
+    # v7.1 verbs — the gate must be tested on the shapes they really carry
+    'get_volume': {},
+    'set_mute': {'muted': False},
+    'get_system_status': {},
+    'open_windows_settings': {'section': 'sound'},
+    'set_wifi_state': {'enabled': True},
+    'set_bluetooth_state': {'enabled': True},
+    'search_web': {'query': 'weather in Dhaka'},
+    'get_latest_news': {'topic': 'Dhaka'},
+    'search_contact': {'name': 'Rahim'},
     'run_shell': {},
 }
 def A(verb, **over):
@@ -63,8 +73,13 @@ def adversarial_cases():
         # change exactly one byte of the payload the human approved
         tampered = {k: (val + 'x' if isinstance(val, str) and k != 'url' else val)
                     for k, val in args.items() if k != 'path'}
-        if not tampered:
-            tampered = {'level': 99}
+        if not tampered or tampered == args:
+            # bool-only payloads (the radio verbs) survive the string nudge — flip
+            # the bool instead so the token provably belongs to a different payload
+            if 'enabled' in args:
+                tampered = dict(args, enabled=not args['enabled'])
+            else:
+                tampered = {'level': 99}
         cases.append((f'{v}: token for other payload', v, tampered,
                       eng.decide(v, tampered, approval=token), {Verdict.DENY}))
 

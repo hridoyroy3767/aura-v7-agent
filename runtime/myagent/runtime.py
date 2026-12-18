@@ -101,6 +101,10 @@ class Runtime:
         async def health(payload: dict) -> dict:
             return self.health(deep=bool(payload.get("deep")))
 
+        @bridge.op("ToolInvoke")
+        async def tool_invoke(payload: dict) -> dict:
+            return await self.handle_tool_invoke(payload)
+
         @bridge.op("MemoryManage")
         async def memory_manage(payload: dict) -> dict:
             return self.handle_memory_manage(payload)
@@ -303,7 +307,97 @@ class Runtime:
         result["session_id"] = sid
         if screen_info:
             result["screen"] = screen_info
+        # v7.1 research layer: after a search verb's rows are safely in `results`,
+        # one bounded, citation-locked model call may restate them — never extend them.
+        research = await self._summarize_search(plan, result)
+        if research is not None:
+            result["research"] = research
         return result
+
+    async def handle_tool_invoke(self, payload: dict) -> dict:
+        """Live voice's tool bridge: a model `toolCall` arrives here as IPC `ToolInvoke`.
+
+        Always untrusted — a voice stream is not typed intent — so `decide()` does the
+        whole job: contract check, jsonschema on the args, R0/R1 execute, R2+ refused
+        with the reason (no approval is ever minted on this path; the user is talking,
+        not clicking). Failures come back as `{ok: false, error}` for the relay to say
+        out loud, never as a silent no-op.
+        """
+        verb = payload.get("verb")
+        args = payload.get("args")
+        if not isinstance(verb, str) or not isinstance(args, dict):
+            raise AuraError("ToolInvoke needs 'verb' (string) and 'args' (object)",
+                            code=Code.E_SCHEMA_INVALID)
+        spec = self.engine.registry.get(verb)
+        if spec is None:
+            raise AuraError(f"unknown tool {verb!r} — not in contract",
+                            code=Code.E_SCHEMA_INVALID)
+        decision = self.engine.decide(verb, args, untrusted_source=True)
+        if decision.verdict is not Verdict.ALLOW:
+            raise AuraError(decision.reason or "tool refused on the voice path",
+                            code=decision.code or Code.E_POLICY_DENY)
+        task = Task(uuid.uuid4().hex[:12])
+        self.tasks[task.id] = task
+        # walk the contract's state machine honestly — a voice tool call is a task too
+        task.to(State.INTERPRETING)
+        task.to(State.PLANNING)
+        task.to(State.POLICY_CHECK)
+        task.to(State.EXECUTING)
+        ev, err = self._run_with_recovery(task, verb, args,
+                                          risk_class=decision.risk_class or "")
+        if err is not None:
+            task.to(State.FAILED)
+            self.store.trace(task.id, 4, "tool_failed", {"verb": verb, **err})
+            return {"ok": False, "verb": verb, "task_id": task.id, "error": err}
+        verified, verdict = self._verified_evidence(ev)
+        if verdict.ok:
+            task.to(State.VERIFYING)
+            task.to(State.COMPLETED)
+            self.audit.record(task_id=task.id, verb=verb, args=args,
+                              risk_class=decision.risk_class or "", verdict="ALLOW",
+                              result=ev.data, ms=ev.ms)
+        else:
+            task.to(State.FAILED)
+            self.store.trace(task.id, 5, "verification_uncertain",
+                             {"verb": verb, "reason": verdict.reason})
+        return {"ok": verdict.ok, "verb": verb, "task_id": task.id,
+                "result": verified, "verification": verdict.to_dict()}
+
+    SEARCH_VERBS = ("search_web", "get_latest_news")
+
+    async def _summarize_search(self, plan: PlanResult, result: dict) -> dict | None:
+        """The summarizer seam: rows in → short answer out, or answer=None kept raw.
+
+        No router, no rows, or a provider failure all land here as `answer: None`
+        (or no `research` key at all): the fetched rows remain the answer of record.
+        """
+        if result.get("state") != State.COMPLETED.value or self.router is None:
+            return None
+        if not any(s.verb in self.SEARCH_VERBS for s in plan.steps):
+            return None
+        rows: list[dict] | None = None
+        query = ""
+        news = False
+        for r in result.get("results") or []:
+            data = r.get("data") or {}
+            if isinstance(data.get("results"), list) and data.get("results"):
+                rows = data["results"]
+                query = str(data.get("query") or "")
+                news = r.get("verb") == "get_latest_news"
+                break
+        if not rows:
+            return None                    # an empty result is reported as-is
+        from .research import compose, parse_answer
+        system, user = compose(query, rows, news=news)
+        try:
+            completion = await self.router.complete(
+                [Message(role="system", content=system, untrusted=False),
+                 Message(role="user", content=user, untrusted=True)],
+                max_tokens=600)
+        except Exception:  # noqa: BLE001 — provider down: raw rows stay the answer
+            return {"answer": None, "rows": len(rows), "provider": None}
+        return {"answer": parse_answer(completion.text), "rows": len(rows),
+                "provider": completion.provider}
 
     def _verified_evidence(self, evidence: Evidence) -> tuple[dict, Any]:
         result = evidence.to_dict()

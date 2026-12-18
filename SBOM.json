@@ -3,7 +3,7 @@
  "specVersion": "1.5",
  "version": 1,
  "metadata": {
-  "timestamp": "2026-12-17T11:18:57+00:00",
+  "timestamp": "2026-12-18T09:42:10+00:00",
   "component": {
    "type": "application",
    "name": "AURA",
@@ -17,6 +17,18 @@
   ]
  },
  "components": [
+  {
+   "type": "library",
+   "name": "comtypes",
+   "group": "python",
+   "version": "1.5.0",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/tools/system.py"
+    }
+   ]
+  },
   {
    "type": "library",
    "name": "cryptography",
@@ -67,6 +79,18 @@
   },
   {
    "type": "library",
+   "name": "pycaw",
+   "group": "python",
+   "version": "20260927",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/tools/system.py"
+    }
+   ]
+  },
+  {
+   "type": "library",
    "name": "pygetwindow",
    "group": "python",
    "version": "0.0.9",
@@ -97,7 +121,7 @@
    "properties": [
     {
      "name": "used_by",
-     "value": "runtime/myagent/perception/ocr.py"
+     "value": "runtime/myagent/perception/ocr.py, runtime/myagent/tools/radio.py"
     }
    ]
   },
@@ -128,10 +152,12 @@
  ],
  "x-notes": {
   "python_third_party": [
+   "comtypes",
    "cryptography",
    "jsonschema",
    "mss",
    "playwright",
+   "pycaw",
    "pygetwindow",
    "pywinauto",
    "winsdk"
