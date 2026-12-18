@@ -13,10 +13,14 @@ without opening a second, looser policy path into the runtime.
 
 ## Decision
 
-- The relay declares a **curated subset** of the contract's 29 verbs as Gemini Live
+- The relay declares a **curated subset** of the contract's verbs as Gemini Live
   function declarations: `open_app`, `set_volume`, `get_volume`, `set_mute`,
-  `get_system_status`, `open_windows_settings`, `search_web`, `get_latest_news` —
-  all R0/R1. Nothing R2+ (clicks, typing, radios, sends, writes) is declared.
+  `get_system_status`, `open_url`, `open_windows_settings`, `search_web`,
+  `get_latest_news` — all R0/R1. Nothing R2+ (clicks, typing, radios, sends, writes)
+  is declared.
+  **Amended 2026-12-18 (v7.1.1):** the contract grew to 30 verbs with `open_url`
+  (open a website in the default browser — the YouTube request), so the declaration
+  list grew with it; the R0/R1-only rule is unchanged.
 - A model `toolCall` is translated by the relay into the new IPC op **`ToolInvoke`**
   (`{verb, args}`), POSTed to the runtime's own bridge with the session token — the
   same envelope, schema validation and policy engine as every other op.
