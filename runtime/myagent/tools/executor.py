@@ -150,6 +150,19 @@ def _open_app(ex: Executor, a: dict) -> dict:
     return launcher.launch(a["exe_id"], spec)
 
 
+def _open_url(ex: Executor, a: dict) -> dict:
+    """Open a website in the system default browser (TEST 2: YouTube and friends).
+
+    The scheme check runs before any backend: only http/https ever reaches
+    ShellExecute; `file:`, `javascript:` and friends are E_SCHEMA_INVALID.
+    """
+    from .apps import AppLauncher, validate_web_url
+    url = validate_web_url(a["url"])
+    launcher = ex.launcher if ex.launcher is not None else AppLauncher()
+    out = launcher.start_uri(url)
+    return {"url": url, **out}
+
+
 def _click_element(ex: Executor, a: dict) -> dict:
     return ex.uia.click(a["window"], a["name"], a.get("control_type"))
 
@@ -195,10 +208,11 @@ def _get_system_status(ex: Executor, a: dict) -> dict:
 def _open_windows_settings(ex: Executor, a: dict) -> dict:
     from .apps import AppLauncher
     from .status import settings_uri
-    uri = settings_uri(a["section"])      # fixed map, no caller-built strings
+    section = a.get("section")            # None/"" → Settings home, still a real request
+    uri = settings_uri(section)           # fixed map, no caller-built strings
     launcher = ex.launcher if ex.launcher is not None else AppLauncher()
     out = launcher.start_uri(uri)
-    return {"section": a["section"], "uri": uri, **out}
+    return {"section": section, "uri": uri, **out}
 
 
 def _set_wifi_state(ex: Executor, a: dict) -> dict:
@@ -279,6 +293,7 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "write_file": _write_file,
     "trash": _trash,
     "open_app": _open_app,
+    "open_url": _open_url,
     # P5 — Windows UIA, capture broker, messaging (ADR-007). Backends are injected; with none
     # installed these raise E_TOOL_FAILED and say what is missing, they never fake success.
     "click_element": _click_element,

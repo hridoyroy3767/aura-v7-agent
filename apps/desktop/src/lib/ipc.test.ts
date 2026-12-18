@@ -4,7 +4,7 @@
  * crossed eventually. So the UI validates first, and these tests prove it.
  */
 import { describe, expect, it } from 'vitest'
-import { errorHint, envelope, errorCode, expiresAtMs, validate } from './ipc'
+import { errorHint, envelope, errorCode, expiresAtMs, tauriTransport, validate } from './ipc'
 import type { Reply, Transport } from './ipc'
 import { createMock, type MockState } from './mock'
 
@@ -172,5 +172,30 @@ describe('mock runtime enforces the same rules as the Python gate', () => {
     expect(listed.result?.items).toHaveLength(1)
     expect(listed.result?.items?.[0]?.id).toBe(saved.result?.memory_id)
     expect(listed.result?.items?.[0]?.provenance).toBe('user_explicit')
+  })
+})
+
+describe('tauriTransport (packaged host rejections)', () => {
+  it('maps a codeless rejection to E_RUNTIME_DOWN, never a raw Win32 string', async () => {
+    const prev = (globalThis as Record<string, unknown>).__TAURI__
+    ;(globalThis as Record<string, unknown>).__TAURI__ = {
+      core: {
+        invoke: async () => {
+          throw new Error('No process is on the other end of the pipe. (os error 233)')
+        },
+      },
+    }
+    try {
+      const transport = tauriTransport()
+      expect(transport?.kind).toBe('tauri')
+      const reply = await transport!.call('HealthProbe', {})
+      expect(reply.ok).toBe(false)
+      expect(reply.error?.code).toBe('E_RUNTIME_DOWN')
+      expect(String(reply.error?.code)).not.toContain('pipe')
+      expect(reply.error?.retryable).toBe(true)
+    } finally {
+      if (prev === undefined) delete (globalThis as Record<string, unknown>).__TAURI__
+      else (globalThis as Record<string, unknown>).__TAURI__ = prev
+    }
   })
 })

@@ -18,7 +18,7 @@ const CLASS: Record<string, Class> = {
   get_volume: 'R0', get_system_status: 'R0', search_web: 'R0', get_latest_news: 'R0',
   search_contact: 'R0',
   open_app: 'R1', set_volume: 'R1', set_mute: 'R1', draft_message: 'R1',
-  capture_window: 'R1', open_windows_settings: 'R1',
+  capture_window: 'R1', open_windows_settings: 'R1', open_url: 'R1',
   write_file: 'R2', click_element: 'R2', set_value: 'R2', fill_form: 'R2',
   set_wifi_state: 'R2', set_bluetooth_state: 'R2',
   trash: 'R3', submit_form: 'R4', send_message: 'R4',

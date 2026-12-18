@@ -163,7 +163,12 @@ export function tauriTransport(): Transport | null {
         const result = await (fn as Function)('ipc_call', { op, payload })
         return { v: 7, id: newId(), op, ok: true, result }
       } catch (e) {
-        return { v: 7, id: newId(), op, ok: false, error: { code: errorCode(e), retryable: false } }
+        const s = typeof e === 'string' ? e : e instanceof Error ? e.message : String(e ?? '')
+        const m = /\bE_[A-Z_]+/.exec(s)
+        // A rejection with no E_ code is a transport failure (the Rust host shapes
+        // those as E_RUNTIME_DOWN: … since the pipe fix) — never surface a raw
+        // Win32 string as if it were an error code.
+        return { v: 7, id: newId(), op, ok: false, error: { code: m ? m[0] : 'E_RUNTIME_DOWN', retryable: !m } }
       }
     },
   }

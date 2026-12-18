@@ -80,6 +80,11 @@ export const VOICE_TOOLS = [
     parameters: { type: "object", properties: {} },
   },
   {
+    name: "open_url",
+    description: "Open a website in the system default browser (http/https only) — e.g. YouTube, Facebook.",
+    parameters: { type: "object", properties: { url: { type: "string", description: "https://… link" } }, required: ["url"] },
+  },
+  {
     name: "open_windows_settings",
     description: "Open Windows Settings at a section (bluetooth, wifi, display, sound, personalization, windows_update, network, apps, privacy).",
     parameters: {

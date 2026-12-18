@@ -50,6 +50,7 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "submit_form": ("confirmation_id", "form_id", "fields", "snapshot"),
     # v7.1 — open_app really launches; this is the proof the launcher must hand back
     "open_app": ("exe_id", "path", "pid", "window_title", "launched"),
+    "open_url": ("url", "shell_accepted"),
     "get_volume": ("level", "muted"),
     "set_mute": ("muted", "requested", "changed"),
     "get_system_status": ("battery_percent", "disk_free_bytes", "ram_percent",
@@ -148,6 +149,10 @@ def _valid(result: Mapping, verb: str, data: Mapping) -> bool:
         return isinstance(data.get("results"), list)
     if verb == "open_windows_settings":
         return data.get("uri", "").startswith("ms-settings:") and data.get("shell_accepted") is True
+    if verb == "open_url":
+        url = data.get("url")
+        return (isinstance(url, str) and url.startswith(("http://", "https://"))
+                and data.get("shell_accepted") is True)
     if verb == "get_system_status":
         return isinstance(data.get("checked_at"), (int, float))
     if verb == "search_contact":

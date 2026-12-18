@@ -105,11 +105,52 @@ def test_unknown_exe_id_is_scope_denied_and_settings_uri_is_a_fixed_map(tmp_path
         settings_uri("hacked:format")
 
 
-def test_windows_launcher_refuses_any_uri_that_is_not_ms_settings():
+def test_windows_launcher_only_opens_safe_uri_shapes():
     from myagent.tools.apps import WindowsLauncher
-    with pytest.raises(ToolFailed) as e:
-        WindowsLauncher().start_uri("https://evil.example/payload")
-    assert "refusing non ms-settings" in str(e.value)
+    for bad in ("file:///C:/Windows/System32/cmd.exe", "javascript:alert(1)",
+                "\\\\attacker\\share\\payload.exe", "ftp://x.example/f"):
+        with pytest.raises(ToolFailed) as e:
+            WindowsLauncher().start_uri(bad)
+        assert "refusing unsafe uri" in str(e.value)
+
+
+def test_open_url_validates_the_scheme_before_any_backend(tmp_path):
+    from myagent.tools.apps import validate_web_url
+    assert validate_web_url(" https://www.youtube.com ") == "https://www.youtube.com"
+    for bad in ("javascript:alert(1)", "file:///etc/passwd", "ftp://x", "notaurl",
+                "https://"):
+        with pytest.raises(AuraError) as e:
+            validate_web_url(bad)
+        assert e.value.code is Code.E_SCHEMA_INVALID
+    # end-to-end through the executor with a fake launcher
+    eng = PolicyEngine(allow_roots=(tmp_path.resolve(),))
+    ex = Executor(engine=eng, trash_dir=tmp_path / "trash",
+                  launcher=AppLauncher(backend=FakeLauncher()))
+    ev = ex.execute("open_url", {"url": "https://www.youtube.com"})
+    assert ev.data["url"] == "https://www.youtube.com"
+    assert ev.data["uri"] == "https://www.youtube.com"
+    assert ev.data["shell_accepted"] is True
+    verdict = Verifier().verify(ev.to_dict())
+    assert verdict.status == "ok", verdict
+    with pytest.raises(AuraError) as e:
+        ex.execute("open_url", {"url": "javascript:alert(1)"})
+    assert e.value.code is Code.E_SCHEMA_INVALID
+
+
+def test_settings_opens_home_when_no_section_is_named(tmp_path):
+    assert settings_uri(None) == "ms-settings:"
+    assert settings_uri("") == "ms-settings:"
+    eng = PolicyEngine(allow_roots=(tmp_path.resolve(),))
+    ex = Executor(engine=eng, trash_dir=tmp_path / "trash",
+                  launcher=AppLauncher(backend=FakeLauncher()))
+    ev = ex.execute("open_windows_settings", {})
+    assert ev.data["uri"] == "ms-settings:"
+    assert ev.data["shell_accepted"] is True and ev.data["section"] is None
+    verdict = Verifier().verify(ev.to_dict())
+    assert verdict.status == "ok", verdict
+    # a named section still maps to its own URI
+    ev2 = ex.execute("open_windows_settings", {"section": "sound"})
+    assert ev2.data["uri"] == "ms-settings:sound"
 
 
 # ── 2. audio / status / radios: backend or loud refusal ─────────────────────

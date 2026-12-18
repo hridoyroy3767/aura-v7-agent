@@ -2,7 +2,7 @@
 
 Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.
 
-- verbs: **29**
+- verbs: **30**
 - approval-required: **12**
 - denied: **1**
 
@@ -20,6 +20,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `focus_window` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `move_window` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `open_app` | R1 | ALLOW | no | 10s | no | local-reversible |
+| `open_url` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `open_windows_settings` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `scroll` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `set_mute` | R1 | ALLOW | no | 10s | no | local-reversible |
