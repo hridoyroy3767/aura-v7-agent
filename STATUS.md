@@ -81,6 +81,19 @@ Last updated: 2026-12-18 · every number below is reproducible with the commands
   Rust-টেস্ট CI-তে (নাম-সেট পিনড)। অডিট ডকুমেন্ট: DEEP_AUDIT_REPORT / BUG_TRACKER / FEATURE_COMPLETION_MATRIX /
   SECURITY_AUDIT_REPORT; ইউজারের রিপেয়ার-PAC অনুযায়ী audit.sh গৃহীত। ADR-031।
 
+- **v7.6.0 — Wi-Fi দেখা/যোগাযোগ + চ্যাট-স্পষ্টতা (2026-12-19):** নতুন `list_wifi_networks`
+  (R0, ভয়েসে বলা যায়; netsh `show networks` পার্স — SSID/signal/security + `show interfaces`
+  থেকে connected SSID) ও `connect_wifi` (R2 approval card; **শুধু Windows-এ saved profile**,
+  অচেনা SSID → সৎ refusal "একবার Windows-এর Wi-Fi মেনু থেকে join করো — পাসওয়ার্ড Windows-এর
+  কাছেই থাকে"; পাসওয়ার্ড এই কোডবেসে কোথাও নেই; netsh fixed-argv `shell=False` 15s;
+  evidence read-back)। লোকাল ইনটেন্ট: "কোন কোন ওয়াইফাই আছে", "…তে কানেক্ট করো" (নামসহ);
+  খালি "ওয়াইফাই কানেক্ট করো" আগের settings-প্রবাহেই থাকে। হোম-চ্যাটে স্ক্রিনশট এখন
+  **ইনলাইন ছবি** (Tauri asset protocol) + **⏺️ রেকর্ডিং-ইঙ্গিত** চলাকালীন; স্মৃতি
+  **সম্পাদনা** যাচাই-টেস্টসহ (মডেলের MemoryWrite plan-এ কখনো নিজে ঢোকে না — নীতি অপরিবর্তিত)।
+  ভয়েস tool সেট = **১৫** (১৪ + list_wifi_networks; connect_wifi ইচ্ছাকৃতভাবে ভয়েসে নেই —
+  R2 কার্ডই যথেষ্ট)। Model **৩৯ verbs** / ১০ op। Gates: pytest **334** · vitest **116** (19 files) ·
+  audit.sh **90/0/1** · typecheck · build · smoke_e2e 6/6 · dev-bridge 11/11 — সব Linux-স্যান্ডবক্সে;
+  **Windows-লাইভ (netsh/Wi-Fi hardware) যাচাই বাকি**। ADR-032।
 - **v7.4.0 — সত্যিকার ভিডিও রেকর্ড + ট্যাবের লেখা + স্ক্রিন-ব্যাখ্যা (2026-12-19, "ok boss start"):**
   `record_screen` এখন সত্যিকার **mp4 ভিডিও ফাইল** (২ মিনিট পর্যন্ত; imageio-ffmpeg 0.8.2 স্ট্রিমিং এনকোডার, না থাকলে সৎভাবে ১০ সে.-এর GIF + নোট)। বাউন্ড ২..১২০।
   **ট্যাবের ভেতরের লেখা:** `open_url`-এ `managed:true` → Aura-ব্রাউজার (Playwright Chromium, AURA_HOME/browser-profile — ইউজারের ক্রোম-প্রোফাইল অক্ষত)।

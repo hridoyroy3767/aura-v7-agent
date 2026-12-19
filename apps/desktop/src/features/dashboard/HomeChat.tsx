@@ -8,6 +8,7 @@
  * decided here: the reply points at the Command Center, where the approval card lives.
  */
 import { useEffect, useRef, useState } from 'react'
+import { convertFileSrc, isTauri } from '@tauri-apps/api/core'
 import {
   errorHint,
   type CommandResult,
@@ -25,6 +26,8 @@ interface ChatMessage {
   text: string
   error?: boolean
   action?: { label: string; view: HomeView }
+  /** v7.6: a saved screenshot/recording path shown inline (Tauri asset protocol). */
+  image?: string
 }
 
 /** Bengali digits for the Bengali UI — 2 becomes ২. */
@@ -32,13 +35,26 @@ function bn(n: number): string {
   return String(n).replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'.charAt(Number(d)))
 }
 
+/** v7.6: true when the typed request is asking for a screen recording — used only
+ *  to show the visible "recording in progress" note, never for a security decision. */
+export function isRecordingRequest(text: string): boolean {
+  return /রেকর্ড|record/i.test(text) && /স্ক্রিন|screen/i.test(text)
+}
+
+/** Local file → renderable URL inside the Tauri WebView; null in dev browsers,
+ *  where the path line already tells the user where the file is. */
+export function screenshotSrc(path: string): string | null {
+  return isTauri() ? convertFileSrc(path) : null
+}
+
 /**
  * One reply, built only from what the runtime returned. A plan is summarised with its
  * verdict counts; a pending approval says plainly that nothing has run yet and sends the
  * human to the approval card; a plan-level error (e.g. E_POLICY_DENY) is shown as-is.
  */
-export function composeReply(result: CommandResult): { text: string; action?: ChatMessage['action'] } {
+export function composeReply(result: CommandResult): { text: string; action?: ChatMessage['action']; image?: string } {
   const lines: string[] = []
+  let image: string | undefined
   const plan = result.plan
 
   if (result.error) {
@@ -81,6 +97,7 @@ export function composeReply(result: CommandResult): { text: string; action?: Ch
       } else if ((r.verb === 'take_screenshot' || r.verb === 'record_screen') && typeof data.path === 'string') {
         if (r.verb === 'take_screenshot') {
           lines.push(`স্ক্রিনশট সেভ হয়েছে: ${data.path}`)
+          image = data.path
         } else {
           const video = data.mime === 'video/mp4' ? 'ভিডিও' : 'রেকর্ডিং'
           lines.push(
@@ -91,6 +108,7 @@ export function composeReply(result: CommandResult): { text: string; action?: Ch
         }
       } else if (r.verb === 'explain_screenshot' && typeof data.description === 'string') {
         lines.push(`🖥️ স্ক্রিনে যা দেখছি: ${data.description}`)
+        if (typeof data.path === 'string') image = data.path
       } else if (r.verb === 'read_page' && typeof data.text === 'string') {
         lines.push(`📄 পাতা/ট্যাবের লেখা (${data.title ? String(data.title) : 'পাতা'}):`)
         lines.push(data.text.slice(0, 600) + (data.text.length > 600 ? '…' : ''))
@@ -106,7 +124,7 @@ export function composeReply(result: CommandResult): { text: string; action?: Ch
     lines.push('✓ সম্পন্ন')
   }
 
-  return { text: lines.join('\n') }
+  return { text: lines.join('\n'), ...(image ? { image } : {}) }
 }
 
 interface HomeChatProps {
@@ -126,6 +144,7 @@ export function HomeChat({ transport, offline, onNavigate, onOpenVoice }: HomeCh
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
+  const [pendingNote, setPendingNote] = useState<string | null>(null)
   const [sessionId, setSessionId] = useState<string | null>(null)
   const nextId = useRef(0)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -142,6 +161,11 @@ export function HomeChat({ transport, offline, onNavigate, onOpenVoice }: HomeCh
     setDraft('')
     setMessages((prev) => [...prev, { id: (nextId.current += 1), role: 'user', text: value }])
     setBusy(true)
+    // v7.6: a visible recording indicator while a recording request is running —
+    // the capture is consent-gated (R2) and bounded; this just says it is happening.
+    setPendingNote(isRecordingRequest(value)
+      ? '⏺️ স্ক্রিন রেকর্ডিং চলছে — নিজে থেমে যাবে (সর্বোচ্চ ২ মিনিট)…'
+      : null)
     try {
       const reply = await transport.call<CommandResult>('UserCommand', {
         text: value,
@@ -166,6 +190,7 @@ export function HomeChat({ transport, offline, onNavigate, onOpenVoice }: HomeCh
       }])
     } finally {
       setBusy(false)
+      setPendingNote(null)
     }
   }
 
@@ -187,6 +212,10 @@ export function HomeChat({ transport, offline, onNavigate, onOpenVoice }: HomeCh
             return (
               <li key={message.id} className={`home-chat-msg ${message.role === 'user' ? 'msg-user' : 'msg-aura'}${message.error ? ' msg-error' : ''}`}>
                 {message.text}
+                {message.image && screenshotSrc(message.image) && (
+                  <img className="home-chat-shot" alt="সেভ করা স্ক্রিনশট"
+                    src={screenshotSrc(message.image) ?? undefined} />
+                )}
                 {action && (
                   <button type="button" className="home-chat-msg-action"
                     onClick={() => onNavigate(action.view)}>
@@ -201,7 +230,7 @@ export function HomeChat({ transport, offline, onNavigate, onOpenVoice }: HomeCh
         {busy && (
           <div className="home-chat-typing" role="status">
             <i aria-hidden /><i aria-hidden /><i aria-hidden />
-            <span>AURA পরিকল্পনা করছে…</span>
+            <span>{pendingNote ?? 'AURA পরিকল্পনা করছে…'}</span>
           </div>
         )}
       </div>

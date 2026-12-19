@@ -298,6 +298,14 @@ def _get_weather(ex: Executor, a: dict) -> dict:
     return probe.get_weather(a.get("location"))
 
 
+def _list_wifi_networks(ex: Executor, a: dict) -> dict:
+    return ex.radio.list_networks()
+
+
+def _connect_wifi(ex: Executor, a: dict) -> dict:
+    return ex.radio.connect(a["ssid"])
+
+
 def _take_screenshot(ex: Executor, a: dict) -> dict:
     from .screen import ScreenCapture
     cap = ex.screen if ex.screen is not None else ScreenCapture()
@@ -418,6 +426,8 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "take_screenshot": _take_screenshot,
     "record_screen": _record_screen,
     "explain_screenshot": _explain_screenshot,
+    "list_wifi_networks": _list_wifi_networks,
+    "connect_wifi": _connect_wifi,
     # v7.1 — volume read/mute, system status, settings door, radios, live research,
     # contacts: same injection rule, all contract-registered (audit_registry enforces it).
     "get_volume": _get_volume,

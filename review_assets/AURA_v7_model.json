@@ -1857,6 +1857,20 @@
       "why": "স্ক্রিনের ছবি দেখে AI-ব্যাখ্যা — ছবি মেশিন ছাড়ায়, তাই CONFIRM"
     },
     {
+      "verb": "list_wifi_networks",
+      "cls": "R0",
+      "args": "none",
+      "returns": "networks (ssid, signal, security) + current connection",
+      "why": "কোন কোন ওয়াইফাই দেখা যাচ্ছে — শুধু পড়া, কিছু বদলায় না"
+    },
+    {
+      "verb": "connect_wifi",
+      "cls": "R2",
+      "args": "ssid: 1..32 chars (saved profile only)",
+      "returns": "ssid + Windows' own connected read-back",
+      "why": "সংরক্ষিত ওয়াইফাই প্রোফাইলে যুক্ত হওয়া — পাসওয়ার্ড কখনো হাতে নেওয়া হয় না; বদলায় বলে CONFIRM"
+    },
+    {
       "verb": "capture_window",
       "cls": "R1",
       "args": "window, session_token",

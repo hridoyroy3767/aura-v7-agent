@@ -257,3 +257,13 @@
     animation: none !important;
   }
 }
+
+/* v7.6: inline screenshots — the user's own capture, shown where it was mentioned */
+.home-chat-shot {
+  display: block;
+  max-width: 260px;
+  width: 100%;
+  margin-top: 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}

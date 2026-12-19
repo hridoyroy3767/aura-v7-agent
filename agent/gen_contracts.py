@@ -34,6 +34,10 @@ CTRL = {'type': 'string', 'enum': ['button', 'edit', 'checkbox', 'radio', 'combo
 
 ARGS = {
     'read_file': dict(required=['path'], properties={'path': {'type': 'string', 'minLength': 1, 'maxLength': 260}}),
+    'list_wifi_networks': dict(required=[], properties={}),
+    'connect_wifi': dict(required=['ssid'], properties={
+        'ssid': {'type': 'string', 'minLength': 1, 'maxLength': 32,
+                 'description': 'a SAVED Windows Wi-Fi profile name; passwords are never accepted here'}}),
     'write_file': dict(required=['path', 'content'], properties={
         'path': {'type': 'string', 'minLength': 1, 'maxLength': 260},
         'content': {'type': 'string', 'maxLength': 40000},
@@ -194,6 +198,9 @@ VOICE_TOOLS = [
     dict(name="get_latest_news",
          description="Live news search with publication dates and links.",
          parameters=dict(type="object", properties=dict(topic=dict(type="string")), required=["topic"])),
+    dict(name="list_wifi_networks",
+         description="List the Wi-Fi networks Windows can see right now, with signal strength, plus the network currently connected (read-only).",
+         parameters=dict(type="object", properties={})),
 ]
 
 

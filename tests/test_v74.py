@@ -268,7 +268,7 @@ def test_voice_tools_are_generated_r0r1_and_identical_everywhere():
     model = json.loads((root / "review_assets" / "AURA_v7_model.json").read_text(encoding="utf-8"))
     risk = {t["verb"]: t["cls"] for t in model["tools"]}
     names = [t["name"] for t in rust_side]
-    assert len(names) == 14 and len(set(names)) == 14
+    assert len(names) == 15 and len(set(names)) == 15
     for name in names:
         assert name in risk, f"{name} missing from the contract"
         assert risk[name] in ("R0", "R1"), f"{name} is {risk[name]} — voice may only reach R0/R1"
