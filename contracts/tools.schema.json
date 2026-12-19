@@ -32,6 +32,7 @@
         "explain_screenshot",
         "fill_form",
         "focus_window",
+        "forget_memory",
         "get_latest_news",
         "get_system_status",
         "get_volume",
@@ -46,6 +47,7 @@
         "read_file",
         "read_page",
         "record_screen",
+        "remember_memory",
         "run_shell",
         "scroll",
         "search_contact",
@@ -1190,6 +1192,67 @@
         "additionalProperties": false,
         "maxProperties": 0,
         "description": "prohibited verb — takes no arguments because it never runs"
+      }
+    },
+    "remember_memory": {
+      "verb": "remember_memory",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "memory_id + the saved text",
+      "argsSpec": "text (1..400), kind? (fact|preference|goal|constraint)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400,
+            "description": "exactly what the user asked to remember"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "fact",
+              "preference",
+              "goal",
+              "constraint"
+            ]
+          }
+        }
+      }
+    },
+    "forget_memory": {
+      "verb": "forget_memory",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "forgotten memory id + text",
+      "argsSpec": "query (1..200)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the memory to forget; only a single unambiguous match is forgotten"
+          }
+        }
       }
     }
   }

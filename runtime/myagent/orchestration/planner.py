@@ -46,6 +46,14 @@ class PlanResult:
                 "needs_approval": self.needs_approval, "denied": self.denied}
 
 
+_SAVE_PHRASES = ("মনে রাখ", "মনে রেখ", "মনে রাখব", "remember")
+
+
+def _explicit_save_phrase(goal: str) -> bool:
+    g = (goal or "").casefold()
+    return any(p.casefold() in g for p in _SAVE_PHRASES)
+
+
 class Planner:
     def __init__(self, router: Router, engine: PolicyEngine, tools: dict[str, dict]):
         self.router, self.engine, self.tools = router, engine, tools
@@ -53,7 +61,8 @@ class Planner:
     async def plan(self, goal: str, *, context: list[Message] | None = None,
                    untrusted_blocks: list[str] | None = None, lang: str = "bn",
                    persona_id: str | None = None,
-                   memory_context: list[dict] | None = None) -> PlanResult:
+                   memory_context: list[dict] | None = None,
+                   memory_trusted: bool = False) -> PlanResult:
         msgs = build_messages(goal, tools=list(self.tools.values()), context=context,
                               untrusted_blocks=untrusted_blocks, lang=lang, persona_id=persona_id,
                               memory_context=memory_context)
@@ -80,9 +89,15 @@ class Planner:
             if s.verb not in self.tools:
                 unknown.append(s.verb)
                 continue
+            # v7.7: a memory write needs the user's own explicit instruction in the goal
+            # ("মনে রাখো …"). The model can never author one on its own — enforced here,
+            # not just in the prompt. The local-intent path carries the phrase, so it passes.
+            if s.verb == "remember_memory" and not _explicit_save_phrase(goal):
+                unknown.append("remember_memory (needs the user's explicit 'মনে রাখো' instruction)")
+                continue
             d = self.engine.decide(s.verb, s.args,
                                    untrusted_source=bool(untrusted_blocks) or context_is_untrusted
-                                   or bool(memory_context))
+                                   or (bool(memory_context) and not memory_trusted))
             steps.append(PlannedStep(s.verb, s.args, s.why, d))
         return PlanResult(steps=steps, blocked=list(plan.blocked) + [f"unknown verb: {u}" for u in unknown],
                           question=plan.question, provider=provider,

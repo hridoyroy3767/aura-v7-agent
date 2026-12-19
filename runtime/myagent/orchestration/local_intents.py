@@ -229,6 +229,47 @@ def _record_intent(tokens: list[str]) -> Plan | None:
     return _plan("record_screen", {"seconds": 6}, "local intent: short screen recording")
 
 
+_REMEMBER_MARKERS = {"রাখো", "রেখো", "রাখবে", "রাখবেন", "রাখোন"}
+_FORGET_PHRASES = (("ভুলে", "যাও"), ("ভুলে", "যাস"), ("মুছে", "ফেলো"), ("মুছে", "ফেল"), ("মুছো", "ফেলো"))
+_REMEMBER_NOISE = {"আমাকে", "আমার", "যে", "কথাটা", "কথা", "টা", "এটা", "হিসেবে", "করে",
+                   "please", "that", "my", "name", "is", "the", "কি", "কী"}
+
+
+def _remember_intent(tokens: list[str]) -> Plan | None:
+    """"মনে রাখো আমার নাম হৃদয়" → remember_memory (the phrase IS the consent)."""
+    if not any(t in {"মনে", "মনের"} for t in tokens):
+        return None
+    idx = next((i for i, t in enumerate(tokens) if t in _REMEMBER_MARKERS), None)
+    if idx is None or "মনে" not in tokens[:idx] and "মনের" not in tokens[:idx]:
+        return None
+    rest = [t for t in tokens[idx + 1:] if t not in _FILLER]
+    if not rest:
+        return None
+    text = " ".join(rest)[:400]
+    return _plan("remember_memory", {"text": text, "kind": "fact"},
+                 "local intent: the user explicitly asked to remember this")
+
+
+def _forget_intent(tokens: list[str]) -> Plan | None:
+    """"ভুলে যাও …" → forget_memory (R2 card; only a single unambiguous match)."""
+    joined = " ".join(tokens)
+    hit = None
+    for a, b in _FORGET_PHRASES:
+        if a in tokens and b in tokens and tokens.index(a) < tokens.index(b):
+            hit = tokens.index(b)
+            break
+        if a + b in joined:
+            hit = next((i for i, t in enumerate(tokens) if t.startswith(a + b)), None)
+            break
+    if hit is None:
+        return None
+    rest = [t for t in tokens[hit + 1:] if t not in _FILLER]
+    if not rest:
+        return None
+    return _plan("forget_memory", {"query": " ".join(rest)[:200]},
+                 "local intent: the user explicitly asked to forget this (R2 card follows)")
+
+
 _WIFI_CONNECT_NOISE = {"ওয়াইফাই", "ওয়াই-ফাই", "wifi", "wi-fi", "কানেক্ট", "কানেকশন",
                        "connect", "connection", "করো", "কর", "হও", "হোন", "to", "the",
                        "my", "please", "না", "নেই", "তে", "তেই", "এ", "য়", "কে", "মধ্যে",
@@ -329,7 +370,7 @@ def local_plan(goal: str) -> Plan | None:
     # 2) pattern families — each demands its own explicit keyword + action word.
     # Google first: an explicit "search" request wins over the weather/song reading of
     # the same words ("google search weather dhaka" is a search, not a forecast).
-    for intent in (_song_intent, _volume_intent, _tabs_intent,
+    for intent in (_remember_intent, _forget_intent, _song_intent, _volume_intent, _tabs_intent,
                    _google_intent, _weather_intent, _screenshot_intent, _explain_intent,
                    _record_intent, _wifi_connect_intent, _radio_intent, _wifi_list_intent):
         plan = intent(tokens)

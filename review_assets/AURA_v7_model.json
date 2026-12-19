@@ -1988,6 +1988,20 @@
       "args": "—",
       "returns": "—",
       "why": "**অস্তিত্বই নেই** — শেল এক্সিকিউশন কোনো verb-এ নেই"
+    },
+    {
+      "verb": "remember_memory",
+      "cls": "R1",
+      "args": "text (1..400), kind? (fact|preference|goal|constraint)",
+      "returns": "memory_id + the saved text",
+      "why": "ব্যবহারকারী স্পষ্ট বলেছে 'মনে রাখো …' — তার কথা মনে রাখা; স্পষ্ট অনুরোধ ছাড়া কখনো নয়"
+    },
+    {
+      "verb": "forget_memory",
+      "cls": "R2",
+      "args": "query (1..200)",
+      "returns": "forgotten memory id + text",
+      "why": "স্মৃতি মোছা — ধ্বংসাত্মক, তাই অনুমোদন-কার্ড; একটিমাত্র মিল না হলে হেঁচকি (কখনো অনুমান নয়)"
     }
   ],
   "riskClasses": [

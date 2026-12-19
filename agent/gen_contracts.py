@@ -34,6 +34,13 @@ CTRL = {'type': 'string', 'enum': ['button', 'edit', 'checkbox', 'radio', 'combo
 
 ARGS = {
     'read_file': dict(required=['path'], properties={'path': {'type': 'string', 'minLength': 1, 'maxLength': 260}}),
+    'remember_memory': dict(required=['text'], properties={
+        'text': {'type': 'string', 'minLength': 1, 'maxLength': 400,
+                 'description': 'exactly what the user asked to remember'},
+        'kind': {'type': 'string', 'enum': ['fact', 'preference', 'goal', 'constraint']}}),
+    'forget_memory': dict(required=['query'], properties={
+        'query': {'type': 'string', 'minLength': 1, 'maxLength': 200,
+                  'description': 'the memory to forget; only a single unambiguous match is forgotten'}}),
     'list_wifi_networks': dict(required=[], properties={}),
     'connect_wifi': dict(required=['ssid'], properties={
         'ssid': {'type': 'string', 'minLength': 1, 'maxLength': 32,

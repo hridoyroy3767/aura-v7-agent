@@ -223,3 +223,34 @@ describe('screenshotSrc (v7.6)', () => {
     core.tauri = true
   })
 })
+
+
+describe('the memory replies say what was remembered (v7.7)', () => {
+  it('shows which saved memories it used', () => {
+    const result = {
+      state: 'completed',
+      plan: { steps: [], blocked: [] },
+      results: [],
+      approvals: [],
+      memory: { auto: ['আমার নাম হৃদয়'] },
+    } as unknown as CommandResult
+    const reply = composeReply(result)
+    expect(reply.text).toContain('মনে আছে')
+    expect(reply.text).toContain('হৃদয়')
+  })
+
+  it('confirms a remember and a forget in plain words', () => {
+    const result = {
+      state: 'completed',
+      plan: { steps: [{ verb: 'remember_memory', args: {} }], blocked: [] },
+      results: [
+        { verb: 'remember_memory', data: { memory_id: 'm1', text: 'আমার প্রিয় রং সবুজ', saved: true } },
+        { verb: 'forget_memory', data: { forgotten: true, text: 'পুরনো ঠিকানা' } },
+      ],
+      approvals: [],
+    } as unknown as CommandResult
+    const reply = composeReply(result)
+    expect(reply.text).toContain('মনে রাখলাম: আমার প্রিয় রং সবুজ')
+    expect(reply.text).toContain('ভুলে গেছি: পুরনো ঠিকানা')
+  })
+})

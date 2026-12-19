@@ -264,9 +264,10 @@ assert props['memory_ids']['type'] == 'array' and props['memory_ids']['maxItems'
 assert 'uniqueItems' in props['memory_ids']
 manager = pathlib.Path('runtime/myagent/memory/manager.py').read_text()
 planner = pathlib.Path('runtime/myagent/orchestration/planner.py').read_text()
-assert 'def select_for_context' in manager and 'or bool(memory_context)' in planner
+assert 'def select_for_context' in manager and 'memory_trusted' in planner
+assert '(bool(memory_context) and not memory_trusted)' in planner
 PY2
-[ $? -eq 0 ] && ok "selected memory context is consented, bounded, and untrusted at the planner gate" || no "memory context gate/contract drift"
+[ $? -eq 0 ] && ok "memory context is consented+bounded; only auto-recall of the user's own words is trusted at the planner gate" || no "memory context gate/contract drift"
 grep -q 'এই অনুরোধে নির্বাচিত স্মৃতি ব্যবহার করতে সম্মতি দিচ্ছি' apps/desktop/src/features/command-center/CommandCenter.tsx && grep -q 'memory_ids: memoryIds' apps/desktop/src/features/command-center/CommandCenter.tsx && grep -q 'setMemoryEnabled(false)' apps/desktop/src/features/command-center/CommandCenter.tsx && ok "Command Center requires and consumes per-request memory selection" || no "Command Center memory context selection missing"
 
 echo "── live voice relay ──────────────────────────────────────────────"

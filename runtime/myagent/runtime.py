@@ -228,10 +228,16 @@ class Runtime:
             except ValueError as exc:
                 raise AuraError("unsupported persona profile", code=Code.E_SCHEMA_INVALID) from exc
             selected_memories: list[dict] = []
+            auto_memories: list[dict] = []
             if memory_ids and not use_memory_context:
                 raise AuraError("memory IDs require explicit per-request consent", code=Code.E_POLICY_DENY)
             if use_memory_context:
                 selected_memories = self.memory_manager.select_for_context(memory_ids or [], consent=True)
+            elif not untrusted:
+                # v7.7 auto-recall: a trusted user line silently gets the memories the user
+                # saved themselves (provenance user_explicit, consented). Untrusted input
+                # (screen text) NEVER triggers recall — it cannot even read the memories.
+                auto_memories = self.memory_manager.recall(text, limit=3)
             # G2 — the screen loop: consent + a named window, then capture → OCR → admit.
             # A capture without consent (or consent without a window) is a schema error, not
             # a silent no-op; a missing backend fails the task loudly (E_TOOL_FAILED).
@@ -255,10 +261,12 @@ class Runtime:
             blocks = ([text] if untrusted else [])
             if screen_block is not None:
                 blocks.append(screen_block)
+            memory_context = selected_memories or auto_memories
             plan: PlanResult = await self.planner.plan(text, lang=lang, persona_id=persona_id,
                                                        context=history.messages if history else None,
                                                        untrusted_blocks=blocks or None,
-                                                       memory_context=selected_memories)
+                                                       memory_context=memory_context or None,
+                                                       memory_trusted=bool(auto_memories) and not selected_memories)
         except StepBudgetExceeded as exc:
             task.to(State.FAILED); task.error_code = exc.code.value
             self.store.trace(task.id, 2, "failed", {"code": exc.code.value})
@@ -278,6 +286,7 @@ class Runtime:
             self.store.trace(task.id, 3, "denied", {"steps": [s.verb for s in plan.steps if s.decision.verdict is Verdict.DENY]})
             return {"task_id": task.id, "session_id": sid, "state": task.state.value, "plan": plan.to_dict(),
                     **({"screen": screen_info} if screen_info else {}),
+                    **({"memory": {"auto": [m["text"] for m in auto_memories]}} if auto_memories else {}),
                     "error": {"code": Code.E_POLICY_DENY.value, "message": "plan contains a denied step"}}
 
         task.to(State.POLICY_CHECK)
@@ -301,12 +310,16 @@ class Runtime:
             self.store.trace(task.id, 3, "awaiting_approval", {"count": len(approvals)})
             return {"task_id": task.id, "session_id": sid, "state": task.state.value, "plan": plan.to_dict(),
                     **({"screen": screen_info} if screen_info else {}),
+                    **({"memory": {"auto": [m["text"] for m in auto_memories]}} if auto_memories else {}),
                     "approvals": approvals}
 
         result = self._execute(task, plan)
         result["session_id"] = sid
         if screen_info:
             result["screen"] = screen_info
+        if auto_memories:
+            # transparency: the reply says which saved memories it used
+            result["memory"] = {"auto": [m["text"] for m in auto_memories]}
         # v7.1 research layer: after a search verb's rows are safely in `results`,
         # one bounded, citation-locked model call may restate them — never extend them.
         research = await self._summarize_search(plan, result)

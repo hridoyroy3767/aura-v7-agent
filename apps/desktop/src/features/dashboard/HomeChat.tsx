@@ -61,6 +61,10 @@ export function composeReply(result: CommandResult): { text: string; action?: Ch
     lines.push(`${result.error.code} — ${result.error.message ?? errorHint(result.error.code) ?? 'কিছুই চালানো হয়নি'}`)
   }
 
+  const autoMemory: string[] = (result as { memory?: { auto?: string[] } }).memory?.auto ?? []
+  if (autoMemory.length > 0) {
+    lines.push(`🧠 মনে আছে: ${autoMemory.join(' · ')}`)
+  }
   if (plan && plan.steps.length > 0) {
     const counts = { ALLOW: 0, CONFIRM: 0, DENY: 0 }
     for (const step of plan.steps) counts[step.verdict] += 1
@@ -94,6 +98,10 @@ export function composeReply(result: CommandResult): { text: string; action?: Ch
           + `${bn(data.temp_c)}°C, ${String(data.desc ?? '')} — অনুভব ${bn(Number(data.feels_like_c ?? 0))}°, `
           + `আর্দ্রতা ${bn(Number(data.humidity ?? 0))}%`,
         )
+      } else if (r.verb === 'remember_memory' && typeof data.text === 'string') {
+        lines.push(`✓ মনে রাখলাম: ${data.text}`)
+      } else if (r.verb === 'forget_memory' && data.forgotten) {
+        lines.push(`✓ ভুলে গেছি: ${String(data.text ?? '')}`)
       } else if ((r.verb === 'take_screenshot' || r.verb === 'record_screen') && typeof data.path === 'string') {
         if (r.verb === 'take_screenshot') {
           lines.push(`স্ক্রিনশট সেভ হয়েছে: ${data.path}`)

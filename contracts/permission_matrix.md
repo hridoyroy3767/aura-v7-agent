@@ -2,8 +2,8 @@
 
 Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.
 
-- verbs: **39**
-- approval-required: **15**
+- verbs: **41**
+- approval-required: **16**
 - denied: **1**
 
 | verb | class | verdict | approval | timeout | idempotent | scope |
@@ -27,6 +27,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `open_url` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `open_windows_settings` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `play_youtube` | R1 | ALLOW | no | 10s | no | local-reversible |
+| `remember_memory` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `scroll` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `set_mute` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `set_volume` | R1 | ALLOW | no | 10s | no | local-reversible |
@@ -37,6 +38,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `connect_wifi` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `explain_screenshot` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `fill_form` | R2 | CONFIRM | yes | 15s | no | local-modify |
+| `forget_memory` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `record_screen` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `set_bluetooth_state` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `set_value` | R2 | CONFIRM | yes | 15s | no | local-modify |
