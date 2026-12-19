@@ -252,3 +252,25 @@ def test_router_describe_image_tries_each_provider_and_sanitises_errors():
         assert "secret" not in str(exc) and "boom" in str(exc)
     else:
         raise AssertionError("all-providers-failed must raise a sanitised error")
+
+
+# ── v7.5: the packaged voice allow-list is generated, checked-in, and pinned ──
+
+def test_voice_tools_are_generated_r0r1_and_identical_everywhere():
+    """contracts/voice_tools.json (Rust include_str) and the TS copy must match,
+    and every declared name must be a contract R0/R1 verb — a CONFIRM/DENY verb
+    riding the audio path would bypass the approval cards."""
+    import json
+    root = pathlib.Path(__file__).resolve().parent.parent
+    rust_side = json.loads((root / "contracts" / "voice_tools.json").read_text(encoding="utf-8"))
+    ts_side = json.loads((root / "apps" / "desktop" / "src" / "lib" / "voice-tools.json").read_text(encoding="utf-8"))
+    assert rust_side == ts_side
+    model = json.loads((root / "review_assets" / "AURA_v7_model.json").read_text(encoding="utf-8"))
+    risk = {t["verb"]: t["cls"] for t in model["tools"]}
+    names = [t["name"] for t in rust_side]
+    assert len(names) == 14 and len(set(names)) == 14
+    for name in names:
+        assert name in risk, f"{name} missing from the contract"
+        assert risk[name] in ("R0", "R1"), f"{name} is {risk[name]} — voice may only reach R0/R1"
+    for tool in rust_side:
+        assert tool["parameters"]["type"] == "object"

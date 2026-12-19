@@ -1,0 +1,107 @@
+# AURA v7.4 — Feature Completion Matrix (2026-12-19)
+
+Rule (master prompt §2): a feature is **PASS** only with test/CI evidence, never
+because a module exists. Evidence column names the actual test or artifact.
+Legend: **PASS** · **PARTIAL** · **FAIL** · **NOT TESTED** (needs the user's
+Windows laptop) · **NOT IMPLEMENTED**.
+
+## 1. Conversation & interface
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Dedicated chat interface (typed commands) | PASS | `HomeChat.tsx` + 115 vitest; `smoke_e2e.py` 6/6 |
+| Natural Bangla conversation | PASS | provider tests + dev relay transcripts; persona prompt packs |
+| Natural English / mixed bn-en | PASS | `local_intents` + planner tests cover both languages |
+| Context-aware follow-ups (session memory) | PASS | `runtime.handle_command` history blocks; `test_runtime.py` context tests |
+| Human tone, honest limits ("no fake success") | PASS | v7.3 voice-prompt tests; ToolInvoke returns `ok:false` on failure |
+| Voice input/output — packaged (native Gemini Live) | PASS | `VoicePanel.native.test.tsx`, `use-live-voice.native.test.tsx`; credential flow tested |
+| **Packaged voice → PC tool calling (14 R0/R1 tools)** | **PASS (tests+CI; laptop acceptance pending)** | v7.5.0: locked-token declarations + ToolInvoke bridge; Rust name-set tests; vitest 119 (4 bridge tests); `test_v71` ToolInvoke refusals; audit 90 |
+| Voice tool calls — dev relay (14 curated tools) | PASS (dev only) | `live-relay.server.test.ts` 14 tools; `dev_bridge_check.py` 11/11 |
+| Mic permission denial / reconnect / timeout handling | PASS | `use-live-voice.native.test.tsx` error-isolation suite |
+
+## 2. Memory
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Conversation history persistence (SQLite/FTS5) | PASS | `storage/db.py`; restart-persistence tests |
+| Searchable memory | PASS | `MemoryExplorer.test.tsx` (explicit search + consent) |
+| Memory export (versioned JSON) | PASS | `MemoryExplorer.test.tsx` export suite |
+| Memory delete with consent | PASS | `MemoryExplorer.test.tsx` delete-consent test |
+| Memory edit | PARTIAL | delete/export exist; in-place editing not seen in explorer tests |
+| Selected-memory context injection | PASS | `select_for_context(consent=True)`; `test_runtime` memory-ids consent deny |
+| No secrets in memory | PASS | redaction + deny-list tests (`google_api_key` etc.) |
+
+## 3. Windows PC control
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Open applications (allow-list) | PASS | `apps.py` + `test_v7x` launcher tests |
+| Close/switch/min-max/focus windows | PASS | `windows_uia.py`, `windows_input.py` verb tests (R2 cards) |
+| Windows Settings pages (7 sections) | PASS | `open_windows_settings` section allow-list tests |
+| Wi-Fi/Bluetooth adapter toggle (with approval) | PASS | `radio.py` R2 tests + policy matrix |
+| Wi-Fi list networks / connect to network | NOT IMPLEMENTED | BUG-004 |
+| System info (CPU/RAM/disk/battery/network/active window) | PASS | `status.py` + `test_v71` status tests |
+| CPU usage / health trend | PARTIAL | snapshot status exists; no history/trend |
+
+## 4. Browser
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Open system browser / Chrome | PASS | `open_url` (`start_uri`), evidence tests |
+| Aura managed browser + tab text reading | PASS | `tabview.py` v7.4 tests (tab-ref, caps, untrusted tag) |
+| Google search (voice/text intent) | PASS | `local_intents` google family tests |
+| Read page text / extract info | PASS | `read_page` (URL fetch + tab ref), browser tests |
+| YouTube search + play | PASS | `media.py` `play_youtube` tests (v7.2/v7.3) |
+| Playback pause/resume, tab close/switch in Chrome | PARTIAL | Aura-browser tab close exists; media keys via `windows_input` possible; no dedicated verbs |
+| Never touch passwords/cookies | PASS | no such code path exists; security scan clean |
+
+## 5. Live information
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Live weather (temp/feels/humidity/wind/observed/source) | PASS | `weather.py` `test_v73` (fixture + no-invention) |
+| Weather forecast / rain probability | PARTIAL | wttr.in current-conditions JSON only |
+| Default location setting ("Khulna") | NOT IMPLEMENTED | BUG-007 |
+| Date/time | PASS | local intents / status |
+| News search + web research + citations | PASS | `research/` citation-locked summarizer tests |
+| No fictional live data | PASS | `test_get_weather_never_invents_a_number_on_failure` |
+
+## 6. Screen intelligence & recording
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Screenshot capture + saved path | PASS | `test_v73/v74` (PNG signature, AURA_HOME only) |
+| Screenshot shown in chat UI | NOT IMPLEMENTED | BUG-006 |
+| Explain the screen (AI vision, R2 approval) | PASS | `test_v74` describe tests + provider sanitisation |
+| OCR visible text | NOT IMPLEMENTED (degraded off) | BUG-008; vision verb covers understanding |
+| Screen recording → real mp4 (2–120 s) | PASS | `test_v74` (`ftyp` container check) + Windows CI |
+| GIF fallback + honest caps | PASS | `test_v73/v74` fallback tests |
+| Recording indicator / early stop | NOT IMPLEMENTED | BUG-005 |
+| Consent + bounded capture (no surveillance) | PASS | R2 cards; policy matrix |
+
+## 7. Planner, policy, security, release
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Multi-step planning + execution | PASS | `test_v7x` planner/executor suites; `smoke_e2e` |
+| Approval cards (R2/R4) + replay/expiry protection | PASS | approval tests (token compare constant-time, expiry fail-closed — audit checks) |
+| `run_shell` deny (R5) | PASS | `smoke_e2e` "cancelled with E_POLICY_DENY and no approval offered" |
+| Untrusted input cannot author R2+ | PASS | policy tests; ToolInvoke untrusted path tests |
+| Provider fallback Gemini→Grok + sanitised errors | PASS | `router.py` tests |
+| API key in OS credential store, never in webview | PASS | `voice.rs` + `provider_credentials.rs` tests |
+| Installer (MSI) build | PASS | CI run 50487495581 → AURA-Windows-MSI 80 312 039 B |
+| Update signature verification | PARTIAL | `scripts/sign_update.py` + updater tests exist; signed-update chain NOT TESTED on laptop |
+| Clean install/uninstall/rollback on real laptop | NOT TESTED | needs the user's Windows 11 machine (checklist below) |
+
+## Acceptance checklist for the user's Windows 11 laptop
+(final acceptance cannot be marked from CI alone — master prompt §20)
+
+1. Install MSI → app starts → runtime badge healthy.
+2. Bangla + English + mixed conversation, chat + voice.
+3. **Voice-to-PC** (after P0): "ওয়াইফাই স্ট্যাটাস বলো" / "ক্রোম খোলো" spoken → action + spoken result.
+4. Wi-Fi toggle card, Settings pages, system status.
+5. Chrome + Google search + YouTube play (verify playback state).
+6. Weather at your location; screenshot; 1-minute mp4 recording; screen explanation card.
+7. Memory: search, export, delete; restart → history persists.
+8. Approval cards appear for R2/R4; nothing runs without "হ্যাঁ".
+9. Uninstall cleanly.

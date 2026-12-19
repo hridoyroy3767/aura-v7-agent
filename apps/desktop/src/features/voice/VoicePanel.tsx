@@ -68,9 +68,27 @@ export default function VoicePanel({
         return [...previous, { role, text }]
       })
     }
+    if (event.type === 'app.tool') {
+      // v7.5: voice-to-PC — show the action line so the user sees what really ran.
+      const verb = String(event.verb ?? '')
+      const ok = Boolean(event.ok)
+      const detail = String(event.detail ?? '')
+      setLines((previous) => [...previous, { role: 'assistant', text: ok ? `🔧 ${verb} — হয়ে গেছে` : `🔧 ${verb} — হয়নি (${detail})` }])
+    }
     if (event.type === 'app.closed') setConsented(false)
   }, [])
-  const voice = useLiveVoice({ onEvent })
+  // v7.5: the packaged voice-to-PC bridge. Every model tool call lands in the
+  // runtime's ToolInvoke (untrusted path — R0/R1 only, R2+ refused with a reason
+  // the model speaks aloud). A thrown E_ code becomes an honest spoken failure.
+  const invokeTool = useCallback(async (verb: string, args: Record<string, unknown>) => {
+    try {
+      return await invoke<unknown>('ipc_call', { op: 'ToolInvoke', payload: { verb, args } })
+    } catch (e) {
+      const s = e instanceof Error ? e.message : String(e ?? '')
+      throw new Error(/\bE_[A-Z_]+/.exec(s)?.[0] ?? (s || 'E_TOOL_FAILED'))
+    }
+  }, [])
+  const voice = useLiveVoice({ onEvent, invokeTool })
   const canStart = voice.status === 'idle' || voice.status === 'closed'
   const voicePresence: VoicePresence = voice.status === 'connecting'
     ? 'connecting'

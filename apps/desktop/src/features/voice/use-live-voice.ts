@@ -10,6 +10,8 @@ export type LiveEvent = {
     modelTurn?: { parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }> };
     interrupted?: boolean;
   };
+  toolCall?: { functionCalls?: Array<{ id?: string; name?: string; args?: Record<string, unknown> }> };
+  toolCallCancellation?: { ids?: string[] };
   [key: string]: unknown;
 };
 
@@ -22,7 +24,7 @@ type LiveState = {
 
 const initialState: LiveState = { status: "idle", error: null, muted: false, playbackBlocked: false };
 
-export function useLiveVoice(options: { url?: string; onEvent?: (event: LiveEvent) => void | Promise<void> } = {}) {
+export function useLiveVoice(options: { url?: string; invokeTool?: (verb: string, args: Record<string, unknown>) => Promise<unknown>; onEvent?: (event: LiveEvent) => void | Promise<void> } = {}) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const controller = useRef<ReturnType<typeof createLiveVoice> | null>(null);
   const mounted = useRef(false);
@@ -53,7 +55,7 @@ export function useLiveVoice(options: { url?: string; onEvent?: (event: LiveEven
       return;
     }
     const initiallyMuted = session?.muted === true
-    const voice = createLiveVoice({ url: endpoint.href, direct: session?.direct === true, setup: session?.setup, muted: initiallyMuted, onEvent(event) {
+    const voice = createLiveVoice({ url: endpoint.href, direct: session?.direct === true, setup: session?.setup, muted: initiallyMuted, invokeTool: latest.current.invokeTool, onEvent(event) {
       if (!mounted.current || controller.current !== voice) return;
       if (event.type === "app.connected") setCall((p) => ({ ...p, status: "connected" }));
       else if (event.type === "app.stopping") setCall((p) => ({ ...p, status: "stopping" }));
@@ -78,7 +80,12 @@ export function useLiveVoice(options: { url?: string; onEvent?: (event: LiveEven
   return { ...call, audioRef, start, stop, setMuted, resumePlayback };
 }
 
-type VoiceOptions = { url: string; direct?: boolean; setup?: Record<string, unknown>; muted?: boolean; onEvent: (event: LiveEvent) => void };
+type VoiceOptions = { url: string; direct?: boolean; setup?: Record<string, unknown>; muted?: boolean; onEvent: (event: LiveEvent) => void;
+  /** v7.5: packaged voice-to-PC bridge. A model `toolCall` runs through here — the
+   *  caller wires it to the runtime's `ToolInvoke` IPC op (untrusted path: R0/R1
+   *  only, R2+ refused). Missing → every call answers with an honest error, never
+   *  a fake success and never a silent hang. */
+  invokeTool?: (verb: string, args: Record<string, unknown>) => Promise<unknown> };
 const TARGET_RATE = 16_000;
 
 function downsample(samples: Float32Array, fromRate: number): Int16Array {
@@ -174,6 +181,42 @@ function createLiveVoice(options: VoiceOptions) {
   function emit(event: LiveEvent) { options.onEvent(event); }
   function send(payload: object) {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(payload));
+  }
+  // ── v7.5: packaged voice → PC tools (the P0 bridge) ──────────────────────
+  const cancelledCalls = new Set<string>();
+  function newCallId(): string {
+    const c = globalThis.crypto as { randomUUID?: () => string } | undefined;
+    return typeof c?.randomUUID === "function" ? c.randomUUID() : `call-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  }
+  async function runClientToolCalls(calls: NonNullable<LiveEvent["toolCall"]>["functionCalls"]): Promise<void> {
+    const functionResponses: Array<Record<string, unknown>> = [];
+    for (const call of calls ?? []) {
+      const id = typeof call.id === "string" && call.id ? call.id : newCallId();
+      const name = typeof call.name === "string" ? call.name : "";
+      const args = call.args && typeof call.args === "object" ? call.args : {};
+      if (cancelledCalls.delete(id)) continue;      // cancelled while queued
+      let outcome: Record<string, unknown>;
+      try {
+        if (!name) throw new Error("tool call had no name");
+        if (!options.invokeTool) throw new Error("tool bridge unavailable");
+        const raw = await options.invokeTool(name, args);
+        outcome = (raw && typeof raw === "object" ? raw : { ok: true, result: raw }) as Record<string, unknown>;
+      } catch (error) {
+        // A refusal (E_POLICY_DENY), a missing bridge, or a runtime failure — all
+        // become honest, speakable errors. Never a silent no-op.
+        const code = error instanceof Error ? error.message : String(error ?? "");
+        const match = /\bE_[A-Z_]+/.exec(code);
+        outcome = { ok: false, verb: name, error: { code: match ? match[0] : "E_TOOL_FAILED", message: code.slice(0, 300) } };
+      }
+      functionResponses.push({ id, name, response: { output: JSON.stringify(outcome) } });
+      emit({
+        type: "app.tool",
+        verb: name,
+        ok: Boolean(outcome.ok),
+        detail: outcome.ok ? "done" : String((outcome.error as { code?: string } | undefined)?.code ?? "E_TOOL_FAILED"),
+      });
+    }
+    if (functionResponses.length > 0) send({ toolResponse: { functionResponses } });
   }
   function stopPlayback() {
     for (const node of playing) { try { node.stop(); } catch { /* already ended */ } }
@@ -277,6 +320,18 @@ function createLiveVoice(options: VoiceOptions) {
           }
           if (event.type === "app.error") return fail(event.error?.message ?? "Gemini Live connection failed", "relay");
           if ("error" in event) return fail("Gemini Live rejected the session setup or input", "server-rejected");
+          if (event.toolCall?.functionCalls?.length) {
+            // v7.5: the packaged voice-to-PC bridge — same contract as the dev relay:
+            // run each call through ToolInvoke, answer with toolResponse, never echo
+            // the raw toolCall. The runtime's policy gate decides what actually runs.
+            await runClientToolCalls(event.toolCall.functionCalls);
+            return;
+          }
+          if (event.toolCallCancellation?.ids?.length) {
+            for (const id of event.toolCallCancellation.ids) cancelledCalls.add(id);
+            emit(event);
+            return;
+          }
           if (event.serverContent?.interrupted) stopPlayback();
           const parts = event.serverContent?.modelTurn?.parts ?? [];
           for (const part of parts) if (part.inlineData?.data) playPcm(part.inlineData.data);

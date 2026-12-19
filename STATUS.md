@@ -73,6 +73,14 @@ Last updated: 2026-12-18 · every number below is reproducible with the commands
   VOICE_TOOLS-এও তিনটি যুক্ত। **সীমা (সৎ):** ট্যাবের *ভেতরের লেখা* বা স্ক্রিন-ছবি দেখে AI-ব্যাখ্যা এখনো নেই
   (ব্রাউজার-এক্সটেনশন/ভিশন লাগবে); সেটিংসের ভেতরে ক্লিক (R2) অনুমতি ছাড়া হবে না — নীতিমালা অপরিবর্তিত।
   Gates: pytest; audit.sh; vitest (VoicePanel ১৩); typecheck; build; npm audit — নিচে PR-এ।
+- **v7.5.0 — প্যাকেজড ভয়েস → সত্যিকার PC-কাজ (2026-12-19, master prompt P0 / "ok boss done"):**
+  প্যাকেজড Gemini Live টোকেনে এখন সুরক্ষিত ১৪টি R0/R1 টুল-ডেক্লারেশন (gen_contracts → contracts/voice_tools.json,
+  Rust-এ include_str — setup এখনো একবারের + লকড, key এখনো keyring-এ)। ভয়েসে toolCall → IPC ToolInvoke
+  (untrusted: R2+ প্রত্যাখ্যাত) → toolResponse → মুখে সৎ উত্তর; UI-তে 🔧 অ্যাকশন-লাইন।
+  টেস্ট: vitest 115→**119** (টুল-রাউন্ডট্রিপ/পলিসি-রিফিউজাল/ক্যানসেলেশন), pytest 328→**৩২৯**, audit 88→**৯০ পাস**,
+  Rust-টেস্ট CI-তে (নাম-সেট পিনড)। অডিট ডকুমেন্ট: DEEP_AUDIT_REPORT / BUG_TRACKER / FEATURE_COMPLETION_MATRIX /
+  SECURITY_AUDIT_REPORT; ইউজারের রিপেয়ার-PAC অনুযায়ী audit.sh গৃহীত। ADR-031।
+
 - **v7.4.0 — সত্যিকার ভিডিও রেকর্ড + ট্যাবের লেখা + স্ক্রিন-ব্যাখ্যা (2026-12-19, "ok boss start"):**
   `record_screen` এখন সত্যিকার **mp4 ভিডিও ফাইল** (২ মিনিট পর্যন্ত; imageio-ffmpeg 0.8.2 স্ট্রিমিং এনকোডার, না থাকলে সৎভাবে ১০ সে.-এর GIF + নোট)। বাউন্ড ২..১২০।
   **ট্যাবের ভেতরের লেখা:** `open_url`-এ `managed:true` → Aura-ব্রাউজার (Playwright Chromium, AURA_HOME/browser-profile — ইউজারের ক্রোম-প্রোফাইল অক্ষত)।

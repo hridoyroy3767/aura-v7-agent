@@ -145,6 +145,74 @@ ARGS = {
               'description': "pixels from the window's outer top-left corner"}}),
 }
 
+# ── v7.5: the packaged live-voice function declarations (single source) ──────
+# Exactly the curated R0/R1 set the dev relay already proved against Gemini Live.
+# Generated to contracts/voice_tools.json (Rust include_str, LOCKED into the
+# one-use token setup) and apps/desktop/src/lib/voice-tools.json (TS relay import).
+# The safety rule these must keep: voice can only reach R0/R1 verbs — anything
+# that needs an approval card stays out of the audio path by construction.
+VOICE_TOOLS = [
+    dict(name="open_app",
+         description="Launch an allow-listed Windows app by id (notepad, explorer, calc, mspaint, winword, excel, chrome, edge, firefox, settings, taskmgr).",
+         parameters=dict(type="object", properties=dict(exe_id=dict(type="string", description="allow-listed app id, never a path or command")), required=["exe_id"])),
+    dict(name="set_volume",
+         description="Set the system output volume to a percentage (0-100).",
+         parameters=dict(type="object", properties=dict(level=dict(type="integer", minimum=0, maximum=100)), required=["level"])),
+    dict(name="get_volume",
+         description="Read the current system volume and mute state.",
+         parameters=dict(type="object", properties={})),
+    dict(name="set_mute",
+         description="Mute or unmute the system output.",
+         parameters=dict(type="object", properties=dict(muted=dict(type="boolean")), required=["muted"])),
+    dict(name="adjust_volume",
+         description="Raise or lower the system volume by a relative step, e.g. 'ভলিউম কম করো' → -20.",
+         parameters=dict(type="object", properties=dict(delta=dict(type="integer", minimum=-100, maximum=100, description="negative = quieter, positive = louder")), required=["delta"])),
+    dict(name="play_youtube",
+         description="Play a named song/video on YouTube: opens the matching video page, or the YouTube search page when nothing matches.",
+         parameters=dict(type="object", properties=dict(query=dict(type="string", description="song or video name, e.g. 'রূপসাগর'")), required=["query"])),
+    dict(name="list_browser_tabs",
+         description="List the open browser windows and the title of every tab in them (read-only).",
+         parameters=dict(type="object", properties=dict(window=dict(type="string", description="optional browser window title substring")))),
+    dict(name="get_weather",
+         description="Live weather right now for a place (temperature, feels-like, description, humidity, wind). Omit location to auto-detect.",
+         parameters=dict(type="object", properties=dict(location=dict(type="string", description="city/area name, e.g. 'সাতক্ষীরা'")))),
+    dict(name="take_screenshot",
+         description="Save a screenshot of the user's screen to their own disk (returns the file path).",
+         parameters=dict(type="object", properties={})),
+    dict(name="get_system_status",
+         description="Read battery, disk, RAM, CPU and network status.",
+         parameters=dict(type="object", properties={})),
+    dict(name="open_url",
+         description="Open a website in the system default browser (http/https only) — e.g. YouTube, Facebook.",
+         parameters=dict(type="object", properties=dict(url=dict(type="string", description="https://… link")), required=["url"])),
+    dict(name="open_windows_settings",
+         description="Open Windows Settings at a section (bluetooth, wifi, display, sound, personalization, windows_update, network, apps, privacy).",
+         parameters=dict(type="object", properties=dict(section=dict(type="string", enum=["bluetooth", "wifi", "display", "sound", "personalization", "windows_update", "network", "apps", "privacy"])), required=["section"])),
+    dict(name="search_web",
+         description="Live web search. Results come back with URLs; never invent answers when this fails.",
+         parameters=dict(type="object", properties=dict(query=dict(type="string")), required=["query"])),
+    dict(name="get_latest_news",
+         description="Live news search with publication dates and links.",
+         parameters=dict(type="object", properties=dict(topic=dict(type="string")), required=["topic"])),
+]
+
+
+def voice_tools(m):
+    """Validate the voice allow-list against the contract, then emit it.
+
+    A voice tool must exist in the contract and be R0/R1 — a CONFIRM/DENY verb
+    in the audio path would bypass the approval cards, so this fails loudly.
+    """
+    by = {t['verb']: t for t in m['tools']}
+    for tool in VOICE_TOOLS:
+        spec = by.get(tool['name'])
+        if spec is None:
+            sys.exit(f"voice tool {tool['name']!r} is not in the contract")
+        if spec['cls'] not in ('R0', 'R1'):
+            sys.exit(f"voice tool {tool['name']!r} is {spec['cls']} — only R0/R1 may ride the audio path")
+    return VOICE_TOOLS
+
+
 def args_schema(verb):
     spec = ARGS.get(verb)
     if spec is None:
@@ -326,9 +394,14 @@ def main():
     (OUT / 'tools.schema.json').write_text(json.dumps(tools_schema(m), indent=2, ensure_ascii=False), encoding='utf-8')
     (OUT / 'ipc.schema.json').write_text(json.dumps(ipc_schema(m), indent=2, ensure_ascii=False), encoding='utf-8')
     (OUT / 'permission_matrix.md').write_text(permission_matrix(m), encoding='utf-8')
+    vt = voice_tools(m)
+    (OUT / 'voice_tools.json').write_text(json.dumps(vt, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    ui = ROOT.parent / 'apps' / 'desktop' / 'src' / 'lib' / 'voice-tools.json'
+    ui.write_text(json.dumps(vt, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
     print(f"tools.schema.json     {len(m['tools'])} verbs")
     print(f"ipc.schema.json       {len(IPC_OPS)} ops on {len(m['ipc'])} channels")
     print(f"permission_matrix.md  {sum(1 for t in m['tools'] if POLICY[t['cls']]['approval'])} need approval")
+    print(f"voice_tools.json      {len(vt)} curated R0/R1 tools (locked into the live token)")
 
 if __name__ == '__main__':
     main()
