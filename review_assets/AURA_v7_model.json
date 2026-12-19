@@ -1747,9 +1747,9 @@
     {
       "verb": "open_url",
       "cls": "R1",
-      "args": "url: http|https (10..2048)",
+      "args": "url: http|https (10..2048); managed?: true = Aura-ব্রাউজারে খোলো (পরে ট্যাবের লেখা পড়া যায়)",
       "returns": "url + shell_accepted",
-      "why": "ওয়েবসাইট সিস্টেম ডিফল্ট ব্রাউজারে খোলো (ইউটিউবসহ) — শুধু http/https, অন্য সব URI প্রত্যাখ্যাত"
+      "why": "ওয়েবসাইট খোলো — ডিফল্ট সিস্টেম ব্রাউজারে; managed=true দিলে Aura-ব্রাউজারে (Playwright) যেখানে ট্যাবের লেখা পড়া যায় — শুধু http/https"
     },
     {
       "verb": "click_element",
@@ -1768,9 +1768,9 @@
     {
       "verb": "read_page",
       "cls": "R0",
-      "args": "url or selector",
-      "returns": "text (untrusted)",
-      "why": "সব পেজ-টেক্সট untrusted ট্যাগ নিয়ে ঢোকে"
+      "args": "url or tab ref (\"current\", tab id, title fragment)",
+      "returns": "text (untrusted) — পাতা বা Aura-ট্যাব থেকে",
+      "why": "পাতা/ট্যাবের লেখা পড়ো — সব টেক্সট untrusted ট্যাগ নিয়ে ঢোকে, কখনো প্ল্যান হয় না"
     },
     {
       "verb": "fill_form",
@@ -1845,9 +1845,16 @@
     {
       "verb": "record_screen",
       "cls": "R2",
-      "args": "seconds: 2..10",
-      "returns": "saved animation path + frame count",
-      "why": "স্ক্রিন রেকর্ড — স্ক্রিন-ক্যাপচার চলতে থাকে, তাই মানুষের অনুমতি (CONFIRM)"
+      "args": "seconds: 2..120",
+      "returns": "saved video path (mp4; না থাকলে GIF) + frames",
+      "why": "স্ক্রিন রেকর্ড (v7.4: সত্যিকার mp4, ২ মিনিট পর্যন্ত; ffmpeg না থাকলে ছোট GIF) — চলমান ক্যাপচার, তাই CONFIRM"
+    },
+    {
+      "verb": "explain_screenshot",
+      "cls": "R2",
+      "args": "path?: .png under AURA_HOME (omit = এখনই স্ক্রিনশট নিয়ে ব্যাখ্যা)",
+      "returns": "AI-র বাংলা বর্ণনা + ফাইল path (AI-উৎপন্ন লেবেল সহ)",
+      "why": "স্ক্রিনের ছবি দেখে AI-ব্যাখ্যা — ছবি মেশিন ছাড়ায়, তাই CONFIRM"
     },
     {
       "verb": "capture_window",

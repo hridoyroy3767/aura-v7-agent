@@ -90,6 +90,19 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
         ex.weather = WeatherProbe()
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"weather: {exc}")
+    # v7.4 — screenshot explanation rides the same providers as the planner
+    # (describe_image is a separate, R2-gated call), and the managed Aura browser
+    # whose tab text we can read is cross-platform config that degrades at use.
+    try:
+        from .providers.router import GeminiProvider, GrokProvider, Router
+        ex.router = Router([GeminiProvider(), GrokProvider()])
+    except Exception as exc:  # noqa: BLE001
+        report.degraded.append(f"vision: {exc}")
+    try:
+        from .tools.tabview import PlaywrightTabBackend, TabView
+        ex.tabview = TabView(backend=PlaywrightTabBackend())
+    except Exception as exc:  # noqa: BLE001
+        report.degraded.append(f"tabview: {exc}")
     if not _is_windows():
         report.degraded.extend(["uia", "foreground", "capture", "browser (not Windows)",
                                 "input (not Windows)",

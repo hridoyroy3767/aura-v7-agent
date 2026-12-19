@@ -16,3 +16,7 @@ mss==10.2.0
 pygetwindow==0.0.9
 # Animated-GIF assembly for record_screen (v7.3). Wheels everywhere, no compile step.
 pillow==13.0.0
+# v7.4: REAL video files (mp4) for screen recording — bundles an ffmpeg binary
+# (win_amd64 wheel exists on PyPI). Optional at runtime: screen.py falls back to
+# animated GIF when this package is absent, so the lock pin is the fast path.
+imageio-ffmpeg==0.8.2

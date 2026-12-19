@@ -79,10 +79,21 @@ export function composeReply(result: CommandResult): { text: string; action?: Ch
           + `আর্দ্রতা ${bn(Number(data.humidity ?? 0))}%`,
         )
       } else if ((r.verb === 'take_screenshot' || r.verb === 'record_screen') && typeof data.path === 'string') {
-        lines.push(
-          `${r.verb === 'take_screenshot' ? 'স্ক্রিনশট' : 'রেকর্ডিং'} সেভ হয়েছে: ${data.path}`
-          + (typeof data.frames === 'number' ? ` (${bn(data.frames)} ফ্রেম)` : ''),
-        )
+        if (r.verb === 'take_screenshot') {
+          lines.push(`স্ক্রিনশট সেভ হয়েছে: ${data.path}`)
+        } else {
+          const video = data.mime === 'video/mp4' ? 'ভিডিও' : 'রেকর্ডিং'
+          lines.push(
+            `${video} সেভ হয়েছে: ${data.path}`
+            + (typeof data.frames === 'number' ? ` (${bn(data.frames)} ফ্রেম, ${bn(Number(data.seconds ?? 0))} সে.)` : '')
+            + (typeof data.note === 'string' && data.note ? ` — ${data.note}` : ''),
+          )
+        }
+      } else if (r.verb === 'explain_screenshot' && typeof data.description === 'string') {
+        lines.push(`🖥️ স্ক্রিনে যা দেখছি: ${data.description}`)
+      } else if (r.verb === 'read_page' && typeof data.text === 'string') {
+        lines.push(`📄 পাতা/ট্যাবের লেখা (${data.title ? String(data.title) : 'পাতা'}):`)
+        lines.push(data.text.slice(0, 600) + (data.text.length > 600 ? '…' : ''))
       } else if (r.verb === 'play_youtube' && typeof data.url === 'string') {
         lines.push(`খুলেছি: ${String(data.title || data.url)}`)
       }

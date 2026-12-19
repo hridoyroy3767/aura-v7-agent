@@ -3,7 +3,7 @@
  "specVersion": "1.5",
  "version": 1,
  "metadata": {
-  "timestamp": "2026-12-19T11:08:54+00:00",
+  "timestamp": "2026-12-19T12:14:28+00:00",
   "component": {
    "type": "application",
    "name": "AURA",
@@ -55,6 +55,18 @@
   },
   {
    "type": "library",
+   "name": "imageio_ffmpeg",
+   "group": "python",
+   "version": "unpinned",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/tools/screen.py"
+    }
+   ]
+  },
+  {
+   "type": "library",
    "name": "jsonschema",
    "group": "python",
    "version": "4.26.0",
@@ -85,7 +97,7 @@
    "properties": [
     {
      "name": "used_by",
-     "value": "runtime/myagent/tools/browser.py"
+     "value": "runtime/myagent/tools/browser.py, runtime/myagent/tools/tabview.py"
     }
    ]
   },
@@ -167,6 +179,7 @@
    "PIL",
    "comtypes",
    "cryptography",
+   "imageio_ffmpeg",
    "jsonschema",
    "mss",
    "playwright",
@@ -177,6 +190,7 @@
   ],
   "unpinned": [
    "PIL",
+   "imageio_ffmpeg",
    "playwright"
   ],
   "generated_from": [
