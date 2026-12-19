@@ -29,6 +29,7 @@ Windows laptop) · **NOT IMPLEMENTED**.
 | Memory delete with consent | PASS | `MemoryExplorer.test.tsx` delete-consent test |
 | Memory edit | PASS | `MemoryExplorer.test.tsx` edit suite (form-fill, consent re-required, `action: edit`) — v7.6 |
 | Selected-memory context injection | PASS | `select_for_context(consent=True)`; `test_runtime` memory-ids consent deny |
+| **Auto memory recall + remember/forget by chat (v7.7)** | **PASS (tests; laptop pending)** | `test_memory_v77.py` 5/5: consented-only recall, phrase-gated writes (model cannot invent), R2 forget; untrusted input never recalls |
 | No secrets in memory | PASS | redaction + deny-list tests (`google_api_key` etc.) |
 
 ## 3. Windows PC control

@@ -67,6 +67,31 @@ class MemoryManager:
             return []
         return self.store.search_memories(needle[:200], limit=max(1, min(int(limit), 50)))
 
+    def recall(self, text: str, *, limit: int = 3) -> list[dict]:
+        """v7.7 auto-recall: which saved memories are relevant to this line?
+
+        Read-only and conservative: only memories the user saved themselves through an
+        explicit, consented write (provenance user_explicit + consent_at) are ever
+        recalled, scored by shared words (not guessed), best first. Never invents a
+        match — an empty or irrelevant input returns [].
+        """
+        words = [w for w in (text or "").casefold().split() if len(w) > 2]
+        if not words:
+            return []
+        best: list[tuple[int, dict]] = []
+        for item in self.store.list_memories(limit=100):
+            if item.get("provenance") != "user_explicit" or not item.get("consent_at"):
+                continue
+            body = (item.get("text") or "").casefold()
+            score = sum(1 for w in words if w in body)
+            if score > 0:
+                best.append((score, item))
+        best.sort(key=lambda pair: (-pair[0], -float(pair[1].get("created_at") or 0)))
+        out = []
+        for _score, item in best[:max(1, min(int(limit), 10))]:
+            out.append({"id": item["id"], "kind": item.get("kind") or "fact", "text": item["text"]})
+        return out
+
     def select_for_context(self, memory_ids: list[str], *, consent: bool = False) -> list[dict]:
         """Resolve only memories the user selected for this one request, with fresh consent."""
         if consent is not True:

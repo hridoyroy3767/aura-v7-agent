@@ -58,6 +58,8 @@ VALID_ARGS = {
     'record_screen': {'seconds': 6},
     'explain_screenshot': {},
     'list_wifi_networks': {},
+    'remember_memory': {'text': 'আমার নাম হৃদয়', 'kind': 'fact'},
+    'forget_memory': {'query': 'পুরনো ঠিকানা'},
     'connect_wifi': {'ssid': 'home-wifi'},
 }
 def A(verb, **over):

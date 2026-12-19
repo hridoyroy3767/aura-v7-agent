@@ -61,6 +61,9 @@ class Executor:
     outbox: Outbox = field(default_factory=Outbox)
     browser: Browser = field(default_factory=Browser)
     system: Any = None
+    # v7.7: the memory store (only the runtime attaches it) — remember/forget
+    # fail loudly without it; secrets are refused inside MemoryManager.
+    memory: Any = None
     # v7.1 backends — None means "not installed here" and every verb below fails
     # loudly at use time with that exact reason (same honesty rule as `system`).
     launcher: Any = None       # AppLauncher (apps.py) — open_app / ms-settings door
@@ -298,6 +301,35 @@ def _get_weather(ex: Executor, a: dict) -> dict:
     return probe.get_weather(a.get("location"))
 
 
+def _remember_memory(ex: Executor, a: dict) -> dict:
+    mem = ex.memory
+    if mem is None:
+        raise ToolFailed("memory store not attached (E_NO_BACKEND) — nothing was saved")
+    text = str(a.get("text", "")).strip()
+    kind = str(a.get("kind") or "fact")
+    try:
+        mid = mem.remember(text, kind=kind, consent=True)   # consent = the user's explicit "মনে রাখো"
+    except AuraError as exc:
+        raise ToolFailed(str(exc)) from exc
+    return {"memory_id": mid, "text": text, "kind": kind, "saved": True}
+
+
+def _forget_memory(ex: Executor, a: dict) -> dict:
+    mem = ex.memory
+    if mem is None:
+        raise ToolFailed("memory store not attached (E_NO_BACKEND) — nothing was forgotten")
+    query = str(a.get("query", "")).strip()
+    matches = mem.search(query, limit=5)
+    if not matches:
+        raise ToolFailed(f"no memory matched {query!r} — nothing was forgotten")
+    if len(matches) > 1:
+        sample = "; ".join(m["text"][:40] for m in matches[:3])
+        raise ToolFailed(f"{len(matches)} memories match ({sample}) — say which one to forget")
+    target = matches[0]
+    ok = mem.forget(target["id"], consent=True)
+    return {"forgotten": bool(ok), "memory_id": target["id"], "text": target["text"]}
+
+
 def _list_wifi_networks(ex: Executor, a: dict) -> dict:
     return ex.radio.list_networks()
 
@@ -426,6 +458,8 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "take_screenshot": _take_screenshot,
     "record_screen": _record_screen,
     "explain_screenshot": _explain_screenshot,
+    "remember_memory": _remember_memory,
+    "forget_memory": _forget_memory,
     "list_wifi_networks": _list_wifi_networks,
     "connect_wifi": _connect_wifi,
     # v7.1 — volume read/mute, system status, settings door, radios, live research,
