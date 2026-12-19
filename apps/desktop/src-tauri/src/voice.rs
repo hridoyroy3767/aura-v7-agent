@@ -180,22 +180,23 @@ mod tests {
             .map(|d| d["name"].as_str().expect("every declaration is named"))
             .collect();
         // Exactly the audited R0/R1 set — no approval-gated or deny verb may appear.
-        let expected = [
-            "open_app", "set_volume", "get_volume", "set_mute", "adjust_volume",
-            "play_youtube", "list_browser_tabs", "get_weather", "take_screenshot",
-            "get_system_status", "open_url", "open_windows_settings", "search_web",
+        let expected = vec![
+            "open_app",
+            "set_volume",
+            "get_volume",
+            "set_mute",
+            "adjust_volume",
+            "play_youtube",
+            "list_browser_tabs",
+            "get_weather",
+            "take_screenshot",
+            "get_system_status",
+            "open_url",
+            "open_windows_settings",
+            "search_web",
             "get_latest_news",
         ];
         assert_eq!(names, expected);
-        for name in &names {
-            assert!(
-                ["open_app", "set_volume", "get_volume", "set_mute", "adjust_volume",
-                 "play_youtube", "list_browser_tabs", "get_weather", "take_screenshot",
-                 "get_system_status", "open_url", "open_windows_settings", "search_web",
-                 "get_latest_news"].contains(name),
-                "{name} is not on the voice allow-list"
-            );
-        }
     }
 
     #[test]
