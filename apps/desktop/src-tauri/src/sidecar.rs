@@ -290,7 +290,9 @@ pub fn sidecar_restart(app: tauri::AppHandle) -> Status {
             *state.runtime.lock().unwrap() = None;
         }
     }
-    state.sidecar.lock().unwrap().status
+    // Copy the plain enum out before the State guard drops (E0597 on a tail expression).
+    let status = state.sidecar.lock().unwrap().status;
+    status
 }
 
 #[tauri::command]
