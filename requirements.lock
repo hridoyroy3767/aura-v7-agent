@@ -14,3 +14,5 @@ psutil==7.2.2; sys_platform == "win32"
 # perception/capture.py, installable on every platform, 0 known vulnerabilities.
 mss==10.2.0
 pygetwindow==0.0.9
+# Animated-GIF assembly for record_screen (v7.3). Wheels everywhere, no compile step.
+pillow==13.0.0

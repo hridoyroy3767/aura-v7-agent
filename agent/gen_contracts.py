@@ -80,6 +80,14 @@ ARGS = {
                                  'or the YouTube search page when nothing matches'}}),
     'list_browser_tabs': dict(required=[], properties={'window': {
         **WIN, 'description': 'browser window title substring; omit to scan every known browser'}}),
+    # v7.3 — live weather, screenshots, short screen recordings (ADR-029).
+    'get_weather': dict(required=[], properties={'location': {
+        'type': 'string', 'minLength': 1, 'maxLength': 80,
+        'description': 'city/area name; omit to auto-detect by IP'}}),
+    'take_screenshot': dict(required=[], properties={}),
+    'record_screen': dict(required=['seconds'], properties={'seconds': {
+        'type': 'integer', 'minimum': 2, 'maximum': 10,
+        'description': 'how long to record — bounded so the approval card states the real cost'}}),
     # v7.1 — system status, settings navigation, audio read-back (all read-only or reversible).
     'get_volume': dict(required=[], properties={}),
     'set_mute': dict(required=['muted'], properties={'muted': {'type': 'boolean'}}),

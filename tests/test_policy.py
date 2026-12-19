@@ -52,6 +52,10 @@ VALID_ARGS = {
     'adjust_volume': {'delta': -10},
     'play_youtube': {'query': 'রূপসাগর'},
     'list_browser_tabs': {},
+    # v7.3 verbs (ADR-029)
+    'get_weather': {'location': 'Sātkhira'},
+    'take_screenshot': {},
+    'record_screen': {'seconds': 6},
 }
 def A(verb, **over):
     a = dict(VALID_ARGS.get(verb, {})); a.update(over); return a

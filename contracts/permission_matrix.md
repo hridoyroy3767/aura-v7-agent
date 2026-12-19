@@ -2,8 +2,8 @@
 
 Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.
 
-- verbs: **33**
-- approval-required: **12**
+- verbs: **36**
+- approval-required: **13**
 - denied: **1**
 
 | verb | class | verdict | approval | timeout | idempotent | scope |
@@ -11,6 +11,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `get_latest_news` | R0 | ALLOW | no | 5s | yes | read |
 | `get_system_status` | R0 | ALLOW | no | 5s | yes | read |
 | `get_volume` | R0 | ALLOW | no | 5s | yes | read |
+| `get_weather` | R0 | ALLOW | no | 5s | yes | read |
 | `list_browser_tabs` | R0 | ALLOW | no | 5s | yes | read |
 | `read_file` | R0 | ALLOW | no | 5s | yes | read |
 | `read_page` | R0 | ALLOW | no | 5s | yes | read |
@@ -28,10 +29,12 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `scroll` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `set_mute` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `set_volume` | R1 | ALLOW | no | 10s | no | local-reversible |
+| `take_screenshot` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `click_at` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `click_element` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `close_window` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `fill_form` | R2 | CONFIRM | yes | 15s | no | local-modify |
+| `record_screen` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `set_bluetooth_state` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `set_value` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `set_wifi_state` | R2 | CONFIRM | yes | 15s | no | local-modify |

@@ -84,6 +84,12 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
         report.whatsapp = True
     except Exception as exc:  # noqa: BLE001 — unconfigured is a documented degradation
         report.degraded.append(f"whatsapp: {exc}")
+    # v7.3 — live weather is keyless and platform-agnostic: available everywhere.
+    try:
+        from .tools.weather import WeatherProbe
+        ex.weather = WeatherProbe()
+    except Exception as exc:  # noqa: BLE001
+        report.degraded.append(f"weather: {exc}")
     if not _is_windows():
         report.degraded.extend(["uia", "foreground", "capture", "browser (not Windows)",
                                 "input (not Windows)",
@@ -99,6 +105,12 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
         report.capture = True
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"capture: {exc}")
+    try:
+        # v7.3 — screenshot/recording for the user's own screen, saved only to AURA_HOME.
+        from .tools.screen import MssBackend, ScreenCapture
+        ex.screen = ScreenCapture(backend=MssBackend())
+    except Exception as exc:  # noqa: BLE001
+        report.degraded.append(f"screen: {exc}")
     try:
         # Constructing is free (playwright imports on first use); in a build
         # without it the verb fails closed with a worker-side import error.

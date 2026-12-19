@@ -114,6 +114,22 @@ function WorkspaceApp() {
 
   useEffect(() => { void probe() }, [probe])
 
+  // v7.3 self-heal: while the runtime is down, keep re-probing on a gentle loop — a frozen
+  // runtime can take minutes (antivirus scan of the sidecar, slow disk) and the user should
+  // not have to babysit the ↻ button for it to come back.
+  useEffect(() => {
+    if (!runtimeDown) return
+    const timer = window.setInterval(() => { void probe() }, 8000)
+    return () => window.clearInterval(timer)
+  }, [runtimeDown, probe])
+
+  const refresh = useCallback(async () => {
+    if (isTauri()) {
+      try { await invoke('sidecar_restart') } catch { /* the probe below reports the truth */ }
+    }
+    await probe()
+  }, [probe])
+
   const safeMode = runtimeDown || (health !== null && !health.alive)
   const meta = VIEW_META[view]
   const presenceMode = safeMode ? 'safe' : voicePresence
@@ -160,7 +176,7 @@ function WorkspaceApp() {
           >
             {theme === 'dark' ? '☀' : '☾'}
           </button>
-          <button className="topbar-refresh" onClick={() => void probe()} title="Runtime status আবার যাচাই" aria-label="Runtime status আবার যাচাই">↻</button>
+          <button className="topbar-refresh" onClick={() => void refresh()} title="রানটাইম পুনরায় চালু করে যাচাই" aria-label="Runtime status আবার যাচাই">↻</button>
         </div>
       </header>
 
@@ -211,7 +227,7 @@ function WorkspaceApp() {
                 </header>
                 {safeMode && (
                   <section className="safe-mode-banner" role="alert">
-                    <span className="safe-mode-icon">!</span><div><b>Runtime বন্ধ — safe mode</b><p>কোনো computer action চলবে না। Settings ও local UI খোলা আছে; runtime status আবার যাচাই করতে উপরের ↻ চাপুন।</p></div>
+                    <span className="safe-mode-icon">!</span><div><b>Runtime বন্ধ — safe mode</b><p>কোনো computer action চলবে না। Settings ও local UI খোলা আছে। নিজে থেকে পুনরায় চেষ্টা চলছে; জোর করে এখনই চালু করতে উপরের ↻ চাপুন।</p></div>
                   </section>
                 )}
                 <div className={`view-content view-${view}`}>

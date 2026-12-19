@@ -1829,6 +1829,27 @@
       "why": "ব্রাউজারে কতগুলো ট্যাব আছে তার তালিকা পড়া"
     },
     {
+      "verb": "get_weather",
+      "cls": "R0",
+      "args": "location?: 1..80 chars (omit = auto by IP)",
+      "returns": "live temperature, feels-like, description, humidity, wind, observed time",
+      "why": "লাইভ আবহাওয়া — কোনো key ছাড়াই, উৎসের URL সহ"
+    },
+    {
+      "verb": "take_screenshot",
+      "cls": "R1",
+      "args": "none",
+      "returns": "saved PNG path + size",
+      "why": "স্ক্রিনশট নাও — নিজের মেশিনে সেভ, কোথাও পাঠানো হয় না"
+    },
+    {
+      "verb": "record_screen",
+      "cls": "R2",
+      "args": "seconds: 2..10",
+      "returns": "saved animation path + frame count",
+      "why": "স্ক্রিন রেকর্ড — স্ক্রিন-ক্যাপচার চলতে থাকে, তাই মানুষের অনুমতি (CONFIRM)"
+    },
+    {
       "verb": "capture_window",
       "cls": "R1",
       "args": "window, session_token",
