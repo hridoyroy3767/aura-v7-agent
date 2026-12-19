@@ -1,18 +1,22 @@
-"""P2 — local-first intents: a few commands must work without a cloud planner.
+"""P2 — local-first intents: commands that must work without a cloud planner.
 
-Why this exists (v7.1.3): the text planner calls a remote model, and on a network where the
-provider endpoint is unreachable every one of those calls ends in `E_TIMEOUT` — even though
-opening YouTube needs no intelligence at all, only a browser. The user-facing rule is
-simple: if the utterance *is* one of these commands, answer it here, instantly, offline.
+Why this exists (v7.1.3): the text planner calls a remote model, and on a network where
+the provider endpoint is unreachable every one of those calls ends in `E_TIMEOUT` — even
+though opening YouTube needs no intelligence at all. v7.2 widens the net after the user
+showed that real speech ("তুমি ইউটিউব ওপেন কর", "ভলিউম কম করো", "অমুক গানটা চালাও")
+slipped through the old strict matcher and fell back to the unreachable model.
 
 Safety rules, all deliberate:
-* matching is strict — the whole utterance must reduce to the target after stripping
-  imperative dressing words; anything richer goes to the model (a false negative is fine,
-  a false positive is not);
-* only R0/R1 verbs are produced (open_url, open_windows_settings, get_system_status);
-* the produced steps still travel through `Planner.plan`'s normal loop, so the policy
-  engine judges every step exactly as it judges a model's plan — this is a faster path
-  to the same gate, never a bypass.
+* a negation token anywhere ("না", "not", …) disarms every local path — the model handles
+  those, because "ইউটিউব খোলো না" must never open YouTube;
+* the exact-target family (open/settings/status) still requires the whole utterance to
+  reduce to one target after dressing words are stripped — a false negative is fine,
+  a false positive is not;
+* the pattern families (volume, song, tabs) require their own explicit keyword
+  (ভলিউম/সাউন্ড/আওয়াজ, গান/ইউটিউব, ট্যাব) plus an action word — nothing else matches;
+* only R0/R1 verbs are produced, and the steps still travel through `Planner.plan`'s
+  normal loop, so the policy engine judges every step exactly as it judges a model's
+  plan — this is a faster path to the same gate, never a bypass.
 """
 from __future__ import annotations
 
@@ -20,14 +24,19 @@ import re
 
 from ..providers.router import Plan, PlanStep
 
-#: Words that only dress up an imperative; stripped from both ends before matching.
+#: Words that only dress up an imperative; stripped from both ends before exact matching.
 _DRESS = {
-    # Bengali imperatives / particles
-    "খোলো", "খুলো", "খোলা", "ওপেন", "করো", "কর", "করেন", "করে", "চালু",
-    "দাও", "দেখাও", "দেখান", "বলো", "যাও", "তো",
-    # English imperatives
+    # Bengali pronouns / politeness / imperative endings
+    "খোলো", "খুলো", "খোলা", "খুলে", "ওপেন", "করো", "কর", "করেন", "করে", "করবে", "করবেন",
+    "চালু", "দাও", "দে", "দিয়ে", "দেখাও", "দেখান", "বলো", "বল", "যাও", "তো", "নাও", "নিয়ে",
+    "প্লিজ", "দয়া", "তুমি", "আপনি", "আমাকে", "তোমাকে", "আমি", "আমরা", "জরা", "একটু",
+    # English imperatives / politeness
     "please", "open", "launch", "start", "show", "the", "for", "me", "go", "to",
+    "can", "you", "could", "would", "my", "need", "want",
 }
+
+#: Anywhere in the utterance → no local action at all ("ইউটিউব খোলো না" ≠ "ইউটিউব খোলো").
+_NEGATIONS = {"না", "নয়", "নেই", "don't", "dont", "do not", "not", "never"}
 
 #: A bare link only counts when nothing but dressing words surrounds it.
 _URL_RE = re.compile(r"https?://[^\s<>\"'।]+", re.I)
@@ -60,6 +69,21 @@ _TARGETS: dict[str, tuple[str, dict]] = {
     "system status": ("get_system_status", {}),
 }
 
+_BN_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+_NUM_RE = re.compile(r"^[০-৯]{1,3}$|^\d{1,3}$")
+
+_VOL_WORDS = ("ভলিউম", "সাউন্ড", "আওয়াজ", "শব্দ", "volume", "sound")
+_DOWN_HINTS = ("ডাউন", "down")
+_UP_HINTS = ("আপ", "up")
+_YT_HINTS = ("ইউটিউব", "youtube")
+_SONG_HINTS = ("গান", "সং", "song", "songs")
+_SONG_ACTIONS = ("চালাও", "চালাবে", "চালিয়ে", "চাল", "প্লে", "শোনাও", "শোনাবে", "play")
+_TAB_HINTS = ("ট্যাব", "ট্যাবগুলো", "tab", "tabs")
+_TAB_ACTIONS = ("দেখাও", "দেখা", "কত", "কয়টা", "কয়েকটি", "লিস্ট", "আছে", "বলো", "বল",
+                "list", "show", "say")
+_FILLER = {"টা", "টি", "গুলো", "একটা", "একটি", "খোঁজ", "খুঁজে", "করে", "এর", "ওয়ালা", "ওয়ালি",
+           "find", "the", "this", "that", "on", "in", "a", "an", "my", "is"}
+
 
 def _tokens(text: str) -> list[str]:
     lowered = text.strip().lower()
@@ -77,9 +101,81 @@ def _reduce(tokens: list[str]) -> str:
     return " ".join(tokens)
 
 
+def _plan(verb: str, args: dict, why: str) -> Plan:
+    return Plan(steps=[PlanStep(verb=verb, args=dict(args), why=why)], source="local")
+
+
+def _number(tokens: list[str]) -> int | None:
+    for t in tokens:
+        if _NUM_RE.match(t):
+            n = int(t.translate(_BN_DIGITS))
+            if 0 <= n <= 100:
+                return n
+    return None
+
+
+def _song_intent(tokens: list[str]) -> Plan | None:
+    has_source = any(t.startswith(_YT_HINTS) or t.startswith(_SONG_HINTS) for t in tokens)
+    action = next((t for t in tokens if t in _SONG_ACTIONS), None)
+    if not has_source or action is None:
+        return None
+    query_tokens = [t for t in tokens
+                    if not t.startswith(_YT_HINTS) and not t.startswith(_SONG_HINTS)
+                    and t not in _SONG_ACTIONS and t not in _FILLER]
+    if not query_tokens:
+        # "ইউটিউব চালাও" with no song named = just open YouTube
+        return _plan("open_url", {"url": "https://www.youtube.com"},
+                     "local intent: play something on YouTube → open YouTube")
+    query = " ".join(query_tokens)
+    return _plan("play_youtube", {"query": query},
+                 f"local intent: play {query!r} on YouTube")
+
+
+def _volume_intent(tokens: list[str]) -> Plan | None:
+    joined = " ".join(tokens)
+    # mute works with or without a volume word ("মিউট করো" / "সাউন্ড বন্ধ করো")
+    if "মিউট" in joined or "mute" in joined:
+        unmute = "আনমিউট" in joined or "আন মিউট" in joined or "unmute" in joined
+        return _plan("set_mute", {"muted": not unmute},
+                     "local intent: system mute switch")
+    if not any(t in _VOL_WORDS for t in tokens):
+        return None
+    if "বন্ধ" in joined:
+        return _plan("set_mute", {"muted": True}, "local intent: sound off")
+    number = _number(tokens)
+    down = any(t.startswith("কম") or t in _DOWN_HINTS for t in tokens)
+    up = any(t.startswith("বাড়") or t in _UP_HINTS for t in tokens)
+    if down or up:
+        step = number if number is not None else 20
+        delta = step if up else -step
+        return _plan("adjust_volume", {"delta": delta},
+                     f"local intent: volume {'up' if up else 'down'} by {step}")
+    if number is not None:
+        return _plan("set_volume", {"level": number},
+                     f"local intent: volume to {number}")
+    if any(t in {"কত", "কিতনি", "how", "what"} for t in tokens):
+        return _plan("get_volume", {}, "local intent: read the volume")
+    return None
+
+
+def _tabs_intent(tokens: list[str]) -> Plan | None:
+    if not any(t.startswith(_TAB_HINTS) or t in _TAB_HINTS for t in tokens):
+        return None
+    if not any(t in _TAB_ACTIONS for t in tokens):
+        return None
+    return _plan("list_browser_tabs", {}, "local intent: what tabs are open")
+
+
 def local_plan(goal: str) -> Plan | None:
     """A one-step plan for a pure local command, or None → the model decides."""
     if not isinstance(goal, str) or not goal.strip():
+        return None
+
+    tokens = _tokens(goal)
+    if not tokens:
+        return None
+    # one negation anywhere disarms everything local
+    if _NEGATIONS & set(tokens):
         return None
 
     # 1) a bare link, opened only when nothing but dressing words surrounds it
@@ -88,18 +184,21 @@ def local_plan(goal: str) -> Plan | None:
         url = match.group(0).rstrip(".,!?;:")
         surroundings = _URL_RE.sub(" ", goal)
         if not _reduce(_tokens(surroundings)):
-            return Plan(steps=[PlanStep(verb="open_url", args={"url": url},
-                                       why="local intent: open the link the user pasted")],
-                        source="local")
+            return _plan("open_url", {"url": url},
+                         "local intent: open the link the user pasted")
 
-    # 2) exact target after dressing-stripped normalisation
-    core = _reduce(_tokens(goal))
+    # 2) pattern families — each demands its own explicit keyword + action word
+    for intent in (_song_intent, _volume_intent, _tabs_intent):
+        plan = intent(tokens)
+        if plan is not None:
+            return plan
+
+    # 3) exact target after dressing-stripped normalisation
+    core = _reduce(list(tokens))
     if not core:
         return None
     hit = _TARGETS.get(core)
     if hit is None:
         return None
     verb, args = hit
-    return Plan(steps=[PlanStep(verb=verb, args=dict(args),
-                               why=f"local intent: {core!r} needs no cloud model")],
-                source="local")
+    return _plan(verb, args, f"local intent: {core!r} needs no cloud model")

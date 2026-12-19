@@ -1808,6 +1808,27 @@
       "why": "whitelisted সিস্টেম ক্রিয়া"
     },
     {
+      "verb": "adjust_volume",
+      "cls": "R1",
+      "args": "delta: int -100..100 (nonzero)",
+      "returns": "level before/after + applied delta",
+      "why": "ভলিউম কম/বাড়াও বললেই — আগের মাপ পড়ে সাপেক্ষ বদল"
+    },
+    {
+      "verb": "play_youtube",
+      "cls": "R1",
+      "args": "query: 2..120 chars",
+      "returns": "opened url + how it was chosen",
+      "why": "গান বললেই ইউটিউবে চালাও — নাম খুঁজে ভিডিও লিংক, না মিললে সার্চ পেজ"
+    },
+    {
+      "verb": "list_browser_tabs",
+      "cls": "R0",
+      "args": "window?: title substring (omit = all known browsers)",
+      "returns": "per-window tab titles + count",
+      "why": "ব্রাউজারে কতগুলো ট্যাব আছে তার তালিকা পড়া"
+    },
+    {
       "verb": "capture_window",
       "cls": "R1",
       "args": "window, session_token",

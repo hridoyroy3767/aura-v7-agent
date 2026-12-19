@@ -2,7 +2,7 @@
 
 Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.
 
-- verbs: **30**
+- verbs: **33**
 - approval-required: **12**
 - denied: **1**
 
@@ -11,10 +11,12 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `get_latest_news` | R0 | ALLOW | no | 5s | yes | read |
 | `get_system_status` | R0 | ALLOW | no | 5s | yes | read |
 | `get_volume` | R0 | ALLOW | no | 5s | yes | read |
+| `list_browser_tabs` | R0 | ALLOW | no | 5s | yes | read |
 | `read_file` | R0 | ALLOW | no | 5s | yes | read |
 | `read_page` | R0 | ALLOW | no | 5s | yes | read |
 | `search_contact` | R0 | ALLOW | no | 5s | yes | read |
 | `search_web` | R0 | ALLOW | no | 5s | yes | read |
+| `adjust_volume` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `capture_window` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `draft_message` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `focus_window` | R1 | ALLOW | no | 10s | no | local-reversible |
@@ -22,6 +24,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `open_app` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `open_url` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `open_windows_settings` | R1 | ALLOW | no | 10s | no | local-reversible |
+| `play_youtube` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `scroll` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `set_mute` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `set_volume` | R1 | ALLOW | no | 10s | no | local-reversible |

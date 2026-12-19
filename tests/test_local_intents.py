@@ -29,6 +29,13 @@ def test_pure_open_and_status_requests_map_locally():
         "ইউটিউব ওপেন করো": ("open_url", {"url": "https://www.youtube.com"}),
         "ইউটিউব খোলো দাও": ("open_url", {"url": "https://www.youtube.com"}),
         "ইউটিউব চালু করো": ("open_url", {"url": "https://www.youtube.com"}),
+        # v7.2: real speech carries pronouns and politeness — the exact reason the
+        # user's "তুমি ইউটিউব ওপেন কর" fell through to the unreachable model.
+        "তুমি ইউটিউব ওপেন কর": ("open_url", {"url": "https://www.youtube.com"}),
+        "আপনি ইউটিউব খোলো": ("open_url", {"url": "https://www.youtube.com"}),
+        "প্লিজ ইউটিউব খুলে দাও": ("open_url", {"url": "https://www.youtube.com"}),
+        "ইউটিউব ওপেন করবে": ("open_url", {"url": "https://www.youtube.com"}),
+        "জরা সেটিংস খুলে দাও": ("open_windows_settings", {}),
         # English imperatives
         "open youtube": ("open_url", {"url": "https://www.youtube.com"}),
         "OPEN YOUTUBE": ("open_url", {"url": "https://www.youtube.com"}),
@@ -46,6 +53,24 @@ def test_pure_open_and_status_requests_map_locally():
         "স্ট্যাটাস দেখাও": ("get_system_status", {}),
         "status": ("get_system_status", {}),
         "system status": ("get_system_status", {}),
+        # v7.2 volume family ("ভলিউম কম করো")
+        "ভলিউম কম করো": ("adjust_volume", {"delta": -20}),
+        "ভলিউম বাড়াও": ("adjust_volume", {"delta": 20}),
+        "ভলিউম ৩০ কম করো": ("adjust_volume", {"delta": -30}),
+        "ভলিউম ৫০ করো": ("set_volume", {"level": 50}),
+        "মিউট করো": ("set_mute", {"muted": True}),
+        "সাউন্ড বন্ধ করো": ("set_mute", {"muted": True}),
+        "ভলিউম আনমিউট করো": ("set_mute", {"muted": False}),
+        "ভলিউম কত": ("get_volume", {}),
+        # v7.2 song family ("অমুক গানটা চালাও")
+        "ইউটিউবে অমুক গানটা চালাও": ("play_youtube", {"query": "অমুক"}),
+        "রূপসাগর গান চালাও": ("play_youtube", {"query": "রূপসাগর"}),
+        "play tahsan song on youtube": ("play_youtube", {"query": "tahsan"}),
+        "ইউটিউব চালাও": ("open_url", {"url": "https://www.youtube.com"}),
+        # v7.2 tab inventory ("ট্যাবগুলো দেখাও")
+        "ট্যাবগুলো দেখাও": ("list_browser_tabs", {}),
+        "কতগুলো ট্যাব আছে": ("list_browser_tabs", {}),
+        "ব্রাউজার ট্যাব লিস্ট": ("list_browser_tabs", {}),
     }
     for text, (verb, args) in cases.items():
         plan = local_plan(text)
@@ -63,8 +88,18 @@ def test_richer_utterances_stay_with_the_model():
         "hi AURA",                                 # conversation, not a mechanical command
         "লিখে রাখো",
         "এই লিংকটা খোলো https://example.com/x",    # extra content around the link
+        "ট্যাব বন্ধ করো",                          # closing tabs is planning work
     ]:
         assert local_plan(text) is None, f"{text!r} must stay with the model"
+
+
+def test_a_negation_anywhere_disarms_every_local_path():
+    for text in [
+        "ইউটিউব খোলো না",                          # "don't open YouTube"
+        "ভলিউম কম করো না",
+        "ওই গানটা চালাও না",
+    ]:
+        assert local_plan(text) is None, f"{text!r} is a refusal — the model must handle it"
 
 
 class _Boom:

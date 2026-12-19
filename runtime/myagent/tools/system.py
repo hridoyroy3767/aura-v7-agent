@@ -43,6 +43,19 @@ class SystemControl:
             raise ToolFailed("audio backend cannot set_level (needs the pycaw-shaped backend)")
         return {"level": after, "requested": level, "changed": after != level}
 
+    def adjust_volume(self, delta: int) -> dict:
+        """Relative change ("ভলিউম কম করো"): read the level the OS reports, add delta,
+        clamp to 0..100, write back. The evidence always carries before and after."""
+        if not isinstance(delta, int) or not -100 <= delta <= 100 or delta == 0:
+            raise AuraError(f"volume delta {delta!r} must be an integer in -100..100, not 0",
+                            code=Code.E_SCHEMA_INVALID)
+        backend = self._require("get_level", "set_level")
+        before = int(backend.get_level())
+        target = max(0, min(100, before + delta))
+        after = int(backend.set_level(target))
+        return {"level": after, "previous": before, "requested_delta": delta,
+                "applied_delta": after - before}
+
     def get_volume(self) -> dict:
         backend = self._require("get_level", "get_mute")
         return {"level": int(backend.get_level()), "muted": bool(backend.get_mute())}
