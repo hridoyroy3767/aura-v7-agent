@@ -27,6 +27,7 @@
         "click_at",
         "click_element",
         "close_window",
+        "connect_wifi",
         "draft_message",
         "explain_screenshot",
         "fill_form",
@@ -36,6 +37,7 @@
         "get_volume",
         "get_weather",
         "list_browser_tabs",
+        "list_wifi_networks",
         "move_window",
         "open_app",
         "open_url",
@@ -649,6 +651,49 @@
         "additionalProperties": false,
         "maxProperties": 0,
         "description": "prohibited verb — takes no arguments because it never runs"
+      }
+    },
+    "list_wifi_networks": {
+      "verb": "list_wifi_networks",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "networks (ssid, signal, security) + current connection",
+      "argsSpec": "none",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "connect_wifi": {
+      "verb": "connect_wifi",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "ssid + Windows' own connected read-back",
+      "argsSpec": "ssid: 1..32 chars (saved profile only)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ssid"
+        ],
+        "properties": {
+          "ssid": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "description": "a SAVED Windows Wi-Fi profile name; passwords are never accepted here"
+          }
+        }
       }
     },
     "capture_window": {

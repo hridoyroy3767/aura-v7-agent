@@ -9,14 +9,14 @@ Windows laptop) · **NOT IMPLEMENTED**.
 
 | Feature | Status | Evidence |
 |---|---|---|
-| Dedicated chat interface (typed commands) | PASS | `HomeChat.tsx` + 115 vitest; `smoke_e2e.py` 6/6 |
+| Dedicated chat interface (typed commands) | PASS | `HomeChat.tsx` + 116 vitest; `smoke_e2e.py` 6/6 |
 | Natural Bangla conversation | PASS | provider tests + dev relay transcripts; persona prompt packs |
 | Natural English / mixed bn-en | PASS | `local_intents` + planner tests cover both languages |
 | Context-aware follow-ups (session memory) | PASS | `runtime.handle_command` history blocks; `test_runtime.py` context tests |
 | Human tone, honest limits ("no fake success") | PASS | v7.3 voice-prompt tests; ToolInvoke returns `ok:false` on failure |
 | Voice input/output — packaged (native Gemini Live) | PASS | `VoicePanel.native.test.tsx`, `use-live-voice.native.test.tsx`; credential flow tested |
-| **Packaged voice → PC tool calling (14 R0/R1 tools)** | **PASS (tests+CI; laptop acceptance pending)** | v7.5.0: locked-token declarations + ToolInvoke bridge; Rust name-set tests; vitest 119 (4 bridge tests); `test_v71` ToolInvoke refusals; audit 90 |
-| Voice tool calls — dev relay (14 curated tools) | PASS (dev only) | `live-relay.server.test.ts` 14 tools; `dev_bridge_check.py` 11/11 |
+| **Packaged voice → PC tool calling (14 R0/R1 tools)** | **PASS (tests+CI; laptop acceptance pending)** | v7.6.0: locked-token declarations + ToolInvoke bridge (15 tools incl. `list_wifi_networks`); Rust name-set tests; `test_v71` ToolInvoke refusals; audit 90 |
+| Voice tool calls — dev relay (15 curated tools) | PASS (dev only) | `live-relay.server.test.ts` 15 tools; `dev_bridge_check.py` 11/11 |
 | Mic permission denial / reconnect / timeout handling | PASS | `use-live-voice.native.test.tsx` error-isolation suite |
 
 ## 2. Memory
@@ -27,7 +27,7 @@ Windows laptop) · **NOT IMPLEMENTED**.
 | Searchable memory | PASS | `MemoryExplorer.test.tsx` (explicit search + consent) |
 | Memory export (versioned JSON) | PASS | `MemoryExplorer.test.tsx` export suite |
 | Memory delete with consent | PASS | `MemoryExplorer.test.tsx` delete-consent test |
-| Memory edit | PARTIAL | delete/export exist; in-place editing not seen in explorer tests |
+| Memory edit | PASS | `MemoryExplorer.test.tsx` edit suite (form-fill, consent re-required, `action: edit`) — v7.6 |
 | Selected-memory context injection | PASS | `select_for_context(consent=True)`; `test_runtime` memory-ids consent deny |
 | No secrets in memory | PASS | redaction + deny-list tests (`google_api_key` etc.) |
 
@@ -39,7 +39,7 @@ Windows laptop) · **NOT IMPLEMENTED**.
 | Close/switch/min-max/focus windows | PASS | `windows_uia.py`, `windows_input.py` verb tests (R2 cards) |
 | Windows Settings pages (7 sections) | PASS | `open_windows_settings` section allow-list tests |
 | Wi-Fi/Bluetooth adapter toggle (with approval) | PASS | `radio.py` R2 tests + policy matrix |
-| Wi-Fi list networks / connect to network | NOT IMPLEMENTED | BUG-004 |
+| Wi-Fi list networks / connect to network | PASS (tests; laptop pending) | `test_wifi_v76.py` 5/5; saved-profile join only (ADR-032) |
 | System info (CPU/RAM/disk/battery/network/active window) | PASS | `status.py` + `test_v71` status tests |
 | CPU usage / health trend | PARTIAL | snapshot status exists; no history/trend |
 
@@ -71,12 +71,12 @@ Windows laptop) · **NOT IMPLEMENTED**.
 | Feature | Status | Evidence |
 |---|---|---|
 | Screenshot capture + saved path | PASS | `test_v73/v74` (PNG signature, AURA_HOME only) |
-| Screenshot shown in chat UI | NOT IMPLEMENTED | BUG-006 |
+| Screenshot shown in chat UI | PASS | `HomeChat.test.tsx` inline image (asset protocol) — v7.6 |
 | Explain the screen (AI vision, R2 approval) | PASS | `test_v74` describe tests + provider sanitisation |
 | OCR visible text | NOT IMPLEMENTED (degraded off) | BUG-008; vision verb covers understanding |
 | Screen recording → real mp4 (2–120 s) | PASS | `test_v74` (`ftyp` container check) + Windows CI |
 | GIF fallback + honest caps | PASS | `test_v73/v74` fallback tests |
-| Recording indicator / early stop | NOT IMPLEMENTED | BUG-005 |
+| Recording indicator / early stop | PARTIAL | visible ⏺️ chat indicator (`HomeChat.test.tsx`); early stop still open |
 | Consent + bounded capture (no surveillance) | PASS | R2 cards; policy matrix |
 
 ## 7. Planner, policy, security, release

@@ -57,6 +57,8 @@ VALID_ARGS = {
     'take_screenshot': {},
     'record_screen': {'seconds': 6},
     'explain_screenshot': {},
+    'list_wifi_networks': {},
+    'connect_wifi': {'ssid': 'home-wifi'},
 }
 def A(verb, **over):
     a = dict(VALID_ARGS.get(verb, {})); a.update(over); return a

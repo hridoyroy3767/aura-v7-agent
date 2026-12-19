@@ -61,7 +61,9 @@ verification result. Status values: OPEN · IN PROGRESS · FIXED · BY DESIGN.
   (R2, approval) using netsh with `shell=False` fixed argv; report errors
   honestly. Contract + model JSON + regen + tests.
 - **Tests required:** fake-backend unit tests + Windows CI smoke.
-- **Status:** OPEN.
+- **Status:** **FIXED (v7.6)** — `list_wifi_networks` + `connect_wifi` (saved profiles
+  only; passwords never enter the codebase); `tests/test_wifi_v76.py` 5/5 (fixture
+  parsers, fail-loud, executor routing, local intents). Windows-laptop smoke still owed.
 
 ### BUG-005 · REC-001 — no recording indicator / early stop
 - **File/function:** `runtime/myagent/tools/screen.py` → `record_screen`;
@@ -70,14 +72,15 @@ verification result. Status values: OPEN · IN PROGRESS · FIXED · BY DESIGN.
   progress state and no stop control.
 - **Required fix:** at minimum a visible "রেকর্ডিং চলছে" state in chat while the
   task runs; optional early-stop via the existing task-cancel path.
-- **Status:** OPEN.
+- **Status:** **PARTIAL (v7.6)** — the visible "⏺️ রেকর্ডিং চলছে…" state now exists in
+  the chat (`isRecordingRequest`, HomeChat.test 5/5); early-stop control is still open (LOW).
 
 ### BUG-006 · SCREEN-UI-001 — screenshot image never shown in chat
 - **File/function:** `HomeChat.tsx` → `composeReply` (path text only).
 - **Root cause:** no `<img>` rendering of AURA_HOME screenshots.
 - **Required fix:** render the saved PNG inline (it is a local file under
   AURA_HOME; load via the Tauri asset protocol or a byte-read invoke).
-- **Status:** OPEN.
+- **Status:** **FIXED (v7.6)** — inline `<img>` via `convertFileSrc` (HomeChat.test).
 
 ### BUG-007 · LOC-001 — no saved default weather location ("Khulna")
 - **File/function:** `runtime/myagent/tools/weather.py`,

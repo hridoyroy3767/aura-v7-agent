@@ -229,6 +229,44 @@ def _record_intent(tokens: list[str]) -> Plan | None:
     return _plan("record_screen", {"seconds": 6}, "local intent: short screen recording")
 
 
+_WIFI_CONNECT_NOISE = {"ওয়াইফাই", "ওয়াই-ফাই", "wifi", "wi-fi", "কানেক্ট", "কানেকশন",
+                       "connect", "connection", "করো", "কর", "হও", "হোন", "to", "the",
+                       "my", "please", "না", "নেই", "তে", "তেই", "এ", "য়", "কে", "মধ্যে",
+                       "দিয়ে", "টায়", "র"}
+_WIFI_LIST_HINTS = {"কোন", "কোনগুলো", "কোনগুলো", "তালিকা", "list", "networks",
+                    "নেটওয়ার্ক", "নেটওয়ার্কগুলো", "আছে", "available", "দেখাও", "দেখা"}
+
+
+def _wifi_connect_intent(tokens: list[str]) -> Plan | None:
+    """"ঘরের ওয়াইফাইতে কানেক্ট করো" → join the SAVED profile (R2 card follows).
+    A bare "ওয়াইফাই কানেক্ট করো" (no network named) stays with the radio family's
+    settings flow — only an utterance that NAMES a network comes here."""
+    joined = " ".join(tokens)
+    if not ("কানেক্ট" in joined or "কানেকশন" in joined or "connect" in joined):
+        return None
+    if not ("ওয়াইফাই" in joined or "ওয়াই-ফাই" in joined or "wifi" in joined):
+        return None
+    ssid_tokens = [t for t in tokens
+                   if t not in _WIFI_CONNECT_NOISE and t not in _FILLER and t not in _DRESS
+                   and not t.startswith(("ওয়াইফাই", "ওয়াই-ফাই", "ওয়াইফাইয়", "wifi"))]
+    if not ssid_tokens:
+        return None
+    ssid = " ".join(ssid_tokens)[:32]
+    return _plan("connect_wifi", {"ssid": ssid},
+                 "local intent: join a saved Wi-Fi profile (the gate still asks)")
+
+
+def _wifi_list_intent(tokens: list[str]) -> Plan | None:
+    joined = " ".join(tokens)
+    if not ("ওয়াইফাই" in joined or "ওয়াই-ফাই" in joined or "wifi" in joined):
+        return None
+    if any(t in {"কানেক্ট", "কানেকশন", "connect"} for t in tokens):
+        return None                        # the connect family owns that shape
+    if not any(t in _WIFI_LIST_HINTS for t in tokens):
+        return None
+    return _plan("list_wifi_networks", {}, "local intent: list visible Wi-Fi networks")
+
+
 def _radio_intent(tokens: list[str]) -> Plan | None:
     joined = " ".join(tokens)
     if any(s in joined for s in _SETTINGS_WORDS):
@@ -293,7 +331,7 @@ def local_plan(goal: str) -> Plan | None:
     # the same words ("google search weather dhaka" is a search, not a forecast).
     for intent in (_song_intent, _volume_intent, _tabs_intent,
                    _google_intent, _weather_intent, _screenshot_intent, _explain_intent,
-                   _record_intent, _radio_intent):
+                   _record_intent, _wifi_connect_intent, _radio_intent, _wifi_list_intent):
         plan = intent(tokens)
         if plan is not None:
             return plan

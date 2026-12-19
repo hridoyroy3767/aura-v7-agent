@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import type { Transport } from '../../lib/ipc'
-import { HomeChat, HomeNotes } from './HomeChat'
+import type { CommandResult, Transport } from '../../lib/ipc'
+
+const core = vi.hoisted(() => ({ tauri: true }))
+vi.mock('@tauri-apps/api/core', () => ({
+  isTauri: () => core.tauri,
+  convertFileSrc: (path: string) => `asset://localhost/${encodeURIComponent(path)}`,
+}))
+
+import { HomeChat, HomeNotes, composeReply, isRecordingRequest, screenshotSrc } from './HomeChat'
 
 const awaitingPlan = {
   task_id: 'task-1',
@@ -144,5 +151,75 @@ describe('AURA notes tab', () => {
     const { transport: t } = transport('tauri', () => ({ v: 7, id: 'n2', op: 'MemoryManage', ok: false, error: { code: 'E_TOOL_FAILED' } }))
     render(<HomeNotes transport={t} onNavigate={vi.fn()} />)
     expect(await screen.findByRole('alert')).toBeTruthy()
+  })
+})
+
+
+/* ---------------- v7.6: the chat shows what really happened ---------------- */
+
+const screenshotResult = {
+  v: 7, id: 't', op: 'UserCommand', ok: true,
+  result: {
+    state: 'completed',
+    plan: { steps: [{ verb: 'take_screenshot', args: {} }], blocked: [] },
+    results: [{ verb: 'take_screenshot', data: { path: 'C:\\.aura\\screenshots\\shot-1.png', width: 8, height: 4, bytes: 12 } }],
+    approvals: [],
+  },
+} as unknown as { ok: boolean; result: CommandResult }
+
+describe('composeReply shows the picture, not just the path (v7.6)', () => {
+  it('attaches the saved screenshot as the inline image', () => {
+    const reply = composeReply(screenshotResult.result)
+    expect(reply.image).toContain('shot-1.png')
+    expect(reply.text).toContain('স্ক্রিনশট সেভ হয়েছে')
+  })
+
+  it('attaches the explained screenshot image too', () => {
+    const result = {
+      state: 'completed',
+      plan: { steps: [{ verb: 'explain_screenshot', args: {} }], blocked: [] },
+      results: [{ verb: 'explain_screenshot', data: { description: 'পর্দায় একটি ইমেইল', path: '/home/u/.aura/screenshots/shot-2.png', label: 'AI-উৎপন্ন বর্ণনা' } }],
+      approvals: [],
+    } as unknown as CommandResult
+    const reply = composeReply(result)
+    expect(reply.image).toContain('shot-2.png')
+    expect(reply.text).toContain('ইমেইল')
+  })
+})
+
+describe('the visible recording indicator (v7.6)', () => {
+  it('recognises recording requests and nothing else', () => {
+    expect(isRecordingRequest('স্ক্রিন রেকর্ড কর')).toBe(true)
+    expect(isRecordingRequest('screen record kar')).toBe(true)
+    expect(isRecordingRequest('স্ক্রিনশট নাও')).toBe(false)
+    expect(isRecordingRequest('আবহাওয়া বলো')).toBe(false)
+  })
+
+  it('is shown while the recording command runs and cleared afterwards', async () => {
+    const holder: { resolve?: (value: unknown) => void } = {}
+    const transport = {
+      kind: 'mock',
+      async call() {
+        return await new Promise((resolve) => {
+          holder.resolve = resolve as unknown as (value: unknown) => void
+        })
+      },
+    } as unknown as Transport
+    render(<HomeChat transport={transport} offline={false} onNavigate={() => {}} onOpenVoice={() => {}} />)
+    fireEvent.change(screen.getByLabelText('বার্তা লিখো'), { target: { value: 'স্ক্রিন রেকর্ড কর' } })
+    fireEvent.click(screen.getByRole('button', { name: 'বার্তা পাঠাও' }))
+    await screen.findByText(/রেকর্ডিং চলছে/)
+    await waitFor(() => holder.resolve?.(screenshotResult))
+    await waitFor(() => expect(screen.queryByText(/রেকর্ডিং চলছে/)).toBeNull())
+  })
+})
+
+describe('screenshotSrc (v7.6)', () => {
+  it('uses the Tauri asset protocol inside the app and nothing in a dev browser', () => {
+    core.tauri = true
+    expect(screenshotSrc('/x/shot.png')).toContain('asset://localhost/')
+    core.tauri = false
+    expect(screenshotSrc('/x/shot.png')).toBeNull()
+    core.tauri = true
   })
 })
