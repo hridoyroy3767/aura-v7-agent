@@ -252,6 +252,21 @@ def _set_volume(ex: Executor, a: dict) -> dict:
     return ctl.set_volume(int(a["level"]))
 
 
+def _adjust_volume(ex: Executor, a: dict) -> dict:
+    from .system import SystemControl
+    ctl = ex.system if ex.system is not None else SystemControl()
+    return ctl.adjust_volume(int(a["delta"]))
+
+
+def _play_youtube(ex: Executor, a: dict) -> dict:
+    from .media import MediaLauncher
+    return MediaLauncher(researcher=ex.research, launcher=ex.launcher).play_youtube(a["query"])
+
+
+def _list_browser_tabs(ex: Executor, a: dict) -> dict:
+    return ex.uia.list_tabs(a.get("window"))
+
+
 def _focus_window(ex: Executor, a: dict) -> dict:
     return ex.inputs.focus(a["window"])
 
@@ -302,6 +317,10 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "draft_message": _draft_message,
     "send_message": _send_message,
     "set_volume": _set_volume,
+    # v7.2 — relative volume, one-shot YouTube play, browser-tab inventory (ADR-028).
+    "adjust_volume": _adjust_volume,
+    "play_youtube": _play_youtube,
+    "list_browser_tabs": _list_browser_tabs,
     # v7.1 — volume read/mute, system status, settings door, radios, live research,
     # contacts: same injection rule, all contract-registered (audit_registry enforces it).
     "get_volume": _get_volume,

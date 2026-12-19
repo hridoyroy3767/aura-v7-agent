@@ -48,6 +48,10 @@ VALID_ARGS = {
     'get_latest_news': {'topic': 'Dhaka'},
     'search_contact': {'name': 'Rahim'},
     'run_shell': {},
+    # v7.2 verbs (ADR-028) — real shapes again
+    'adjust_volume': {'delta': -10},
+    'play_youtube': {'query': 'রূপসাগর'},
+    'list_browser_tabs': {},
 }
 def A(verb, **over):
     a = dict(VALID_ARGS.get(verb, {})); a.update(over); return a

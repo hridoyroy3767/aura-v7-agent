@@ -22,6 +22,7 @@
     },
     "verb": {
       "enum": [
+        "adjust_volume",
         "capture_window",
         "click_at",
         "click_element",
@@ -32,10 +33,12 @@
         "get_latest_news",
         "get_system_status",
         "get_volume",
+        "list_browser_tabs",
         "move_window",
         "open_app",
         "open_url",
         "open_windows_settings",
+        "play_youtube",
         "read_file",
         "read_page",
         "run_shell",
@@ -477,6 +480,85 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 100
+          }
+        }
+      }
+    },
+    "adjust_volume": {
+      "verb": "adjust_volume",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "level before/after + applied delta",
+      "argsSpec": "delta: int -100..100 (nonzero)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "delta"
+        ],
+        "properties": {
+          "delta": {
+            "type": "integer",
+            "minimum": -100,
+            "maximum": 100,
+            "not": {
+              "const": 0
+            },
+            "description": "relative change: negative = quieter, positive = louder"
+          }
+        }
+      }
+    },
+    "play_youtube": {
+      "verb": "play_youtube",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "opened url + how it was chosen",
+      "argsSpec": "query: 2..120 chars",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120,
+            "description": "song/video name; the runtime opens the matching video, or the YouTube search page when nothing matches"
+          }
+        }
+      }
+    },
+    "list_browser_tabs": {
+      "verb": "list_browser_tabs",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "per-window tab titles + count",
+      "argsSpec": "window?: title substring (omit = all known browsers)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "browser window title substring; omit to scan every known browser"
           }
         }
       }

@@ -70,6 +70,7 @@ class UiaBackend(Protocol):
     def set_text(self, element: Any, text: str) -> str: ...     # returns value read back
     def describe(self, element: Any) -> Snapshot: ...
     def get_text(self, element: Any) -> str: ...
+    def list_tabs(self, window_title: str) -> list[tuple[str, list[str]]]: ...  # (window, tab titles)
 
 
 #: a control whose name or automation id matches this is treated as a password field
@@ -141,6 +142,31 @@ class Uia:
             raise AuraError(f"window {window!r} is not in the foreground — refused to act",
                             code=Code.E_SCOPE_DENIED)
 
+    #: window-title fragments of the browsers the launcher knows about
+    BROWSER_TITLES = ("Google Chrome", "chrome", "Microsoft Edge", "Firefox", "Brave", "Opera")
+
+    def list_tabs(self, window: str | None = None) -> dict:
+        """Read-only tab inventory: which browser windows are open and what each tab is.
+
+        Tab titles are what the OS reports — they name the page ("গান - YouTube"), so a
+        human can see what is going on in each tab without touching it. No window matched
+        is an honest E_TOOL_FAILED, never an empty success."""
+        b = self._require()
+        wanted = [window] if window else list(self.BROWSER_TITLES)
+        seen: dict[str, list[str]] = {}
+        for fragment in wanted:
+            try:
+                for win_title, tabs in b.list_tabs(fragment):
+                    seen.setdefault(win_title, tabs)
+            except ToolFailed:
+                continue                    # this fragment matched nothing; others may
+        if not seen:
+            hint = window or "known browsers (Chrome/Edge/Firefox/…)"
+            raise ToolFailed(f"no open browser window matched {hint} — is a browser open?")
+        count = sum(len(tabs) for tabs in seen.values())
+        return {"windows": [{"title": t, "tabs": tabs} for t, tabs in seen.items()],
+                "count": count, "window_filter": window}
+
 
 @dataclass
 class WindowsUiaBackend:
@@ -192,3 +218,19 @@ class WindowsUiaBackend:
                         automation_id=element.element_info.automation_id or "",
                         enabled=bool(element.is_enabled()),
                         rect=(r.left, r.top, r.right, r.bottom))
+
+    def list_tabs(self, window_title: str) -> list[tuple[str, list[str]]]:  # pragma: no cover
+        try:
+            from pywinauto import Desktop    # type: ignore
+        except ImportError as exc:
+            raise ToolFailed(f"UIA backend unavailable: {exc}") from exc
+        wins = Desktop(backend="uia").windows(title_re=f".*{re.escape(window_title)}.*")
+        out: list[tuple[str, list[str]]] = []
+        for win in wins:
+            try:
+                els = win.descendants(control_type="TabItem")
+                tabs = [t for t in (el.window_text() for el in els) if t]
+            except Exception as exc:
+                raise ToolFailed(f"tab lookup failed: {exc}") from exc
+            out.append((win.window_text(), tabs))
+        return out

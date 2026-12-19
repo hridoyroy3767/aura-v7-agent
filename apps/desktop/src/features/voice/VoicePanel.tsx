@@ -36,6 +36,9 @@ export default function VoicePanel({
   // Voice → command bridge: a user transcript line becomes a command only on an
   // explicit send, through the same UserCommand IPC as the Command Center.
   const [sendingIndex, setSendingIndex] = useState<number | null>(null)
+  // Typed command box (v7.2): the screen the user talks to must also accept typing.
+  const [composeDraft, setComposeDraft] = useState('')
+  const [composeBusy, setComposeBusy] = useState(false)
   const [commandResult, setCommandResult] = useState<CommandResult | null>(null)
   const [handled, setHandled] = useState<Set<string>>(new Set())
   const [sessionId, setSessionId] = useState<string | null>(null)
@@ -210,6 +213,40 @@ export default function VoicePanel({
     }
   }
 
+  // Typed intent from this screen: explicit user text through the same UserCommand
+  // path as the home chat. Typed input is trusted intent (a voice transcript is not).
+  async function sendTyped(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const value = composeDraft.trim()
+    if (!value || composeBusy) return
+    setComposeDraft('')
+    setComposeBusy(true)
+    setCommandResult(null)
+    setHandled(new Set())
+    try {
+      const r = await transport.call<CommandResult>('UserCommand', {
+        text: value, lang: 'bn', persona_id: personaId,
+        ...(sessionId ? { session_id: sessionId } : {}),
+      })
+      if (r.ok && r.result) {
+        setCommandResult(r.result)
+        if (r.result.session_id) setSessionId(r.result.session_id)
+      } else {
+        setCommandResult({
+          task_id: '', state: 'failed',
+          error: r.error ?? { code: 'E_TOOL_FAILED', message: '' },
+        })
+      }
+    } catch {
+      setCommandResult({
+        task_id: '', state: 'failed',
+        error: { code: 'E_TOOL_FAILED', message: 'রানটাইমের সাথে সংযোগ হয়নি' },
+      })
+    } finally {
+      setComposeBusy(false)
+    }
+  }
+
   async function decide(approvalId: string, decision: 'approve' | 'reject') {
     setHandled((previous) => new Set(previous).add(approvalId))
     try {
@@ -325,6 +362,22 @@ export default function VoicePanel({
 
       <div className="voice-transcript" aria-live="polite">
         <h3>কথোপকথনের transcript</h3>
+        <form className="voice-compose" onSubmit={(e) => void sendTyped(e)}>
+          <input
+            type="text"
+            aria-label="AURA-কে কমান্ড লিখুন"
+            placeholder="এখানে লিখুন — যেমন: ইউটিউব খোলো, ভলিউম কম করো, রূপসাগর গান চালাও"
+            value={composeDraft}
+            onChange={(event) => setComposeDraft(event.target.value)}
+            maxLength={2000}
+          />
+          <button className="btn primary" type="submit" disabled={!composeDraft.trim() || composeBusy}>
+            {composeBusy ? 'পাঠানো হচ্ছে…' : 'পাঠান'}
+          </button>
+        </form>
+        <p className="voice-compose-hint">
+          AURA পারে: ইউটিউব/ওয়েবসাইট খোলা, গান চালানো, অ্যাপ খোলা, ভলিউম কম-বাড়ানো, সেটিংস খোলা, ব্রাউজার ট্যাব-তালিকা, স্ট্যাটাস দেখা। ফল নিচে «কমান্ডের ফল»-এ আসবে।
+        </p>
         {lines.length === 0 ? <p>কথা শুরু হলে এখানে transcript দেখা যাবে।</p> : (
           <ol>{lines.map((line, i) => <li key={`${line.role}-${i}`} className={line.role}>
             <b>{line.role === 'user' ? 'আপনি' : 'AURA'}</b>

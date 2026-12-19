@@ -70,6 +70,16 @@ ARGS = {
         'draft_id': {'type': 'string', 'minLength': 1, 'maxLength': 80},
         'approval_token': {'type': 'string', 'minLength': 32, 'maxLength': 128}}),
     'set_volume': dict(required=['level'], properties={'level': {'type': 'integer', 'minimum': 0, 'maximum': 100}}),
+    # v7.2 — relative volume ("ভলিউম কম করো") and one-shot YouTube play (ADR-028).
+    'adjust_volume': dict(required=['delta'], properties={'delta': {
+        'type': 'integer', 'minimum': -100, 'maximum': 100, 'not': {'const': 0},
+        'description': 'relative change: negative = quieter, positive = louder'}}),
+    'play_youtube': dict(required=['query'], properties={
+        'query': {'type': 'string', 'minLength': 2, 'maxLength': 120,
+                  'description': 'song/video name; the runtime opens the matching video, '
+                                 'or the YouTube search page when nothing matches'}}),
+    'list_browser_tabs': dict(required=[], properties={'window': {
+        **WIN, 'description': 'browser window title substring; omit to scan every known browser'}}),
     # v7.1 — system status, settings navigation, audio read-back (all read-only or reversible).
     'get_volume': dict(required=[], properties={}),
     'set_mute': dict(required=['muted'], properties={'muted': {'type': 'boolean'}}),
