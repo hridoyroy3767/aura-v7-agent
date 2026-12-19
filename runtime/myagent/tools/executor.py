@@ -68,6 +68,8 @@ class Executor:
     radio: Any = None          # RadioControl (radio.py) — Wi-Fi / Bluetooth switches
     contacts: Any = None       # ContactBook (contacts.py) — None → AURA_HOME file
     research: Any = None       # WebResearcher (research/) — None → env-seamed provider
+    weather: Any = None        # WeatherProbe (weather.py) — None → loud failure at use
+    screen: Any = None         # ScreenCapture (screen.py) — None → loud failure at use
 
     # ── the single entry point ─────────────────────────────────────────────
     def execute(self, verb: str, args: dict, *, approval: Approval | None = None,
@@ -267,6 +269,24 @@ def _list_browser_tabs(ex: Executor, a: dict) -> dict:
     return ex.uia.list_tabs(a.get("window"))
 
 
+def _get_weather(ex: Executor, a: dict) -> dict:
+    from .weather import WeatherProbe
+    probe = ex.weather if ex.weather is not None else WeatherProbe()
+    return probe.get_weather(a.get("location"))
+
+
+def _take_screenshot(ex: Executor, a: dict) -> dict:
+    from .screen import ScreenCapture
+    cap = ex.screen if ex.screen is not None else ScreenCapture()
+    return cap.take_screenshot()
+
+
+def _record_screen(ex: Executor, a: dict) -> dict:
+    from .screen import ScreenCapture
+    cap = ex.screen if ex.screen is not None else ScreenCapture()
+    return cap.record_screen(int(a["seconds"]))
+
+
 def _focus_window(ex: Executor, a: dict) -> dict:
     return ex.inputs.focus(a["window"])
 
@@ -321,6 +341,10 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "adjust_volume": _adjust_volume,
     "play_youtube": _play_youtube,
     "list_browser_tabs": _list_browser_tabs,
+    # v7.3 — live weather, screenshot, bounded screen recording (ADR-029).
+    "get_weather": _get_weather,
+    "take_screenshot": _take_screenshot,
+    "record_screen": _record_screen,
     # v7.1 — volume read/mute, system status, settings door, radios, live research,
     # contacts: same injection rule, all contract-registered (audit_registry enforces it).
     "get_volume": _get_volume,

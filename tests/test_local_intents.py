@@ -71,6 +71,16 @@ def test_pure_open_and_status_requests_map_locally():
         "ট্যাবগুলো দেখাও": ("list_browser_tabs", {}),
         "কতগুলো ট্যাব আছে": ("list_browser_tabs", {}),
         "ব্রাউজার ট্যাব লিস্ট": ("list_browser_tabs", {}),
+        # v7.3 weather / capture / radios / google (ADR-029)
+        "আজকের আবহাওয়া কি": ("get_weather", {}),
+        "সাতক্ষীরার আবহাওয়া কেমন": ("get_weather", {"location": "সাতক্ষীরা"}),
+        "ওয়েদার বলো": ("get_weather", {}),
+        "স্ক্রিনশট নাও": ("take_screenshot", {}),
+        "একটা স্ক্রিনশট তোলো": ("take_screenshot", {}),
+        "ওয়াইফাই চালু করো": ("set_wifi_state", {"enabled": True}),
+        "ওয়াইফাই বন্ধ করো": ("set_wifi_state", {"enabled": False}),
+        "ব্লুটুথ চালু করো": ("set_bluetooth_state", {"enabled": True}),
+        "google search weather dhaka": ("open_url", {"url": "https://www.google.com/search?q=weather+dhaka"}),
     }
     for text, (verb, args) in cases.items():
         plan = local_plan(text)
@@ -100,6 +110,26 @@ def test_a_negation_anywhere_disarms_every_local_path():
         "ওই গানটা চালাও না",
     ]:
         assert local_plan(text) is None, f"{text!r} is a refusal — the model must handle it"
+
+
+def test_v73_multi_step_and_negative_shapes():
+    # "ওয়াইফাই কানেকশন করো" — open the settings page AND flip the radio; the gate
+    # still asks for the R2 step.
+    plan = local_plan("ওয়াইফাই কানেকশন করো")
+    assert plan is not None
+    assert [(s.verb, s.args) for s in plan.steps] == [
+        ("open_windows_settings", {"section": "wifi"}),
+        ("set_wifi_state", {"enabled": True}),
+    ]
+    # a short recording plan
+    rec = local_plan("স্ক্রিন রেকর্ড কর")
+    assert rec is not None and rec.steps[0].verb == "record_screen"
+    assert rec.steps[0].args == {"seconds": 6}
+    # writing about the weather, changing wifi inside Settings, showing a screenshot —
+    # all of these stay with the model
+    for text in ["আবহাওয়া নিয়ে রিপোর্ট লেখো", "সেটিংসে ওয়াইফাই বন্ধ করো", "স্ক্রিনশট দেখাও",
+                 "ওয়াইফাই চালু করো না"]:
+        assert local_plan(text) is None, f"{text!r} must stay with the model"
 
 
 class _Boom:

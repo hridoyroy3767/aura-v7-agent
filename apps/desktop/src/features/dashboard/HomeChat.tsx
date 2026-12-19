@@ -69,6 +69,23 @@ export function composeReply(result: CommandResult): { text: string; action?: Ch
     // the links stay visible even when no model was available to summarise.
     if (result.research?.answer) lines.push(result.research.answer)
     for (const r of result.results) {
+      // v7.3: verbs whose evidence *is* the answer say it in words — a file path or a
+      // temperature hidden in raw evidence helps nobody.
+      const data = r.data as Record<string, unknown>
+      if (r.verb === 'get_weather' && typeof data.temp_c === 'number') {
+        lines.push(
+          `আবহাওয়া (${String(data.location ?? '')}${data.country ? `, ${String(data.country)}` : ''}): `
+          + `${bn(data.temp_c)}°C, ${String(data.desc ?? '')} — অনুভব ${bn(Number(data.feels_like_c ?? 0))}°, `
+          + `আর্দ্রতা ${bn(Number(data.humidity ?? 0))}%`,
+        )
+      } else if ((r.verb === 'take_screenshot' || r.verb === 'record_screen') && typeof data.path === 'string') {
+        lines.push(
+          `${r.verb === 'take_screenshot' ? 'স্ক্রিনশট' : 'রেকর্ডিং'} সেভ হয়েছে: ${data.path}`
+          + (typeof data.frames === 'number' ? ` (${bn(data.frames)} ফ্রেম)` : ''),
+        )
+      } else if (r.verb === 'play_youtube' && typeof data.url === 'string') {
+        lines.push(`খুলেছি: ${String(data.title || data.url)}`)
+      }
       const rows = (r.data as { results?: Array<{ title?: string; url?: string; published?: string }> }).results
       for (const row of (rows ?? []).slice(0, 5)) {
         if (row.url) lines.push(`• ${row.title ?? ''}${row.published ? ` (${row.published})` : ''} — ${row.url}`)

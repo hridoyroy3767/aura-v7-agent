@@ -59,6 +59,7 @@ pub fn run() {
             bridge::health_probe,
             bridge::cancel_task,
             sidecar::sidecar_status,
+            sidecar::sidecar_restart,
             voice::voice_key_status,
             voice::save_gemini_api_key,
             voice::remove_gemini_api_key,

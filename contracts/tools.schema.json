@@ -33,6 +33,7 @@
         "get_latest_news",
         "get_system_status",
         "get_volume",
+        "get_weather",
         "list_browser_tabs",
         "move_window",
         "open_app",
@@ -41,6 +42,7 @@
         "play_youtube",
         "read_file",
         "read_page",
+        "record_screen",
         "run_shell",
         "scroll",
         "search_contact",
@@ -52,6 +54,7 @@
         "set_volume",
         "set_wifi_state",
         "submit_form",
+        "take_screenshot",
         "trash",
         "type_keys",
         "write_file"
@@ -559,6 +562,73 @@
             "minLength": 1,
             "maxLength": 120,
             "description": "browser window title substring; omit to scan every known browser"
+          }
+        }
+      }
+    },
+    "get_weather": {
+      "verb": "get_weather",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "live temperature, feels-like, description, humidity, wind, observed time",
+      "argsSpec": "location?: 1..80 chars (omit = auto by IP)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "location": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "city/area name; omit to auto-detect by IP"
+          }
+        }
+      }
+    },
+    "take_screenshot": {
+      "verb": "take_screenshot",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "saved PNG path + size",
+      "argsSpec": "none",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "record_screen": {
+      "verb": "record_screen",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "saved animation path + frame count",
+      "argsSpec": "seconds: 2..10",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "seconds"
+        ],
+        "properties": {
+          "seconds": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 10,
+            "description": "how long to record — bounded so the approval card states the real cost"
           }
         }
       }

@@ -21,6 +21,7 @@ Safety rules, all deliberate:
 from __future__ import annotations
 
 import re
+from urllib.parse import quote_plus
 
 from ..providers.router import Plan, PlanStep
 
@@ -83,6 +84,15 @@ _TAB_ACTIONS = ("দেখাও", "দেখা", "কত", "কয়টা", 
                 "list", "show", "say")
 _FILLER = {"টা", "টি", "গুলো", "একটা", "একটি", "খোঁজ", "খুঁজে", "করে", "এর", "ওয়ালা", "ওয়ালি",
            "find", "the", "this", "that", "on", "in", "a", "an", "my", "is"}
+# v7.3 families — weather, capture, radios, google (ADR-029)
+_WEATHER_TRIGGERS = {"কি", "কেমন", "আছে", "বলো", "দেখাও", "দাও", "খবর", "tell", "how", "what", "is"}
+_WEATHER_BLOCK = {"লেখো", "লিখে", "রিপোর্ট", "রিপোর্টটা", "report"}
+_WEATHER_NOISE = {"আজকের", "আজ", "কালকে", "কি", "কেমন", "আছে", "বলো", "দেখাও", "টা", "টি", "আর"}
+_SHOT_ACTIONS = ("নাও", "তোলো", "তোল", "নিতে", "take", "click")
+_SETTINGS_WORDS = ("সেটিং", "সেটিংস", "সেটিংসে", "settings", "setting")
+_RADIO_ON = ("চালু", "on", "কানেক্ট", "কানেকশন", "connect")
+_RADIO_OFF = ("বন্ধ", "off", "disconnect")
+_GOOGLE_SEARCH = ("সার্চ", "search", "খোঁজ", "খুঁজে", "find")
 
 
 def _tokens(text: str) -> list[str]:
@@ -166,6 +176,82 @@ def _tabs_intent(tokens: list[str]) -> Plan | None:
     return _plan("list_browser_tabs", {}, "local intent: what tabs are open")
 
 
+def _weather_intent(tokens: list[str]) -> Plan | None:
+    if not any("আবহাওয়া" in t or "ওয়েদার" in t or t == "weather" for t in tokens):
+        return None
+    if not (_WEATHER_TRIGGERS & set(tokens)):
+        return None                       # "dhaka weather" as a *topic* is research → model
+    if _WEATHER_BLOCK & set(tokens):
+        return None                       # "আবহাওয়া নিয়ে রিপোর্ট লেখো" is writing work → model
+    place_tokens = [t for t in tokens
+                    if not ("আবহাওয়া" in t or "ওয়েদার" in t or t == "weather")
+                    and t not in _WEATHER_NOISE and t not in _FILLER]
+    place = ""
+    if place_tokens:
+        place = place_tokens[-1]          # "সাতক্ষীরার আবহাওয়া" → the word before the weather word
+        if place.endswith("এর") or place.endswith("ের"):
+            place = place[:-2]
+        elif place.endswith("র"):
+            place = place[:-1]
+    args = {"location": place} if place else {}
+    return _plan("get_weather", args, "local intent: live weather")
+
+
+def _screenshot_intent(tokens: list[str]) -> Plan | None:
+    if not any(t in {"স্ক্রিনশট", "screenshot"} for t in tokens):
+        return None
+    if not any(t in _SHOT_ACTIONS for t in tokens):
+        return None
+    return _plan("take_screenshot", {}, "local intent: save a screenshot")
+
+
+def _record_intent(tokens: list[str]) -> Plan | None:
+    joined = " ".join(tokens)
+    if not ("রেকর্ড" in joined or "record" in joined):
+        return None
+    if not ("স্ক্রিন" in joined or "screen" in joined):
+        return None
+    return _plan("record_screen", {"seconds": 6}, "local intent: short screen recording")
+
+
+def _radio_intent(tokens: list[str]) -> Plan | None:
+    joined = " ".join(tokens)
+    if any(s in joined for s in _SETTINGS_WORDS):
+        return None                       # "সেটিংসে ওয়াইফাই…" — navigation + change is model work
+    wifi = "ওয়াইফাই" in joined or "ওয়াই-ফাই" in joined or "wifi" in joined or "wi-fi" in joined
+    bt = "ব্লুটুথ" in joined or "bluetooth" in joined
+    if not (wifi or bt):
+        return None
+    if not any(t in _RADIO_ON + _RADIO_OFF for t in tokens):
+        return None
+    enabled = not any(t in _RADIO_OFF for t in tokens)
+    steps = []
+    if enabled and any(t in {"কানেক্ট", "কানেকশন", "connect"} for t in tokens):
+        steps.append(PlanStep(verb="open_windows_settings",
+                              args={"section": "wifi" if wifi else "bluetooth"},
+                              why="local intent: open the radio's settings page"))
+    steps.append(PlanStep(verb="set_wifi_state" if wifi else "set_bluetooth_state",
+                          args={"enabled": enabled},
+                          why="local intent: radio switch (the gate still asks)"))
+    return Plan(steps=steps, source="local")
+
+
+def _google_intent(tokens: list[str]) -> Plan | None:
+    if not any(t in {"গুগল", "google"} or t.startswith("গুগল") for t in tokens):
+        return None
+    if not any(t in _GOOGLE_SEARCH for t in tokens):
+        return None
+    query_tokens = [t for t in tokens
+                    if not (t in {"গুগল", "google"} or t.startswith("গুগল"))
+                    and t not in _GOOGLE_SEARCH
+                    and t not in _FILLER and t not in {"করো", "কর", "দেখাও"}]
+    if query_tokens:
+        url = "https://www.google.com/search?q=" + quote_plus(" ".join(query_tokens))
+    else:
+        url = "https://www.google.com"
+    return _plan("open_url", {"url": url}, "local intent: Google search")
+
+
 def local_plan(goal: str) -> Plan | None:
     """A one-step plan for a pure local command, or None → the model decides."""
     if not isinstance(goal, str) or not goal.strip():
@@ -187,8 +273,12 @@ def local_plan(goal: str) -> Plan | None:
             return _plan("open_url", {"url": url},
                          "local intent: open the link the user pasted")
 
-    # 2) pattern families — each demands its own explicit keyword + action word
-    for intent in (_song_intent, _volume_intent, _tabs_intent):
+    # 2) pattern families — each demands its own explicit keyword + action word.
+    # Google first: an explicit "search" request wins over the weather/song reading of
+    # the same words ("google search weather dhaka" is a search, not a forecast).
+    for intent in (_song_intent, _volume_intent, _tabs_intent,
+                   _google_intent, _weather_intent, _screenshot_intent, _record_intent,
+                   _radio_intent):
         plan = intent(tokens)
         if plan is not None:
             return plan

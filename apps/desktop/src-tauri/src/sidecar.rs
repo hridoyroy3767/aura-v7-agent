@@ -1,18 +1,25 @@
 //! Sidecar supervision: the runtime is a child process that may die.
 //!
 //! Contract: 3 restart attempts with backoff, then safe mode (chat unavailable, app usable).
-//! Safe mode is not a crash screen: the shell stays up, the status chip says why.
+//! Safe mode is not a crash screen: the shell stays up, the status chip says why — and v7.3
+//! it self-heals: a slow background retry every 30 s (a frozen runtime can be blocked by an
+//! antivirus scan for minutes), and the shell's ↻ forces an immediate restart through
+//! `sidecar_restart`. Safe mode is sticky *visibly* (the chip keeps saying it) but never
+//! permanently fatal without one of those two paths.
 
 use crate::provider_credentials;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::Manager;
 
 #[cfg(windows)]
 mod job;
 
 pub const MAX_RESTARTS: u32 = 3;
+/// In safe mode the supervisor still tries again this often — an antivirus scan or a
+/// slow disk can outlive the rapid-restart budget, and a permanent dead end helps nobody.
+pub const SAFE_MODE_RETRY: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum Status {
@@ -27,6 +34,8 @@ pub struct Supervisor {
     child: Option<Child>,
     token: String,
     restarts: u32,
+    /// When safe mode was last entered or retried — drives the slow self-heal.
+    last_safe_attempt: Instant,
     /// Test-only launch hook: lets the restart state machine be exercised
     /// without spawning the real Python runtime.
     #[cfg(test)]
@@ -59,11 +68,18 @@ impl Supervisor {
             child: None,
             token,
             restarts: 0,
+            last_safe_attempt: Instant::now(),
             #[cfg(test)]
             spawn_override: None,
             #[cfg(windows)]
             job: None,
         }
+    }
+
+    /// Safe mode, visibly: the chip says it and the slow self-heal clock starts now.
+    pub fn enter_safe_mode(&mut self) {
+        self.status = Status::SafeMode;
+        self.last_safe_attempt = Instant::now();
     }
 
     /// Spawn the runtime with the session token in its environment (never on the command line).
@@ -159,13 +175,37 @@ impl Supervisor {
                 let backoff = Duration::from_millis(250 * 2u64.pow(self.restarts));
                 std::thread::sleep(backoff);
                 if self.spawn().is_err() && self.restarts == MAX_RESTARTS {
-                    self.status = Status::SafeMode;
+                    self.enter_safe_mode();
                 }
             } else {
-                self.status = Status::SafeMode;
+                self.enter_safe_mode();
+            }
+        }
+        // v7.3 self-heal: safe mode is a waiting room, not a graveyard. Once SAFE_MODE_RETRY
+        // has passed with no child, try again — the blockage (AV scan, slow disk) may be gone.
+        if self.status == Status::SafeMode
+            && self.child.is_none()
+            && self.last_safe_attempt.elapsed() >= SAFE_MODE_RETRY
+        {
+            self.last_safe_attempt = Instant::now();
+            self.restarts = 0;
+            if self.spawn().is_err() {
+                self.enter_safe_mode();
             }
         }
         self.status
+    }
+
+    /// Manual restart (the shell's ↻): start fresh — new budget, one spawn attempt.
+    /// Ok(()) with `status == Running` means there is a live child again.
+    pub fn restart(&mut self) -> std::io::Result<()> {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        self.restarts = 0;
+        self.last_safe_attempt = Instant::now();
+        self.spawn()
     }
 
     pub fn token(&self) -> &str {
@@ -223,11 +263,34 @@ pub fn spawn_and_supervise(app: tauri::AppHandle) -> Result<(), Box<dyn std::err
         }
         Err(error) => {
             eprintln!("runtime not started: {error} — entering safe mode");
-            state.sidecar.lock().unwrap().status = Status::SafeMode;
+            state.sidecar.lock().unwrap().enter_safe_mode();
             *state.runtime.lock().unwrap() = None;
         }
     }
     Ok(())
+}
+
+/// The shell's ↻ calls this before re-probing: a forced restart with a fresh budget.
+#[tauri::command]
+pub fn sidecar_restart(app: tauri::AppHandle) -> Status {
+    let state: tauri::State<crate::AppState> = app.state();
+    let token = state.token.clone();
+    let outcome = state.sidecar.lock().unwrap().restart();
+    match outcome {
+        Ok(()) => {
+            *state.runtime.lock().unwrap() = Some(crate::bridge::RuntimeClient {
+                socket: crate::transport::runtime_endpoint(),
+                token,
+                transport_lock: std::sync::Arc::new(std::sync::Mutex::new(())),
+            });
+        }
+        Err(error) => {
+            eprintln!("forced restart failed: {error} — staying in safe mode");
+            state.sidecar.lock().unwrap().enter_safe_mode();
+            *state.runtime.lock().unwrap() = None;
+        }
+    }
+    state.sidecar.lock().unwrap().status
 }
 
 #[tauri::command]
