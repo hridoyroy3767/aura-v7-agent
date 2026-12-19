@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from ..errors import AuraError, Code, StepBudgetExceeded
 from ..policy.policy import Decision, PolicyEngine, Verdict
 from ..providers.router import Completion, Plan, Router, build_messages, Message
+from .local_intents import local_plan
 
 MAX_STEPS = 8
 
@@ -56,8 +57,15 @@ class Planner:
         msgs = build_messages(goal, tools=list(self.tools.values()), context=context,
                               untrusted_blocks=untrusted_blocks, lang=lang, persona_id=persona_id,
                               memory_context=memory_context)
-        completion: Completion = await self.router.complete(msgs, json_mode=True)
-        plan: Plan = Plan.from_json(completion.text, source=completion.provider)
+        # v7.1.3 local-first: a pure "open YouTube / open Settings / status" request never
+        # touches the network — the steps still flow through the same gate below.
+        local = local_plan(goal)
+        if local is not None:
+            plan, provider = local, "local"
+        else:
+            completion: Completion = await self.router.complete(msgs, json_mode=True)
+            plan = Plan.from_json(completion.text, source=completion.provider)
+            provider = completion.provider
 
         if len(plan.steps) > MAX_STEPS:
             raise StepBudgetExceeded(f"plan has {len(plan.steps)} steps, the cap is {MAX_STEPS}")
@@ -74,6 +82,6 @@ class Planner:
                                    or bool(memory_context))
             steps.append(PlannedStep(s.verb, s.args, s.why, d))
         return PlanResult(steps=steps, blocked=list(plan.blocked) + [f"unknown verb: {u}" for u in unknown],
-                          question=plan.question, provider=completion.provider,
+                          question=plan.question, provider=provider,
                           needs_approval=sum(1 for s in steps if s.decision.verdict is Verdict.CONFIRM),
                           denied=sum(1 for s in steps if s.decision.verdict is Verdict.DENY))
