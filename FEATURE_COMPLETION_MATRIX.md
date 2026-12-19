@@ -15,7 +15,7 @@ Windows laptop) · **NOT IMPLEMENTED**.
 | Context-aware follow-ups (session memory) | PASS | `runtime.handle_command` history blocks; `test_runtime.py` context tests |
 | Human tone, honest limits ("no fake success") | PASS | v7.3 voice-prompt tests; ToolInvoke returns `ok:false` on failure |
 | Voice input/output — packaged (native Gemini Live) | PASS | `VoicePanel.native.test.tsx`, `use-live-voice.native.test.tsx`; credential flow tested |
-| **Packaged voice → PC tool calling** | **NOT IMPLEMENTED** | BUG-001/002 (P0): token locks `tools: []`; bridge `handle_tool_invoke` exists+tested but unfed |
+| **Packaged voice → PC tool calling (14 R0/R1 tools)** | **PASS (tests+CI; laptop acceptance pending)** | v7.5.0: locked-token declarations + ToolInvoke bridge; Rust name-set tests; vitest 119 (4 bridge tests); `test_v71` ToolInvoke refusals; audit 90 |
 | Voice tool calls — dev relay (14 curated tools) | PASS (dev only) | `live-relay.server.test.ts` 14 tools; `dev_bridge_check.py` 11/11 |
 | Mic permission denial / reconnect / timeout handling | PASS | `use-live-voice.native.test.tsx` error-isolation suite |
 

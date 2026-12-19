@@ -8,43 +8,38 @@ verification result. Status values: OPEN · IN PROGRESS · FIXED · BY DESIGN.
 
 ## CRITICAL
 
-### BUG-001 · VOICE-001 — packaged Gemini Live voice can never call PC tools
+### BUG-001 · VOICE-001 — packaged Gemini Live voice can never call PC tools — **FIXED (v7.5.0)**
 - **File/function:** `apps/desktop/src-tauri/src/voice.rs` → `live_setup()`
   (`"tools": []`), `live_token_request()` (locks the setup via one-use
   `auth_tokens` + `fieldMask:""` on `BidiGenerateContentConstrained`).
 - **Root cause:** the v1 credential-boundary milestone locked an audio-only
   setup. The planned follow-up (function declarations in the locked setup +
   webview `toolCall` forwarding) was never implemented.
-- **Impact:** "মুখে বললে PC-র কাজ" is impossible in the installed app; the model
-  itself is instructed "কোনো tool বা computer action চালানোর ক্ষমতা নেই".
-- **Required fix:** mint the token with an exact, curated function-declaration
-  set (the R0/R1 voice allow-list, generated from the contract), keep the setup
-  locked, forward `toolCall` frames to IPC `ToolInvoke`
-  (`runtime.py::handle_tool_invoke` — already R0/R1-only, R2+ refused), return
-  `toolResponse`, and speak the outcome. Update the Rust tests that pin
-  `tools: []` to pin the exact allow-list instead.
-- **Tests required:** Rust unit tests (declaration set == allow-list; setup
-  still locked/single-use); TS native tests (toolCall frame → invoke →
-  toolResponse); Python test (`handle_tool_invoke` refuses R2 + unknown verbs);
-  Windows CI e2e.
-- **Verification:** TODO — implementation in the next phase.
-- **Status:** OPEN (P0, next phase).
+- **Impact:** "মুখে বললে PC-র কাজ" was impossible in the installed app.
+- **Fix (ADR-031):** the locked token setup now embeds the generated
+  `contracts/voice_tools.json` (14 curated R0/R1 declarations, single source in
+  `agent/gen_contracts.py`); the webview forwards `toolCall` to IPC `ToolInvoke`
+  and answers `toolResponse`; the runtime gate stays untrusted (R2+ refused).
+- **Verification (2026-12-19):** Rust tests pin the exact name set + locked
+  content; vitest **119 passed** incl. 4 new bridge tests (round-trip, policy
+  refusal, missing bridge, cancellation); Python **329 passed** (ToolInvoke
+  R2/R5/unknown/args refusals covered in `test_v71.py`); `audit.sh` **90 passed**
+  (boundary check re-pinned to the allow-list). Real-hardware voice acceptance
+  on the user's laptop is the remaining checklist item.
+- **Status:** FIXED.
 
 ## HIGH
 
-### BUG-002 · VOICE-002 — webview has no tool-call handling
+### BUG-002 · VOICE-002 — webview has no tool-call handling — **FIXED (v7.5.0)**
 - **File/function:** `apps/desktop/src/features/voice/use-live-voice.ts` →
   `socket.onmessage` (~line 259).
-- **Root cause:** the handler covers audio parts + transcriptions only;
-  `toolCall`/`toolCallCancellation` frames would be silently dropped and the
-  session would hang waiting for `toolResponse`.
-- **Required fix:** on `toolCall`: invoke `ToolInvoke` per function call,
-  reply `toolResponse` (functionResponse), surface errors as spoken failures
-  (`ok:false`), never fabricate success. Handle cancellation + timeout.
-- **Tests required:** native vitest frames (happy path, policy refusal,
-  timeout, cancellation).
-- **Verification:** TODO with BUG-001.
-- **Status:** OPEN (P0).
+- **Root cause:** the handler covered audio parts + transcriptions only.
+- **Fix:** `toolCall.functionCalls` run through `invokeTool` (VoicePanel wires
+  `ipc_call`/`ToolInvoke`), answers `toolResponse` byte-compatible with the dev
+  relay; failures become honest `ok:false` + `E_*` code; `toolCallCancellation`
+  honoured; `🔧` action lines in the UI.
+- **Verification:** 4 new vitest bridge tests (see BUG-001).
+- **Status:** FIXED.
 
 ### BUG-003 · RELAY-001 — dev relay absent in packaged build; risk of false advertising
 - **File/function:** `apps/desktop/src/lib/live-relay.server.ts` vs

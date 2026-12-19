@@ -1,0 +1,206 @@
+[
+  {
+    "name": "open_app",
+    "description": "Launch an allow-listed Windows app by id (notepad, explorer, calc, mspaint, winword, excel, chrome, edge, firefox, settings, taskmgr).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "exe_id": {
+          "type": "string",
+          "description": "allow-listed app id, never a path or command"
+        }
+      },
+      "required": [
+        "exe_id"
+      ]
+    }
+  },
+  {
+    "name": "set_volume",
+    "description": "Set the system output volume to a percentage (0-100).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "level"
+      ]
+    }
+  },
+  {
+    "name": "get_volume",
+    "description": "Read the current system volume and mute state.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "set_mute",
+    "description": "Mute or unmute the system output.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "muted": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "muted"
+      ]
+    }
+  },
+  {
+    "name": "adjust_volume",
+    "description": "Raise or lower the system volume by a relative step, e.g. 'ভলিউম কম করো' → -20.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "delta": {
+          "type": "integer",
+          "minimum": -100,
+          "maximum": 100,
+          "description": "negative = quieter, positive = louder"
+        }
+      },
+      "required": [
+        "delta"
+      ]
+    }
+  },
+  {
+    "name": "play_youtube",
+    "description": "Play a named song/video on YouTube: opens the matching video page, or the YouTube search page when nothing matches.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "song or video name, e.g. 'রূপসাগর'"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  },
+  {
+    "name": "list_browser_tabs",
+    "description": "List the open browser windows and the title of every tab in them (read-only).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "optional browser window title substring"
+        }
+      }
+    }
+  },
+  {
+    "name": "get_weather",
+    "description": "Live weather right now for a place (temperature, feels-like, description, humidity, wind). Omit location to auto-detect.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "location": {
+          "type": "string",
+          "description": "city/area name, e.g. 'সাতক্ষীরা'"
+        }
+      }
+    }
+  },
+  {
+    "name": "take_screenshot",
+    "description": "Save a screenshot of the user's screen to their own disk (returns the file path).",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "get_system_status",
+    "description": "Read battery, disk, RAM, CPU and network status.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "open_url",
+    "description": "Open a website in the system default browser (http/https only) — e.g. YouTube, Facebook.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "https://… link"
+        }
+      },
+      "required": [
+        "url"
+      ]
+    }
+  },
+  {
+    "name": "open_windows_settings",
+    "description": "Open Windows Settings at a section (bluetooth, wifi, display, sound, personalization, windows_update, network, apps, privacy).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "section": {
+          "type": "string",
+          "enum": [
+            "bluetooth",
+            "wifi",
+            "display",
+            "sound",
+            "personalization",
+            "windows_update",
+            "network",
+            "apps",
+            "privacy"
+          ]
+        }
+      },
+      "required": [
+        "section"
+      ]
+    }
+  },
+  {
+    "name": "search_web",
+    "description": "Live web search. Results come back with URLs; never invent answers when this fails.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  },
+  {
+    "name": "get_latest_news",
+    "description": "Live news search with publication dates and links.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "topic": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "topic"
+      ]
+    }
+  }
+]

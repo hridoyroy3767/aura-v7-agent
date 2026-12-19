@@ -271,7 +271,7 @@ grep -q 'এই অনুরোধে নির্বাচিত স্মৃ�
 
 echo "── live voice relay ──────────────────────────────────────────────"
 python3 - <<'PY2'
-import pathlib
+import json, pathlib
 relay = pathlib.Path('apps/desktop/src/lib/live-relay.server.ts').read_text()
 plugin = pathlib.Path('apps/desktop/live-vite-plugin.ts').read_text()
 assert 'process.env["GEMINI_API_KEY"]' in relay
@@ -285,11 +285,22 @@ native = pathlib.Path('apps/desktop/src-tauri/src/voice.rs').read_text()
 config = pathlib.Path('apps/desktop/src-tauri/tauri.conf.json').read_text()
 credentials = pathlib.Path('apps/desktop/src-tauri/src/provider_credentials.rs').read_text()
 assert 'keyring::Entry' in credentials and 'credential_entry' in native and 'set_password' in native and 'get_password' in credentials
-assert 'bidiGenerateContentSetup' in native and '"tools": []' in native and '"uses": 1' in native and '"fieldMask": ""' in native
+assert 'bidiGenerateContentSetup' in native and '"uses": 1' in native and '"fieldMask": ""' in native
 assert 'BidiGenerateContentConstrained' in native and 'x-goog-api-key' in native
 assert 'wss://generativelanguage.googleapis.com' in config and 'ws://localhost:5180' in config
+# v7.5 boundary: the locked token setup carries exactly the generated R0/R1
+# allow-list (voice_tools.json) — never an open tool surface, never R2+/deny verbs.
+assert 'voice_declarations' in native and 'functionDeclarations' in native
+vt = json.loads(pathlib.Path('contracts/voice_tools.json').read_text())
+ts_copy = json.loads(pathlib.Path('apps/desktop/src/lib/voice-tools.json').read_text())
+assert vt == ts_copy
+names = [t['name'] for t in vt]
+assert len(names) == 14 and len(set(names)) == 14
+model = json.loads(pathlib.Path('review_assets/AURA_v7_model.json').read_text())
+risk = {t['verb']: t['cls'] for t in model['tools']}
+assert all(risk.get(n) in ('R0', 'R1') for n in names), names
 PY2
-[ $? -eq 0 ] && ok "voice key is server/native-only; Gemini token is one-use, setup-locked and tool-free" || no "voice relay security boundary drift"
+[ $? -eq 0 ] && ok "voice key is server/native-only; Gemini token is one-use, setup-locked to the audited R0/R1 tool allow-list" || no "voice relay security boundary drift"
 grep -q 'এই কলের জন্য অডিও Google Gemini Live API-তে পাঠাতে সম্মতি দিচ্ছি' apps/desktop/src/features/voice/VoicePanel.tsx && grep -q 'save_gemini_api_key' apps/desktop/src/features/voice/VoicePanel.tsx && ok "voice UI requires explicit mic consent and OS key storage" || no "voice consent or key storage UI missing"
 python3 - <<'PY2'
 import pathlib
