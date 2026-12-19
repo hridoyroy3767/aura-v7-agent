@@ -51,6 +51,15 @@ Last updated: 2026-12-18 · every number below is reproducible with the commands
   HealthProbe exchange দুটোই ২০ সেকেন্ডের নিচে) — তাই আগে ধরা পড়েনি।
   Gates: pytest **294 passed**/8 skipped/1 deselected; audit.sh 11/11; vitest 113; typecheck clean;
   build css 104.16 kB/js 265.69 kB; npm audit 0।
+- **v7.1.3 — লোকাল-ফার্স্ট ইন্টেন্ট (2026-12-19, ইউজার স্ক্রিনশট রিপোর্ট):** key সংরক্ষিত থাকও
+  "ইউটিউব খোলো"/"open youtube" `E_TIMEOUT` দিচ্ছিল — কারণ সহজ কমান্ডও ক্লাউড প্ল্যানারকে ডাকছিল, আর
+  সেই endpoint নেটওয়ার্ক থেকে পৌঁছানো যাচ্ছিল না (YouTube খোলার জন্য AI-এর দরকারই নেই!)। ফিক্স =
+  `orchestration/local_intents.py`: পুরো বাক্য খাঁটি target-এ নামিয়ে এলে (ইউটিউব/লিংক/সেটিংস/স্ট্যাটাস,
+  বাংলা+ইংরেজি imperative অনুমোদিত) **বিনা নেটওয়ার্কেই** এক-ধাপের প্ল্যান — তবু সেই পুরনো policy-gate
+  দিয়েই (R0/R1 মাত্র, `provider: "local"`)। কঠিন বাক্য ("ইউটিউবে গিয়ে ভিডিও দেখাও" ইত্যাদি) ইচ্ছাকৃতভাবে
+  মডেলের কাছেই যায় — ভুল-মিল নয়, নিরাপদ পাশ হলেই। ADR-027। নতুন `tests/test_local_intents.py` (৪)।
+  Gates: pytest **298 passed**/8 skipped/1 deselected; audit.sh 11/11; vitest 113; typecheck clean;
+  build css 104.16 kB/js 265.69 kB; npm audit 0।
 - **অগ্রগতি বোঝার নিয়ম:** প্রতিটি Gate-এ `PASS`, `PARTIAL` বা `NOT TESTED` দেখুন; `PASS` মানে শুধু পাশে লেখা evidence পর্যন্ত যাচাই হয়েছে। কোনো সামগ্রিক শতাংশ নেই—scope-এর সব কাজের ওজন/estimate এখনো নির্ধারিত নয়।
 
 ## Run it
