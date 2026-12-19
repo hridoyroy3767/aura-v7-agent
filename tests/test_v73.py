@@ -89,7 +89,9 @@ def test_take_screenshot_saves_a_real_png_under_the_home_folder():
     assert out["width"] == 20 and out["height"] == 10 and out["bytes"] > 0
 
 
-def test_record_screen_writes_an_animation_with_the_right_frame_count():
+def test_record_screen_writes_an_animation_with_the_right_frame_count(monkeypatch):
+    from myagent.tools import screen as screen_mod
+    monkeypatch.setattr(screen_mod, "_HAS_FFMPEG", False)   # exercise the GIF fallback
     home = ROOT / "rec-home"
     out = ScreenCapture(backend=FakeFrames(), home=home).record_screen(2)
     path = pathlib.Path(out["path"])
@@ -101,7 +103,7 @@ def test_record_screen_writes_an_animation_with_the_right_frame_count():
 
 def test_record_screen_bounds_and_failures_are_explicit():
     cap = ScreenCapture(backend=FakeFrames(), home=ROOT / "bound")
-    for bad in (1, 11, "6", None):
+    for bad in (1, 121, "6", None):
         try:
             cap.record_screen(bad)
         except AuraError as exc:

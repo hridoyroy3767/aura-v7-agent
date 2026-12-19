@@ -59,7 +59,10 @@ class Planner:
                               memory_context=memory_context)
         # v7.1.3 local-first: a pure "open YouTube / open Settings / status" request never
         # touches the network — the steps still flow through the same gate below.
-        local = local_plan(goal)
+        # v7.4: a consented screen-context request (untrusted_blocks carries the captured
+        # window's text) must reach the model with that context — the local shortcuts step
+        # aside; they are for ordinary commands, not for this explicit, consented flow.
+        local = None if untrusted_blocks else local_plan(goal)
         if local is not None:
             plan, provider = local, "local"
         else:

@@ -93,6 +93,10 @@ _SETTINGS_WORDS = ("সেটিং", "সেটিংস", "সেটিংস�
 _RADIO_ON = ("চালু", "on", "কানেক্ট", "কানেকশন", "connect")
 _RADIO_OFF = ("বন্ধ", "off", "disconnect")
 _GOOGLE_SEARCH = ("সার্চ", "search", "খোঁজ", "খুঁজে", "find")
+# v7.4 — "স্ক্রিনে কি আছে" → look at the screen and describe it (R2 card follows)
+_EXPLAIN_HINTS = ("ব্যাখ্যা", "ব্যাখ্যাটা", "explain", "describe",
+                  "কি আছে", "কী আছে", "কি দেখা", "কী দেখা",
+                  "বলো কি", "বলো কী", "দেখে বলো", "বলো কেমন")
 
 
 def _tokens(text: str) -> list[str]:
@@ -205,6 +209,17 @@ def _screenshot_intent(tokens: list[str]) -> Plan | None:
     return _plan("take_screenshot", {}, "local intent: save a screenshot")
 
 
+def _explain_intent(tokens: list[str]) -> Plan | None:
+    joined = " ".join(tokens)
+    has_screen = ("স্ক্রিন" in joined or "screen" in joined
+                  or "স্ক্রিনশট" in joined or "screenshot" in joined)
+    if not has_screen:
+        return None
+    if not any(h in joined for h in _EXPLAIN_HINTS):
+        return None
+    return _plan("explain_screenshot", {}, "local intent: describe what is on screen")
+
+
 def _record_intent(tokens: list[str]) -> Plan | None:
     joined = " ".join(tokens)
     if not ("রেকর্ড" in joined or "record" in joined):
@@ -277,8 +292,8 @@ def local_plan(goal: str) -> Plan | None:
     # Google first: an explicit "search" request wins over the weather/song reading of
     # the same words ("google search weather dhaka" is a search, not a forecast).
     for intent in (_song_intent, _volume_intent, _tabs_intent,
-                   _google_intent, _weather_intent, _screenshot_intent, _record_intent,
-                   _radio_intent):
+                   _google_intent, _weather_intent, _screenshot_intent, _explain_intent,
+                   _record_intent, _radio_intent):
         plan = intent(tokens)
         if plan is not None:
             return plan

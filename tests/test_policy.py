@@ -56,6 +56,7 @@ VALID_ARGS = {
     'get_weather': {'location': 'Sātkhira'},
     'take_screenshot': {},
     'record_screen': {'seconds': 6},
+    'explain_screenshot': {},
 }
 def A(verb, **over):
     a = dict(VALID_ARGS.get(verb, {})); a.update(over); return a

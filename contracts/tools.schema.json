@@ -28,6 +28,7 @@
         "click_element",
         "close_window",
         "draft_message",
+        "explain_screenshot",
         "fill_form",
         "focus_window",
         "get_latest_news",
@@ -195,7 +196,7 @@
       "idempotent": false,
       "scope": "local-reversible",
       "returns": "url + shell_accepted",
-      "argsSpec": "url: http|https (10..2048)",
+      "argsSpec": "url: http|https (10..2048); managed?: true = Aura-ব্রাউজারে খোলো (পরে ট্যাবের লেখা পড়া যায়)",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -306,8 +307,8 @@
       "timeoutMs": 5000,
       "idempotent": true,
       "scope": "read",
-      "returns": "text (untrusted)",
-      "argsSpec": "url or selector",
+      "returns": "text (untrusted) — পাতা বা Aura-ট্যাব থেকে",
+      "argsSpec": "url or tab ref (\"current\", tab id, title fragment)",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -615,8 +616,8 @@
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
-      "returns": "saved animation path + frame count",
-      "argsSpec": "seconds: 2..10",
+      "returns": "saved video path (mp4; না থাকলে GIF) + frames",
+      "argsSpec": "seconds: 2..120",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -631,6 +632,23 @@
             "description": "how long to record — bounded so the approval card states the real cost"
           }
         }
+      }
+    },
+    "explain_screenshot": {
+      "verb": "explain_screenshot",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "AI-র বাংলা বর্ণনা + ফাইল path (AI-উৎপন্ন লেবেল সহ)",
+      "argsSpec": "path?: .png under AURA_HOME (omit = এখনই স্ক্রিনশট নিয়ে ব্যাখ্যা)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "maxProperties": 0,
+        "description": "prohibited verb — takes no arguments because it never runs"
       }
     },
     "capture_window": {

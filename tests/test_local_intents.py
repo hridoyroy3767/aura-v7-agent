@@ -181,3 +181,14 @@ def test_a_richer_request_still_reaches_the_model():
     result = asyncio.run(planner.plan("ইউটিউবে গিয়ে ভিডিও দেখাও"))
     assert provider.calls == 1
     assert result.provider == "scripted"
+
+
+def test_v74_screen_explain_family_and_its_negatives():
+    """"স্ক্রিনে কি আছে" describes the screen; capture commands keep their own verbs."""
+    from myagent.orchestration.local_intents import local_plan
+    for text in ["স্ক্রিনে কি আছে", "স্ক্রিনশটের ব্যাখ্যা দাও", "স্ক্রিন দেখে বলো কি হচ্ছে"]:
+        plan = local_plan(text)
+        assert plan is not None and plan.steps[0].verb == "explain_screenshot", text
+    for text in ["স্ক্রিনে কি আছে না", "স্ক্রিনশট নাও", "স্ক্রিন রেকর্ড কর"]:
+        plan = local_plan(text)
+        assert plan is None or plan.steps[0].verb != "explain_screenshot", text

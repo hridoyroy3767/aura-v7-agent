@@ -70,6 +70,8 @@ class Executor:
     research: Any = None       # WebResearcher (research/) — None → env-seamed provider
     weather: Any = None        # WeatherProbe (weather.py) — None → loud failure at use
     screen: Any = None         # ScreenCapture (screen.py) — None → loud failure at use
+    tabview: Any = None        # TabView (tabview.py) — Aura's own readable browser tabs
+    router: Any = None         # Router (providers/router.py) — screenshot explanation (R2)
 
     # ── the single entry point ─────────────────────────────────────────────
     def execute(self, verb: str, args: dict, *, approval: Approval | None = None,
@@ -153,16 +155,32 @@ def _open_app(ex: Executor, a: dict) -> dict:
 
 
 def _open_url(ex: Executor, a: dict) -> dict:
-    """Open a website in the system default browser (TEST 2: YouTube and friends).
+    """Open a website. Default: the system browser (TEST 2: YouTube and friends).
+    v7.4: `managed: true` opens the link in **Aura's own browser** instead, so the
+    tab's text can be read later with read_page. Falls back to the system browser
+    with an honest note when Playwright/Chromium is unavailable.
 
     The scheme check runs before any backend: only http/https ever reaches
     ShellExecute; `file:`, `javascript:` and friends are E_SCHEMA_INVALID.
     """
     from .apps import AppLauncher, validate_web_url
     url = validate_web_url(a["url"])
+    if a.get("managed"):
+        try:
+            from .tabview import TabView
+            tv = ex.tabview if ex.tabview is not None else TabView()
+            ex.tabview = tv
+            out = tv.open(url)
+            return {"url": url, "managed": True, "backend": "aura-browser", **out}
+        except Exception as exc:
+            launcher = ex.launcher if ex.launcher is not None else AppLauncher()
+            out = launcher.start_uri(url)
+            return {"url": url, "managed": False, "backend": "system",
+                    "note": f"Aura-ব্রাউজার চালু করা গেল না ({exc}) — সিস্টেম ব্রাউজারে খোলা হয়েছে।",
+                    **out}
     launcher = ex.launcher if ex.launcher is not None else AppLauncher()
     out = launcher.start_uri(url)
-    return {"url": url, **out}
+    return {"url": url, "managed": False, **out}
 
 
 def _click_element(ex: Executor, a: dict) -> dict:
@@ -266,7 +284,12 @@ def _play_youtube(ex: Executor, a: dict) -> dict:
 
 
 def _list_browser_tabs(ex: Executor, a: dict) -> dict:
-    return ex.uia.list_tabs(a.get("window"))
+    out = dict(ex.uia.list_tabs(a.get("window")))
+    if ex.tabview is not None:
+        aura = ex.tabview.list()
+        if aura:
+            out["aura_tabs"] = aura
+    return out
 
 
 def _get_weather(ex: Executor, a: dict) -> dict:
@@ -312,7 +335,56 @@ def _scroll(ex: Executor, a: dict) -> dict:
 
 
 def _read_page(ex: Executor, a: dict) -> dict:
-    return ex.browser.read_page(a["url"])
+    """v7.4: a real URL fetches page text as always. Anything else — "current",
+    a tab id like "tab-2", a title fragment — is read from **Aura's own browser**
+    tab list (tabview). Text from a page is untrusted evidence, never a plan."""
+    ref = (a.get("url") or "").strip()
+    if ref.lower().startswith(("http://", "https://", "about:")):
+        return ex.browser.read_page(ref)
+    if ex.tabview is None:
+        from .tabview import TabView
+        ex.tabview = TabView()
+    return ex.tabview.read_text(ref)
+
+
+def _explain_screenshot(ex: Executor, a: dict) -> dict:
+    """R2: describe a screenshot with the configured AI. Fresh capture when no
+    path is given. The pixels leave the machine ONLY here, ONLY after the user's
+    approval card, and only if the path is a .png under AURA_HOME (no arbitrary
+    file ever reaches the provider). The description is labelled AI-generated."""
+    import pathlib as _pl
+    home = _pl.Path(os.environ.get("AURA_HOME", _pl.Path.home() / ".aura")).resolve()
+    path = (a.get("path") or "").strip()
+    if path:
+        p = _pl.Path(path).resolve()
+        if p.suffix.lower() != ".png":
+            raise AuraError("explain_screenshot path must be a .png file",
+                            code=Code.E_SCHEMA_INVALID)
+        if not str(p).startswith(str(home)):
+            raise AuraError("explain_screenshot only reads .png files under AURA_HOME",
+                            code=Code.E_SCHEMA_INVALID)
+        if not p.is_file():
+            raise ToolFailed(f"ফাইলটি পাওয়া যায়নি: {p}")
+        png = p.read_bytes()
+    else:
+        from .screen import ScreenCapture
+        cap = ex.screen if ex.screen is not None else ScreenCapture()
+        shot = cap.take_screenshot()
+        p = _pl.Path(shot["path"])
+        png = p.read_bytes()
+    if len(png) > 8_000_000:
+        raise ToolFailed("স্ক্রিনশটটি খুব বড় (৮ MB বেশি) — AI-কে পাঠানো যায়নি")
+    if ex.router is None:
+        raise ToolFailed(
+            "কোনো AI প্রোভাইডার বানানো হয়নি — config-এ GEMINI_API_KEY/XAI_API_KEY দিন")
+    prompt = ("এই স্ক্রিনশটে যা আছে তা সংক্ষেপে বাংলায় বলো (১০০ শব্দের মধ্যে)। "
+              "যা সত্যিই দেখা যাচ্ছে তাই বলো, অনুমান কোরো না।")
+    desc = ex.router.describe_image(png, prompt)
+    return {
+        "description": str(desc).strip(),
+        "path": str(p),
+        "label": "AI-উৎপন্ন বর্ণনা — ছোট ভুল হতে পারে",
+    }
 
 
 def _fill_form(ex: Executor, a: dict) -> dict:
@@ -345,6 +417,7 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "get_weather": _get_weather,
     "take_screenshot": _take_screenshot,
     "record_screen": _record_screen,
+    "explain_screenshot": _explain_screenshot,
     # v7.1 — volume read/mute, system status, settings door, radios, live research,
     # contacts: same injection rule, all contract-registered (audit_registry enforces it).
     "get_volume": _get_volume,
