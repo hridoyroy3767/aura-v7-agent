@@ -213,7 +213,11 @@ function createLiveVoice(options: VoiceOptions) {
         type: "app.tool",
         verb: name,
         ok: Boolean(outcome.ok),
-        detail: outcome.ok ? "done" : String((outcome.error as { code?: string } | undefined)?.code ?? "E_TOOL_FAILED"),
+        detail: outcome.ok ? "done" : (() => {
+          const e = outcome.error as { code?: string; message?: string } | undefined
+          const reason = (e?.message ?? "").trim()
+          return reason ? `${e?.code ?? "E_TOOL_FAILED"} — ${reason.slice(0, 160)}` : String(e?.code ?? "E_TOOL_FAILED")
+        })(),
       });
     }
     if (functionResponses.length > 0) send({ toolResponse: { functionResponses } });

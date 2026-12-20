@@ -59,6 +59,8 @@ VALID_ARGS = {
     'explain_screenshot': {},
     'list_wifi_networks': {},
     'media_control': {'action': 'play_pause'},
+    'recall_memory': {'query': 'মাম'},
+    'system_doctor': {},
     'close_browser_tab': {'tab': 'current'},
     'switch_browser_tab': {'window': 'Chrome', 'direction': 'next'},
     'remember_memory': {'text': 'আমার নাম হৃদয়', 'kind': 'fact'},

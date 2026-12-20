@@ -125,6 +125,30 @@
     }
   },
   {
+    "name": "system_doctor",
+    "description": "Diagnose which parts of AURA work on this PC and why anything fails (read-only). Use when the user reports a tool failing.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "recall_memory",
+    "description": "Search the notes/memories the user saved themselves (read-only). Use when the user asks something personal you should already know, e.g. 'আমার মাম কে?'. Say the honest result — empty means nothing was saved.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "short words to search for, e.g. 'মাম' or 'birthday'"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  },
+  {
     "name": "get_weather",
     "description": "Live weather right now for a place (temperature, feels-like, description, humidity, wind). Omit location to auto-detect.",
     "parameters": {

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { CommandResult, Transport } from '../../lib/ipc'
 
@@ -9,6 +9,9 @@ vi.mock('@tauri-apps/api/core', () => ({
 }))
 
 import { HomeChat, HomeNotes, composeReply, isRecordingRequest, screenshotSrc } from './HomeChat'
+
+// v7.9 tabs persist to localStorage — every test starts with a clean desk
+beforeEach(() => { window.localStorage.clear() })
 
 const awaitingPlan = {
   task_id: 'task-1',
@@ -293,5 +296,87 @@ describe('the recording stop button (v7.8)', () => {
     await waitFor(() => holder.resolve?.(screenshotResult))
     await waitFor(() => expect(screen.queryByRole('button', { name: /থামাও/ })).toBeNull())
     delete g.__TAURI__
+  })
+})
+
+describe('v7.9 · conversation tabs', () => {
+  const messageTexts = () =>
+    Array.from(document.querySelectorAll('.home-chat-msg')).map((n) => n.textContent ?? '')
+
+  it('keeps every tab its own conversation and comes back after a restart', async () => {
+    const { transport: t } = transport('tauri', (op) => {
+      if (op === 'UserCommand') return { v: 7, id: 'x', ok: true, result: { ...completedPlan } }
+      return { v: 7, id: 'x', ok: true, result: {} }
+    })
+    const first = render(<HomeChat transport={t} offline={false} onNavigate={vi.fn()} onOpenVoice={vi.fn()} />)
+    fireEvent.change(screen.getByLabelText('বার্তা লিখো'), { target: { value: 'আমার নোট দেখাও' } })
+    fireEvent.click(screen.getByLabelText('বার্তা পাঠাও'))
+    await waitFor(() => expect(messageTexts().some((t) => t.includes('আমার নোট দেখাও'))).toBe(true))
+
+    fireEvent.click(screen.getByLabelText('নতুন কথোপকথন'))
+    expect(messageTexts().some((t) => t.includes('আমার নোট দেখাও'))).toBe(false)  // new tab: clean
+
+    fireEvent.click(screen.getByRole('tab', { name: /আমার নোট/ }))
+    expect(messageTexts().some((t) => t.includes('আমার নোট দেখাও'))).toBe(true)   // old tab: remembers
+
+    first.unmount()                                             // "restart"
+    render(<HomeChat transport={t} offline={false} onNavigate={vi.fn()} onOpenVoice={vi.fn()} />)
+    fireEvent.click(screen.getByRole('tab', { name: /আমার নোট/ }))
+    expect(messageTexts().some((t) => t.includes('আমার নোট দেখাও'))).toBe(true)   // persisted
+  })
+
+  it('sends each message with that tab session id so the engine remembers the thread', async () => {
+    const seen: Array<Record<string, unknown>> = []
+    const { transport: t } = transport('tauri', (op, payload) => {
+      if (op === 'UserCommand') {
+        seen.push(payload)
+        return { v: 7, id: 'x', ok: true, result: { ...completedPlan, session_id: `s-${seen.length}` } }
+      }
+      return { v: 7, id: 'x', ok: true, result: {} }
+    })
+    render(<HomeChat transport={t} offline={false} onNavigate={vi.fn()} onOpenVoice={vi.fn()} />)
+    fireEvent.change(screen.getByLabelText('বার্তা লিখো'), { target: { value: 'এক' } })
+    fireEvent.click(screen.getByLabelText('বার্তা পাঠাও'))
+    await waitFor(() => expect(seen).toHaveLength(1))
+    await screen.findByText(/✓ সম্পন্ন — read_file/)
+    fireEvent.change(screen.getByLabelText('বার্তা লিখো'), { target: { value: 'দুই' } })
+    fireEvent.click(screen.getByLabelText('বার্তা পাঠাও'))
+    await waitFor(() => expect(seen).toHaveLength(2))
+    expect(seen[0]).not.toHaveProperty('session_id')            // first turn starts a session
+    expect(seen[1]).toMatchObject({ session_id: 's-1' })        // the tab keeps its thread
+  })
+})
+
+describe('v7.9 · composeReply local voice of the machine', () => {
+  it('renders a doctor report as problems, not raw json', () => {
+    const result = {
+      ...completedPlan,
+      plan: { ...completedPlan.plan, steps: [{ verb: 'system_doctor', args: {}, verdict: 'ALLOW', risk_class: 'R0', scope: 'r0' }] },
+      results: [{
+        verb: 'system_doctor', ok: true, ms: 3, verified: true,
+        data: {
+          ok: false, problems: ['capture', 'radio'], summary: '২টি সমস্যা: capture, radio',
+          checks: [
+            { name: 'capture', ok: false, detail: 'screenshot backend not wired' },
+            { name: 'radio', ok: false, detail: 'netsh refused (exit 1)' },
+          ],
+        },
+      }],
+    }
+    const { text } = composeReply(result as unknown as CommandResult)
+    expect(text).toContain('🩺 ডায়াগনস্টিক')
+    expect(text).toContain('✗ capture: screenshot backend not wired')
+  })
+
+  it('speaks local chatter as a plain reply, never a question or a state dump', () => {
+    const result = {
+      ...completedPlan,
+      plan: { ...completedPlan.plan, steps: [], question: 'হাই! আমি ঠিক আছি।', needs_approval: 0 },
+      results: [],
+    }
+    const { text } = composeReply(result as unknown as CommandResult)
+    expect(text).toContain('হাই! আমি ঠিক আছি।')
+    expect(text).not.toContain('❓')
+    expect(text).not.toContain('অবস্থা')
   })
 })

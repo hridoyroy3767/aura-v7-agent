@@ -92,6 +92,10 @@ export function composeReply(result: CommandResult): { text: string; action?: Ch
     )
     for (const blocked of plan.blocked) lines.push(`⛔ ${blocked}`)
     if (plan.question) lines.push(`❓ ${plan.question}`)
+  } else if (plan?.question) {
+    // v7.9: local chatter answers (greetings, thanks) speak as plain replies —
+    // a ❓ mark is for real clarifying questions, not conversation.
+    lines.push(plan.question)
   } else if (!result.error) {
     lines.push(`অবস্থা: ${stateBn(result.state)}`)
   }
@@ -121,6 +125,18 @@ export function composeReply(result: CommandResult): { text: string; action?: Ch
         lines.push(`✓ মনে রাখলাম: ${data.text}`)
       } else if (r.verb === 'forget_memory' && data.forgotten) {
         lines.push(`✓ ভুলে গেছি: ${String(data.text ?? '')}`)
+      } else if (r.verb === 'recall_memory' && Array.isArray(data.rows)) {
+        const rows = data.rows as Array<{ text?: string; kind?: string }>
+        if (rows.length === 0) {
+          lines.push(`🧠 "${String(data.query ?? '')}" নিয়ে কিছু সংরক্ষিত পাইনি — চাইলে মনে রাখতে বলো।`)
+        } else {
+          lines.push(`🧠 মনে পাওয়া ${bn(rows.length)}টি: ${rows.map((m) => m.text ?? '').join(' · ')}`)
+        }
+      } else if (r.verb === 'system_doctor' && data.checks) {
+        const checks = data.checks as Array<{ name?: string; ok?: boolean; detail?: string }>
+        const bad = checks.filter((c) => !c.ok)
+        lines.push(`🩺 ডায়াগনস্টিক: ${String(data.summary ?? '')}`)
+        for (const c of bad) lines.push(`✗ ${c.name}: ${String(c.detail ?? '')}`)
       } else if ((r.verb === 'take_screenshot' || r.verb === 'record_screen') && typeof data.path === 'string') {
         if (r.verb === 'take_screenshot') {
           lines.push(`স্ক্রিনশট সেভ হয়েছে: ${data.path}`)
@@ -167,26 +183,89 @@ const MODE_LABEL: Record<Transport['kind'], { text: string; mock: boolean }> = {
   mock: { text: 'MOCK · ডেমো উত্তর', mock: true },
 }
 
+const TABS_KEY = 'aura.chat.conversations.v1'
+const MAX_TABS = 12
+
+interface Conversation {
+  id: string
+  title: string
+  messages: ChatMessage[]
+  sessionId: string | null
+}
+
+function loadConversations(): Conversation[] {
+  try {
+    const raw = window.localStorage.getItem(TABS_KEY)
+    const parsed: unknown = raw ? JSON.parse(raw) : null
+    if (Array.isArray(parsed) && parsed.length) {
+      return (parsed as Conversation[]).slice(0, MAX_TABS)
+    }
+  } catch {
+    // corrupt or unavailable storage — start clean, never crash the chat
+  }
+  return [{ id: 'c1', title: 'নতুন কথোপকথন', messages: [], sessionId: null }]
+}
+
+function saveConversations(items: Conversation[]) {
+  try {
+    window.localStorage.setItem(TABS_KEY, JSON.stringify(items.slice(-MAX_TABS)))
+  } catch {
+    // storage full/blocked — the live conversation still works in memory
+  }
+}
+
 export function HomeChat({ transport, offline, onNavigate, onOpenVoice }: HomeChatProps) {
-  const [messages, setMessages] = useState<ChatMessage[]>([])
+  // v7.9: ChatGPT/Gemini-style tabs — every tab keeps its own conversation,
+  // its own session memory in the engine, and comes back after a restart.
+  const [conversations, setConversations] = useState<Conversation[]>(loadConversations)
+  const [activeId, setActiveId] = useState<string>(() => conversations[0]?.id ?? 'c1')
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [pendingNote, setPendingNote] = useState<string | null>(null)
-  const [sessionId, setSessionId] = useState<string | null>(null)
   const nextId = useRef(0)
   const scrollRef = useRef<HTMLDivElement>(null)
   const mode = MODE_LABEL[offline ? 'mock' : transport.kind] ?? MODE_LABEL.mock
 
+  const active = conversations.find((c) => c.id === activeId) ?? conversations[0]
+  const messages = active?.messages ?? []
+
+  useEffect(() => { saveConversations(conversations) }, [conversations])
+
   useEffect(() => {
     const el = scrollRef.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [messages, busy])
+  }, [messages.length, busy, activeId])
+
+  function newTab() {
+    if (conversations.length >= MAX_TABS) return
+    const id = `c${Date.now()}`
+    setConversations((prev) => [...prev, { id, title: 'নতুন কথোপকথন', messages: [], sessionId: null }])
+    setActiveId(id)
+  }
+
+  function closeTab(id: string) {
+    setConversations((prev) => {
+      const rest = prev.filter((c) => c.id !== id)
+      if (!rest.length) return prev            // always keep one tab open
+      const next = rest[rest.length - 1]
+      if (id === activeId && next) setActiveId(next.id)
+      return rest
+    })
+  }
 
   async function send() {
     const value = draft.trim()
-    if (!value || busy) return
+    if (!value || busy || !active) return
+    const tabId = active.id
+    const tabSession = active.sessionId
     setDraft('')
-    setMessages((prev) => [...prev, { id: (nextId.current += 1), role: 'user', text: value }])
+    setConversations((prev) => prev.map((c) => (c.id === tabId
+      ? {
+          ...c,
+          title: c.messages.length === 0 ? (value.length > 16 ? `${value.slice(0, 16)}…` : value) : c.title,
+          messages: [...c.messages, { id: (nextId.current += 1), role: 'user', text: value }],
+        }
+      : c)))
     setBusy(true)
     // v7.6: a visible recording indicator while a recording request is running —
     // the capture is consent-gated (R2) and bounded; this just says it is happening.
@@ -197,24 +276,37 @@ export function HomeChat({ transport, offline, onNavigate, onOpenVoice }: HomeCh
       const reply = await transport.call<CommandResult>('UserCommand', {
         text: value,
         lang: 'bn',
-        ...(sessionId ? { session_id: sessionId } : {}),
+        ...(tabSession ? { session_id: tabSession } : {}),
       })
       if (!reply.ok || !reply.result) {
         const code = reply.error?.code ?? 'E_TOOL_FAILED'
         const detail = reply.error?.message ?? errorHint(code) ?? 'রানটাইম উত্তর দেয়নি'
-        setMessages((prev) => [...prev, { id: (nextId.current += 1), role: 'aura', text: `${code} — ${detail}`, error: true }])
+        setConversations((prev) => prev.map((c) => (c.id === tabId
+          ? { ...c, messages: [...c.messages, { id: (nextId.current += 1), role: 'aura', text: `${code} — ${detail}`, error: true }] }
+          : c)))
         return
       }
-      if (reply.result.session_id) setSessionId(reply.result.session_id)
+      const sessionId = reply.result.session_id
       const { text, action } = composeReply(reply.result)
-      setMessages((prev) => [...prev, { id: (nextId.current += 1), role: 'aura', text, action }])
+      setConversations((prev) => prev.map((c) => (c.id === tabId
+        ? {
+            ...c,
+            sessionId: sessionId ?? c.sessionId,
+            messages: [...c.messages, { id: (nextId.current += 1), role: 'aura', text, action }],
+          }
+        : c)))
     } catch {
-      setMessages((prev) => [...prev, {
-        id: (nextId.current += 1),
-        role: 'aura',
-        text: 'E_RUNTIME_DOWN — রানটাইমের সাথে যোগাযোগ হয়নি',
-        error: true,
-      }])
+      setConversations((prev) => prev.map((c) => (c.id === tabId
+        ? {
+            ...c,
+            messages: [...c.messages, {
+              id: (nextId.current += 1),
+              role: 'aura',
+              text: 'E_RUNTIME_DOWN — রানটাইমের সাথে যোগাযোগ হয়নি',
+              error: true,
+            }],
+          }
+        : c)))
     } finally {
       setBusy(false)
       setPendingNote(null)
@@ -223,6 +315,24 @@ export function HomeChat({ transport, offline, onNavigate, onOpenVoice }: HomeCh
 
   return (
     <div className="home-chat">
+      <div className="home-chat-tabs" role="tablist" aria-label="কথোপকথন">
+        {conversations.map((c) => (
+          <span key={c.id} className={`home-chat-tab${c.id === activeId ? ' is-active' : ''}`}>
+            <button type="button" role="tab" aria-selected={c.id === activeId}
+              className="home-chat-tab-btn" onClick={() => setActiveId(c.id)}>
+              {c.title}
+            </button>
+            {conversations.length > 1 && (
+              <button type="button" className="home-chat-tab-close" aria-label={`ট্যাব বন্ধ: ${c.title}`}
+                onClick={() => closeTab(c.id)}>×</button>
+            )}
+          </span>
+        ))}
+        <button type="button" className="home-chat-tab-new" onClick={newTab}
+          aria-label="নতুন কথোপকথন" title="নতুন কথোপকথন"
+          disabled={conversations.length >= MAX_TABS}>+</button>
+      </div>
+
       <div className="home-chat-scroll" ref={scrollRef}>
         {messages.length === 0 && !busy && (
           <div className="home-chat-empty">

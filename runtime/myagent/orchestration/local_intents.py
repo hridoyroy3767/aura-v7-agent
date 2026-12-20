@@ -128,6 +128,70 @@ def _number(tokens: list[str]) -> int | None:
     return None
 
 
+# ── v7.9: chit-chat and diagnostics answer locally (no provider round-trip) ──
+_GREET_ROOTS = {"hi", "hello", "hey", "হাই", "হ্যালো", "হ্যাই", "আসসালামু",
+                "সালাম", "assalamu"}
+_CHATTER_OK = _GREET_ROOTS | {"কেমন", "আছো", "আছেন", "আছ", "how", "are", "you",
+                              "ভালো", "আছি", "ধন্যবাদ", "thanks", "thank", "আমি",
+                              "ঠিক", "বলো", "করতে", "হবে"}
+_DIAG_ROOTS = {"ডায়াগনস্টিক", "ডাগনস্টিক", "ডায়াগনোস্টিক", "diagnostic",
+               "diagnose", "doctor", "ডাক্তার", "সেলফটেস্ট", "selftest", "self-test"}
+_DIAG_OK = _DIAG_ROOTS | {"চালাও", "করো", "run", "check", "দেখাও", "কর"}
+
+
+def _say(text: str) -> Plan:
+    return Plan(steps=[], question=text, source="local")
+
+
+_OPEN_VERBS = {"খোলো", "খুলে", "খুল", "ওপেন", "open", "চালাও", "চাল",
+               "লঞ্চ", "launch", "দেখাও", "show"}
+_APP_ALIASES = {
+    "notepad": "notepad", "নোটপ্যাড": "notepad",
+    "chrome": "chrome", "ক্রোম": "chrome", "গুগলক্রোম": "chrome",
+    "edge": "edge", "এজ": "edge",
+    "word": "word", "ওয়ার্ড": "word",
+    "excel": "excel", "এক্সেল": "excel",
+    "powerpoint": "powerpoint", "পাওয়ারপয়েন্ট": "powerpoint",
+    "calculator": "calculator", "ক্যালকুলেটর": "calculator", "ক্যালকুলেটার": "calculator",
+    "explorer": "explorer", "ফাইলএক্সপ্লোরার": "explorer",
+    "terminal": "terminal", "টার্মিনাল": "terminal",
+    "camera": "camera", "ক্যামেরা": "camera",
+    "copilot": "copilot", "কপিলট": "copilot",
+    "spotify": "spotify", "স্পটিফাই": "spotify",
+}
+
+
+def _app_intent(tokens: list[str]) -> Plan | None:
+    """"chrome খোলো" → open_app locally — offline, instant, no model round-trip."""
+    names = {_APP_ALIASES[t] for t in tokens if t in _APP_ALIASES}
+    if len(names) == 1 and set(tokens) & _OPEN_VERBS:
+        exe = names.pop()
+        return _plan("open_app", {"exe_id": exe}, f"local intent: open {exe}")
+    return None
+
+
+def _chatter_intent(goal: str) -> Plan | None:
+    tokens = set(_tokens(goal))
+    if not tokens or not tokens <= _CHATTER_OK:
+        return None                      # any real command word beats chatter
+    if tokens & _DIAG_ROOTS:
+        return _plan("system_doctor", {}, "নিজের সমস্যা যাচাই — কোনো পরিবর্তন নয়")
+    if tokens & _GREET_ROOTS:
+        return _say("হাই! আমি ঠিক আছি। বলো, কী করে দেবো?")
+    if "কেমন" in tokens or "how" in tokens:
+        return _say("ভালো আছি, ধন্যবাদ! তুমি কেমন আছো — বলো কী সাহায্য দরকার?")
+    if "ধন্যবাদ" in tokens or "thanks" in tokens or "thank" in tokens:
+        return _say("সবসময় আছি! আর কিছু দরকার হলে বলো।")
+    return _say("ঠিক আছি! বলো কী কাজ করতে হবে।")
+
+
+def _diagnostic_intent(goal: str) -> Plan | None:
+    tokens = set(_tokens(goal))
+    if tokens and tokens <= _DIAG_OK and tokens & _DIAG_ROOTS:
+        return _plan("system_doctor", {}, "নিজের সমস্যা যাচাই — কোনো পরিবর্তন নয়")
+    return None
+
+
 def _song_intent(tokens: list[str]) -> Plan | None:
     has_source = any(t.startswith(_YT_HINTS) or t.startswith(_SONG_HINTS) for t in tokens)
     action = next((t for t in tokens if t in _SONG_ACTIONS), None)
@@ -396,6 +460,17 @@ def local_plan(goal: str) -> Plan | None:
         if not _reduce(_tokens(surroundings)):
             return _plan("open_url", {"url": url},
                          "local intent: open the link the user pasted")
+
+    # v7.9: greetings answer instantly offline; diagnostics too
+    chatter = _chatter_intent(goal)
+    if chatter is not None:
+        return chatter
+    diag = _diagnostic_intent(goal)
+    if diag is not None:
+        return diag
+    app = _app_intent(tokens)
+    if app is not None:
+        return app
 
     # 2) pattern families — each demands its own explicit keyword + action word.
     # Google first: an explicit "search" request wins over the weather/song reading of

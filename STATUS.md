@@ -317,6 +317,21 @@ Honest boundary: the screenshots marked `ui_real_*.png` are driven by the **real
 panel). The `ui_1..8` set is the mock fallback. The Tauri window and the Windows named pipe are
 not exercised here — the Rust host parses but is not compiled in this sandbox.
 
+- **v7.9.0 — ল্যাপটপ-পরীক্ষার প্রতিটি ব্যর্থতার মূল কারণ (2026-12-20):** স্ক্রিনশটের অভিযোগ থেকে
+  গভীর বিশ্লেষণ — (১) **ত্রুটির কারণ এখন দৃশ্যমান**: 🔧 লাইনে আর শুধু কোড নয়, পুরো কারণ লেখা আসে;
+  (২) **ফ্রজেন রানটাইম শক্তিশালী**: PyInstaller এখন mss/Pillow/imageio-ffmpeg/comtypes/pycaw/certifi
+  সহ বাঁধে, selftest সব মডিউল exe-র ভেতরে আমদানি হয় কিনা যাচাই করে (আগে শুধু ২টি দেখত);
+  (৩) **netsh-পার্সার যেকোনো উইন্ডোজ-ভাষায়** কাজ করে (বাংলা লোকেলে "সিগন্যাল/স্টেট" বোঝে);
+  (৪) **"হাই/কেমন আছো/ধন্যবাদ"** এখন সার্ভার ছাড়াই মুহূর্তে উত্তর দেয় (E_TIMEOUT-এর সমাধান);
+  (৫) **"chrome খোলো"** এখন মডেল ছাড়াই লোকালি চলে; (৬) নতুন **system_doctor** — "ডায়াগনস্টিক চালাও"
+  বললে কোন অংশ জীবিত, কোনটা এবং কেন ভাঙা, সব নাম ধরে বলে (R0); (৭) নতুন **recall_memory** —
+  ভয়েসে "আমার মাম কে?" হলে সংরক্ষিত স্মৃতি খুঁজে দেখে, না পেলে সত্যি বলে (ভয়েস সেট ১৬→১৮);
+  (৮) রানটাইমের মেমরি-ম্যানেজার কার্যকরী পথে যুক্ত (লাইভে "মনে রাখো" ভাঙা ছিল);
+  (৯) **ChatGPT/Gemini-স্টাইল কথোপকথন-ট্যাব** — নতুন ট্যাব (+), প্রতিটি ট্যাব নিজের কথোপকথন ও
+  ইঞ্জিন-সেশন মনে রাখে, বন্ধ করে খোললেও থাকে, স্বয়ংক্রিয় শিরোনাম; (১০) চ্যাট-সারফেসে ট্যাব-বার ও
+  নতুন CSS। Gates: pytest **351** · vitest **133** · audit.sh **90/0/1** · typecheck · build ·
+  smoke_e2e · dev-bridge 11/11। পরবর্তী ধাপ: ল্যাপটপে নতুন MSI-র স্ক্রিনশট-প্রমাণ নিয়ে FINAL_RELEASE_REPORT.md।
+
 ## Limits of this environment (so nothing is oversold)
 
 - No Windows, no WebView2: the Tauri window cannot be run here. The React UI *is* runnable and
