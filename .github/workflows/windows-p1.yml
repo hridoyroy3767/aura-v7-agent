@@ -113,14 +113,26 @@ jobs:
         shell: pwsh
         run: |
           $env:AURA_SELFTEST = '1'
-          & apps/desktop/src-tauri/runtime/aura-runtime.exe 2>&1 | Tee-Object -FilePath selftest.txt
-          if ($LASTEXITCODE -ne 0) { throw "frozen runtime self-test failed with $LASTEXITCODE" }
-      - name: Upload frozen selftest report (diagnostics)
+          $out = & apps/desktop/src-tauri/runtime/aura-runtime.exe 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $out
+          $out | Out-File -Encoding utf8 selftest.txt
+          foreach ($line in ($out -split "`n")) {
+            if ($line -match 'SELFTEST FAIL') { Write-Host ("::error::" + $line.Trim()) }
+          }
+          if ($code -ne 0) { throw "frozen runtime self-test failed with $code" }
+      - name: Post the selftest report where it can be read
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/github-script@v7
         with:
-          name: frozen-selftest-report
-          path: selftest.txt
+          script: |
+            const fs = require('fs')
+            let body = '### ❄️ frozen selftest report (v7.9 diagnostics)\n``````'
+            try { body += fs.readFileSync('selftest.txt', 'utf8').slice(0, 3500) } catch (e) { body += String(e) }
+            body += '\n``````'
+            const prs = await github.rest.pulls.list({ owner: context.repo.owner, repo: context.repo.repo, state: 'open', head: context.repo.owner + ':' + (context.ref.replace('refs/heads/', '')) })
+            const issue_number = prs.data[0]?.number ?? 42
+            await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number, body })
 
       # On failure the compiler/test errors are re-emitted as annotations so the
       # diagnosis is visible without digging through raw logs; the exit code is
