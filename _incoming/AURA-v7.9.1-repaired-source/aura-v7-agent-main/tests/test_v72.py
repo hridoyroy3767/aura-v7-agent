@@ -1,0 +1,185 @@
+"""v7.2 (ADR-028) — the PC-control verbs: adjust_volume, play_youtube, list_browser_tabs.
+
+The user's requirement was plain: "ভলিউম কম করো" lowers the volume, "অমুক গানটা চালাও"
+plays that song, "ট্যাবগুলো দেখাও" lists the tabs. Each verb is tested against an
+injected backend; without one it must fail loudly, never simulate success.
+"""
+import json
+import pathlib
+import sys
+import tempfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "runtime"))
+
+from myagent.errors import AuraError, Code, ToolFailed
+from myagent.policy.policy import PolicyEngine
+from myagent.tools.executor import Executor
+from myagent.tools.media import MediaLauncher
+from myagent.tools.system import SystemControl
+from myagent.tools.windows_uia import Uia
+
+ROOT = pathlib.Path(tempfile.gettempdir()) / "aura_test_v72"
+ROOT.mkdir(parents=True, exist_ok=True)
+
+
+class FakeAudio:
+    def __init__(self, level=40, muted=False):
+        self.level, self.muted = level, muted
+
+    def get_level(self):
+        return self.level
+
+    def set_level(self, level):
+        self.level = max(0, min(100, int(level)))
+        return self.level
+
+    def get_mute(self):
+        return self.muted
+
+    def set_mute(self, muted):
+        self.muted = bool(muted)
+        return self.muted
+
+
+def test_adjust_volume_moves_relative_to_the_level_the_os_reports():
+    ctl = SystemControl(backend=FakeAudio(level=40))
+    down = ctl.adjust_volume(-15)
+    assert down == {"level": 25, "previous": 40, "requested_delta": -15, "applied_delta": -15}
+    up = ctl.adjust_volume(100)                 # clamped at the top
+    assert up["level"] == 100 and up["applied_delta"] == 75
+
+
+def test_adjust_volume_rejects_zero_and_out_of_range_deltas():
+    ctl = SystemControl(backend=FakeAudio())
+    for bad in (0, 101, -101, "৫", 2.5):
+        try:
+            ctl.adjust_volume(bad)
+        except AuraError as exc:
+            assert exc.code is Code.E_SCHEMA_INVALID
+        else:
+            raise AssertionError(f"delta {bad!r} must be refused")
+
+
+def test_adjust_volume_fails_loudly_without_an_audio_backend():
+    try:
+        SystemControl().adjust_volume(-10)
+    except ToolFailed as exc:
+        assert "pycaw" in str(exc)
+    else:
+        raise AssertionError("no backend must not pretend to change anything")
+
+
+class FakeLauncher:
+    def __init__(self):
+        self.opened = []
+
+    def start_uri(self, url):
+        self.opened.append(url)
+        return {"uri": url}
+
+
+class FakeResearcher:
+    def __init__(self, rows=None, boom=None):
+        self.rows, self.boom = rows or [], boom
+
+    def search_web(self, query, max_results=8):
+        if self.boom:
+            raise self.boom
+        return {"rows": self.rows, "query": query}
+
+
+def test_play_youtube_opens_the_matching_video_when_the_search_finds_one():
+    launcher = FakeLauncher()
+    researcher = FakeResearcher(rows=[
+        {"url": "https://example.com/blog", "title": "not a video"},
+        {"url": "https://www.youtube.com/watch?v=abc123", "title": "রূপসাগর — full song"},
+    ])
+    out = MediaLauncher(researcher=researcher, launcher=launcher).play_youtube("রূপসাগর")
+    assert out["found_video"] is True
+    assert out["url"] == "https://www.youtube.com/watch?v=abc123" == launcher.opened[-1]
+    assert out["title"].startswith("রূপসাগর")
+
+
+def test_play_youtube_falls_back_to_the_search_page_when_nothing_matches():
+    launcher = FakeLauncher()
+    researcher = FakeResearcher(rows=[{"url": "https://example.com/x", "title": "x"}])
+    out = MediaLauncher(researcher=researcher, launcher=launcher).play_youtube("অজানা গান")
+    assert out["found_video"] is False
+    assert out["url"].startswith("https://www.youtube.com/results?search_query=")
+    assert launcher.opened[-1] == out["url"]
+
+
+def test_play_youtube_still_opens_the_search_page_when_the_search_endpoint_is_down():
+    launcher = FakeLauncher()
+    researcher = FakeResearcher(boom=RuntimeError("network unreachable"))
+    out = MediaLauncher(researcher=researcher, launcher=launcher).play_youtube("টুকরো")
+    assert out["found_video"] is False
+    assert "network unreachable" in out["search_error"]
+    assert out["url"].startswith("https://www.youtube.com/results?search_query=")
+
+
+def test_play_youtube_refuses_empty_and_oversized_queries():
+    m = MediaLauncher(researcher=FakeResearcher(), launcher=FakeLauncher())
+    for bad in ("", " x", "y" * 121, 42):
+        try:
+            m.play_youtube(bad)
+        except AuraError as exc:
+            assert exc.code is Code.E_SCHEMA_INVALID
+        else:
+            raise AssertionError(f"query {bad!r} must be refused")
+
+
+class FakeUiaBackend:
+    def __init__(self, per_fragment=None):
+        self.per_fragment = per_fragment or {}
+
+    def find(self, window_title, name, control_type):
+        raise ToolFailed("not used in this test")
+
+    def invoke(self, element):
+        raise ToolFailed("not used in this test")
+
+    def set_text(self, element, text):
+        raise ToolFailed("not used in this test")
+
+    def describe(self, element):
+        raise ToolFailed("not used in this test")
+
+    def get_text(self, element):
+        raise ToolFailed("not used in this test")
+
+    def list_tabs(self, window_title):
+        if window_title in self.per_fragment:
+            return self.per_fragment[window_title]
+        return []
+
+
+def test_list_browser_tabs_reports_every_matched_window_and_tab_title():
+    backend = FakeUiaBackend({
+        "Google Chrome": [("AURA Docs — Google Chrome", ["AURA Docs", "YouTube"])],
+        "Microsoft Edge": [("Bank — Microsoft Edge", ["Bank"])],
+    })
+    out = Uia(backend=backend).list_tabs()
+    assert out["count"] == 3
+    titles = {w["title"]: w["tabs"] for w in out["windows"]}
+    assert titles["AURA Docs — Google Chrome"] == ["AURA Docs", "YouTube"]
+    assert titles["Bank — Microsoft Edge"] == ["Bank"]
+
+
+def test_list_browser_tabs_is_an_honest_failure_when_no_browser_is_open():
+    try:
+        Uia(backend=FakeUiaBackend()).list_tabs()
+    except ToolFailed as exc:
+        assert "browser" in str(exc)
+    else:
+        raise AssertionError("an empty inventory must not look like zero tabs found")
+
+
+def test_the_executor_registry_offers_the_new_verbs_through_the_gate():
+    eng = PolicyEngine(allow_roots=(ROOT.resolve(),))
+    ex = Executor(engine=eng, trash_dir=ROOT / "trash",
+                  system=SystemControl(backend=FakeAudio(level=50)))
+    ev = ex.execute("adjust_volume", {"delta": -10})
+    assert ev.ok and ev.data["level"] == 40 and ev.data["previous"] == 50
+    ev2 = ex.execute("get_volume", {})
+    assert ev2.data == {"level": 40, "muted": False}

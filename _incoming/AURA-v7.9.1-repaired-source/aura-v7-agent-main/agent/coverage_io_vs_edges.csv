@@ -1,0 +1,44 @@
+module,short,lane,row,file,io_in,io_out,norm_in,norm_out,reachable_wo_policy
+Desktop Shell,Shell,ui,0,apps/desktop/src-tauri/src/main.rs,ConfirmResult|SessionState,SpawnRuntime|UserCommand,signed update,SpawnBridge / RPC,YES
+Command Center UI,Command Center,ui,0,apps/desktop/src/features/command-center/,ConfirmRequest|Response|TraceEvent,SettingsPatch|UserCommand,Response / TraceEvent|live status,UserCommand|authenticated RPC,YES
+Voice Console,Voice UI,ui,0,apps/desktop/src/features/voice/,TTSChunk|Transcript,MicState|VoiceCommand,,AudioStream|VoiceCommand,YES
+Screen & Context HUD,Screen HUD,ui,0,apps/desktop/src/features/screen/,CaptureSession|ScopeChange,CaptureRequest|PauseRequest,diagnostics,CaptureRequest(scope),YES
+Settings & Provider Console,Settings,ui,0,apps/desktop/src/features/settings/,ConfigState|ProviderHealth,KeyRef|SettingsPatch,ConfigState,SettingsPatch,YES
+Memory Explorer,Memory UI,ui,0,apps/desktop/src/features/memory/,MemoryRecord[],MemoryDelete|MemoryEdit,trace provenance,MemoryEdit,YES
+Skills & Integrations,Skills UI,ui,0,apps/desktop/src/features/skills/,SkillManifest[],SkillToggle,,SkillEnableRequest,YES
+Text & Hotkey Input,Text In,input,1,apps/desktop/src/features/input/text.ts,RawKeystrokes,RawInput(text),UserCommand,RawInput(text),YES
+Speech Recognition,STT,input,1,runtime/myagent/voice/stt.py,UserAudio(stream),"Transcript(text, lang, confidence)",AudioStream|VoiceCommand,Transcript,YES
+Screen Capture Broker,Capture,input,1,runtime/myagent/perception/capture.py,"CaptureRequest(scope, reason)","Frame(png, dpi, window)",CaptureRequest(scope),Frame,YES
+OCR & UI Context,OCR,input,1,runtime/myagent/perception/ocr.py,Frame,"RawInput(ocr_text, ui_tree, trust=untrusted)",Frame,RawInput(untrusted),YES
+OS Event Observer,OS Events,input,1,runtime/myagent/perception/events.py,ObserverOptIn,RawInput(event),,RawInput(event),YES
+Input Router,Router,ingest,2,runtime/myagent/orchestration/input_router.py,RawInput(text|transcript|ocr|event),"AgentRequest(id, text, images, ctx, budget)",RawInput(event)|RawInput(text)|RawInput(untrusted)|Transcript|ValidatedEnvelope,AgentRequest,YES
+Secure IPC Gateway,IPC Gateway,ingest,2,runtime/myagent/api/ipc.py,LocalRPC(request),RPCError|ValidatedEnvelope,SpawnBridge / RPC|authenticated RPC,Response / TraceEvent|ValidatedEnvelope,YES
+Session & Context Manager,Session,core,3,runtime/myagent/orchestration/session.py,AgentRequest,"PromptContext(msgs, budget, mood)",AgentRequest|MemoryHit[]|ValidatedConfig,MemoryQuery|MoodState|PromptContext|Turn|session row,YES
+Persona & Response Style,Persona,core,3,runtime/myagent/orchestration/persona.py,MemorySnippet[]|MoodState,SystemPrompt,MoodState,SystemPrompt,YES
+Planner & Task State Machine,Planner,core,4,runtime/myagent/orchestration/planner.py,LLMPlan|PromptContext,StepRequest|TaskPlan(steps[]),DENY(reason)|LLMResponse(json)|PromptContext|SystemPrompt|VerifiedResult,Action[]|LLMRequest|TraceEvent|task records,YES
+Result Verifier,Verifier,core,4,runtime/myagent/orchestration/verifier.py,ActionResult,"VerifiedResult(ok|uncertain|failed, evidence)",ActionResult,VerifiedResult,no
+Policy Engine,Policy,policy,5,runtime/myagent/policy/engine.py,"Action(id, type, args, target)","Verdict(allow|confirm|deny, cls, reason)",Action[]|SkillEnableRequest|secret scope|signature verify,ALLOW + token|CONFIRM|DENY(reason)|GRANT(scopes),no
+Approval Manager,Approval,policy,5,runtime/myagent/policy/approval.py,ApprovalDecision|Verdict(confirm),"ApprovalToken(hash, nonce, exp)",ApprovalDecision|CONFIRM,ApprovalCard|ApprovalToken,no
+Secrets & Cost Guard,Cost Guard,policy,5,runtime/myagent/security/secrets.py,KeyRequest(provider)|UsageEvent,CredentialRef(handle)|QuotaState,CredentialRef,secret scope,no
+Execution Sandbox,Sandbox,policy,5,runtime/myagent/security/sandbox.py,ApprovedAction|CapabilityToken,ResourceUsage|SandboxResult,scoped execution,capability grant,no
+Tool Executor,Executor,act,6,runtime/myagent/tools/executor.py,"Action(approved, token)","ActionResult(ok, data, evidence, ms)",ALLOW + token|ApprovalToken|TypedVerb,ActionRecord|ActionResult|scoped execution|send_message,no
+Windows UI Automation,UIA,act,7,runtime/myagent/tools/windows_uia.py,click_element|focus_window|invoke|set_value,ActionResult(+element_snapshot),capability grant,UIA calls,no
+Skill Runtime,Skill Runtime,act,7,runtime/myagent/tools/skill_runtime.py,"SkillManifest(id, ver, verbs, scopes, signature)",TypedVerb[],GRANT(scopes),TypedVerb,no
+File & App Manager,Files,act,8,runtime/myagent/tools/files.py,move|open_app|read_file|trash|write_file,ActionResult(+preview),capability grant,Win32 FS,no
+Browser Automation,Browser,act,8,runtime/myagent/tools/browser.py,click(selector)|fill(form)|open_url|read_page,ActionResult(+page_text),capability grant,Playwright,no
+System Control,System,act,8,runtime/myagent/tools/system.py,launch_app|list_processes|set_brightness|set_volume,ActionResult,capability grant,system API,no
+Messaging & Mail,Messaging,act,8,runtime/myagent/tools/messaging.py,"draft_message|send_message(channel, target, text)",ActionResult(message_id),send_message,,no
+AI Provider Router,Provider Router,cloud,4,runtime/myagent/providers/router.py,"LLMRequest(msgs, tools, schema)","LLMResponse(json, usage, provider)",LLMRequest,CredentialRef|LLMResponse(json)|fallback|generateContent,YES
+Memory Manager,Memory,store,3,runtime/myagent/memory/manager.py,"MemoryQuery(text, k)|MemoryWrite",MemoryHit[] + score,MemoryEdit|MemoryQuery,MemoryHit[]|MemoryWrite|upsert chunks,no
+Conversation History,History,store,3,runtime/myagent/storage/conversations.py,Turn,Turn[] (fts),Turn,,no
+SQLite Store,SQLite,store,9,runtime/myagent/storage/db.py,"SQL(stmt, params)",Rows[],MemoryWrite|session row|task records,,no
+Vector Index,Vectors,store,9,runtime/myagent/memory/vectors.py,"embed(text)|upsert(id, vector, meta)","neighbors(query, k)",upsert chunks,,no
+Audit & Trace,Audit,store,9,runtime/myagent/diagnostics/audit.py,"TraceEvent(stage, data)",ReplayBundle|TraceRecord,ActionRecord|TraceEvent|health events,live status|trace provenance,YES
+Config & Migrations,Config,store,9,runtime/myagent/storage/config.py,SettingsPatch,ValidatedConfig,SettingsPatch,ConfigState|ValidatedConfig,no
+Health & Diagnostics,Health,store,9,runtime/myagent/diagnostics/health.py,HealthPoll,HealthReport,aggregate only,diagnostics|health events,no
+Update & Release,Updater,store,9,installer/updater.py,UpdateManifest,UpdateStatus,,signature verify|signed update,no
+Privacy Telemetry,Telemetry,store,9,runtime/myagent/diagnostics/telemetry.py,AggregateCounter,TelemetryBatch,,aggregate only,no
+User,User,external,0,—,ConfirmRequest|Response,ApprovalDecision|UserCommand,ApprovalCard,ApprovalDecision,no
+Gemini API,Gemini,external,4,runtime/myagent/providers/gemini.py,LLMRequest,LLMResponse,generateContent,,YES
+Grok API,Grok,external,4,runtime/myagent/providers/grok.py,LLMRequest,LLMResponse,fallback,,YES
+Windows 11,Windows,external,8,—,Win32 calls,—,Playwright|UIA calls|Win32 FS|system API,,no

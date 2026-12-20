@@ -1,0 +1,24 @@
+# v7.9: CA bundle for the frozen exe (SSL verification in packaged providers)
+certifi==2026.11.20
+cryptography==51.0.1
+jsonschema==4.26.0
+# Windows-only runtime providers (Phase B): the frozen sidecar ships them so the
+# packaged app's UIA/OCR tools work without a dev install. Markers keep Linux
+# dev installs working; CI installs them on windows-latest.
+pywinauto==0.6.9; sys_platform == "win32"
+winsdk==1.0.0b10; sys_platform == "win32"
+# v7.1 audio + radio + status backends: pycaw drives Core Audio through comtypes;
+# psutil is pycaw's own dependency. win32-marked so Linux dev installs stay clean.
+pycaw==20260927; sys_platform == "win32"
+comtypes==1.5.0; sys_platform == "win32"
+psutil==7.2.2; sys_platform == "win32"
+# Screen capture backends (P1 wiring): grabbed at use time by
+# perception/capture.py, installable on every platform, 0 known vulnerabilities.
+mss==10.2.0
+pygetwindow==0.0.9
+# Animated-GIF assembly for record_screen (v7.3). Wheels everywhere, no compile step.
+pillow==13.0.0
+# v7.4: REAL video files (mp4) for screen recording — bundles an ffmpeg binary
+# (win_amd64 wheel exists on PyPI). Optional at runtime: screen.py falls back to
+# animated GIF when this package is absent, so the lock pin is the fast path.
+imageio-ffmpeg==0.8.2

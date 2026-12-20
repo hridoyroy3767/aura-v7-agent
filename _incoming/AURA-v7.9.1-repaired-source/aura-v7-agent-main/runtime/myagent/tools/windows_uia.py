@@ -1,0 +1,236 @@
+"""Windows UI Automation — the only place a click or a field edit is allowed to happen.
+
+Contract rules this module exists to satisfy:
+
+* **UIA element name, never a coordinate.** `click_element` takes `window`, `name` and an
+  optional `control_type`; there is no pixel coordinate in the schema and this module would
+  not know what to do with one.
+* **Verify foreground and target before acting.** A click that lands on another window is
+  worse than a failed click: it is an approved action executed against the wrong target.
+* **No match → fail loudly.** "Element not found" is `E_TOOL_FAILED`, not a guess.
+* **Password fields are never written.** `set_value` on a password control is refused before
+  the OS is touched, and the refusal is not retryable.
+
+The UIA backend is injectable. On this Linux sandbox `pywinauto` does not exist, so the
+Windows implementation raises `ToolFailed` and tests drive a deterministic in-memory tree.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+from ..errors import AuraError, Code, ToolFailed
+
+#: control types the contract allows, mapped to pywinauto's class names
+CONTROL_TYPES = {
+    "button": "Button",
+    "edit": "Edit",
+    "checkbox": "CheckBox",
+    "radio": "RadioButton",
+    "combobox": "ComboBox",
+    "listitem": "ListItem",
+    "menuitem": "MenuItem",
+    "tab": "TabItem",
+    "link": "Hyperlink",
+}
+
+
+@dataclass
+class Snapshot:
+    """What the evidence carries: enough for a human to check *which* thing was clicked."""
+    window_title: str
+    name: str
+    control_type: str
+    automation_id: str = ""
+    enabled: bool = True
+    rect: tuple[int, int, int, int] = (0, 0, 0, 0)
+    value_before: str | None = None
+    value_after: str | None = None
+
+    def digest(self) -> str:
+        blob = f"{self.window_title}|{self.name}|{self.control_type}|{self.automation_id}".encode()
+        return hashlib.sha256(blob).hexdigest()[:16]
+
+    def to_dict(self) -> dict:
+        return {"window_title": self.window_title, "name": self.name,
+                "control_type": self.control_type, "automation_id": self.automation_id,
+                "enabled": self.enabled, "rect": list(self.rect),
+                "value_before": self.value_before, "value_after": self.value_after,
+                "snapshot": self.digest()}
+
+
+class UiaBackend(Protocol):
+    """The Windows side. Two operations, both by accessible name."""
+
+    def find(self, window_title: str, name: str, control_type: str | None) -> Any: ...
+    def invoke(self, element: Any) -> None: ...
+    def set_text(self, element: Any, text: str) -> str: ...     # returns value read back
+    def describe(self, element: Any) -> Snapshot: ...
+    def get_text(self, element: Any) -> str: ...
+    def list_tabs(self, window_title: str) -> list[tuple[str, list[str]]]: ...  # (window, tab titles)
+
+
+#: a control whose name or automation id matches this is treated as a password field
+PASSWORD_RE = re.compile(r"(password|passwd|পাসওয়ার্ড|pin\b|secret)", re.I)
+
+#: names that describe a field holding a credential — a *value* of this shape is refused
+SECRET_NAME_RE = re.compile(r"(password|passwd|পাসওয়ার্ড|cvv|otp|api[_-]?key|token)", re.I)
+
+
+def is_password_control(snap: Snapshot) -> bool:
+    return bool(PASSWORD_RE.search(snap.name or "") or PASSWORD_RE.search(snap.automation_id or ""))
+
+
+@dataclass
+class Uia:
+    """The action layer. Everything it does is by element name, after a foreground check."""
+
+    backend: UiaBackend | None = None
+    foreground: Any = None          # callable(window_title) -> bool; None = no check possible
+
+    def _require(self) -> UiaBackend:
+        if self.backend is None:
+            raise ToolFailed("no UIA backend installed (needs Windows: pywinauto/comtypes)")
+        return self.backend
+
+    def click(self, window: str, name: str, control_type: str | None = None) -> dict:
+        b = self._require()
+        if control_type is not None and control_type not in CONTROL_TYPES:
+            raise AuraError(f"unknown control_type {control_type!r}", code=Code.E_SCHEMA_INVALID)
+        el = b.find(window, name, control_type)     # raises ToolFailed when there is no match
+        snap = b.describe(el)
+        if not snap.enabled:
+            raise ToolFailed(f"element {name!r} is disabled — nothing was clicked")
+        self._assert_foreground(window, snap)
+        if is_password_control(snap):
+            # clicking a password field is not itself a secret, but it is the prelude to one
+            raise AuraError("refusing to click a credential field", code=Code.E_POLICY_DENY)
+        b.invoke(el)
+        return {"clicked": snap.to_dict(), "window": window}
+
+    def set_value(self, window: str, name: str, text: str) -> dict:
+        b = self._require()
+        el = b.find(window, name, None)
+        snap = b.describe(el)
+        if is_password_control(snap):
+            raise AuraError("refusing to write into a password field", code=Code.E_POLICY_DENY)
+        if SECRET_NAME_RE.search(name) or SECRET_NAME_RE.search(snap.automation_id or ""):
+            raise AuraError("refusing to write a credential-shaped value", code=Code.E_POLICY_DENY)
+        if not snap.enabled:
+            raise ToolFailed(f"element {name!r} is disabled — nothing was typed")
+        self._assert_foreground(window, snap)
+        before = b.get_text(el)
+        after = b.set_text(el, text)
+        if after != text:
+            # the app transformed or truncated the input: report what is really there
+            raise ToolFailed(f"value did not stick: wrote {len(text)} chars, read back {len(after)}")
+        return {"field": name, "window": window, "value_before": before, "value_after": after,
+                "characters": len(text), "snapshot": snap.digest()}
+
+    def _assert_foreground(self, window: str, snap: Snapshot) -> None:
+        """If a foreground check is available it must pass. No check → no claim of one."""
+        if self.foreground is None:
+            return
+        try:
+            ok = bool(self.foreground(window))
+        except Exception as exc:                    # an unreadable foreground is a refusal
+            raise ToolFailed(f"foreground check failed: {exc}") from exc
+        if not ok:
+            raise AuraError(f"window {window!r} is not in the foreground — refused to act",
+                            code=Code.E_SCOPE_DENIED)
+
+    #: window-title fragments of the browsers the launcher knows about
+    BROWSER_TITLES = ("Google Chrome", "chrome", "Microsoft Edge", "Firefox", "Brave", "Opera")
+
+    def list_tabs(self, window: str | None = None) -> dict:
+        """Read-only tab inventory: which browser windows are open and what each tab is.
+
+        Tab titles are what the OS reports — they name the page ("গান - YouTube"), so a
+        human can see what is going on in each tab without touching it. No window matched
+        is an honest E_TOOL_FAILED, never an empty success."""
+        b = self._require()
+        wanted = [window] if window else list(self.BROWSER_TITLES)
+        seen: dict[str, list[str]] = {}
+        for fragment in wanted:
+            try:
+                for win_title, tabs in b.list_tabs(fragment):
+                    seen.setdefault(win_title, tabs)
+            except ToolFailed:
+                continue                    # this fragment matched nothing; others may
+        if not seen:
+            hint = window or "known browsers (Chrome/Edge/Firefox/…)"
+            raise ToolFailed(f"no open browser window matched {hint} — is a browser open?")
+        count = sum(len(tabs) for tabs in seen.values())
+        return {"windows": [{"title": t, "tabs": tabs} for t, tabs in seen.items()],
+                "count": count, "window_filter": window}
+
+
+@dataclass
+class WindowsUiaBackend:
+    """pywinauto implementation. Import-guarded; only runs on Windows."""
+
+    def _app(self, window_title: str):           # pragma: no cover - Windows only
+        try:
+            from pywinauto import Desktop    # type: ignore
+        except ImportError as exc:
+            raise ToolFailed(f"UIA backend unavailable: {exc}") from exc
+        wins = Desktop(backend="uia").windows(title_re=f".*{re.escape(window_title)}.*")
+        if not wins:
+            raise ToolFailed(f"no window matches {window_title!r}")
+        return wins[0]
+
+    def find(self, window_title: str, name: str, control_type: str | None):  # pragma: no cover
+        win = self._app(window_title)
+        kwargs = {"title": name}
+        if control_type:
+            kwargs["control_type"] = CONTROL_TYPES[control_type]
+        try:
+            els = win.descendants(**kwargs)
+        except Exception as exc:
+            raise ToolFailed(f"element lookup failed: {exc}") from exc
+        if not els:
+            raise ToolFailed(f"no element named {name!r} in window {window_title!r}")
+        if len(els) > 1:
+            raise ToolFailed(f"{len(els)} elements named {name!r} — refusing to guess which one")
+        return els[0]
+
+    def invoke(self, element) -> None:           # pragma: no cover - Windows only
+        element.invoke()
+
+    def set_text(self, element, text: str) -> str:      # pragma: no cover - Windows only
+        element.set_edit_text(text)
+        return element.window_text()
+
+    def get_text(self, element) -> str:          # pragma: no cover - Windows only
+        try:
+            return element.get_value()
+        except Exception:
+            return element.window_text()
+
+    def describe(self, element) -> Snapshot:     # pragma: no cover - Windows only
+        r = element.rectangle()
+        return Snapshot(window_title=element.top_level_parent().window_text(),
+                        name=element.window_text(),
+                        control_type=str(element.element_info.control_type).lower(),
+                        automation_id=element.element_info.automation_id or "",
+                        enabled=bool(element.is_enabled()),
+                        rect=(r.left, r.top, r.right, r.bottom))
+
+    def list_tabs(self, window_title: str) -> list[tuple[str, list[str]]]:  # pragma: no cover
+        try:
+            from pywinauto import Desktop    # type: ignore
+        except ImportError as exc:
+            raise ToolFailed(f"UIA backend unavailable: {exc}") from exc
+        wins = Desktop(backend="uia").windows(title_re=f".*{re.escape(window_title)}.*")
+        out: list[tuple[str, list[str]]] = []
+        for win in wins:
+            try:
+                els = win.descendants(control_type="TabItem")
+                tabs = [t for t in (el.window_text() for el in els) if t]
+            except Exception as exc:
+                raise ToolFailed(f"tab lookup failed: {exc}") from exc
+            out.append((win.window_text(), tabs))
+        return out

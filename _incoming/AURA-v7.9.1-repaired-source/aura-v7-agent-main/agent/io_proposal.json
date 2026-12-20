@@ -1,0 +1,803 @@
+{
+  "model": "AURA_v7_model.json",
+  "generated_by": "agent/resolve_io.py",
+  "rule": "io := the labels of the edges that actually touch this module",
+  "proposal": {
+    "shell": {
+      "in": [
+        "signed update"
+      ],
+      "out": [
+        "rpc",
+        "spawnbridge"
+      ]
+    },
+    "webui": {
+      "in": [
+        "live status",
+        "response",
+        "traceevent"
+      ],
+      "out": [
+        "authenticated rpc",
+        "usercommand"
+      ]
+    },
+    "voiceui": {
+      "in": [],
+      "out": [
+        "audiostream",
+        "voicecommand"
+      ]
+    },
+    "hud": {
+      "in": [
+        "diagnostics"
+      ],
+      "out": [
+        "capturerequest",
+        "scope"
+      ]
+    },
+    "settings": {
+      "in": [
+        "configstate"
+      ],
+      "out": [
+        "settingspatch"
+      ]
+    },
+    "memoryui": {
+      "in": [
+        "trace provenance"
+      ],
+      "out": [
+        "memoryedit"
+      ]
+    },
+    "skillsui": {
+      "in": [],
+      "out": [
+        "skillenablerequest"
+      ]
+    },
+    "textin": {
+      "in": [
+        "usercommand"
+      ],
+      "out": [
+        "rawinput",
+        "text"
+      ]
+    },
+    "voicein": {
+      "in": [
+        "audiostream",
+        "voicecommand"
+      ],
+      "out": [
+        "transcript"
+      ]
+    },
+    "visionin": {
+      "in": [
+        "capturerequest",
+        "scope"
+      ],
+      "out": [
+        "frame"
+      ]
+    },
+    "ocrctx": {
+      "in": [
+        "frame"
+      ],
+      "out": [
+        "rawinput",
+        "untrusted"
+      ]
+    },
+    "eventsin": {
+      "in": [],
+      "out": [
+        "event",
+        "rawinput"
+      ]
+    },
+    "router": {
+      "in": [
+        "event",
+        "rawinput",
+        "text",
+        "transcript",
+        "untrusted",
+        "validatedenvelope"
+      ],
+      "out": [
+        "agentrequest"
+      ]
+    },
+    "ipc": {
+      "in": [
+        "authenticated rpc",
+        "rpc",
+        "spawnbridge"
+      ],
+      "out": [
+        "response",
+        "traceevent",
+        "validatedenvelope"
+      ]
+    },
+    "session": {
+      "in": [
+        "agentrequest",
+        "memoryhit",
+        "validatedconfig"
+      ],
+      "out": [
+        "memoryquery",
+        "moodstate",
+        "promptcontext",
+        "session row",
+        "turn"
+      ]
+    },
+    "persona": {
+      "in": [
+        "moodstate"
+      ],
+      "out": [
+        "systemprompt"
+      ]
+    },
+    "memory": {
+      "in": [
+        "memoryedit",
+        "memoryquery"
+      ],
+      "out": [
+        "memoryhit",
+        "memorywrite",
+        "upsert chunks"
+      ]
+    },
+    "personastore": {
+      "in": [
+        "turn"
+      ],
+      "out": []
+    },
+    "planner": {
+      "in": [
+        "deny",
+        "json",
+        "llmresponse",
+        "promptcontext",
+        "reason",
+        "systemprompt",
+        "verifiedresult"
+      ],
+      "out": [
+        "action",
+        "llmrequest",
+        "task records",
+        "traceevent"
+      ]
+    },
+    "router_llm": {
+      "in": [
+        "llmrequest"
+      ],
+      "out": [
+        "credentialref",
+        "fallback",
+        "generatecontent",
+        "json",
+        "llmresponse"
+      ]
+    },
+    "verifier": {
+      "in": [
+        "actionresult"
+      ],
+      "out": [
+        "verifiedresult"
+      ]
+    },
+    "policy": {
+      "in": [
+        "action",
+        "secret scope",
+        "signature verify",
+        "skillenablerequest"
+      ],
+      "out": [
+        "allow",
+        "confirm",
+        "deny",
+        "grant",
+        "reason",
+        "scopes",
+        "token"
+      ]
+    },
+    "approval": {
+      "in": [
+        "approvaldecision",
+        "confirm"
+      ],
+      "out": [
+        "approvalcard",
+        "approvaltoken"
+      ]
+    },
+    "costguard": {
+      "in": [
+        "credentialref"
+      ],
+      "out": [
+        "secret scope"
+      ]
+    },
+    "sandbox": {
+      "in": [
+        "scoped execution"
+      ],
+      "out": [
+        "capability grant"
+      ]
+    },
+    "executor": {
+      "in": [
+        "allow",
+        "approvaltoken",
+        "token",
+        "typedverb"
+      ],
+      "out": [
+        "actionrecord",
+        "actionresult",
+        "scoped execution",
+        "send_message"
+      ]
+    },
+    "uia": {
+      "in": [
+        "capability grant"
+      ],
+      "out": [
+        "uia calls"
+      ]
+    },
+    "files": {
+      "in": [
+        "capability grant"
+      ],
+      "out": [
+        "win32 fs"
+      ]
+    },
+    "browser": {
+      "in": [
+        "capability grant"
+      ],
+      "out": [
+        "playwright"
+      ]
+    },
+    "syscontrol": {
+      "in": [
+        "capability grant"
+      ],
+      "out": [
+        "system api"
+      ]
+    },
+    "messaging": {
+      "in": [
+        "send_message"
+      ],
+      "out": []
+    },
+    "skillsrt": {
+      "in": [
+        "grant",
+        "scopes"
+      ],
+      "out": [
+        "typedverb"
+      ]
+    },
+    "sqlite": {
+      "in": [
+        "memorywrite",
+        "session row",
+        "task records"
+      ],
+      "out": []
+    },
+    "vectors": {
+      "in": [
+        "upsert chunks"
+      ],
+      "out": []
+    },
+    "audit": {
+      "in": [
+        "actionrecord",
+        "health events",
+        "traceevent"
+      ],
+      "out": [
+        "live status",
+        "trace provenance"
+      ]
+    },
+    "config": {
+      "in": [
+        "settingspatch"
+      ],
+      "out": [
+        "configstate",
+        "validatedconfig"
+      ]
+    },
+    "health": {
+      "in": [
+        "aggregate only"
+      ],
+      "out": [
+        "diagnostics",
+        "health events"
+      ]
+    },
+    "updater": {
+      "in": [],
+      "out": [
+        "signature verify",
+        "signed update"
+      ]
+    },
+    "telemetry": {
+      "in": [],
+      "out": [
+        "aggregate only"
+      ]
+    },
+    "user": {
+      "in": [
+        "approvalcard"
+      ],
+      "out": [
+        "approvaldecision"
+      ]
+    },
+    "gemini": {
+      "in": [
+        "generatecontent"
+      ],
+      "out": []
+    },
+    "grok": {
+      "in": [
+        "fallback"
+      ],
+      "out": []
+    },
+    "windows": {
+      "in": [
+        "playwright",
+        "system api",
+        "uia calls",
+        "win32 fs"
+      ],
+      "out": []
+    }
+  },
+  "prose_that_has_no_edge": {
+    "shell": {
+      "drop_in": [
+        "confirmresult",
+        "sessionstate"
+      ],
+      "drop_out": [
+        "spawnruntime",
+        "usercommand"
+      ]
+    },
+    "webui": {
+      "drop_in": [
+        "confirmrequest"
+      ],
+      "drop_out": [
+        "settingspatch"
+      ]
+    },
+    "voiceui": {
+      "drop_in": [
+        "transcript",
+        "ttschunk"
+      ],
+      "drop_out": [
+        "micstate"
+      ]
+    },
+    "hud": {
+      "drop_in": [
+        "capturesession",
+        "scopechange"
+      ],
+      "drop_out": [
+        "pauserequest"
+      ]
+    },
+    "settings": {
+      "drop_in": [
+        "providerhealth"
+      ],
+      "drop_out": [
+        "keyref"
+      ]
+    },
+    "memoryui": {
+      "drop_in": [
+        "memoryrecord"
+      ],
+      "drop_out": [
+        "memorydelete"
+      ]
+    },
+    "skillsui": {
+      "drop_in": [
+        "skillmanifest"
+      ],
+      "drop_out": [
+        "skilltoggle"
+      ]
+    },
+    "textin": {
+      "drop_in": [
+        "rawkeystrokes"
+      ],
+      "drop_out": []
+    },
+    "voicein": {
+      "drop_in": [
+        "stream",
+        "useraudio"
+      ],
+      "drop_out": [
+        "confidence",
+        "lang",
+        "text"
+      ]
+    },
+    "visionin": {
+      "drop_in": [
+        "reason"
+      ],
+      "drop_out": [
+        "dpi",
+        "png",
+        "window"
+      ]
+    },
+    "ocrctx": {
+      "drop_in": [],
+      "drop_out": [
+        "ocr_text",
+        "trustuntrusted",
+        "ui_tree"
+      ]
+    },
+    "eventsin": {
+      "drop_in": [
+        "observeroptin"
+      ],
+      "drop_out": []
+    },
+    "router": {
+      "drop_in": [
+        "texttranscriptocrevent"
+      ],
+      "drop_out": [
+        "budget",
+        "ctx",
+        "id",
+        "images",
+        "text"
+      ]
+    },
+    "ipc": {
+      "drop_in": [
+        "localrpc",
+        "request"
+      ],
+      "drop_out": [
+        "rpcerror"
+      ]
+    },
+    "session": {
+      "drop_in": [],
+      "drop_out": [
+        "budget",
+        "mood",
+        "msgs"
+      ]
+    },
+    "persona": {
+      "drop_in": [
+        "memorysnippet"
+      ],
+      "drop_out": []
+    },
+    "memory": {
+      "drop_in": [
+        "k",
+        "memorywrite",
+        "text"
+      ],
+      "drop_out": [
+        "score"
+      ]
+    },
+    "personastore": {
+      "drop_in": [],
+      "drop_out": [
+        "fts",
+        "turn"
+      ]
+    },
+    "planner": {
+      "drop_in": [
+        "llmplan"
+      ],
+      "drop_out": [
+        "steprequest",
+        "steps",
+        "taskplan"
+      ]
+    },
+    "router_llm": {
+      "drop_in": [
+        "msgs",
+        "schema",
+        "tools"
+      ],
+      "drop_out": [
+        "provider",
+        "usage"
+      ]
+    },
+    "verifier": {
+      "drop_in": [],
+      "drop_out": [
+        "evidence",
+        "okuncertainfailed"
+      ]
+    },
+    "policy": {
+      "drop_in": [
+        "args",
+        "id",
+        "target",
+        "type"
+      ],
+      "drop_out": [
+        "allowconfirmdeny",
+        "cls",
+        "verdict"
+      ]
+    },
+    "approval": {
+      "drop_in": [
+        "verdict"
+      ],
+      "drop_out": [
+        "exp",
+        "hash",
+        "nonce"
+      ]
+    },
+    "costguard": {
+      "drop_in": [
+        "keyrequest",
+        "provider",
+        "usageevent"
+      ],
+      "drop_out": [
+        "credentialref",
+        "handle",
+        "quotastate"
+      ]
+    },
+    "sandbox": {
+      "drop_in": [
+        "approvedaction",
+        "capabilitytoken"
+      ],
+      "drop_out": [
+        "resourceusage",
+        "sandboxresult"
+      ]
+    },
+    "executor": {
+      "drop_in": [
+        "action",
+        "approved"
+      ],
+      "drop_out": [
+        "data",
+        "evidence",
+        "ms",
+        "ok"
+      ]
+    },
+    "uia": {
+      "drop_in": [
+        "click_element",
+        "focus_window",
+        "invoke",
+        "set_value"
+      ],
+      "drop_out": [
+        "actionresult",
+        "element_snapshot"
+      ]
+    },
+    "files": {
+      "drop_in": [
+        "move",
+        "open_app",
+        "read_file",
+        "trash",
+        "write_file"
+      ],
+      "drop_out": [
+        "actionresult",
+        "preview"
+      ]
+    },
+    "browser": {
+      "drop_in": [
+        "click",
+        "fill",
+        "form",
+        "open_url",
+        "read_page",
+        "selector"
+      ],
+      "drop_out": [
+        "actionresult",
+        "page_text"
+      ]
+    },
+    "syscontrol": {
+      "drop_in": [
+        "launch_app",
+        "list_processes",
+        "set_brightness",
+        "set_volume"
+      ],
+      "drop_out": [
+        "actionresult"
+      ]
+    },
+    "messaging": {
+      "drop_in": [
+        "channel",
+        "draft_message",
+        "target",
+        "text"
+      ],
+      "drop_out": [
+        "actionresult",
+        "message_id"
+      ]
+    },
+    "skillsrt": {
+      "drop_in": [
+        "id",
+        "signature",
+        "skillmanifest",
+        "ver",
+        "verbs"
+      ],
+      "drop_out": []
+    },
+    "sqlite": {
+      "drop_in": [
+        "params",
+        "sql",
+        "stmt"
+      ],
+      "drop_out": [
+        "rows"
+      ]
+    },
+    "vectors": {
+      "drop_in": [
+        "embed",
+        "id",
+        "meta",
+        "text",
+        "upsert",
+        "vector"
+      ],
+      "drop_out": [
+        "k",
+        "neighbors",
+        "query"
+      ]
+    },
+    "audit": {
+      "drop_in": [
+        "data",
+        "stage"
+      ],
+      "drop_out": [
+        "replaybundle",
+        "tracerecord"
+      ]
+    },
+    "health": {
+      "drop_in": [
+        "healthpoll"
+      ],
+      "drop_out": [
+        "healthreport"
+      ]
+    },
+    "updater": {
+      "drop_in": [
+        "updatemanifest"
+      ],
+      "drop_out": [
+        "updatestatus"
+      ]
+    },
+    "telemetry": {
+      "drop_in": [
+        "aggregatecounter"
+      ],
+      "drop_out": [
+        "telemetrybatch"
+      ]
+    },
+    "user": {
+      "drop_in": [
+        "confirmrequest",
+        "response"
+      ],
+      "drop_out": [
+        "usercommand"
+      ]
+    },
+    "gemini": {
+      "drop_in": [
+        "llmrequest"
+      ],
+      "drop_out": [
+        "llmresponse"
+      ]
+    },
+    "grok": {
+      "drop_in": [
+        "llmrequest"
+      ],
+      "drop_out": [
+        "llmresponse"
+      ]
+    },
+    "windows": {
+      "drop_in": [
+        "win32 calls"
+      ],
+      "drop_out": [
+        ""
+      ]
+    }
+  },
+  "modules_with_no_edges": []
+}

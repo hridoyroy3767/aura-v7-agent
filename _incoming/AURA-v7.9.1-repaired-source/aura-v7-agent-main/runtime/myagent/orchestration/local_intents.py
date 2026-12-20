@@ -1,0 +1,493 @@
+"""P2 — local-first intents: commands that must work without a cloud planner.
+
+Why this exists (v7.1.3): the text planner calls a remote model, and on a network where
+the provider endpoint is unreachable every one of those calls ends in `E_TIMEOUT` — even
+though opening YouTube needs no intelligence at all. v7.2 widens the net after the user
+showed that real speech ("তুমি ইউটিউব ওপেন কর", "ভলিউম কম করো", "অমুক গানটা চালাও")
+slipped through the old strict matcher and fell back to the unreachable model.
+
+Safety rules, all deliberate:
+* a negation token anywhere ("না", "not", …) disarms every local path — the model handles
+  those, because "ইউটিউব খোলো না" must never open YouTube;
+* the exact-target family (open/settings/status) still requires the whole utterance to
+  reduce to one target after dressing words are stripped — a false negative is fine,
+  a false positive is not;
+* the pattern families (volume, song, tabs) require their own explicit keyword
+  (ভলিউম/সাউন্ড/আওয়াজ, গান/ইউটিউব, ট্যাব) plus an action word — nothing else matches;
+* only R0/R1 verbs are produced, and the steps still travel through `Planner.plan`'s
+  normal loop, so the policy engine judges every step exactly as it judges a model's
+  plan — this is a faster path to the same gate, never a bypass.
+"""
+from __future__ import annotations
+
+import re
+from urllib.parse import quote_plus
+
+from ..providers.router import Plan, PlanStep
+
+#: Words that only dress up an imperative; stripped from both ends before exact matching.
+_DRESS = {
+    # Bengali pronouns / politeness / imperative endings
+    "খোলো", "খুলো", "খোলা", "খুলে", "ওপেন", "করো", "কর", "করেন", "করে", "করবে", "করবেন",
+    "চালু", "দাও", "দে", "দিয়ে", "দেখাও", "দেখান", "বলো", "বল", "যাও", "তো", "নাও", "নিয়ে",
+    "প্লিজ", "দয়া", "তুমি", "আপনি", "আমাকে", "তোমাকে", "আমি", "আমরা", "জরা", "একটু",
+    # English imperatives / politeness
+    "please", "open", "launch", "start", "show", "the", "for", "me", "go", "to",
+    "can", "you", "could", "would", "my", "need", "want",
+}
+
+#: Anywhere in the utterance → no local action at all ("ইউটিউব খোলো না" ≠ "ইউটিউব খোলো").
+_NEGATIONS = {"না", "নয়", "নেই", "don't", "dont", "do not", "not", "never"}
+
+#: A bare link only counts when nothing but dressing words surrounds it.
+_URL_RE = re.compile(r"https?://[^\s<>\"'।]+", re.I)
+
+#: Exact targets after dressing-stripped normalisation → (verb, args).
+_TARGETS: dict[str, tuple[str, dict]] = {
+    # YouTube — the headline request; the browser opens, no model involved.
+    "ইউটিউব": ("open_url", {"url": "https://www.youtube.com"}),
+    "ইউটিউবটা": ("open_url", {"url": "https://www.youtube.com"}),
+    "ইউটিউবটি": ("open_url", {"url": "https://www.youtube.com"}),
+    "ইউটিউবে": ("open_url", {"url": "https://www.youtube.com"}),
+    "youtube": ("open_url", {"url": "https://www.youtube.com"}),
+    "youtube.com": ("open_url", {"url": "https://youtube.com"}),
+    "www.youtube.com": ("open_url", {"url": "https://www.youtube.com"}),
+    "m.youtube.com": ("open_url", {"url": "https://m.youtube.com"}),
+    # Windows Settings (home page — a named section still belongs to the model)
+    "সেটিং": ("open_windows_settings", {}),
+    "সেটিংস": ("open_windows_settings", {}),
+    "সেটিংসে": ("open_windows_settings", {}),
+    "সেটিংএ": ("open_windows_settings", {}),
+    "settings": ("open_windows_settings", {}),
+    "setting": ("open_windows_settings", {}),
+    "windows settings": ("open_windows_settings", {}),
+    # System status — a pure local read.
+    "অবস্থা": ("get_system_status", {}),
+    "স্ট্যাটাস": ("get_system_status", {}),
+    "সিস্টেম স্ট্যাটাস": ("get_system_status", {}),
+    "সিস্টেমের অবস্থা": ("get_system_status", {}),
+    "status": ("get_system_status", {}),
+    "system status": ("get_system_status", {}),
+}
+
+_BN_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+_NUM_RE = re.compile(r"^[০-৯]{1,3}$|^\d{1,3}$")
+
+_VOL_WORDS = ("ভলিউম", "সাউন্ড", "আওয়াজ", "শব্দ", "volume", "sound")
+_DOWN_HINTS = ("ডাউন", "down")
+_UP_HINTS = ("আপ", "up")
+_YT_HINTS = ("ইউটিউব", "youtube")
+_SONG_HINTS = ("গান", "সং", "song", "songs")
+_SONG_ACTIONS = ("চালাও", "চালাবে", "চালিয়ে", "চাল", "প্লে", "শোনাও", "শোনাবে", "play")
+_TAB_HINTS = ("ট্যাব", "ট্যাবগুলো", "tab", "tabs")
+_TAB_ACTIONS = ("দেখাও", "দেখা", "কত", "কয়টা", "কয়েকটি", "লিস্ট", "আছে", "বলো", "বল",
+                "list", "show", "say")
+_FILLER = {"টা", "টি", "গুলো", "একটা", "একটি", "খোঁজ", "খুঁজে", "করে", "এর", "ওয়ালা", "ওয়ালি",
+           "find", "the", "this", "that", "on", "in", "a", "an", "my", "is"}
+# v7.3 families — weather, capture, radios, google (ADR-029)
+_WEATHER_TRIGGERS = {"কি", "কেমন", "আছে", "বলো", "দেখাও", "দাও", "খবর", "tell", "how", "what", "is"}
+_WEATHER_BLOCK = {"লেখো", "লিখে", "রিপোর্ট", "রিপোর্টটা", "report"}
+_WEATHER_NOISE = {"আজকের", "আজ", "কালকে", "কি", "কেমন", "আছে", "বলো", "দেখাও", "টা", "টি", "আর"}
+_SHOT_ACTIONS = ("নাও", "তোলো", "তোল", "নিতে", "take", "click")
+_SETTINGS_WORDS = ("সেটিং", "সেটিংস", "সেটিংসে", "settings", "setting")
+_RADIO_ON = ("চালু", "on", "কানেক্ট", "কানেকশন", "connect")
+_RADIO_OFF = ("বন্ধ", "off", "disconnect")
+_GOOGLE_SEARCH = ("সার্চ", "search", "খোঁজ", "খুঁজে", "find")
+# v7.4 — "স্ক্রিনে কি আছে" → look at the screen and describe it (R2 card follows)
+_EXPLAIN_HINTS = ("ব্যাখ্যা", "ব্যাখ্যাটা", "explain", "describe",
+                  "কি আছে", "কী আছে", "কি দেখা", "কী দেখা",
+                  "বলো কি", "বলো কী", "দেখে বলো", "বলো কেমন")
+
+
+def _tokens(text: str) -> list[str]:
+    lowered = text.strip().lower()
+    # sentence punctuation never carries meaning here; Bengali danda included
+    lowered = re.sub(r"[!?।,.;:…\"'`(){}\[\]]+", " ", lowered)
+    return lowered.split()
+
+
+def _reduce(tokens: list[str]) -> str:
+    """Strip dressing words from both ends until only the core utterance remains."""
+    while tokens and tokens[0] in _DRESS:
+        tokens = tokens[1:]
+    while tokens and tokens[-1] in _DRESS:
+        tokens = tokens[:-1]
+    return " ".join(tokens)
+
+
+def _plan(verb: str, args: dict, why: str) -> Plan:
+    return Plan(steps=[PlanStep(verb=verb, args=dict(args), why=why)], source="local")
+
+
+def _number(tokens: list[str]) -> int | None:
+    for t in tokens:
+        if _NUM_RE.match(t):
+            n = int(t.translate(_BN_DIGITS))
+            if 0 <= n <= 100:
+                return n
+    return None
+
+
+# ── v7.9: chit-chat and diagnostics answer locally (no provider round-trip) ──
+_GREET_ROOTS = {"hi", "hello", "hey", "হাই", "হ্যালো", "হ্যাই", "আসসালামু",
+                "সালাম", "assalamu"}
+_CHATTER_OK = _GREET_ROOTS | {"কেমন", "আছো", "আছেন", "আছ", "how", "are", "you",
+                              "ভালো", "আছি", "ধন্যবাদ", "thanks", "thank", "আমি",
+                              "ঠিক", "বলো", "করতে", "হবে"}
+_DIAG_ROOTS = {"ডায়াগনস্টিক", "ডাগনস্টিক", "ডায়াগনোস্টিক", "diagnostic",
+               "diagnose", "doctor", "ডাক্তার", "সেলফটেস্ট", "selftest", "self-test"}
+_DIAG_OK = _DIAG_ROOTS | {"চালাও", "করো", "run", "check", "দেখাও", "কর"}
+
+
+def _say(text: str) -> Plan:
+    return Plan(steps=[], question=text, source="local")
+
+
+_OPEN_VERBS = {"খোলো", "খুলে", "খুল", "ওপেন", "open", "চালাও", "চাল",
+               "লঞ্চ", "launch", "দেখাও", "show"}
+_APP_ALIASES = {
+    "notepad": "notepad", "নোটপ্যাড": "notepad",
+    "chrome": "chrome", "ক্রোম": "chrome", "গুগলক্রোম": "chrome",
+    "edge": "edge", "এজ": "edge",
+    "word": "word", "ওয়ার্ড": "word",
+    "excel": "excel", "এক্সেল": "excel",
+    "powerpoint": "powerpoint", "পাওয়ারপয়েন্ট": "powerpoint",
+    "calculator": "calculator", "ক্যালকুলেটর": "calculator", "ক্যালকুলেটার": "calculator",
+    "explorer": "explorer", "ফাইলএক্সপ্লোরার": "explorer",
+    "terminal": "terminal", "টার্মিনাল": "terminal",
+    "camera": "camera", "ক্যামেরা": "camera",
+    "copilot": "copilot", "কপিলট": "copilot",
+    "spotify": "spotify", "স্পটিফাই": "spotify",
+}
+
+
+def _app_intent(tokens: list[str]) -> Plan | None:
+    """"chrome খোলো" → open_app locally — offline, instant, no model round-trip."""
+    names = {_APP_ALIASES[t] for t in tokens if t in _APP_ALIASES}
+    if len(names) == 1 and set(tokens) & _OPEN_VERBS:
+        exe = names.pop()
+        return _plan("open_app", {"exe_id": exe}, f"local intent: open {exe}")
+    return None
+
+
+def _chatter_intent(goal: str) -> Plan | None:
+    tokens = set(_tokens(goal))
+    if not tokens or not tokens <= _CHATTER_OK:
+        return None                      # any real command word beats chatter
+    if tokens & _DIAG_ROOTS:
+        return _plan("system_doctor", {}, "নিজের সমস্যা যাচাই — কোনো পরিবর্তন নয়")
+    if tokens & _GREET_ROOTS:
+        return _say("হাই! আমি ঠিক আছি। বলো, কী করে দেবো?")
+    if "কেমন" in tokens or "how" in tokens:
+        return _say("ভালো আছি, ধন্যবাদ! তুমি কেমন আছো — বলো কী সাহায্য দরকার?")
+    if "ধন্যবাদ" in tokens or "thanks" in tokens or "thank" in tokens:
+        return _say("সবসময় আছি! আর কিছু দরকার হলে বলো।")
+    return _say("ঠিক আছি! বলো কী কাজ করতে হবে।")
+
+
+def _diagnostic_intent(goal: str) -> Plan | None:
+    tokens = set(_tokens(goal))
+    if tokens and tokens <= _DIAG_OK and tokens & _DIAG_ROOTS:
+        return _plan("system_doctor", {}, "নিজের সমস্যা যাচাই — কোনো পরিবর্তন নয়")
+    return None
+
+
+def _song_intent(tokens: list[str]) -> Plan | None:
+    has_source = any(t.startswith(_YT_HINTS) or t.startswith(_SONG_HINTS) for t in tokens)
+    action = next((t for t in tokens if t in _SONG_ACTIONS), None)
+    if not has_source or action is None:
+        return None
+    query_tokens = [t for t in tokens
+                    if not t.startswith(_YT_HINTS) and not t.startswith(_SONG_HINTS)
+                    and t not in _SONG_ACTIONS and t not in _FILLER]
+    if not query_tokens:
+        # "ইউটিউব চালাও" with no song named = just open YouTube
+        return _plan("open_url", {"url": "https://www.youtube.com"},
+                     "local intent: play something on YouTube → open YouTube")
+    query = " ".join(query_tokens)
+    return _plan("play_youtube", {"query": query},
+                 f"local intent: play {query!r} on YouTube")
+
+
+def _volume_intent(tokens: list[str]) -> Plan | None:
+    joined = " ".join(tokens)
+    # mute works with or without a volume word ("মিউট করো" / "সাউন্ড বন্ধ করো")
+    if "মিউট" in joined or "mute" in joined:
+        unmute = "আনমিউট" in joined or "আন মিউট" in joined or "unmute" in joined
+        return _plan("set_mute", {"muted": not unmute},
+                     "local intent: system mute switch")
+    if not any(t in _VOL_WORDS for t in tokens):
+        return None
+    if "বন্ধ" in joined:
+        return _plan("set_mute", {"muted": True}, "local intent: sound off")
+    number = _number(tokens)
+    down = any(t.startswith("কম") or t in _DOWN_HINTS for t in tokens)
+    up = any(t.startswith("বাড়") or t in _UP_HINTS for t in tokens)
+    if down or up:
+        step = number if number is not None else 20
+        delta = step if up else -step
+        return _plan("adjust_volume", {"delta": delta},
+                     f"local intent: volume {'up' if up else 'down'} by {step}")
+    if number is not None:
+        return _plan("set_volume", {"level": number},
+                     f"local intent: volume to {number}")
+    if any(t in {"কত", "কিতনি", "how", "what"} for t in tokens):
+        return _plan("get_volume", {}, "local intent: read the volume")
+    return None
+
+
+def _tabs_intent(tokens: list[str]) -> Plan | None:
+    if not any(t.startswith(_TAB_HINTS) or t in _TAB_HINTS for t in tokens):
+        return None
+    if not any(t in _TAB_ACTIONS for t in tokens):
+        return None
+    return _plan("list_browser_tabs", {}, "local intent: what tabs are open")
+
+
+def _weather_intent(tokens: list[str]) -> Plan | None:
+    if not any("আবহাওয়া" in t or "ওয়েদার" in t or t == "weather" for t in tokens):
+        return None
+    if not (_WEATHER_TRIGGERS & set(tokens)):
+        return None                       # "dhaka weather" as a *topic* is research → model
+    if _WEATHER_BLOCK & set(tokens):
+        return None                       # "আবহাওয়া নিয়ে রিপোর্ট লেখো" is writing work → model
+    place_tokens = [t for t in tokens
+                    if not ("আবহাওয়া" in t or "ওয়েদার" in t or t == "weather")
+                    and t not in _WEATHER_NOISE and t not in _FILLER]
+    place = ""
+    if place_tokens:
+        place = place_tokens[-1]          # "সাতক্ষীরার আবহাওয়া" → the word before the weather word
+        if place.endswith("এর") or place.endswith("ের"):
+            place = place[:-2]
+        elif place.endswith("র"):
+            place = place[:-1]
+    args = {"location": place} if place else {}
+    return _plan("get_weather", args, "local intent: live weather")
+
+
+def _screenshot_intent(tokens: list[str]) -> Plan | None:
+    if not any(t in {"স্ক্রিনশট", "screenshot"} for t in tokens):
+        return None
+    if not any(t in _SHOT_ACTIONS for t in tokens):
+        return None
+    return _plan("take_screenshot", {}, "local intent: save a screenshot")
+
+
+def _explain_intent(tokens: list[str]) -> Plan | None:
+    joined = " ".join(tokens)
+    has_screen = ("স্ক্রিন" in joined or "screen" in joined
+                  or "স্ক্রিনশট" in joined or "screenshot" in joined)
+    if not has_screen:
+        return None
+    if not any(h in joined for h in _EXPLAIN_HINTS):
+        return None
+    return _plan("explain_screenshot", {}, "local intent: describe what is on screen")
+
+
+def _record_intent(tokens: list[str]) -> Plan | None:
+    joined = " ".join(tokens)
+    if not ("রেকর্ড" in joined or "record" in joined):
+        return None
+    if not ("স্ক্রিন" in joined or "screen" in joined):
+        return None
+    return _plan("record_screen", {"seconds": 6}, "local intent: short screen recording")
+
+
+_MEDIA_TOGGLE = {"থামাও", "থামা", "পজকরো", "পজ", "চালাও", "চালো", "play", "pause", "resume"}
+_MEDIA_NEXT = (("পরের", "গান"), ("পরের", "ট্র্যাক"), ("পরের", "টা"), ("next",))
+_MEDIA_PREV = (("আগের", "গান"), ("আগের", "ট্র্যাক"), ("আগের", "টা"), ("previous",))
+
+
+def _has_phrase(tokens: list[str], phrase: tuple) -> bool:
+    n = len(phrase)
+    return any(tokens[i:i + n] == list(phrase) for i in range(len(tokens) - n + 1))
+_MEDIA_NOISE = {"গান", "গানটা", "ভিডিও", "ভিডিওটা", "মিউজিক", "টা", "একটু", "করো", "কর", "দাও"}
+
+
+def _media_intent(tokens: list[str]) -> Plan | None:
+    """"গান থামাও" / "পরের গান" → media keys. A song NAME stays with the song family."""
+    if any(t in {"রেকর্ড", "রেকর্ডিং", "record"} for t in tokens):
+        return None                        # "রেকর্ডিং থামাও" is the recorder, not the player
+    for phrase in _MEDIA_NEXT:
+        if _has_phrase(tokens, phrase):
+            return _plan("media_control", {"action": "next"}, "local intent: next track")
+    for phrase in _MEDIA_PREV:
+        if _has_phrase(tokens, phrase):
+            return _plan("media_control", {"action": "previous"}, "local intent: previous track")
+    if any(t in _MEDIA_TOGGLE for t in tokens):
+        # "গান চালাও রূপসাগর" names a song → the song family owns it
+        rest = [t for t in tokens if t not in _MEDIA_NOISE and t not in _MEDIA_TOGGLE and t not in _FILLER]
+        if rest and ("চালাও" in tokens or "চালো" in tokens):
+            return None
+        return _plan("media_control", {"action": "play_pause"}, "local intent: toggle playback")
+    return None
+
+
+_REMEMBER_MARKERS = {"রাখো", "রেখো", "রাখবে", "রাখবেন", "রাখোন"}
+_FORGET_PHRASES = (("ভুলে", "যাও"), ("ভুলে", "যাস"), ("মুছে", "ফেলো"), ("মুছে", "ফেল"), ("মুছো", "ফেলো"))
+_REMEMBER_NOISE = {"আমাকে", "আমার", "যে", "কথাটা", "কথা", "টা", "এটা", "হিসেবে", "করে",
+                   "please", "that", "my", "name", "is", "the", "কি", "কী"}
+
+
+def _remember_intent(tokens: list[str]) -> Plan | None:
+    """"মনে রাখো আমার নাম হৃদয়" → remember_memory (the phrase IS the consent)."""
+    if not any(t in {"মনে", "মনের"} for t in tokens):
+        return None
+    idx = next((i for i, t in enumerate(tokens) if t in _REMEMBER_MARKERS), None)
+    if idx is None or "মনে" not in tokens[:idx] and "মনের" not in tokens[:idx]:
+        return None
+    rest = [t for t in tokens[idx + 1:] if t not in _FILLER]
+    if not rest:
+        return None
+    text = " ".join(rest)[:400]
+    return _plan("remember_memory", {"text": text, "kind": "fact"},
+                 "local intent: the user explicitly asked to remember this")
+
+
+def _forget_intent(tokens: list[str]) -> Plan | None:
+    """"ভুলে যাও …" → forget_memory (R2 card; only a single unambiguous match)."""
+    joined = " ".join(tokens)
+    hit = None
+    for a, b in _FORGET_PHRASES:
+        if a in tokens and b in tokens and tokens.index(a) < tokens.index(b):
+            hit = tokens.index(b)
+            break
+        if a + b in joined:
+            hit = next((i for i, t in enumerate(tokens) if t.startswith(a + b)), None)
+            break
+    if hit is None:
+        return None
+    rest = [t for t in tokens[hit + 1:] if t not in _FILLER]
+    if not rest:
+        return None
+    return _plan("forget_memory", {"query": " ".join(rest)[:200]},
+                 "local intent: the user explicitly asked to forget this (R2 card follows)")
+
+
+_WIFI_CONNECT_NOISE = {"ওয়াইফাই", "ওয়াই-ফাই", "wifi", "wi-fi", "কানেক্ট", "কানেকশন",
+                       "connect", "connection", "করো", "কর", "হও", "হোন", "to", "the",
+                       "my", "please", "না", "নেই", "তে", "তেই", "এ", "য়", "কে", "মধ্যে",
+                       "দিয়ে", "টায়", "র"}
+_WIFI_LIST_HINTS = {"কোন", "কোনগুলো", "কোনগুলো", "তালিকা", "list", "networks",
+                    "নেটওয়ার্ক", "নেটওয়ার্কগুলো", "আছে", "available", "দেখাও", "দেখা"}
+
+
+def _wifi_connect_intent(tokens: list[str]) -> Plan | None:
+    """"ঘরের ওয়াইফাইতে কানেক্ট করো" → join the SAVED profile (R2 card follows).
+    A bare "ওয়াইফাই কানেক্ট করো" (no network named) stays with the radio family's
+    settings flow — only an utterance that NAMES a network comes here."""
+    joined = " ".join(tokens)
+    if not ("কানেক্ট" in joined or "কানেকশন" in joined or "connect" in joined):
+        return None
+    if not ("ওয়াইফাই" in joined or "ওয়াই-ফাই" in joined or "wifi" in joined):
+        return None
+    ssid_tokens = [t for t in tokens
+                   if t not in _WIFI_CONNECT_NOISE and t not in _FILLER and t not in _DRESS
+                   and not t.startswith(("ওয়াইফাই", "ওয়াই-ফাই", "ওয়াইফাইয়", "wifi"))]
+    if not ssid_tokens:
+        return None
+    ssid = " ".join(ssid_tokens)[:32]
+    return _plan("connect_wifi", {"ssid": ssid},
+                 "local intent: join a saved Wi-Fi profile (the gate still asks)")
+
+
+def _wifi_list_intent(tokens: list[str]) -> Plan | None:
+    joined = " ".join(tokens)
+    if not ("ওয়াইফাই" in joined or "ওয়াই-ফাই" in joined or "wifi" in joined):
+        return None
+    if any(t in {"কানেক্ট", "কানেকশন", "connect"} for t in tokens):
+        return None                        # the connect family owns that shape
+    if not any(t in _WIFI_LIST_HINTS for t in tokens):
+        return None
+    return _plan("list_wifi_networks", {}, "local intent: list visible Wi-Fi networks")
+
+
+def _radio_intent(tokens: list[str]) -> Plan | None:
+    joined = " ".join(tokens)
+    if any(s in joined for s in _SETTINGS_WORDS):
+        return None                       # "সেটিংসে ওয়াইফাই…" — navigation + change is model work
+    wifi = "ওয়াইফাই" in joined or "ওয়াই-ফাই" in joined or "wifi" in joined or "wi-fi" in joined
+    bt = "ব্লুটুথ" in joined or "bluetooth" in joined
+    if not (wifi or bt):
+        return None
+    if not any(t in _RADIO_ON + _RADIO_OFF for t in tokens):
+        return None
+    enabled = not any(t in _RADIO_OFF for t in tokens)
+    steps = []
+    if enabled and any(t in {"কানেক্ট", "কানেকশন", "connect"} for t in tokens):
+        steps.append(PlanStep(verb="open_windows_settings",
+                              args={"section": "wifi" if wifi else "bluetooth"},
+                              why="local intent: open the radio's settings page"))
+    steps.append(PlanStep(verb="set_wifi_state" if wifi else "set_bluetooth_state",
+                          args={"enabled": enabled},
+                          why="local intent: radio switch (the gate still asks)"))
+    return Plan(steps=steps, source="local")
+
+
+def _google_intent(tokens: list[str]) -> Plan | None:
+    if not any(t in {"গুগল", "google"} or t.startswith("গুগল") for t in tokens):
+        return None
+    if not any(t in _GOOGLE_SEARCH for t in tokens):
+        return None
+    query_tokens = [t for t in tokens
+                    if not (t in {"গুগল", "google"} or t.startswith("গুগল"))
+                    and t not in _GOOGLE_SEARCH
+                    and t not in _FILLER and t not in {"করো", "কর", "দেখাও"}]
+    if query_tokens:
+        url = "https://www.google.com/search?q=" + quote_plus(" ".join(query_tokens))
+    else:
+        url = "https://www.google.com"
+    return _plan("open_url", {"url": url}, "local intent: Google search")
+
+
+def local_plan(goal: str) -> Plan | None:
+    """A one-step plan for a pure local command, or None → the model decides."""
+    if not isinstance(goal, str) or not goal.strip():
+        return None
+
+    tokens = _tokens(goal)
+    if not tokens:
+        return None
+    # one negation anywhere disarms everything local
+    if _NEGATIONS & set(tokens):
+        return None
+
+    # 1) a bare link, opened only when nothing but dressing words surrounds it
+    match = _URL_RE.search(goal)
+    if match:
+        url = match.group(0).rstrip(".,!?;:")
+        surroundings = _URL_RE.sub(" ", goal)
+        if not _reduce(_tokens(surroundings)):
+            return _plan("open_url", {"url": url},
+                         "local intent: open the link the user pasted")
+
+    # v7.9: greetings answer instantly offline; diagnostics too
+    chatter = _chatter_intent(goal)
+    if chatter is not None:
+        return chatter
+    diag = _diagnostic_intent(goal)
+    if diag is not None:
+        return diag
+    app = _app_intent(tokens)
+    if app is not None:
+        return app
+
+    # 2) pattern families — each demands its own explicit keyword + action word.
+    # Google first: an explicit "search" request wins over the weather/song reading of
+    # the same words ("google search weather dhaka" is a search, not a forecast).
+    for intent in (_remember_intent, _forget_intent, _song_intent, _media_intent, _volume_intent, _tabs_intent,
+                   _google_intent, _weather_intent, _screenshot_intent, _explain_intent,
+                   _record_intent, _wifi_connect_intent, _radio_intent, _wifi_list_intent):
+        plan = intent(tokens)
+        if plan is not None:
+            return plan
+
+    # 3) exact target after dressing-stripped normalisation
+    core = _reduce(list(tokens))
+    if not core:
+        return None
+    hit = _TARGETS.get(core)
+    if hit is None:
+        return None
+    verb, args = hit
+    return _plan(verb, args, f"local intent: {core!r} needs no cloud model")

@@ -1,0 +1,404 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aura.local/contracts/ipc.schema.json",
+  "title": "AURA IPC envelope v7",
+  "description": "Every bridge call. Unknown fields are rejected, not ignored.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "id",
+    "op",
+    "payload",
+    "token"
+  ],
+  "properties": {
+    "v": {
+      "const": 7
+    },
+    "id": {
+      "type": "string",
+      "description": "correlation id, echoed in every log line"
+    },
+    "op": {
+      "enum": [
+        "ActionResult",
+        "CancelTask",
+        "ConfirmResult",
+        "HealthProbe",
+        "IntakeFrame",
+        "MemoryManage",
+        "PlanStep",
+        "ToolInvoke",
+        "UpdateOffer",
+        "UserCommand"
+      ]
+    },
+    "payload": {
+      "type": "object"
+    },
+    "token": {
+      "type": "string",
+      "description": "per-session token minted at sidecar spawn"
+    },
+    "deadline_ms": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "x-ops": {
+    "UserCommand": {
+      "direction": "ui→host→runtime",
+      "kind": "request",
+      "required": [
+        "text",
+        "lang"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        },
+        "lang": {
+          "type": "string",
+          "enum": [
+            "bn",
+            "en"
+          ]
+        },
+        "session_id": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "untrusted_source": {
+          "type": "boolean",
+          "default": false
+        },
+        "persona_id": {
+          "type": "string",
+          "enum": [
+            "friendly_clear",
+            "concise",
+            "detailed"
+          ]
+        },
+        "use_memory_context": {
+          "type": "boolean",
+          "default": false
+        },
+        "memory_ids": {
+          "type": "array",
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "use_screen_context": {
+          "type": "boolean",
+          "default": false,
+          "description": "consent: capture the named window, OCR it, and pass the text to the plan as untrusted context"
+        },
+        "screen_window": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "window title substring; required with use_screen_context"
+        }
+      }
+    },
+    "ConfirmResult": {
+      "direction": "ui→runtime",
+      "kind": "decision",
+      "required": [
+        "approval_id",
+        "decision"
+      ],
+      "properties": {
+        "approval_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "approve",
+            "reject",
+            "expired"
+          ]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    },
+    "IntakeFrame": {
+      "direction": "host→runtime",
+      "kind": "envelope",
+      "required": [
+        "source",
+        "bytes_b64"
+      ],
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "voice",
+            "screen",
+            "os_event",
+            "text"
+          ]
+        },
+        "bytes_b64": {
+          "type": "string",
+          "maxLength": 8000000
+        },
+        "meta": {
+          "type": "object",
+          "maxProperties": 20
+        }
+      }
+    },
+    "PlanStep": {
+      "direction": "runtime internal",
+      "kind": "request",
+      "required": [
+        "task_id",
+        "verb",
+        "args"
+      ],
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "args": {
+          "type": "object"
+        }
+      }
+    },
+    "ActionResult": {
+      "direction": "runtime→host",
+      "kind": "response",
+      "required": [
+        "task_id",
+        "verb",
+        "ok",
+        "evidence"
+      ],
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "evidence": {
+          "type": "object",
+          "description": "path+sha256, message_id, element snapshot — never the word 'success'"
+        },
+        "error": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      }
+    },
+    "HealthProbe": {
+      "direction": "ui→runtime",
+      "kind": "probe",
+      "required": [],
+      "properties": {
+        "deep": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "CancelTask": {
+      "direction": "ui→runtime",
+      "kind": "control",
+      "required": [
+        "task_id"
+      ],
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      }
+    },
+    "ToolInvoke": {
+      "direction": "voice-relay→runtime",
+      "kind": "request",
+      "description": "structured tool call from the live voice session — untrusted by construction, so only R0/R1 verbs can ever run this way",
+      "required": [
+        "verb",
+        "args"
+      ],
+      "properties": {
+        "verb": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "args": {
+          "type": "object",
+          "maxProperties": 20
+        },
+        "session_id": {
+          "type": "string",
+          "maxLength": 80
+        }
+      }
+    },
+    "MemoryManage": {
+      "direction": "ui→runtime",
+      "kind": "user-owned memory management",
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "list",
+            "search",
+            "remember",
+            "edit",
+            "forget"
+          ]
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "fact",
+            "preference",
+            "project",
+            "other"
+          ]
+        },
+        "memory_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "consent": {
+          "type": "boolean"
+        }
+      }
+    },
+    "UpdateOffer": {
+      "direction": "updater→ui",
+      "kind": "offer",
+      "required": [
+        "version",
+        "sha256",
+        "signature"
+      ],
+      "properties": {
+        "version": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "signature": {
+          "type": "string",
+          "minLength": 32,
+          "maxLength": 512
+        },
+        "notes_url": {
+          "type": "string",
+          "maxLength": 2048
+        }
+      }
+    }
+  },
+  "x-channels": [
+    {
+      "from": "UI process",
+      "to": "Tauri host",
+      "channel": "Tauri command",
+      "auth": "window label + CSP",
+      "timeout": "1s",
+      "messages": "UserCommand / ConfirmResult"
+    },
+    {
+      "from": "Tauri host",
+      "to": "Brain process",
+      "channel": "named pipe",
+      "auth": "per-session token",
+      "timeout": "2s",
+      "messages": "ValidatedEnvelope (v1)"
+    },
+    {
+      "from": "Brain process",
+      "to": "Tools process",
+      "channel": "named pipe",
+      "auth": "capability token",
+      "timeout": "30s",
+      "messages": "ApprovedAction + CapabilityToken"
+    },
+    {
+      "from": "Tools process",
+      "to": "Brain process",
+      "channel": "named pipe",
+      "auth": "correlation id",
+      "timeout": "30s",
+      "messages": "ActionResult + Evidence"
+    },
+    {
+      "from": "Brain process",
+      "to": "Cloud providers",
+      "channel": "HTTPS egress",
+      "auth": "CredentialRef handle",
+      "timeout": "20s",
+      "messages": "LLMRequest (redacted)"
+    },
+    {
+      "from": "Updater",
+      "to": "Tauri host",
+      "channel": "signed file drop",
+      "auth": "Ed25519 signature",
+      "timeout": "—",
+      "messages": "UpdateManifest"
+    },
+    {
+      "from": "UI process",
+      "to": "Brain process",
+      "channel": "authenticated IPC",
+      "auth": "per-session token + explicit consent for writes",
+      "timeout": "2s",
+      "messages": "MemoryManage (list/search/remember/edit/forget)"
+    }
+  ]
+}

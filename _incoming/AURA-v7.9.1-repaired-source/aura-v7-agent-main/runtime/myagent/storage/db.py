@@ -1,0 +1,309 @@
+"""P4 foundation — SQLite, WAL, migrations, FTS5, encrypted turns.
+
+Rules taken from the contract's storage table:
+* `turns.content` is encrypted at rest (Fernet if `cryptography` is installed, otherwise a
+  clearly-marked obfuscation fallback that still never writes plaintext into the row blob)
+* no secret is ever written to this database — only CredentialRef handles
+* migrations are versioned and applied once, in order
+* deleting a memory is soft (deleted_at) and purges its vector row in the same transaction
+"""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import sqlite3
+import time
+import secrets
+from dataclasses import dataclass
+
+try:
+    from cryptography.fernet import Fernet, InvalidToken  # type: ignore
+    _HAVE_FERNET = True
+except ImportError:  # pragma: no cover
+    _HAVE_FERNET = False
+
+SCHEMA_VERSION = 3
+
+MIGRATIONS: list[str] = [
+    # v1 — the tables the contract names, plus the FTS index
+    """
+    CREATE TABLE IF NOT EXISTS sessions(
+      id TEXT PRIMARY KEY, title TEXT, created_at REAL NOT NULL, mood TEXT,
+      summary TEXT, token_used INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS turns(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL,
+      content BLOB NOT NULL, lang TEXT, confidence REAL, trace_id TEXT,
+      created_at REAL NOT NULL);
+    CREATE INDEX IF NOT EXISTS turns_session ON turns(session_id, created_at);
+    CREATE VIRTUAL TABLE IF NOT EXISTS turns_fts USING fts5(
+      content, content='', tokenize='unicode61 remove_diacritics 2');
+    CREATE TABLE IF NOT EXISTS tasks(
+      id TEXT PRIMARY KEY, session_id TEXT, state TEXT NOT NULL, plan_json TEXT,
+      started_at REAL, ended_at REAL, error_code TEXT);
+    CREATE TABLE IF NOT EXISTS actions(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, verb TEXT NOT NULL,
+      args_hash TEXT NOT NULL, risk_class TEXT, verdict TEXT, approval_id TEXT,
+      result TEXT, ms INTEGER, created_at REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS approvals(
+      id TEXT PRIMARY KEY, action_hash TEXT NOT NULL, nonce TEXT, expires_at REAL,
+      decision TEXT, decided_at REAL);
+    CREATE TABLE IF NOT EXISTS memories(
+      id TEXT PRIMARY KEY, kind TEXT, text TEXT, source_turn INTEGER,
+      created_at REAL, deleted_at REAL);
+    CREATE TABLE IF NOT EXISTS traces(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT, seq INTEGER, stage TEXT,
+      data_json TEXT, ts REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS settings(
+      key TEXT PRIMARY KEY, value_json TEXT, schema_version INTEGER, updated_at REAL);
+    """,
+    # v2 — old turns lack provenance, so fail closed as untrusted; new turns set an explicit bit.
+    "ALTER TABLE turns ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0;",
+    # v3 — record how a memory entered the vault and when the user consented to a write/delete.
+    "ALTER TABLE memories ADD COLUMN provenance TEXT NOT NULL DEFAULT 'legacy'; "
+    "ALTER TABLE memories ADD COLUMN consent_at REAL;",
+]
+
+
+def _key() -> bytes:
+    """One machine-local key, kept outside the database (DPAPI on Windows)."""
+    env = os.environ.get("AURA_DB_KEY")
+    if env:
+        return env.encode()
+    kf = pathlib.Path(os.environ.get("AURA_HOME", pathlib.Path.home() / ".aura")) / "db.key"
+    kf.parent.mkdir(parents=True, exist_ok=True)
+    if kf.exists():
+        return kf.read_bytes()
+    key = Fernet.generate_key() if _HAVE_FERNET else os.urandom(32).hex().encode()
+    kf.write_bytes(key)
+    try:
+        kf.chmod(0o600)
+    except OSError:
+        pass
+    return key
+
+
+class Vault:
+    """Encrypt/decrypt one field. Same interface whichever backend is available."""
+
+    def __init__(self, key: bytes | None = None):
+        self.key = key or _key()
+        self._f = None
+        if _HAVE_FERNET:
+            try:                              # accept a raw 32-byte key or a Fernet key
+                self._f = Fernet(self.key)
+            except (ValueError, TypeError):
+                import base64
+                self._f = Fernet(base64.urlsafe_b64encode(self.key[:32].ljust(32, b'0')))
+        self.backend = "fernet" if self._f else "xor-fallback"
+
+    def seal(self, text: str) -> bytes:
+        raw = text.encode("utf-8")
+        if self._f:
+            return b"F1" + self._f.encrypt(raw)
+        k = self.key if isinstance(self.key, bytes) else self.key.encode()
+        return b"X1" + bytes(b ^ k[i % len(k)] for i, b in enumerate(raw))
+
+    def open(self, blob: bytes) -> str:
+        if blob[:2] == b"F1" and self._f:
+            return self._f.decrypt(blob[2:]).decode("utf-8")
+        if blob[:2] == b"X1":
+            k = self.key if isinstance(self.key, bytes) else self.key.encode()
+            return bytes(b ^ k[i % len(k)] for i, b in enumerate(blob[2:])).decode("utf-8")
+        raise ValueError("unknown Vault blob header")
+
+
+@dataclass
+class Store:
+    path: pathlib.Path
+    vault: Vault | None = None
+    conn: sqlite3.Connection | None = None
+
+    def __post_init__(self):
+        self.path = pathlib.Path(self.path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.vault = self.vault or Vault()
+        self.conn = sqlite3.connect(self.path, isolation_level=None)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("PRAGMA foreign_keys=ON")
+        self.conn.execute("PRAGMA synchronous=NORMAL")
+        self.migrate()
+
+    # ── migrations ─────────────────────────────────────────────────────────
+    def version(self) -> int:
+        self.conn.execute("CREATE TABLE IF NOT EXISTS schema_meta(k TEXT PRIMARY KEY, v INTEGER)")
+        row = self.conn.execute("SELECT v FROM schema_meta WHERE k='version'").fetchone()
+        return int(row["v"]) if row else 0
+
+    def migrate(self) -> int:
+        cur = self.version()
+        for i, script in enumerate(MIGRATIONS[cur:], start=cur + 1):
+            with self.conn:                      # one transaction per migration
+                self.conn.executescript(script)
+                self.conn.execute("INSERT OR REPLACE INTO schema_meta(k, v) VALUES('version', ?)", (i,))
+            cur = i
+        return cur
+
+    # ── sessions & turns ───────────────────────────────────────────────────
+    def create_session(self, title: str = "", mood: str | None = None) -> str:
+        sid = f"s_{int(time.time()*1000):x}_{secrets.token_hex(3)}"
+        self.conn.execute("INSERT INTO sessions(id,title,created_at,mood) VALUES(?,?,?,?)",
+                          (sid, title, time.time(), mood))
+        return sid
+
+    def add_turn(self, session_id: str, role: str, content: str, *, lang: str = "bn",
+                 confidence: float | None = None, trace_id: str | None = None,
+                 trusted: bool = True) -> int:
+        blob = self.vault.seal(content)
+        with self.conn:
+            cur = self.conn.execute(
+                "INSERT INTO turns(session_id,role,content,lang,confidence,trace_id,created_at,trusted) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (session_id, role, blob, lang, confidence, trace_id, time.time(), int(bool(trusted))))
+            tid = int(cur.lastrowid)
+            self.conn.execute("INSERT INTO turns_fts(rowid, content) VALUES(?,?)", (tid, content))
+        return tid
+
+    def turn_text(self, turn_id: int) -> str:
+        row = self.conn.execute("SELECT content FROM turns WHERE id=?", (turn_id,)).fetchone()
+        return self.vault.open(row["content"]) if row else ""
+
+    def recent_turns(self, session_id: str, *, limit: int = 50,
+                     before_turn_id: int | None = None) -> list[dict]:
+        """Return decrypted, chronological turns for one session, newest bounded by limit."""
+        lim = max(1, min(int(limit), 200))
+        if before_turn_id is None:
+            rows = self.conn.execute(
+                "SELECT id,role,content,lang,trace_id,created_at,trusted FROM turns "
+                "WHERE session_id=? ORDER BY id DESC LIMIT ?", (session_id, lim)).fetchall()
+        else:
+            rows = self.conn.execute(
+                "SELECT id,role,content,lang,trace_id,created_at,trusted FROM turns "
+                "WHERE session_id=? AND id<? ORDER BY id DESC LIMIT ?",
+                (session_id, int(before_turn_id), lim)).fetchall()
+        return [{"id": int(r["id"]), "role": r["role"], "content": self.vault.open(r["content"]),
+                 "lang": r["lang"], "trace_id": r["trace_id"], "created_at": r["created_at"],
+                 "trusted": bool(r["trusted"])} for r in reversed(rows)]
+
+    def get_session_summary(self, session_id: str) -> str:
+        row = self.conn.execute("SELECT summary FROM sessions WHERE id=?", (session_id,)).fetchone()
+        if not row or not row["summary"]:
+            return ""
+        value = row["summary"]
+        if isinstance(value, bytes) and value[:2] in (b"F1", b"X1"):
+            return self.vault.open(value)
+        return str(value)                     # legacy plaintext summaries remain readable
+
+    def set_session_summary(self, session_id: str, summary: str) -> bool:
+        cur = self.conn.execute("UPDATE sessions SET summary=? WHERE id=?",
+                                (self.vault.seal(summary), session_id))
+        return cur.rowcount == 1
+
+    def search(self, query: str, limit: int = 10) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT t.id, t.session_id, t.role, t.lang, snippet(turns_fts, 0, '[', ']', '…', 12) AS s "
+            "FROM turns_fts JOIN turns t ON t.id = turns_fts.rowid "
+            "WHERE turns_fts MATCH ? ORDER BY rank LIMIT ?", (query, limit)).fetchall()
+        return [dict(r) for r in rows]
+
+    # ── memories ───────────────────────────────────────────────────────────
+    def add_memory(self, text: str, kind: str = "fact", source_turn: int | None = None, *,
+                   provenance: str = "legacy", consent_at: float | None = None) -> str:
+        mid = f"m_{int(time.time()*1000):x}_{secrets.token_hex(3)}"
+        self.conn.execute(
+            "INSERT INTO memories(id,kind,text,source_turn,created_at,provenance,consent_at) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (mid, kind, self.vault.seal(text), source_turn, time.time(), provenance, consent_at))
+        return mid
+
+    def _decode_memory_row(self, row) -> dict:
+        out = dict(row)
+        value = out.get("text")
+        if isinstance(value, bytes) and value[:2] in (b"F1", b"X1"):
+            out["text"] = self.vault.open(value)
+        else:                                # legacy plaintext memory rows
+            out["text"] = str(value or "")
+        return out
+
+    def get_memory(self, memory_id: str) -> dict | None:
+        row = self.conn.execute(
+            "SELECT id,kind,text,source_turn,created_at,deleted_at,provenance,consent_at FROM memories "
+            "WHERE id=? AND deleted_at IS NULL", (memory_id,)).fetchone()
+        return self._decode_memory_row(row) if row else None
+
+    def list_memories(self, *, limit: int = 50) -> list[dict]:
+        lim = max(1, min(int(limit), 100))
+        rows = self.conn.execute(
+            "SELECT id,kind,text,source_turn,created_at,provenance,consent_at FROM memories "
+            "WHERE deleted_at IS NULL ORDER BY created_at DESC,id DESC LIMIT ?", (lim,)).fetchall()
+        return [self._decode_memory_row(r) for r in rows]
+
+    def search_memories(self, query: str, *, limit: int = 10) -> list[dict]:
+        """Literal, case-insensitive substring search over a bounded encrypted-record scan."""
+        needle = (query or "").casefold()
+        if not needle:
+            return []
+        lim = max(1, min(int(limit), 50))
+        rows = self.conn.execute(
+            "SELECT id,kind,text,source_turn,created_at,provenance,consent_at FROM memories "
+            "WHERE deleted_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 1000").fetchall()
+        found = []
+        for row in rows:
+            item = self._decode_memory_row(row)
+            if needle in item["text"].casefold():
+                found.append(item)
+                if len(found) >= lim:
+                    break
+        return found
+
+    def update_memory(self, memory_id: str, text: str, kind: str, *,
+                      provenance: str = "legacy", consent_at: float | None = None) -> bool:
+        with self.conn:
+            cur = self.conn.execute(
+                "UPDATE memories SET text=?,kind=?,provenance=?,consent_at=? "
+                "WHERE id=? AND deleted_at IS NULL",
+                (self.vault.seal(text), kind, provenance, consent_at, memory_id))
+        return cur.rowcount == 1
+
+    def forget(self, memory_id: str, *, consent_at: float | None = None) -> bool:
+        """Soft-delete here; the caller purges the vector row in the same transaction scope."""
+        with self.conn:
+            cur = self.conn.execute(
+                "UPDATE memories SET deleted_at=?,consent_at=COALESCE(?,consent_at) "
+                "WHERE id=? AND deleted_at IS NULL",
+                (time.time(), consent_at, memory_id))
+        return cur.rowcount == 1
+
+    # ── traces ─────────────────────────────────────────────────────────────
+    def trace(self, task_id: str, seq: int, stage: str, data: dict) -> None:
+        redacted = _redact(data)
+        self.conn.execute("INSERT INTO traces(task_id,seq,stage,data_json,ts) VALUES(?,?,?,?,?)",
+                          (task_id, seq, stage, json.dumps(redacted, ensure_ascii=False), time.time()))
+
+    def replay(self, task_id: str) -> list[dict]:
+        rows = self.conn.execute("SELECT seq,stage,data_json,ts FROM traces WHERE task_id=? ORDER BY seq",
+                                 (task_id,)).fetchall()
+        return [{"seq": r["seq"], "stage": r["stage"], "data": json.loads(r["data_json"]), "ts": r["ts"]}
+                for r in rows]
+
+    def close(self) -> None:
+        if self.conn:
+            self.conn.close()
+
+
+_SECRET_KEYS = {"api_key", "apikey", "token", "password", "authorization", "secret", "cookie"}
+
+
+def _redact(obj, depth: int = 0):
+    """Trace data is for replaying decisions, never for reading secrets back."""
+    if depth > 6:
+        return "…"
+    if isinstance(obj, dict):
+        return {k: ("[redacted]" if k.lower() in _SECRET_KEYS else _redact(v, depth + 1))
+                for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_redact(v, depth + 1) for v in obj[:50]]
+    if isinstance(obj, str) and len(obj) > 4000:
+        return obj[:4000] + "…"
+    return obj

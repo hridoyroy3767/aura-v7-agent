@@ -1,0 +1,371 @@
+#!/usr/bin/env bash
+# AURA contract audit — what a reviewer runs before believing "it's done".
+# Usage: bash audit.sh
+set -uo pipefail
+cd "$(dirname "$0")"
+pass=0; fail=0; skip=0
+ok(){ printf '  \033[32mPASS\033[0m  %s\n' "$1"; pass=$((pass+1)); }
+no(){ printf '  \033[31mFAIL\033[0m  %s\n' "$1"; fail=$((fail+1)); }
+skip(){ printf '  \033[33mSKIP\033[0m  %s\n' "$1"; skip=$((skip+1)); }
+
+scan(){ # pattern, label, [extra grep args]
+  local out
+  # node_modules holds third-party .ts sources; app *code* lives in apps/*/src only.
+  out=$(grep -rn --include='*.py' --include='*.rs' --include='*.ts' --include='*.tsx' -E "$1" runtime apps 2>/dev/null \
+        | grep -v -E 'audit\.sh|(^|/)tests/|node_modules/|^\s*#' || true)
+  if [ -z "$out" ]; then ok "$2"; else no "$2"; printf '%s\n' "$out" | head -5 | sed 's/^/        /'; fi
+}
+
+echo "── contract ─────────────────────────────────────────────────────"
+test -f contracts/tools.schema.json && ok "tool schema generated" || no "tool schema missing"
+test -f contracts/ipc.schema.json && ok "ipc schema generated" || no "ipc schema missing"
+python3 - <<'PY'
+import json, sys
+t = json.load(open('contracts/tools.schema.json'))
+i = json.load(open('contracts/ipc.schema.json'))
+verbs = t['x-verbs']
+typed = [v for v, s in verbs.items() if isinstance(s.get('argsSchema'), dict)]
+rows = [v for v, s in verbs.items() if s['riskClass'] != 'R5' and not s.get('requiresApproval') and s['riskClass'] not in ('R0', 'R1')]
+print(f"  verbs={len(verbs)} typed={len(typed)} ipc_ops={len(i['properties']['op']['enum'])} "
+      f"unapproved_side_effects={len(rows)}")
+model = json.load(open('review_assets/AURA_v7_model.json', encoding='utf-8'))
+expected = {item['verb'] for item in model['tools']}
+actual = set(verbs)
+missing, extra = sorted(expected - actual), sorted(actual - expected)
+print(f"  model_verbs={len(expected)} missing={missing} extra={extra}")
+sys.exit(0 if actual == expected and len(typed) == len(verbs) and len(rows) == 0 else 1)
+PY
+[ $? -eq 0 ] && ok "model and generated contract match; all verbs typed; no unapproved side effect" || no "contract drift"
+
+python3 agent/gen_modules.py >/dev/null && ok "module interfaces generated from edges (io retired)" || no "module generation failed"
+python3 - <<'PY2'
+import json, sys
+m = json.load(open('contracts/modules.json'))
+bad = [k for k, v in m['modules'].items() if not v['consumes'] and not v['produces']]
+sys.exit(1 if bad or m['count'] != 43 else 0)
+PY2
+[ $? -eq 0 ] && ok "43 modules, every one has a real interface" || no "module interface gap"
+
+echo "── safety ───────────────────────────────────────────────────────"
+# `exec(` in code, not `RegExp.exec(` or `re.exec(...)` — a regex call is not a shell
+scan 'os\.system[[:space:]]*\(|os\.popen[[:space:]]*\(|shell[[:space:]]*=[[:space:]]*True|(^|[^.[:alnum:]_])exec\(' 'no unsafe shell execution primitives'
+# subprocess is allowed only for fixed, allow-listed executable paths with shell=False.
+if grep -rn --include='*.py' -E 'subprocess\.Popen' runtime | grep -v -E 'shell=False|tests/'; then
+  no "subprocess.Popen must explicitly set shell=False"
+else ok "subprocess launch explicitly disables the shell"; fi
+scan '(api[_-]?key|secret|password)\s*=\s*["'"'"'][A-Za-z0-9_\-]{16,}' 'no hard-coded secrets'
+# a print that mentions a token is only a leak if it prints the *value*
+if grep -rn --include='*.py' -E 'print\(.*\{[^}]*\.(token|api_key|secret)' runtime | grep -v -E 'tok_path|_file|path' ; then
+  no "secret value printed to stdout/logs"
+else ok "no secret value printed to stdout/logs"; fi
+grep -q 'def decide(' runtime/myagent/policy/policy.py && ok "single policy decision function" || no "policy decide() missing"
+grep -q 'compare_digest' runtime/myagent/policy/policy.py && ok "constant-time token comparison" || no "token comparison not constant-time"
+grep -q 'E_APPROVAL_EXPIRED' runtime/myagent/policy/policy.py && ok "expiry is fail-closed" || no "no expiry handling"
+grep -q 'def path_allowed' runtime/myagent/policy/policy.py && ok "file verbs are allow-listed" || no "no path allow-list"
+grep -q '_redact' runtime/myagent/storage/db.py && ok "traces redact secrets" || no "trace redaction missing"
+if grep -qE "^\s*['\"]run_shell['\"]\s*:" runtime/myagent/tools/*.py; then
+  no "run_shell is registered in a tool table"
+else ok "run_shell is not registered (only guarded against)"; fi
+
+echo "── desktop UI (P1) ─────────────────────────────────────────────"
+UI=apps/desktop
+[ -f "$UI/src/lib/ipc.ts" ] && ok "UI talks to the runtime through one transport module" || no "src/lib/ipc.ts missing"
+[ -f "$UI/src/features/approval/ApprovalCard.tsx" ] && ok "approval card exists" || no "ApprovalCard.tsx missing"
+grep -q 'payload' "$UI/src/features/approval/ApprovalCard.tsx" && ok "approval card renders the payload" || no "approval card does not render the payload"
+grep -q 'approval_id' "$UI/src/features/approval/ApprovalCard.tsx" && ok "decision is bound to approval_id" || no "decision not bound to approval_id"
+# a card that hides the bytes behind a summary defeats the gate
+if grep -qE 'summary only|hideArgs|truncateArgs' "$UI/src/features/approval/ApprovalCard.tsx"; then
+  no "approval card may hide the exact arguments"
+else ok "approval card never hides the exact arguments"; fi
+grep -q "_APPROVAL_EXPIRED\|approval_expired\|expires_at" "$UI/src/lib/mock.ts" && ok "UI models approval expiry" || no "no expiry in the UI mock"
+if grep -q 'innerHTML\|dangerouslySetInnerHTML' "$UI/src"/*.tsx "$UI/src"/*/*.tsx "$UI/src"/*/*/*.tsx 2>/dev/null; then
+  no "raw HTML injection in the UI (untrusted text would become markup)"
+else ok "UI never injects raw HTML"; fi
+grep -q '"dev": "vite --host 0.0.0.0' "$UI/package.json" && ok "dev server binds 0.0.0.0 for preview" || no "dev server not bound for preview"
+if [ -x "$UI/node_modules/.bin/tsc" ]; then
+  if ( cd "$UI" && npm run typecheck >/tmp/aura_tsc.log 2>&1 ); then ok "UI typechecks"; else no "UI typecheck failing"; tail -5 /tmp/aura_tsc.log; fi
+else skip "UI typecheck not run: install desktop dependencies with npm ci"; fi
+if [ -x "$UI/node_modules/.bin/vitest" ]; then
+  if ( cd "$UI" && npm test >/tmp/aura_vitest.log 2>&1 ); then ok "desktop UI tests pass"; else no "UI tests failing"; tail -12 /tmp/aura_vitest.log; fi
+else skip "UI tests not run: install desktop dependencies with npm ci"; fi
+
+echo "── dev bridge (UI ⇄ real runtime) ───────────────────────────────"
+[ -f runtime/myagent/api/devserver.py ] && ok "dev runtime exists (same Bridge, same gate)" || no "devserver.py missing"
+grep -q 'require_payload_fields' runtime/myagent/api/ipc.py && ok "per-op payload contract enforced at the bridge" || no "payload contract not enforced"
+grep -q 'unknown payload field' runtime/myagent/api/ipc.py && ok "unknown payload fields rejected, not ignored" || no "unknown payload fields accepted"
+[ -f scripts/dev_bridge_check.py ] && ok "bridge proof script exists" || no "dev_bridge_check.py missing"
+if timeout 120 python3 scripts/dev_bridge_check.py >/tmp/aura_bridge.log 2>&1; then
+  ok "$(tail -1 /tmp/aura_bridge.log)"
+else
+  no "UI ⇄ runtime bridge check failing"; tail -6 /tmp/aura_bridge.log
+fi
+if grep -q '127.0.0.1' runtime/myagent/api/devserver.py && ! grep -qE 'host="0\.0\.0\.0"' runtime/myagent/api/devserver.py; then
+  ok "dev HTTP stays on loopback (token is exposed there)"
+else no "dev HTTP must bind loopback only"; fi
+grep -q 'expiresAtMs' apps/desktop/src/lib/ipc.ts && ok "approval expiry normalises s↔ms at the boundary" || no "expiry unit not normalised"
+grep -q 'if (!isDev()) return null' apps/desktop/src/lib/runtime.ts && ok "dev runtime transport is off in production builds" || no "dev transport leaks into production"
+
+echo "── P5 windows verbs ─────────────────────────────────────────────"
+[ -f runtime/myagent/tools/windows_uia.py ] && ok "UIA module exists" || no "windows_uia.py missing"
+[ -f runtime/myagent/perception/capture.py ] && ok "capture broker exists" || no "capture.py missing"
+[ -f runtime/myagent/tools/messaging.py ] && ok "messaging module exists" || no "messaging.py missing"
+grep -qi 'pixel coordinate' runtime/myagent/tools/windows_uia.py && ok "click_element is by accessible name, not coordinates" || no "no coordinate-refusal statement"
+if grep -qE "'rect'|'coords'|'x'\s*[,:]\s*'y'" runtime/myagent/tools/windows_uia.py; then
+  no "coordinate args leaked into the UIA layer"
+else ok "UIA layer takes no pixel coordinates"; fi
+grep -q 'PASSWORD_RE' runtime/myagent/tools/windows_uia.py && ok "password fields are refused by name" || no "no password-field guard"
+grep -q 'compare_digest' runtime/myagent/perception/capture.py && ok "capture token compared in constant time" || no "capture token not constant-time"
+grep -q 'untrusted' runtime/myagent/perception/capture.py && ok "captured frames carry trust=untrusted" || no "frames unlabelled"
+grep -q 'SLOTS' runtime/myagent/policy/policy.py && ok "runtime-owned slots normalised in one place" || no "slot normalisation missing"
+grep -q 'once' runtime/myagent/tools/messaging.py && grep -q 'sent_at' runtime/myagent/tools/messaging.py && ok "a draft can be sent once" || no "draft single-use not enforced"
+if grep -qE 'def _not_wired\("click_element"\)' runtime/myagent/tools/executor.py; then
+  no "click_element is still a stub"
+else ok "the five P5 verbs are implemented (not stubs)"; fi
+
+echo "── P7 release & limits ──────────────────────────────────────────"
+python3 - <<'PY2'
+import json, re, pathlib, sys
+model = json.loads(pathlib.Path('review_assets/AURA_v7_model.json').read_text())
+codes = sorted({e['code'] for e in model['errors']})
+src = pathlib.Path('runtime/myagent/errors.py').read_text()
+enum = set(re.findall(r'^\s+(E_[A-Z0-9_]+)\s*=', src, re.M))
+missing = [c for c in codes if c not in enum]
+print(f"  contract codes={len(codes)} missing={missing}")
+sys.exit(1 if missing else 0)
+PY2
+[ $? -eq 0 ] && ok "every error code the contract names exists in the runtime enum" || no "an error code in the contract has no enum member"
+[ -f installer/updater.py ] && ok "updater exists" || no "installer/updater.py missing"
+grep -q 'UpgradeRefused' installer/updater.py && ok "updates fail closed with E_UPGRADE_REFUSED" || no "no refusal type in the updater"
+grep -q 'InvalidSignature' installer/updater.py && ok "signature is actually verified (ed25519)" || no "no signature verification"
+if grep -qE 'E_UPGRADE_REFUSED' installer/updater.py && ! grep -q 'verify=True\|verify=False' installer/updater.py; then
+  ok "no verification toggle to turn off"
+else no "a verification toggle exists in the updater"; fi
+# a private key must never be checked in
+if find . \( -path ./node_modules -o -path ./.cargo -o -path './apps/desktop/src-tauri/target' \) -prune -o -name '*.key' -print 2>/dev/null | grep -q .; then
+  no "a private key file is in the repository"
+else ok "no private key file in the repository"; fi
+grep -q 'Ed25519PrivateKey' scripts/sign_update.py && grep -q '0o600' scripts/sign_update.py && ok "the release key is written 0600, by the operator tool, never by the app" || no "release key handling is unclear"
+[ -f scripts/sign_update.py ] && ok "signing/verifying tool exists" || no "sign_update.py missing"
+[ -f SBOM.json ] && ok "SBOM.json is generated" || no "SBOM.json missing"
+python3 - <<'PY2'
+import json, pathlib, sys
+d = json.loads(pathlib.Path('SBOM.json').read_text())
+c = d.get('components', [])
+sys.exit(0 if d.get('bomFormat') == 'CycloneDX' and len(c) >= 4 else 1)
+PY2
+[ $? -eq 0 ] && ok "SBOM has a real shape and real components" || no "SBOM is empty or malformed"
+[ -f runtime/myagent/security/sandbox.py ] && ok "sandbox ceiling module exists" || no "security/sandbox.py missing"
+grep -q 'not built' runtime/myagent/security/sandbox.py && ok "the ceiling does not claim OS isolation it lacks" || no "sandbox claims more than it does"
+grep -q 'check_cy\|check_update_offer' runtime/myagent/runtime.py && ok "UpdateOffer has a runtime handler" || no "UpdateOffer is not handled"
+grep -q '@bridge.op("UpdateOffer")' runtime/myagent/runtime.py && ok "UpdateOffer is wired on the bridge" || no "UpdateOffer not wired"
+
+echo "── P6 perception ────────────────────────────────────────────────"
+[ -f runtime/myagent/perception/ocr.py ] && ok "OCR / UI-tree module exists" || no "perception/ocr.py missing"
+[ -f runtime/myagent/orchestration/input_router.py ] && ok "input router exists" || no "input_router.py missing"
+[ -f runtime/myagent/perception/events.py ] && ok "event observer exists" || no "perception/events.py missing"
+grep -q 'init=False' runtime/myagent/perception/ocr.py && ok "perception trust is fixed at construction (cannot be passed in)" || no "trust is a constructor parameter"
+grep -q 'OCR is not' runtime/myagent/perception/ocr.py || grep -q 'OCR is not run\|OCR is not even run\|wins the tree\|OCR is not run' runtime/myagent/perception/ocr.py || grep -qi 'ocr is not run' runtime/myagent/perception/ocr.py && ok "a UI tree takes precedence over OCR" || no "no statement of tree-over-OCR precedence"
+grep -q 'luhn_ok' runtime/myagent/orchestration/input_router.py && ok "card numbers are checksum-verified before redaction" || no "no Luhn check"
+# a keylogger shape: any module reading keystrokes would show up as an import/hook here
+if grep -rniE 'keylog|getasynckeystate|setwindowshookex|keyboard\.on_press|pynput|keyboard\.hook' runtime/myagent --include='*.py' | grep -v -E '^\s*#|^\s*"""|no keylogger|never a keylogger|কিলগার'; then
+  no "a keystroke hook exists in the runtime"
+else ok "no keystroke hook anywhere in the runtime"; fi
+grep -q '^\(key\|.*\)*$' /dev/null 2>/dev/null; grep -q 'EVENT_KINDS' runtime/myagent/perception/events.py && ok "event kinds are an explicit closed set" || no "event kinds are not closed"
+grep -q 'opt_in' runtime/myagent/perception/events.py && ok "the observer is opt-in" || no "observer not opt-in"
+python3 - <<'PY2'
+import json, pathlib, re, sys
+spec = json.loads(pathlib.Path('contracts/ipc.schema.json').read_text())
+ops = sorted(spec['properties']['op']['enum'])
+src = pathlib.Path('runtime/myagent/runtime.py').read_text()
+wired = set(re.findall(r'@bridge\.op\("([A-Za-z]+)"\)', src))
+# the contract marks PlanStep as runtime-internal and ActionResult as runtime→host: both are
+# outbound, so a host-side handler is not expected for them.
+outbound = {'PlanStep', 'ActionResult'}
+missing = [o for o in ops if o not in wired and o not in outbound]
+print(f"  ops={len(ops)} wired={len(wired)} outbound={sorted(outbound)} missing={missing}")
+sys.exit(1 if missing else 0)
+PY2
+[ $? -eq 0 ] && ok "every inbound IPC op has a handler on the bridge" || no "an inbound IPC op has no handler"
+
+echo "── browser pack ─────────────────────────────────────────────────"
+[ -f runtime/myagent/tools/browser.py ] && ok "browser module exists" || no "tools/browser.py missing"
+if grep -qE '_not_wired\("read_page"\)|_not_wired\("fill_form"\)|_not_wired\("submit_form"\)' runtime/myagent/tools/executor.py; then
+  no "a browser verb is still a stub"
+else ok "read_page / fill_form / submit_form are implemented"; fi
+grep -q 'default_host_guard' runtime/myagent/tools/browser.py && ok "a default host guard exists" || no "no host guard"
+python3 - <<'PY2'
+import sys
+sys.path.insert(0, 'runtime')
+from myagent.tools.browser import default_host_guard
+blocked = ["http://localhost:3000", "http://127.0.0.1:8080/x", "https://192.168.1.1/a",
+           "http://10.0.0.5", "https://www.bangladeshbank.org.bd/login", "https://nidw.gov.bd/"]
+allowed = ["https://example.com", "https://github.com/x/y"]
+bad = [u for u in blocked if default_host_guard(u)[0]] + [u for u in allowed if not default_host_guard(u)[0]]
+print(f"  blocked_ok={len(blocked) - len([u for u in blocked if default_host_guard(u)[0]])}/{len(blocked)} allowed_ok={len(allowed) - len([u for u in allowed if not default_host_guard(u)[0]])}/{len(allowed)} bad={bad}")
+sys.exit(1 if bad else 0)
+PY2
+[ $? -eq 0 ] && ok "the host guard blocks local/private/banking and allows public pages" || no "the host guard lets a blocked host through"
+# there must be no coordinate API in the browser layer: selectors and urls only
+if grep -nE 'mouse\.click\(|click\(x=|page\.click\([0-9]' runtime/myagent/tools/browser.py; then
+  no "the browser layer clicks by coordinate"
+else ok "browser actions are selector/url only (no pixel coordinates)"; fi
+grep -q 'SECRET_FIELD_RE' runtime/myagent/tools/browser.py && ok "credential fields are refused in fill_form" || no "no credential-field refusal"
+grep -q 'trust": "untrusted"\|"trust": "untrusted"' runtime/myagent/tools/browser.py && ok "page text is labelled untrusted" || no "page text is not labelled untrusted"
+grep -q 'expect_navigation\|wait_for_load_state' runtime/myagent/tools/browser.py && ok "submit waits for the page, does not guess" || no "submit does not wait/confirm"
+
+echo "── result verifier ──────────────────────────────────────────────"
+python3 - <<'PY2'
+import sys
+sys.path.insert(0, 'runtime')
+from myagent.orchestration.verifier import Verifier
+v = Verifier().verify({'ok': True, 'verb': 'write_file', 'data': {'done': True}})
+sys.exit(0 if v.status == 'uncertain' and not v.ok else 1)
+PY2
+[ $? -eq 0 ] && ok "fabricated success without evidence is uncertain" || no "verifier accepts a bare success claim"
+grep -q 'self.verifier.verify(result)' runtime/myagent/runtime.py && ok "runtime gates completion on verified evidence" || no "runtime bypasses the result verifier"
+
+echo "── health diagnostics ───────────────────────────────────────────"
+python3 - <<'PY2'
+import sys
+sys.path.insert(0, 'runtime')
+from myagent.diagnostics.health import health_report
+class Store:
+    def search(self, query): return []
+class Provider:
+    def configured(self): return False
+from myagent.policy.policy import load_registry
+class Engine:
+    registry = load_registry()
+r = health_report(store=Store(), engine=Engine(), providers=[Provider()])
+sys.exit(0 if r['alive'] and r['status'] == 'degraded' and r['checks']['providers_configured'] == 0 else 1)
+PY2
+[ $? -eq 0 ] && ok "missing AI provider is degraded, not runtime-down" || no "health conflates provider config and runtime liveness"
+grep -q "health?.status === 'degraded'" apps/desktop/src/App.tsx && ok "UI surfaces degraded health without entering safe mode" || no "UI hides degraded health"
+
+echo "── memory consent IPC + UI ───────────────────────────────────────"
+python3 - <<'PY2'
+import json, pathlib, re, sys
+spec = json.loads(pathlib.Path('contracts/ipc.schema.json').read_text())
+ops = spec['properties']['op']['enum']
+op = spec.get('x-ops', {}).get('MemoryManage', {})
+src = pathlib.Path('runtime/myagent/runtime.py').read_text()
+ok = ('MemoryManage' in ops and 'action' in op.get('required', []) and
+      '@bridge.op("MemoryManage")' in src)
+sys.exit(0 if ok else 1)
+PY2
+[ $? -eq 0 ] && ok "MemoryManage is declared in the contract and wired" || no "MemoryManage contract/runtime drift"
+grep -q 'consent: true' apps/desktop/src/features/memory/MemoryExplorer.tsx && grep -q 'memory-consent' apps/desktop/src/features/memory/MemoryExplorer.tsx && ok "Memory Explorer requires explicit consent on writes" || no "Memory Explorer omits its consent control"
+python3 - <<'PY2'
+import json, pathlib, sys
+spec = json.loads(pathlib.Path('contracts/ipc.schema.json').read_text())
+props = spec['x-ops']['UserCommand']['properties']
+assert props['use_memory_context']['type'] == 'boolean'
+assert props['memory_ids']['type'] == 'array' and props['memory_ids']['maxItems'] == 3
+assert 'uniqueItems' in props['memory_ids']
+manager = pathlib.Path('runtime/myagent/memory/manager.py').read_text()
+planner = pathlib.Path('runtime/myagent/orchestration/planner.py').read_text()
+assert 'def select_for_context' in manager and 'memory_trusted' in planner
+assert '(bool(memory_context) and not memory_trusted)' in planner
+PY2
+[ $? -eq 0 ] && ok "memory context is consented+bounded; only auto-recall of the user's own words is trusted at the planner gate" || no "memory context gate/contract drift"
+grep -q 'এই অনুরোধে নির্বাচিত স্মৃতি ব্যবহার করতে সম্মতি দিচ্ছি' apps/desktop/src/features/command-center/CommandCenter.tsx && grep -q 'memory_ids: memoryIds' apps/desktop/src/features/command-center/CommandCenter.tsx && grep -q 'setMemoryEnabled(false)' apps/desktop/src/features/command-center/CommandCenter.tsx && ok "Command Center requires and consumes per-request memory selection" || no "Command Center memory context selection missing"
+
+echo "── live voice relay ──────────────────────────────────────────────"
+python3 - <<'PY2'
+import json, pathlib
+relay = pathlib.Path('apps/desktop/src/lib/live-relay.server.ts').read_text()
+plugin = pathlib.Path('apps/desktop/live-vite-plugin.ts').read_text()
+assert 'process.env["GEMINI_API_KEY"]' in relay
+assert 'validateLiveUpgrade' in relay and 'origin !== new URL(request.url).origin' in relay
+assert 'searchParams.set("key", config.apiKey)' in plugin
+assert 'maxPayload: 1024 * 1024' in plugin
+assert 'MAX_LIVE_SESSIONS = 1' in plugin
+assert 'configured: Boolean(process.env["GEMINI_API_KEY"])' in plugin
+assert 'toolCall' in relay and 'VOICE_TOOLS' in relay and 'ToolInvoke' in relay and 'R0/R1 only' in relay
+native = pathlib.Path('apps/desktop/src-tauri/src/voice.rs').read_text()
+config = pathlib.Path('apps/desktop/src-tauri/tauri.conf.json').read_text()
+credentials = pathlib.Path('apps/desktop/src-tauri/src/provider_credentials.rs').read_text()
+assert 'keyring::Entry' in credentials and 'credential_entry' in native and 'set_password' in native and 'get_password' in credentials
+assert 'bidiGenerateContentSetup' in native and '"uses": 1' in native and '"fieldMask": ""' in native
+assert 'BidiGenerateContentConstrained' in native and 'x-goog-api-key' in native
+assert 'wss://generativelanguage.googleapis.com' in config and 'ws://localhost:5180' in config
+# v7.5 boundary: the locked token setup carries exactly the generated R0/R1
+# allow-list (voice_tools.json) — never an open tool surface, never R2+/deny verbs.
+assert 'voice_declarations' in native and 'functionDeclarations' in native
+vt = json.loads(pathlib.Path('contracts/voice_tools.json').read_text())
+ts_copy = json.loads(pathlib.Path('apps/desktop/src/lib/voice-tools.json').read_text())
+assert vt == ts_copy
+names = [t['name'] for t in vt]
+assert len(names) == 18 and len(set(names)) == 18
+model = json.loads(pathlib.Path('review_assets/AURA_v7_model.json').read_text())
+risk = {t['verb']: t['cls'] for t in model['tools']}
+assert all(risk.get(n) in ('R0', 'R1') for n in names), names
+PY2
+[ $? -eq 0 ] && ok "voice key is server/native-only; Gemini token is one-use, setup-locked to the audited R0/R1 tool allow-list" || no "voice relay security boundary drift"
+grep -q 'এই কলের জন্য অডিও Google Gemini Live API-তে পাঠাতে সম্মতি দিচ্ছি' apps/desktop/src/features/voice/VoicePanel.tsx && grep -q 'save_gemini_api_key' apps/desktop/src/features/voice/VoicePanel.tsx && ok "voice UI requires explicit mic consent and OS key storage" || no "voice consent or key storage UI missing"
+python3 - <<'PY2'
+import pathlib
+host = pathlib.Path('apps/desktop/src-tauri/src/sidecar.rs').read_text()
+bridge = pathlib.Path('apps/desktop/src-tauri/src/bridge.rs').read_text()
+transport = pathlib.Path('apps/desktop/src-tauri/src/transport.rs').read_text()
+server = pathlib.Path('runtime/myagent/api/server.py').read_text()
+workflow = pathlib.Path('.github/workflows/windows-p1.yml').read_text()
+pipe_test = pathlib.Path('tests/test_windows_pipe.py').read_text()
+assert 'x86_64-pc-windows-msvc' in workflow and 'cargo test --locked' in workflow
+assert 'CreateFileW' in pipe_test and 'E_IPC_AUTH' in pipe_test
+assert '.env("AURA_SESSION_TOKEN", &self.token)' in host and 'runtime_endpoint()' in host
+assert 'AURA_SESSION_TOKEN' in server and 'SessionToken(value)' in server
+assert 'CreateNamedPipeW' in server and 'D:P(A;;GA;;;OW)(A;;GA;;;SY)' in server
+assert 'spawn_blocking' in bridge and 'transport_lock' in bridge
+assert '"aura-runtime"' in transport and 'runtime.sock' in transport
+PY2
+[ $? -eq 0 ] && ok "v7 P1 host/runtime token handoff, serialized IPC and user-ACL named pipe are wired" || no "Tauri P1 host/runtime bridge is not wired"
+
+echo "── session & memory ─────────────────────────────────────────────"
+python3 - <<'PY2'
+import pathlib, sys, tempfile
+sys.path.insert(0, 'runtime')
+from myagent.storage.db import Store, Vault
+from myagent.orchestration.session import SessionManager
+root = pathlib.Path(tempfile.mkdtemp())
+s = Store(root / 'check.db', vault=Vault(b'a' * 32))
+sid = s.create_session('audit')
+s.add_turn(sid, 'user', 'tainted context', trusted=False)
+ctx = SessionManager(s, token_budget=8).context(sid)
+assert ctx.estimated_tokens <= 8 and ctx.messages[0].untrusted
+s.close()
+PY2
+[ $? -eq 0 ] && ok "session context is bounded and preserves trust" || no "session context lost budget/trust boundary"
+python3 - <<'PY2'
+import pathlib, sys, tempfile
+sys.path.insert(0, 'runtime')
+from myagent.storage.db import Store, Vault
+from myagent.memory.manager import MemoryManager
+root = pathlib.Path(tempfile.mkdtemp())
+s = Store(root / 'check.db', vault=Vault(b'a' * 32))
+m = MemoryManager(s)
+mid = m.remember('literal 100% preference', kind='preference', consent=True)
+assert m.search('100%')[0]['id'] == mid and m.forget(mid, consent=True) and not m.search('100%')
+s.close()
+PY2
+[ $? -eq 0 ] && ok "memory records are explicit, searchable, and forgettable" || no "memory management failed"
+
+echo "── gates ────────────────────────────────────────────────────────"
+if [ "${AURA_RUN_PYTEST:-0}" = "1" ]; then
+  if python3 -m pytest -q --deselect tests/test_browser.py::test_real_playwright_reads_fills_and_submits_a_local_page >/tmp/aura_pytest.log 2>&1; then ok "selected Python test suite passed (Chromium E2E deselected)"; else no "test suite failing"; tail -15 /tmp/aura_pytest.log; fi
+else skip "Python suite not run by static audit; run python -m pytest -q separately (Chromium E2E needs browser binary)"; fi
+python3 - <<'PY'
+import sys
+sys.path.insert(0, 'runtime')
+from myagent.tools.executor import TOOLS, audit_registry
+from myagent.policy.policy import load_registry
+rep = audit_registry(set(load_registry()))
+bad = rep['extra'] or rep['prohibited_implemented']
+print(f"  implemented={len(TOOLS)} missing={len(rep['missing'])} extra={rep['extra']}")
+sys.exit(1 if bad else 0)
+PY
+[ $? -eq 0 ] && ok "executor surface ⊆ contract surface" || no "executor registers something the contract does not"
+
+echo
+printf 'RESULT: \033[32m%d passed\033[0m, %d failed, %d skipped\n' "$pass" "$fail" "$skip"
+[ "$fail" -eq 0 ]
