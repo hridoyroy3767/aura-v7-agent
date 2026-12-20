@@ -309,7 +309,7 @@ export default function VoicePanel({
       <header className="voice-head">
         <div>
           <h2 id="voice-title">লাইভ ভয়েস</h2>
-          <p>দুই-মুখী বাংলা/ইংরেজি কথোপকথন · transcript দেখে «কমান্ড হিসেবে পাঠান» চাপলে AURA সেই লেখাটি চালাবে; ঝুঁকিপূর্ণ কাজের আগে আলাদা অনুমোদন লাগবে।</p>
+          <p>দুই-মুখী বাংলা/ইংরেজি কথোপকথন · transcript দেখে «কমান্ড হিসেবে পাঠান» চাপলে AURA সেই লেখাটি চালাবে; একই নীতি ও অনুমোদন প্রযোজ্য—ঝুঁকিপূর্ণ কাজের আগে আলাদা অনুমোদন লাগবে।</p>
         </div>
         <span className={'voice-status ' + voice.status} role="status">
           {statusText[voice.status]}{voice.muted && voice.status === 'connected' ? ' · মাইক বন্ধ' : ''}
