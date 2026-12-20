@@ -113,8 +113,14 @@ jobs:
         shell: pwsh
         run: |
           $env:AURA_SELFTEST = '1'
-          & apps/desktop/src-tauri/runtime/aura-runtime.exe
+          & apps/desktop/src-tauri/runtime/aura-runtime.exe 2>&1 | Tee-Object -FilePath selftest.txt
           if ($LASTEXITCODE -ne 0) { throw "frozen runtime self-test failed with $LASTEXITCODE" }
+      - name: Upload frozen selftest report (diagnostics)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frozen-selftest-report
+          path: selftest.txt
 
       # On failure the compiler/test errors are re-emitted as annotations so the
       # diagnosis is visible without digging through raw logs; the exit code is
