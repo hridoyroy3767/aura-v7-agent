@@ -332,6 +332,12 @@ not exercised here — the Rust host parses but is not compiled in this sandbox.
   নতুন CSS। Gates: pytest **351** · vitest **133** · audit.sh **90/0/1** · typecheck · build ·
   smoke_e2e · dev-bridge 11/11। পরবর্তী ধাপ: ল্যাপটপে নতুন MSI-র স্ক্রিনশট-প্রমাণ নিয়ে FINAL_RELEASE_REPORT.md।
 
+- **v7.9.0 রিলিজ (২০ ডিসেম্বর ২০২৬):** MSI **AURA-Windows-MSI 83,547,402 B** (run 50579992485)
+  — ফ্রজেন সেলফটেস্ট ১০/১০ রানটাইম-মডিউল exe-র ভেতরে আমদানিহয় (mss/Pillow/imageio-ffmpeg/
+  comtypes/pycaw/certifi সহ); Windows CI run 50578301264 success। CI-fix PR #43–#45: ফ্রজেন-
+  সেলফটেস্ট ডায়াগনস্টিক (`::error::` অ্যানোটেশন) ও comtypes-ওয়ার্ম-আপ বাদ (প্রমাণ: বাদেও ১০/১০ পাস)।
+  **চূড়ান্ত রিপোর্ট: FINAL_RELEASE_REPORT.md** — ল্যাপটপ-পরীক্ষার অপেক্ষায় §৩-এর ৮টি ধাপ।
+
 ## Limits of this environment (so nothing is oversold)
 
 - No Windows, no WebView2: the Tauri window cannot be run here. The React UI *is* runnable and
