@@ -57,7 +57,16 @@
   color: var(--fg-1);
 }
 * { box-sizing: border-box; }
-html, body, #root { height: 100%; margin: 0; }
+/* App-shell contract: the window frame itself never scrolls — only designated inner
+   panes do. This kills the "whole screen drags/bounces while scrolling" bug class and
+   matches how professional desktop apps (VS Code, Slack, Claude Desktop) behave. */
+html, body, #root { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+/* Unified, quiet scrollbars everywhere (Chromium/WebView2 + Firefox). */
+* { scrollbar-width: thin; scrollbar-color: rgba(60, 139, 158, .32) transparent; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 8px; background: rgba(60, 139, 158, .32); background-clip: padding-box; }
+*::-webkit-scrollbar-thumb:hover { background: rgba(80, 175, 196, .5); background-clip: padding-box; }
 body {
   background: radial-gradient(ellipse at 30% -10%, #0b1828, var(--bg-0) 60%);
   color: var(--fg-1); font-family: var(--font); font-size: 14px; line-height: 1.55;

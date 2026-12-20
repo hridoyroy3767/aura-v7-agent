@@ -1,13 +1,11 @@
 /* AURA's immersive workspace. The reference informs the composition; all content and controls stay AURA-native. */
 .home-world-panel {
-  position: sticky;
-  top: 82px;
   display: flex;
   flex-direction: column;
   gap: 0;
   min-width: 0;
-  min-height: min(760px, calc(100vh - 104px));
-  max-height: calc(100vh - 104px);
+  height: 100%;
+  min-height: 0;
   overflow: hidden;
   padding: 12px;
   border: 1px solid rgba(67, 194, 213, .2);
@@ -44,7 +42,8 @@
 .home-world-globe-wrap {
   position: relative;
   display: grid;
-  flex: 0 0 218px;
+  flex: 1 1 218px;
+  min-height: 120px;
   place-items: center;
   margin: 2px -2px 0;
   overflow: hidden;
@@ -66,7 +65,7 @@
 .home-world-date { color: var(--fg-3); font-size: 8px; letter-spacing: .04em; }
 .home-world-intro h2 { margin: 4px 0 3px; color: var(--fg-0); font-size: 14px; font-weight: 650; letter-spacing: -.02em; }
 .home-world-intro p { margin: 0; color: var(--fg-3); font-size: 9px; line-height: 1.5; }
-.home-memory-list { display: grid; align-content: start; gap: 7px; min-height: 110px; flex: 1; overflow: auto; padding: 1px 2px 4px 0; scrollbar-color: rgba(60, 139, 158, .32) transparent; scrollbar-width: thin; }
+.home-memory-list { display: grid; align-content: start; gap: 7px; min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; padding: 1px 2px 4px 0; scrollbar-color: rgba(60, 139, 158, .32) transparent; scrollbar-width: thin; }
 .home-memory-card {
   position: relative;
   display: grid;
@@ -234,8 +233,8 @@
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   min-width: 0;
-  height: min(820px, calc(100vh - 104px));
-  min-height: 620px;
+  height: 100%;
+  min-height: 0;
   overflow: hidden;
   border: 1px solid rgba(67, 194, 213, .21);
   border-radius: 18px;
@@ -251,7 +250,7 @@
 .home-voice-header-actions { display: flex; gap: 5px; }
 .home-voice-header-actions button { display: grid; place-items: center; width: 25px; height: 25px; border: 1px solid transparent; border-radius: 7px; color: #7795a2; font-size: 13px; }
 .home-voice-header-actions button:hover { border-color: rgba(67, 194, 213, .3); color: #d4ffff; background: rgba(34, 211, 238, .07); }
-.home-voice-body { min-height: 0; overflow: auto; scrollbar-color: rgba(60, 139, 158, .32) transparent; scrollbar-width: thin; }
+.home-voice-body { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-color: rgba(60, 139, 158, .32) transparent; scrollbar-width: thin; }
 .home-voice-body .voice-panel { gap: 10px; min-height: 100%; padding: 11px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .home-voice-body .voice-head { display: flex; align-items: center; justify-content: flex-end; min-height: 20px; }
 .home-voice-body .voice-head h2, .home-voice-body .voice-head p { display: none; }
@@ -379,13 +378,13 @@
   }
 }
 @media (max-width: 1220px) {
-  .home-world-panel { min-height: min(720px, calc(100vh - 104px)); }
+  .home-world-panel { min-height: 0; }
   .home-connectors { width: min(270px, 58%); }
-  .home-voice-shell { height: min(780px, calc(100vh - 104px)); }
+  .home-voice-shell { height: 100%; min-height: 0; }
 }
 @media (max-width: 1000px) {
-  .home-world-panel { position: static; max-height: none; min-height: 0; }
-  .home-world-globe-wrap { flex-basis: 205px; }
+  .home-world-panel { height: auto; max-height: none; min-height: 0; }
+  .home-world-globe-wrap { flex: 0 0 205px; min-height: 0; }
   .home-memory-list { flex: initial; }
   .home-voice-shell { height: 620px; min-height: 520px; }
   .home-center-layout { grid-template-columns: 122px minmax(0, 1fr); }
@@ -459,7 +458,7 @@
 .visual-hub-copy li span { font-size: 9px; }
 .visual-hub-actions button { padding: 8px 10px; font-size: 10px; }
 .home-health-details summary { font-size: 10px; }
-.home-voice-shell { min-height: 500px; height: min(820px, calc(100vh - 110px)); }
+.home-voice-shell { min-height: 0; height: 100%; }
 .home-voice-tabs { gap: 14px; }
 .home-voice-tab { font-size: 10px; }
 .home-voice-header { min-height: 48px; padding: 8px 13px; }

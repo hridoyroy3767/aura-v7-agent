@@ -51,7 +51,7 @@
 .settings-section select { max-width: 420px; }
 .persona-description { margin: 8px 0 0; color: var(--fg-3); font-size: 11px; }
 .character-spark { color: var(--accent); font-size: 18px; filter: drop-shadow(0 0 9px var(--accent)); }
-.settings-aside { position: sticky; top: 86px; overflow: hidden; background: radial-gradient(ellipse at 50% 10%, color-mix(in oklab, var(--accent) 12%, var(--bg-1)), var(--bg-1) 55%); }
+.settings-aside { position: sticky; top: 8px; overflow: hidden; background: radial-gradient(ellipse at 50% 10%, color-mix(in oklab, var(--accent) 12%, var(--bg-1)), var(--bg-1) 55%); }
 .settings-orbit { position: relative; width: 86px; height: 86px; margin: 0 auto 20px; border: 1px solid color-mix(in oklab, var(--accent) 23%, transparent); border-radius: 50%; box-shadow: 0 0 26px color-mix(in oklab, var(--accent) 14%, transparent), inset 0 0 18px color-mix(in oklab, var(--accent) 12%, transparent); }
 .settings-orbit::before, .settings-orbit::after { position: absolute; inset: 12px; content: ''; border: 1px solid color-mix(in oklab, var(--accent) 27%, transparent); border-radius: 50%; transform: rotateX(67deg) rotate(32deg); }
 .settings-orbit::after { inset: 4px 22px; transform: rotateY(65deg) rotate(-35deg); }

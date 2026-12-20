@@ -1,6 +1,8 @@
-.shell { position: relative; isolation: isolate; min-height: 100%; display: flex; flex-direction: column; overflow: clip; background: linear-gradient(145deg, #060a10 5%, #080e17 50%, #05090f 100%); }
+/* App shell: a fixed frame (header row + workspace row). Nothing here scrolls as a
+   document; each column manages its own inner scrolling with overscroll contained. */
+.shell { position: relative; isolation: isolate; height: 100%; display: flex; flex-direction: column; overflow: hidden; background: linear-gradient(145deg, #060a10 5%, #080e17 50%, #05090f 100%); }
 .ambient-stars { position: fixed; z-index: -1; inset: 0; pointer-events: none; opacity: .32; background-image: radial-gradient(1px 1px at 12% 18%, rgba(204, 245, 255, .8) 99%, transparent), radial-gradient(1px 1px at 78% 32%, rgba(168, 227, 255, .76) 99%, transparent), radial-gradient(1px 1px at 41% 76%, rgba(204, 245, 255, .58) 99%, transparent), radial-gradient(1px 1px at 88% 82%, rgba(120, 205, 226, .7) 99%, transparent), radial-gradient(1px 1px at 30% 47%, rgba(225, 248, 255, .5) 99%, transparent), radial-gradient(1px 1px at 62% 12%, rgba(116, 205, 235, .58) 99%, transparent); background-size: 380px 290px; }
-.topbar { position: sticky; top: 10px; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 58px; margin: 10px 14px 0; padding: 9px 16px; border: 1px solid rgba(112, 144, 171, .19); border-radius: var(--r-pill); background: rgba(4, 8, 13, .84); box-shadow: 0 10px 32px rgba(0, 0, 0, .24), inset 0 1px 0 rgba(255, 255, 255, .025); backdrop-filter: blur(18px); }
+.topbar { position: relative; flex: none; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 58px; margin: 10px 14px 0; padding: 9px 16px; border: 1px solid rgba(112, 144, 171, .19); border-radius: var(--r-pill); background: rgba(4, 8, 13, .84); box-shadow: 0 10px 32px rgba(0, 0, 0, .24), inset 0 1px 0 rgba(255, 255, 255, .025); backdrop-filter: blur(18px); }
 .brand { display: inline-flex; align-items: center; gap: 10px; min-width: 0; padding: 0; border-radius: 12px; text-align: left; }
 .brand-mark { position: relative; display: grid; place-items: center; width: 33px; height: 33px; border: 1px solid rgba(65, 210, 230, .35); border-radius: 11px; background: radial-gradient(circle at 35% 30%, rgba(72, 218, 238, .26), rgba(5, 26, 38, .56)); box-shadow: 0 0 16px rgba(27, 194, 220, .1); }
 .brand-mark::before, .brand-mark::after { position: absolute; content: ''; border: 1px solid rgba(104, 236, 247, .7); border-radius: 50%; transform: rotate(-28deg) scaleY(.44); }
@@ -25,8 +27,8 @@
 .topbar-refresh:hover { color: var(--accent); border-color: var(--accent); transform: rotate(30deg); }
 .topbar-theme { display: grid; place-items: center; width: 29px; height: 29px; border: 1px solid var(--line); border-radius: 50%; color: var(--fg-2); font-size: 14px; line-height: 1; transition: color .18s, border-color .18s, transform .18s; }
 .topbar-theme:hover { color: var(--accent); border-color: var(--accent); transform: rotate(24deg); }
-.workspace-layout { flex: 1; display: grid; grid-template-columns: 184px minmax(0, 1fr) 255px; align-items: start; gap: 16px; width: 100%; max-width: 1720px; margin: 0 auto; padding: 18px 14px 28px; }
-.module-nav { position: sticky; top: 82px; display: flex; flex-direction: column; min-height: calc(100vh - 108px); padding: 15px 10px 11px; border: 1px solid rgba(112, 144, 171, .12); border-radius: 17px; background: rgba(8, 14, 22, .72); }
+.workspace-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 184px minmax(0, 1fr) 255px; align-items: stretch; gap: 16px; width: 100%; max-width: 1720px; margin: 0 auto; padding: 18px 14px 28px; overflow: hidden; }
+.module-nav { display: flex; flex-direction: column; min-height: 0; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 15px 10px 11px; border: 1px solid rgba(112, 144, 171, .12); border-radius: 17px; background: rgba(8, 14, 22, .72); }
 .nav-heading, .nav-group-label { display: block; margin: 1px 9px 10px; color: #4f718a; font: 8px var(--mono); letter-spacing: .15em; }
 .nav-items { display: grid; gap: 4px; }
 .nav-entry { display: grid; gap: 2px; }
@@ -43,7 +45,7 @@
 .nav-bottom > span { display: grid; gap: 2px; min-width: 0; }
 .nav-bottom b { color: var(--fg-1); font: 9px var(--mono); letter-spacing: .14em; }
 .nav-bottom small { overflow: hidden; color: var(--fg-3); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
-.main-view { display: grid; align-content: start; gap: 15px; min-width: 0; }
+.main-view { display: grid; align-content: start; gap: 15px; min-width: 0; min-height: 0; height: 100%; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding-right: 2px; }
 .view-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; padding: 7px 2px 2px; }
 .view-heading h1 { margin: 4px 0 3px; color: var(--fg-0); font-size: clamp(22px, 2.5vw, 30px); font-weight: 650; letter-spacing: -.035em; line-height: 1.2; }
 .view-heading p:last-child { margin: 0; color: var(--fg-3); font-size: 11px; line-height: 1.5; }
@@ -58,7 +60,7 @@
 .connecting-screen { display: grid; place-content: center; justify-items: center; min-height: 70vh; gap: 13px; color: var(--fg-3); font-size: 12px; }
 .mini-orb { width: 50px; height: 50px; border: 1px solid rgba(55, 211, 231, .3); border-radius: 50%; background: radial-gradient(circle, #1bafc3 0, rgba(11, 57, 76, .55) 37%, transparent 70%); box-shadow: 0 0 26px rgba(32, 197, 224, .25); animation: mini-pulse 2s ease-in-out infinite; }
 @keyframes mini-pulse { 50% { transform: scale(1.08); opacity: .66; } }
-.right-rail { position: sticky; top: 82px; display: grid; gap: 12px; min-width: 0; }
+.right-rail { display: grid; align-content: start; gap: 12px; min-width: 0; min-height: 0; height: 100%; overflow-y: auto; overscroll-behavior: contain; }
 .character-presence { position: relative; display: grid; justify-items: center; overflow: hidden; padding: 17px 14px 14px; border: 1px solid rgba(47, 186, 211, .2); border-radius: 16px; text-align: center; background: radial-gradient(ellipse at 50% 34%, rgba(24, 107, 135, .19), rgba(7, 14, 23, .88) 65%); }
 .presence-visual { position: relative; display: grid; place-items: center; width: 100px; height: 94px; margin: 0 auto 5px; }
 .presence-ring { position: absolute; width: 83px; height: 35px; border: 1px solid rgba(65, 209, 231, .25); border-radius: 50%; transform: rotate(-25deg); }
@@ -145,8 +147,12 @@
 .right-rail .upd h2 { font-size: 12px; }
 .right-rail .upd textarea { min-height: 74px; padding: 8px; font-size: 9px; }
 @media (max-width: 1220px) {
-  .workspace-layout { grid-template-columns: 165px minmax(0, 1fr); }
-  .right-rail { position: static; grid-column: 2; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  /* Stacked rows: the workspace itself becomes the single scroll region. */
+  .workspace-layout { grid-template-columns: 165px minmax(0, 1fr); align-items: start; overflow-y: auto; overscroll-behavior: contain; }
+  .module-nav { position: static; height: auto; max-height: none; overflow: visible; }
+  .main-view { height: auto; overflow: visible; }
+  .right-rail { grid-column: 2; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; height: auto; overflow: visible; }
+  .workspace-layout.workspace-home .right-rail.voice-mode, .workspace-layout.workspace-voice .right-rail.voice-mode { grid-column: auto; }
   .character-presence { grid-row: span 2; }
 }
 @media (max-width: 800px) {
@@ -222,11 +228,11 @@ html[data-aura-overlay="true"], html[data-aura-overlay="true"] body, html[data-a
 .manual-context-pill i { width: 5px; height: 5px; border-radius: 50%; background: #65d9aa; box-shadow: 0 0 7px rgba(101, 217, 170, .55); }
 .workspace-layout.workspace-home { grid-template-columns: minmax(225px, 270px) minmax(0, 1fr) minmax(320px, 365px); align-items: stretch; gap: 12px; max-width: 1900px; padding: 12px 12px 18px; }
 .workspace-layout.workspace-home .main-view { display: block; align-self: stretch; }
-.workspace-layout.workspace-home .right-rail.voice-mode { position: sticky; top: 82px; display: block; align-self: start; gap: 0; }
-.workspace-layout.workspace-voice { grid-template-columns: 184px minmax(0, 1fr) minmax(330px, 385px); align-items: start; }
-.workspace-layout.workspace-voice .right-rail.voice-mode { position: sticky; top: 82px; display: block; grid-template-columns: 1fr; align-self: start; gap: 0; }
-.main-view.home-main { display: block; }
-.right-rail-standard { display: grid; gap: 12px; min-width: 0; }
+.workspace-layout.workspace-home .right-rail.voice-mode { display: block; align-self: stretch; height: 100%; min-height: 0; overflow: hidden; gap: 0; }
+.workspace-layout.workspace-voice { grid-template-columns: 184px minmax(0, 1fr) minmax(330px, 385px); align-items: stretch; }
+.workspace-layout.workspace-voice .right-rail.voice-mode { display: block; grid-template-columns: 1fr; align-self: stretch; height: 100%; min-height: 0; overflow: hidden; gap: 0; }
+.main-view.home-main { display: block; min-height: 0; height: 100%; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.right-rail-standard { display: grid; align-content: start; gap: 12px; min-width: 0; min-height: 0; height: 100%; overflow-y: auto; overscroll-behavior: contain; }
 .right-rail-standard[hidden] { display: none !important; }
 
 @media (max-width: 1320px) {
@@ -234,20 +240,24 @@ html[data-aura-overlay="true"], html[data-aura-overlay="true"] body, html[data-a
   .workspace-layout.workspace-voice { grid-template-columns: 165px minmax(0, 1fr) minmax(300px, 330px); gap: 12px; }
 }
 @media (max-width: 1050px) {
+  /* Rails move below the main content: the workspace becomes one clean scroll region
+     and every column releases its fixed height so nothing can clip or force document scroll. */
+  .workspace-layout.workspace-home, .workspace-layout.workspace-voice { align-items: start; overflow-y: auto; overscroll-behavior: contain; }
+  .workspace-layout.workspace-home .main-view, .workspace-layout.workspace-voice .main-view { height: auto; overflow: visible; }
   .workspace-layout.workspace-home { grid-template-columns: minmax(195px, 240px) minmax(0, 1fr); }
-  .workspace-layout.workspace-home .right-rail.voice-mode { position: static; grid-column: 1 / -1; }
+  .workspace-layout.workspace-home .right-rail.voice-mode { position: static; grid-column: 1 / -1; height: auto; overflow: visible; }
   .workspace-layout.workspace-home .home-voice-shell { height: 560px; min-height: 0; }
   .workspace-layout.workspace-voice { grid-template-columns: 165px minmax(0, 1fr); }
-  .workspace-layout.workspace-voice .right-rail.voice-mode { position: static; grid-column: 1 / -1; }
+  .workspace-layout.workspace-voice .right-rail.voice-mode { position: static; grid-column: 1 / -1; height: auto; overflow: visible; }
   .workspace-layout.workspace-voice .home-voice-shell { height: 560px; min-height: 0; }
 }
 @media (max-width: 800px) {
   .topbar-nav { gap: 1px; margin-left: 4px; }
   .topbar-nav button { padding: 5px 5px; font-size: 7px; }
   .manual-context-pill { display: none; }
-  .workspace-layout.workspace-home, .workspace-layout.workspace-voice { display: flex; flex-direction: column; gap: 13px; padding: 13px 8px 22px; }
-  .workspace-layout.workspace-home .main-view, .workspace-layout.workspace-voice .main-view { width: 100%; }
-  .workspace-layout.workspace-home .right-rail.voice-mode, .workspace-layout.workspace-voice .right-rail.voice-mode { width: 100%; }
+  .workspace-layout.workspace-home, .workspace-layout.workspace-voice { display: flex; flex-direction: column; gap: 13px; padding: 13px 8px 22px; align-items: stretch; overflow-y: auto; overscroll-behavior: contain; }
+  .workspace-layout.workspace-home .main-view, .workspace-layout.workspace-voice .main-view { width: 100%; height: auto; overflow: visible; }
+  .workspace-layout.workspace-home .right-rail.voice-mode, .workspace-layout.workspace-voice .right-rail.voice-mode { width: 100%; height: auto; overflow: visible; }
   .workspace-layout.workspace-home .home-voice-shell, .workspace-layout.workspace-voice .home-voice-shell { height: 620px; }
 }
 @media (max-width: 560px) {
