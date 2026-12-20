@@ -2002,6 +2002,27 @@
       "args": "query (1..200)",
       "returns": "forgotten memory id + text",
       "why": "স্মৃতি মোছা — ধ্বংসাত্মক, তাই অনুমোদন-কার্ড; একটিমাত্র মিল না হলে হেঁচকি (কখনো অনুমান নয়)"
+    },
+    {
+      "verb": "media_control",
+      "cls": "R1",
+      "args": "action (play_pause|next|previous|stop)",
+      "returns": "the media key sent",
+      "why": "গান/ভিডিও থামাও-চালাও-পরের-আগের — global media key, কোনো ফাইল বা window ছোঁয় না"
+    },
+    {
+      "verb": "close_browser_tab",
+      "cls": "R2",
+      "args": "tab (id, title substring, or 'current')",
+      "returns": "the closed tab's id/title/url",
+      "why": "Aura-ব্রাউজারের একটি ট্যাব বন্ধ — ধ্বংসাত্মক, তাই অনুমোদন-কার্ড; অচেনা ট্যাব হেঁচকি"
+    },
+    {
+      "verb": "switch_browser_tab",
+      "cls": "R1",
+      "args": "window (browser window name), direction? (next|previous)",
+      "returns": "window + direction + keys sent",
+      "why": "সিস্টেম ব্রাউজারে (Chrome/Edge) Ctrl+Tab / Ctrl+Shift+Tab — ট্যাব বদল, ফেরতযোগ্য"
     }
   ],
   "riskClasses": [

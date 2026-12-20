@@ -26,6 +26,7 @@
         "capture_window",
         "click_at",
         "click_element",
+        "close_browser_tab",
         "close_window",
         "connect_wifi",
         "draft_message",
@@ -39,6 +40,7 @@
         "get_weather",
         "list_browser_tabs",
         "list_wifi_networks",
+        "media_control",
         "move_window",
         "open_app",
         "open_url",
@@ -59,6 +61,7 @@
         "set_volume",
         "set_wifi_state",
         "submit_form",
+        "switch_browser_tab",
         "take_screenshot",
         "trash",
         "type_keys",
@@ -1251,6 +1254,93 @@
             "minLength": 1,
             "maxLength": 200,
             "description": "the memory to forget; only a single unambiguous match is forgotten"
+          }
+        }
+      }
+    },
+    "media_control": {
+      "verb": "media_control",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "the media key sent",
+      "argsSpec": "action (play_pause|next|previous|stop)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "play_pause",
+              "next",
+              "previous",
+              "stop"
+            ]
+          }
+        }
+      }
+    },
+    "close_browser_tab": {
+      "verb": "close_browser_tab",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "the closed tab's id/title/url",
+      "argsSpec": "tab (id, title substring, or 'current')",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tab"
+        ],
+        "properties": {
+          "tab": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a managed tab: id, title substring, or 'current'"
+          }
+        }
+      }
+    },
+    "switch_browser_tab": {
+      "verb": "switch_browser_tab",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "window + direction + keys sent",
+      "argsSpec": "window (browser window name), direction? (next|previous)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "window"
+        ],
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "next",
+              "previous"
+            ]
           }
         }
       }

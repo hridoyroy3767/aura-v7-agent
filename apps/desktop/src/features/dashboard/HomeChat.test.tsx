@@ -254,3 +254,44 @@ describe('the memory replies say what was remembered (v7.7)', () => {
     expect(reply.text).toContain('ভুলে গেছি: পুরনো ঠিকানা')
   })
 })
+
+
+describe('the recording stop button (v7.8)', () => {
+  it('says the recording was stopped early', () => {
+    const result = {
+      state: 'completed',
+      plan: { steps: [{ verb: 'record_screen', args: {} }], blocked: [] },
+      results: [{ verb: 'record_screen', data: {
+        path: '/home/u/.aura/recordings/record-1.mp4', frames: 12, seconds: 3,
+        mime: 'video/mp4', stopped_early: true, note: 'থামানো হয়েছে — যতটুকু হয়েছে সেটুকুই সেভ আছে।' } }],
+      approvals: [],
+    } as unknown as CommandResult
+    const reply = composeReply(result)
+    expect(reply.text).toContain('থামানো হয়েছে')
+    expect(reply.text).toContain('৩ সে.')
+  })
+
+  it('offers a stop button while a recording request runs (Tauri only)', async () => {
+    const invokeCalls: string[] = []
+    const g = globalThis as unknown as { __TAURI__?: unknown }
+    g.__TAURI__ = { core: { invoke: async (cmd: string) => { invokeCalls.push(cmd); return { ok: true } } } }
+    const holder: { resolve?: (value: unknown) => void } = {}
+    const transport = {
+      kind: 'mock',
+      async call() {
+        return await new Promise((resolve) => {
+          holder.resolve = resolve as unknown as (value: unknown) => void
+        })
+      },
+    } as unknown as Transport
+    render(<HomeChat transport={transport} offline={false} onNavigate={() => {}} onOpenVoice={() => {}} />)
+    fireEvent.change(screen.getByLabelText('বার্তা লিখো'), { target: { value: 'স্ক্রিন রেকর্ড কর' } })
+    fireEvent.click(screen.getByRole('button', { name: 'বার্তা পাঠাও' }))
+    const stop = await screen.findByRole('button', { name: /থামাও/ })
+    fireEvent.click(stop)
+    await waitFor(() => expect(invokeCalls).toContain('mark_recording_stop'))
+    await waitFor(() => holder.resolve?.(screenshotResult))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /থামাও/ })).toBeNull())
+    delete g.__TAURI__
+  })
+})

@@ -2,8 +2,8 @@
 
 Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.
 
-- verbs: **41**
-- approval-required: **16**
+- verbs: **44**
+- approval-required: **17**
 - denied: **1**
 
 | verb | class | verdict | approval | timeout | idempotent | scope |
@@ -22,6 +22,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `capture_window` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `draft_message` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `focus_window` | R1 | ALLOW | no | 10s | no | local-reversible |
+| `media_control` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `move_window` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `open_app` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `open_url` | R1 | ALLOW | no | 10s | no | local-reversible |
@@ -31,9 +32,11 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `scroll` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `set_mute` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `set_volume` | R1 | ALLOW | no | 10s | no | local-reversible |
+| `switch_browser_tab` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `take_screenshot` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `click_at` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `click_element` | R2 | CONFIRM | yes | 15s | no | local-modify |
+| `close_browser_tab` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `close_window` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `connect_wifi` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `explain_screenshot` | R2 | CONFIRM | yes | 15s | no | local-modify |

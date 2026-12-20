@@ -105,6 +105,36 @@ class TabView:
             "truncated": len(text) > MAX_TEXT_CHARS,
         }
 
+    def _resolve(self, ref: str, tabs: list[dict]) -> str:
+        """The same tab lookup read_text uses: id, title/url substring, or 'current'."""
+        key = _norm(ref).lower()
+        if key in ("", "current", "active", "এই ট্যাব", "current tab", "this tab"):
+            live = {t["tab_id"] for t in tabs}
+            for tid in reversed(self._order):
+                if tid in live:
+                    return tid
+            return tabs[-1]["tab_id"]
+        for t in tabs:
+            if t["tab_id"] == ref or key in _norm(t.get("title", "")).lower() \
+                    or key in _norm(t.get("url", "")).lower():
+                return t["tab_id"]
+        raise ToolFailed(f"ট্যাব পাওয়া যায়নি: {ref!r} — খোলা ট্যাবগুলো: "
+                         + ", ".join(f"{t['tab_id']}({t.get('title','')[:30]})" for t in tabs))
+
+    def close(self, ref: str) -> dict:
+        """Close one managed tab (v7.8). Same lookup rules as read_text; loud on no match."""
+        back = self._require()
+        tabs = back.tabs()
+        if not tabs:
+            raise ToolFailed("কোনো Aura-ট্যাব খোলা নেই — বন্ধ করার মতো কিছু নেই।")
+        chosen = self._resolve(ref, tabs)
+        meta = next(t for t in tabs if t["tab_id"] == chosen)
+        back.close(chosen)
+        if chosen in self._order:
+            self._order.remove(chosen)
+        return {"closed": True, "tab_id": chosen,
+                "title": meta.get("title", ""), "url": meta.get("url", "")}
+
 
 class PlaywrightTabBackend:
     """The real backend: one persistent Chromium on its own worker thread.

@@ -229,6 +229,36 @@ def _record_intent(tokens: list[str]) -> Plan | None:
     return _plan("record_screen", {"seconds": 6}, "local intent: short screen recording")
 
 
+_MEDIA_TOGGLE = {"থামাও", "থামা", "পজকরো", "পজ", "চালাও", "চালো", "play", "pause", "resume"}
+_MEDIA_NEXT = (("পরের", "গান"), ("পরের", "ট্র্যাক"), ("পরের", "টা"), ("next",))
+_MEDIA_PREV = (("আগের", "গান"), ("আগের", "ট্র্যাক"), ("আগের", "টা"), ("previous",))
+
+
+def _has_phrase(tokens: list[str], phrase: tuple) -> bool:
+    n = len(phrase)
+    return any(tokens[i:i + n] == list(phrase) for i in range(len(tokens) - n + 1))
+_MEDIA_NOISE = {"গান", "গানটা", "ভিডিও", "ভিডিওটা", "মিউজিক", "টা", "একটু", "করো", "কর", "দাও"}
+
+
+def _media_intent(tokens: list[str]) -> Plan | None:
+    """"গান থামাও" / "পরের গান" → media keys. A song NAME stays with the song family."""
+    if any(t in {"রেকর্ড", "রেকর্ডিং", "record"} for t in tokens):
+        return None                        # "রেকর্ডিং থামাও" is the recorder, not the player
+    for phrase in _MEDIA_NEXT:
+        if _has_phrase(tokens, phrase):
+            return _plan("media_control", {"action": "next"}, "local intent: next track")
+    for phrase in _MEDIA_PREV:
+        if _has_phrase(tokens, phrase):
+            return _plan("media_control", {"action": "previous"}, "local intent: previous track")
+    if any(t in _MEDIA_TOGGLE for t in tokens):
+        # "গান চালাও রূপসাগর" names a song → the song family owns it
+        rest = [t for t in tokens if t not in _MEDIA_NOISE and t not in _MEDIA_TOGGLE and t not in _FILLER]
+        if rest and ("চালাও" in tokens or "চালো" in tokens):
+            return None
+        return _plan("media_control", {"action": "play_pause"}, "local intent: toggle playback")
+    return None
+
+
 _REMEMBER_MARKERS = {"রাখো", "রেখো", "রাখবে", "রাখবেন", "রাখোন"}
 _FORGET_PHRASES = (("ভুলে", "যাও"), ("ভুলে", "যাস"), ("মুছে", "ফেলো"), ("মুছে", "ফেল"), ("মুছো", "ফেলো"))
 _REMEMBER_NOISE = {"আমাকে", "আমার", "যে", "কথাটা", "কথা", "টা", "এটা", "হিসেবে", "করে",
@@ -370,7 +400,7 @@ def local_plan(goal: str) -> Plan | None:
     # 2) pattern families — each demands its own explicit keyword + action word.
     # Google first: an explicit "search" request wins over the weather/song reading of
     # the same words ("google search weather dhaka" is a search, not a forecast).
-    for intent in (_remember_intent, _forget_intent, _song_intent, _volume_intent, _tabs_intent,
+    for intent in (_remember_intent, _forget_intent, _song_intent, _media_intent, _volume_intent, _tabs_intent,
                    _google_intent, _weather_intent, _screenshot_intent, _explain_intent,
                    _record_intent, _wifi_connect_intent, _radio_intent, _wifi_list_intent):
         plan = intent(tokens)

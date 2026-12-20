@@ -176,9 +176,44 @@ pub async fn ipc_call(
     send_envelope(client, &op, payload).await
 }
 
+/// v7.8: early stop for `record_screen`. The recorder (inside the runtime) polls this
+/// marker between frames; the desktop host writes it so a stop works even while the
+/// runtime is busy recording. This command only ever creates a flag file under
+/// AURA_HOME — it touches nothing else.
+pub fn stop_marker_path_in(home: &std::path::Path) -> std::path::PathBuf {
+    home.join("recording.stop")
+}
+
+fn aura_home() -> Result<std::path::PathBuf, String> {
+    if let Ok(v) = std::env::var("AURA_HOME") {
+        if !v.trim().is_empty() {
+            return Ok(std::path::PathBuf::from(v));
+        }
+    }
+    let key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let profile = std::env::var(key).map_err(|_| format!("no {key} to locate AURA_HOME"))?;
+    Ok(std::path::PathBuf::from(profile).join(".aura"))
+}
+
+#[tauri::command]
+pub fn mark_recording_stop() -> Result<serde_json::Value, String> {
+    let path = stop_marker_path_in(&aura_home()?);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, b"stop").map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "ok": true, "path": path.to_string_lossy() }))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::deadline_ms_for;
+    use super::{deadline_ms_for, stop_marker_path_in};
+
+    #[test]
+    fn the_stop_marker_lives_directly_under_the_home() {
+        let p = stop_marker_path_in(std::path::Path::new("/tmp/aura-home"));
+        assert_eq!(p, std::path::Path::new("/tmp/aura-home/recording.stop"));
+    }
 
     #[test]
     fn planning_and_confirm_get_a_real_budget() {

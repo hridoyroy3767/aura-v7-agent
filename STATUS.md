@@ -105,6 +105,19 @@ Last updated: 2026-12-18 · every number below is reproducible with the commands
   অনুমান নয়)। Model **৪১ verbs** / ১০ op / ১৬ approval; voice সেট অপরিবর্তিত (১৫ —
   স্মৃতি-লেখা ইচ্ছাকৃতভাবে ভয়েসে নেই)। Gates: pytest **339** · vitest **127** (19) ·
   audit.sh **90/0/1** · typecheck · build · smoke_e2e · dev-bridge 11/11। ADR-033।
+- **v7.8.0 — Windows অটোমেশনের গভীরতা (2026-12-19):** (১) **রেকর্ডিং আগে থামানো** —
+  হোম-চ্যাটের ⏺️ বারে "⏹️ থামাও" বোতাম; ডেস্কটপ-হোস্টের নতুন Tauri command
+  `mark_recording_stop` AURA_HOME-এ একটি marker ফাইল লেখে (রানটাইম ব্যস্ত থাকলেও চলে —
+  আলাদা প্রসেস), রেকর্ডার ফ্রেমের মাঝে marker দেখে **সৎ আসল সময়সহ** থেমে যায়
+  (`stopped_early: true`), marker পরিষ্কার হয়; টেস্টে আসল mp4 আরলি-স্টপ প্রমাণিত।
+  (২) **প্লেব্যাক নিয়ন্ত্রণ** — `media_control` (R1, play_pause/next/previous/stop;
+  user32 VK_MEDIA_* — global key, কিছু ছোঁয় না) — **ভয়েসেও** (ভয়েস সেট এখন **১৬**)।
+  (৩) **ট্যাব** — `close_browser_tab` (R2 কার্ড; ম্যানেজড ব্রাউজার, অচেনা ট্যাবে হেঁচকি) ও
+  `switch_browser_tab` (R1; Chrome/Edge-এ Ctrl+Tab / Ctrl+Shift+Tab)।
+  লোকাল ইনটেন্ট: "গান থামাও", "পরের গান", "আগের গান" (গানের নাম থাকলে আগের মতোই
+  play_youtube)। Model **৪৪ verbs** / ১০ op / ১৭ approval। Gates: pytest **344** ·
+  vitest **129** (19) · audit.sh **90/0/1** · typecheck · build · smoke_e2e ·
+  dev-bridge 11/11। Windows-লাইভ যাচাই বাকি। ADR-034।
 - **v7.4.0 — সত্যিকার ভিডিও রেকর্ড + ট্যাবের লেখা + স্ক্রিন-ব্যাখ্যা (2026-12-19, "ok boss start"):**
   `record_screen` এখন সত্যিকার **mp4 ভিডিও ফাইল** (২ মিনিট পর্যন্ত; imageio-ffmpeg 0.8.2 স্ট্রিমিং এনকোডার, না থাকলে সৎভাবে ১০ সে.-এর GIF + নোট)। বাউন্ড ২..১২০।
   **ট্যাবের ভেতরের লেখা:** `open_url`-এ `managed:true` → Aura-ব্রাউজার (Playwright Chromium, AURA_HOME/browser-profile — ইউজারের ক্রোম-প্রোফাইল অক্ষত)।

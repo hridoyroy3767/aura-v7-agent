@@ -296,7 +296,7 @@ vt = json.loads(pathlib.Path('contracts/voice_tools.json').read_text())
 ts_copy = json.loads(pathlib.Path('apps/desktop/src/lib/voice-tools.json').read_text())
 assert vt == ts_copy
 names = [t['name'] for t in vt]
-assert len(names) == 15 and len(set(names)) == 15
+assert len(names) == 16 and len(set(names)) == 16
 model = json.loads(pathlib.Path('review_assets/AURA_v7_model.json').read_text())
 risk = {t['verb']: t['cls'] for t in model['tools']}
 assert all(risk.get(n) in ('R0', 'R1') for n in names), names

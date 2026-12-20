@@ -48,6 +48,25 @@ export function screenshotSrc(path: string): string | null {
 }
 
 /**
+ * v7.8: ask the desktop host to drop the recording stop-marker. This runs in the
+ * Tauri process, so it works even while the Python runtime is busy recording —
+ * the recorder polls the marker between frames and stops early, honestly.
+ */
+export async function requestRecordingStop(): Promise<boolean> {
+  const tauri = (globalThis as unknown as {
+    __TAURI__?: { core?: { invoke?: (...a: unknown[]) => unknown }, invoke?: (...a: unknown[]) => unknown }
+  }).__TAURI__
+  const fn = tauri?.core?.invoke ?? tauri?.invoke
+  if (!fn) return false
+  try {
+    await fn('mark_recording_stop')
+    return true
+  } catch {
+    return false          // the recorder still honours its own time cap
+  }
+}
+
+/**
  * One reply, built only from what the runtime returned. A plan is summarised with its
  * verdict counts; a pending approval says plainly that nothing has run yet and sends the
  * human to the approval card; a plan-level error (e.g. E_POLICY_DENY) is shown as-is.
@@ -109,7 +128,7 @@ export function composeReply(result: CommandResult): { text: string; action?: Ch
         } else {
           const video = data.mime === 'video/mp4' ? 'ভিডিও' : 'রেকর্ডিং'
           lines.push(
-            `${video} সেভ হয়েছে: ${data.path}`
+            `${data.stopped_early ? '⏹️ থামানো হয়েছে' : `${video} সেভ হয়েছে`}: ${data.path}`
             + (typeof data.frames === 'number' ? ` (${bn(data.frames)} ফ্রেম, ${bn(Number(data.seconds ?? 0))} সে.)` : '')
             + (typeof data.note === 'string' && data.note ? ` — ${data.note}` : ''),
           )
@@ -239,6 +258,12 @@ export function HomeChat({ transport, offline, onNavigate, onOpenVoice }: HomeCh
           <div className="home-chat-typing" role="status">
             <i aria-hidden /><i aria-hidden /><i aria-hidden />
             <span>{pendingNote ?? 'AURA পরিকল্পনা করছে…'}</span>
+            {pendingNote && isTauri() && (
+              <button type="button" className="home-chat-stop"
+                onClick={() => { void requestRecordingStop() }}>
+                ⏹️ থামাও
+              </button>
+            )}
           </div>
         )}
       </div>

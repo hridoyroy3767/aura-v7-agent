@@ -27,6 +27,7 @@ class InputBackend(Protocol):
     def focus(self, window: str) -> dict: ...
     def close(self, window: str) -> dict: ...
     def move(self, window: str, x: int, y: int, width: int, height: int) -> dict: ...
+    def media(self, action: str) -> dict: ...
     def type_keys(self, window: str, keys: str) -> dict: ...
     def click_at(self, window: str, x: int, y: int) -> dict: ...
     def scroll(self, window: str, x: int, y: int, amount: int) -> dict: ...
@@ -51,6 +52,10 @@ class WindowsInput:
 
     def move(self, window: str, x: int, y: int, width: int, height: int) -> dict:
         return self._require().move(window, x, y, width, height)
+
+    def media(self, action: str) -> dict:
+        """Global media keys (v7.8): play/pause, next, previous, stop — no window focus."""
+        return self._require().media(action)
 
     def type_keys(self, window: str, keys: str) -> dict:
         return self._require().type_keys(window, keys)
@@ -109,6 +114,17 @@ class WindowsInputBackend:
         # read back what the window manager actually did — evidence, not intent
         return {"window": w.title, "left": int(w.left), "top": int(w.top),
                 "width": int(w.width), "height": int(w.height)}
+
+    def media(self, action: str) -> dict:  # pragma: no cover - Windows
+        import ctypes
+        vk = {"play_pause": 0xB3, "next": 0xB0, "previous": 0xB1, "stop": 0xB2}
+        code = vk.get(action)
+        if code is None:
+            raise ToolFailed(f"unknown media action {action!r} — use play_pause/next/previous/stop")
+        keybd_event = ctypes.windll.user32.keybd_event
+        keybd_event(code, 0, 0, 0)                       # key down
+        keybd_event(code, 0, 2, 0)                       # KEYEVENTF_KEYUP
+        return {"action": action, "sent": True, "source": "user32.keybd_event(VK_MEDIA_*)"}
 
     def type_keys(self, window: str, keys: str) -> dict:  # pragma: no cover - Windows only
         from pywinauto.keyboard import send_keys

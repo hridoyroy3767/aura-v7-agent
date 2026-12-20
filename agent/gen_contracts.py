@@ -34,6 +34,14 @@ CTRL = {'type': 'string', 'enum': ['button', 'edit', 'checkbox', 'radio', 'combo
 
 ARGS = {
     'read_file': dict(required=['path'], properties={'path': {'type': 'string', 'minLength': 1, 'maxLength': 260}}),
+    'media_control': dict(required=['action'], properties={
+        'action': {'type': 'string', 'enum': ['play_pause', 'next', 'previous', 'stop']}}),
+    'close_browser_tab': dict(required=['tab'], properties={
+        'tab': {'type': 'string', 'minLength': 1, 'maxLength': 200,
+                'description': "a managed tab: id, title substring, or 'current'"}}),
+    'switch_browser_tab': dict(required=['window'], properties={
+        'window': {'type': 'string', 'minLength': 1, 'maxLength': 120},
+        'direction': {'type': 'string', 'enum': ['next', 'previous']}}),
     'remember_memory': dict(required=['text'], properties={
         'text': {'type': 'string', 'minLength': 1, 'maxLength': 400,
                  'description': 'exactly what the user asked to remember'},
@@ -181,6 +189,12 @@ VOICE_TOOLS = [
     dict(name="play_youtube",
          description="Play a named song/video on YouTube: opens the matching video page, or the YouTube search page when nothing matches.",
          parameters=dict(type="object", properties=dict(query=dict(type="string", description="song or video name, e.g. 'রূপসাগর'")), required=["query"])),
+    dict(name="media_control",
+         description="Media keys: play/pause, next, previous, stop — e.g. 'গান থামাও' → play_pause.",
+         parameters=dict(type="object", properties=dict(action=dict(
+             type="string", enum=["play_pause", "next", "previous", "stop"],
+             description="play_pause toggles playback; next/previous move the track")),
+             required=["action"])),
     dict(name="list_browser_tabs",
          description="List the open browser windows and the title of every tab in them (read-only).",
          parameters=dict(type="object", properties=dict(window=dict(type="string", description="optional browser window title substring")))),
