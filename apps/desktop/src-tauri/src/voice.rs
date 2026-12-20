@@ -189,6 +189,8 @@ mod tests {
             "play_youtube",
             "media_control",
             "list_browser_tabs",
+            "system_doctor",
+            "recall_memory",
             "get_weather",
             "take_screenshot",
             "get_system_status",
@@ -197,7 +199,7 @@ mod tests {
             "search_web",
             "get_latest_news",
             "list_wifi_networks",
-        ]
+        ];
         assert_eq!(names, expected);
     }
 
