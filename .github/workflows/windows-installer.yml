@@ -17,7 +17,7 @@ on:
       - 'requirements.lock'
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   PYTHONUTF8: '1'
@@ -165,6 +165,27 @@ jobs:
           Move-Item $newFile.FullName $newMsi -Force
           git checkout -- apps/desktop/src-tauri/tauri.conf.json
           python scripts/msi_rollback_e2e.py $oldMsi $newMsi $oldVer $newVer
+
+      # Manual runs publish the MSI to a GitHub Release so the user gets a plain
+      # download link that does not expire with artifact retention. Push runs
+      # keep the artifact-only behaviour.
+      - name: Attach MSI to GitHub Release (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $msi = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi/*.msi" | Select-Object -First 1
+          if (-not $msi) { Write-Host "::error::no MSI was produced by the build"; throw "no MSI produced" }
+          $tag = "windows-msi-latest"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --title "AURA — Windows MSI (latest build)" --notes "Built by windows-installer.yml from commit ${{ github.sha }} on ${{ github.ref_name }}. Verified on windows-latest: frozen runtime self-test, silent install + uninstall, version-rollback e2e. Unsigned unless release-signing secrets are configured."
+            if ($LASTEXITCODE -ne 0) { throw "release create failed" }
+          }
+          gh release upload $tag $msi.FullName --clobber
+          if ($LASTEXITCODE -ne 0) { throw "release upload failed" }
+          Write-Host "MSI attached to release $tag as $($msi.Name)"
 
       - name: Upload MSI installer
         uses: actions/upload-artifact@v4
