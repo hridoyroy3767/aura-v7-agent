@@ -106,7 +106,7 @@ def test_doctor_is_registered_everywhere():
     assert "system_doctor" in TOOLS
     import json
     root = Path(__file__).resolve().parents[1]
-    schema = json.loads((root / "contracts" / "tools.schema.json").read_text())
+    schema = json.loads((root / "contracts" / "tools.schema.json").read_text(encoding="utf-8"))
     assert "system_doctor" in schema["properties"]["verb"]["enum"]
-    model = json.loads((root / "review_assets" / "AURA_v7_model.json").read_text())
+    model = json.loads((root / "review_assets" / "AURA_v7_model.json").read_text(encoding="utf-8"))
     assert any(t["verb"] == "system_doctor" for t in model["tools"])
