@@ -81,6 +81,14 @@ class ScreenCapture:
             raise ToolFailed("no screen-capture backend installed (needs Windows: mss)")
         return self.backend
 
+    def _stop_marker(self) -> pathlib.Path:
+        # v7.8: an early stop is a FILE the desktop host writes (its own process —
+        # the runtime may be blocked inside the recorder). We poll it between frames.
+        return self._folder("") / "recording.stop"
+
+    def _stop_requested(self) -> bool:
+        return self._stop_marker().exists()
+
     def _folder(self, name: str) -> pathlib.Path:
         base = self.home or pathlib.Path(os.environ.get("AURA_HOME", pathlib.Path.home() / ".aura"))
         folder = base / name
@@ -120,6 +128,10 @@ class ScreenCapture:
             raise AuraError(f"record seconds {seconds!r} must be an integer in 2..{MAX_RECORD_SECONDS}",
                             code=Code.E_SCHEMA_INVALID)
         self._require()
+        try:
+            self._stop_marker().unlink(missing_ok=True)   # a fresh take clears an old stop
+        except OSError:
+            pass
         if _HAS_FFMPEG:
             return self._record_mp4(seconds)
         return self._record_gif(seconds)
@@ -144,21 +156,34 @@ class ScreenCapture:
         writer.send(None)  # open the pipeline
         frames = 0
         start = time.monotonic()
+        stopped_early = False
         try:
             while True:
                 img, _w, _h = self._grab_frame()
                 img = self._fit(img)
                 writer.send(img.convert("RGB").resize(size).tobytes())
                 frames += 1
+                if self._stop_requested():          # v7.8: the stop button
+                    stopped_early = True
+                    break
                 remaining = seconds - (time.monotonic() - start)
                 if remaining <= 0:
                     break
                 time.sleep(min(1.0 / VIDEO_FPS, remaining))
         finally:
             writer.close()
-        return {"path": str(path), "frames": frames, "seconds": seconds,
-                "width": size[0], "height": size[1], "fps": VIDEO_FPS,
-                "mime": "video/mp4"}
+            try:
+                self._stop_marker().unlink(missing_ok=True)
+            except OSError:
+                pass
+        elapsed = max(1, round(time.monotonic() - start))
+        out = {"path": str(path), "frames": frames, "seconds": elapsed,
+               "width": size[0], "height": size[1], "fps": VIDEO_FPS,
+               "mime": "video/mp4"}
+        if stopped_early:
+            out["stopped_early"] = True
+            out["note"] = "থামানো হয়েছে — যতটুকু হয়েছে সেটুকুই সেভ আছে।"
+        return out
 
     def _record_gif(self, seconds: int) -> dict:
         """No ffmpeg package → animated GIF, honestly capped at 10 s."""
@@ -168,10 +193,15 @@ class ScreenCapture:
             raise ToolFailed(f"screen recording needs Pillow or imageio-ffmpeg: {exc}") from exc
         capped = min(seconds, GIF_MAX_SECONDS)
         frames: list[Any] = []
-        deadline = time.monotonic() + capped
+        start = time.monotonic()
+        deadline = start + capped
+        stopped_early = False
         while True:
             img, _w, _h = self._grab_frame()
             frames.append(self._fit(img))
+            if self._stop_requested():              # v7.8: the stop button
+                stopped_early = True
+                break
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 break
@@ -179,9 +209,18 @@ class ScreenCapture:
         path = self._folder("recordings") / f"record-{datetime.now():%Y%m%d-%H%M%S}.gif"
         frames[0].save(path, save_all=True, append_images=frames[1:],
                        duration=int(1000 / RECORD_FPS), loop=0, optimize=True)
+        try:
+            self._stop_marker().unlink(missing_ok=True)
+        except OSError:
+            pass
         note = ("" if capped == seconds else
                 f"imageio-ffmpeg নেই — ছোট GIF হয়েছে ({capped} সে.)। "
                 "পুরো ভিডিও চাইলে `pip install imageio-ffmpeg` করুন।")
-        return {"path": str(path), "frames": len(frames), "seconds": capped,
-                "width": frames[0].width, "height": frames[0].height,
-                "mime": "image/gif", "note": note}
+        elapsed = max(1, round(time.monotonic() - start)) if stopped_early else capped
+        out = {"path": str(path), "frames": len(frames), "seconds": elapsed,
+               "width": frames[0].width, "height": frames[0].height,
+               "mime": "image/gif", "note": note}
+        if stopped_early:
+            out["stopped_early"] = True
+            out["note"] = (note + " " if note else "") + "থামানো হয়েছে।"
+        return out

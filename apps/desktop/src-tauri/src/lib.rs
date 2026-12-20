@@ -54,6 +54,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             bridge::ipc_call,
+            bridge::mark_recording_stop,
             bridge::send_user_command,
             bridge::send_confirm_result,
             bridge::health_probe,

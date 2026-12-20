@@ -301,6 +301,34 @@ def _get_weather(ex: Executor, a: dict) -> dict:
     return probe.get_weather(a.get("location"))
 
 
+def _media_control(ex: Executor, a: dict) -> dict:
+    action = str(a.get("action", ""))
+    if action not in {"play_pause", "next", "previous", "stop"}:
+        raise ToolFailed(f"unknown media action {action!r} — use play_pause/next/previous/stop")
+    out = ex.inputs.media(action)          # raises ToolFailed without a Windows backend
+    return {"action": action, **out}
+
+
+def _close_browser_tab(ex: Executor, a: dict) -> dict:
+    from .tabview import TabView
+    tv = ex.tabview if ex.tabview is not None else TabView()
+    ex.tabview = tv
+    return tv.close(str(a.get("tab", "")))
+
+
+def _switch_browser_tab(ex: Executor, a: dict) -> dict:
+    window = str(a.get("window", "")).strip()
+    if not window:
+        raise ToolFailed("switch_browser_tab needs a window name")
+    direction = str(a.get("direction") or "next")
+    if direction not in {"next", "previous"}:
+        raise ToolFailed(f"unknown direction {direction!r} — use next/previous")
+    keys = "^+{TAB}" if direction == "previous" else "^{TAB}"
+    ex.inputs.focus(window)                # loud without a backend
+    ex.inputs.type_keys(window, keys)
+    return {"window": window, "direction": direction, "keys": keys, "switched": True}
+
+
 def _remember_memory(ex: Executor, a: dict) -> dict:
     mem = ex.memory
     if mem is None:
@@ -458,6 +486,9 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "take_screenshot": _take_screenshot,
     "record_screen": _record_screen,
     "explain_screenshot": _explain_screenshot,
+    "media_control": _media_control,
+    "close_browser_tab": _close_browser_tab,
+    "switch_browser_tab": _switch_browser_tab,
     "remember_memory": _remember_memory,
     "forget_memory": _forget_memory,
     "list_wifi_networks": _list_wifi_networks,

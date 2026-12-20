@@ -72,8 +72,9 @@ verification result. Status values: OPEN · IN PROGRESS · FIXED · BY DESIGN.
   progress state and no stop control.
 - **Required fix:** at minimum a visible "রেকর্ডিং চলছে" state in chat while the
   task runs; optional early-stop via the existing task-cancel path.
-- **Status:** **PARTIAL (v7.6)** — the visible "⏺️ রেকর্ডিং চলছে…" state now exists in
-  the chat (`isRecordingRequest`, HomeChat.test 5/5); early-stop control is still open (LOW).
+- **Status:** **FIXED (v7.6 + v7.8)** — visible "⏺️ রেকর্ডিং চলছে…" state AND the
+  "⏹️ থামাও" stop button (desktop-host stop marker — works even while the runtime is
+  recording; the recorder reports actual seconds + `stopped_early`). `test_v78_automation.py`.
 
 ### BUG-006 · SCREEN-UI-001 — screenshot image never shown in chat
 - **File/function:** `HomeChat.tsx` → `composeReply` (path text only).

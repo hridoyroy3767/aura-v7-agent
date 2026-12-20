@@ -53,7 +53,7 @@ Windows laptop) · **NOT IMPLEMENTED**.
 | Google search (voice/text intent) | PASS | `local_intents` google family tests |
 | Read page text / extract info | PASS | `read_page` (URL fetch + tab ref), browser tests |
 | YouTube search + play | PASS | `media.py` `play_youtube` tests (v7.2/v7.3) |
-| Playback pause/resume, tab close/switch in Chrome | PARTIAL | Aura-browser tab close exists; media keys via `windows_input` possible; no dedicated verbs |
+| Playback pause/resume, tab close/switch in Chrome | **PASS (tests; laptop pending)** | `media_control` (voice too), `close_browser_tab` R2, `switch_browser_tab` Ctrl+Tab; `test_v78_automation.py` 5/5 — v7.8 |
 | Never touch passwords/cookies | PASS | no such code path exists; security scan clean |
 
 ## 5. Live information
@@ -77,7 +77,7 @@ Windows laptop) · **NOT IMPLEMENTED**.
 | OCR visible text | NOT IMPLEMENTED (degraded off) | BUG-008; vision verb covers understanding |
 | Screen recording → real mp4 (2–120 s) | PASS | `test_v74` (`ftyp` container check) + Windows CI |
 | GIF fallback + honest caps | PASS | `test_v73/v74` fallback tests |
-| Recording indicator / early stop | PARTIAL | visible ⏺️ chat indicator (`HomeChat.test.tsx`); early stop still open |
+| Recording indicator / early stop | **PASS (tests; laptop pending)** | ⏺️ indicator + ⏹️ stop button (host marker, works while runtime is busy); `test_v78_automation.py` early-stop mp4 proof — v7.8 |
 | Consent + bounded capture (no surveillance) | PASS | R2 cards; policy matrix |
 
 ## 7. Planner, policy, security, release

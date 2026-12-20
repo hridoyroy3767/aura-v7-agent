@@ -90,6 +90,28 @@
     }
   },
   {
+    "name": "media_control",
+    "description": "Media keys: play/pause, next, previous, stop — e.g. 'গান থামাও' → play_pause.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "play_pause",
+            "next",
+            "previous",
+            "stop"
+          ],
+          "description": "play_pause toggles playback; next/previous move the track"
+        }
+      },
+      "required": [
+        "action"
+      ]
+    }
+  },
+  {
     "name": "list_browser_tabs",
     "description": "List the open browser windows and the title of every tab in them (read-only).",
     "parameters": {
