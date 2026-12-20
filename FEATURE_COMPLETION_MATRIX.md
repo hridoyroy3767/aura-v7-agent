@@ -106,3 +106,10 @@ Windows laptop) · **NOT IMPLEMENTED**.
 7. Memory: search, export, delete; restart → history persists.
 8. Approval cards appear for R2/R4; nothing runs without "হ্যাঁ".
 9. Uninstall cleanly.
+| v7.9 failure-reason visibility (🔧 line) | PASS (tests; laptop pending) |
+| v7.9 frozen bundle completeness (10-module selftest) | PASS (frozen selftest in CI) |
+| v7.9 locale-tolerant netsh parsing | PASS (tests) |
+| v7.9 local greeting/app intents (offline) | PASS (tests) |
+| v7.9 system_doctor diagnostics verb | PASS (tests; laptop pending) |
+| v7.9 recall_memory voice tool (set 18) | PASS (tests; laptop pending) |
+| v7.9 ChatGPT-style conversation tabs | PASS (vitest; laptop pending) |
