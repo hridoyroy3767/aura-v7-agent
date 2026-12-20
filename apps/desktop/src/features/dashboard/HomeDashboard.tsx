@@ -179,7 +179,7 @@ export default function HomeDashboard({ transport, offline, health, safeMode, pr
     <section className="home-center" aria-label="AURA workspace">
       {safeMode && (
         <section className="safe-mode-banner home-safe-banner" role="alert">
-          <span className="safe-mode-icon">!</span><div><b>Runtime বন্ধ — safe mode</b><p>কোনো computer action চলবে না। Settings খোলা আছে; উপরের status থেকে আবার যাচাই করো।</p></div>
+          <span className="safe-mode-icon">!</span><div><b>Runtime বন্ধ — safe mode</b><p>কোনো computer action চলবে না। Settings খোলা আছে; নিজে থেকে পুনরায় চেষ্টা চলছে, জোর করে চালু করতে উপরের ↻ চাপুন।</p></div>
         </section>
       )}
 

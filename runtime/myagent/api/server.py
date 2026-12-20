@@ -15,11 +15,66 @@ import pathlib
 import sys
 import threading
 import time
+from concurrent.futures import TimeoutError as FuturesTimeoutError
 from typing import Any
 
-from .ipc import Bridge, SessionToken, error_reply
+from .ipc import DEFAULT_DEADLINE_MS, Bridge, SessionToken, error_reply
 
 log = logging.getLogger("aura.ipc.server")
+
+# The pipe worker's wait for one dispatch: the envelope's own deadline plus slack, so the
+# runtime's designed E_TIMEOUT reply (ipc.py) always reaches the host first. A silent
+# hang-up here reads on the host as E_RUNTIME_DOWN — "the engine is down" while the engine
+# is merely still thinking — which is exactly the bug this replaced (a flat 20 s abandoned
+# every UserCommand whose provider call needed more than 20 s of its 60 s budget).
+DISPATCH_SLACK_S = 2.0
+MIN_DISPATCH_S = 5.0
+MAX_DISPATCH_S = 90.0
+
+
+def _envelope_dispatch_timeout(request: bytes) -> float:
+    """Worker wait for this request: envelope deadline_ms + slack, clamped to [5, 90] s.
+
+    A missing or unparseable deadline falls back to the runtime's own default budget
+    (DEFAULT_DEADLINE_MS), so worker and runtime never disagree about how long is long.
+    """
+    deadline_ms: Any = None
+    try:
+        env = json.loads(request)
+        if isinstance(env, dict):
+            deadline_ms = env.get("deadline_ms")
+    except (ValueError, TypeError):
+        deadline_ms = None
+    if not isinstance(deadline_ms, (int, float)) or isinstance(deadline_ms, bool) or deadline_ms <= 0:
+        deadline_ms = DEFAULT_DEADLINE_MS
+    return max(MIN_DISPATCH_S, min(MAX_DISPATCH_S, deadline_ms / 1000.0 + DISPATCH_SLACK_S))
+
+
+def _dispatch_on_worker(loop: asyncio.AbstractEventLoop, bridge: Bridge, request: bytes,
+                        *, timeout: float | None = None,
+                        dispatch: Any = None) -> bytes:
+    """Run one dispatch from the pipe worker thread; on timeout, answer E_TIMEOUT — never silence."""
+    wait_for = _envelope_dispatch_timeout(request) if timeout is None else timeout
+    run = _dispatch_line if dispatch is None else dispatch
+    future = asyncio.run_coroutine_threadsafe(run(request, bridge), loop)
+    try:
+        return future.result(timeout=wait_for)
+    except FuturesTimeoutError:
+        future.cancel()
+        env_id, op = "0", None
+        try:
+            env = json.loads(request)
+            if isinstance(env, dict):
+                env_id, op = str(env.get("id", "0")), env.get("op")
+        except (ValueError, TypeError):
+            pass
+        log.warning("dispatch op=%s id=%s exceeded %.1fs — replying E_TIMEOUT",
+                    op, env_id, wait_for)
+        reply = {"v": 7, "id": env_id, "ok": False, "result": None,
+                 "error": {"code": "E_TIMEOUT",
+                           "message": f"no reply within {wait_for:.0f}s",
+                           "retryable": True}}
+        return json.dumps(reply, ensure_ascii=False).encode() + b"\n"
 
 
 def runtime_home() -> pathlib.Path:
@@ -256,9 +311,9 @@ def _windows_pipe_roundtrip(loop: asyncio.AbstractEventLoop, bridge: Bridge) -> 
                 break
             if b"\n" in data:
                 request = bytes(data).split(b"\n", 1)[0]
-                response = asyncio.run_coroutine_threadsafe(
-                    _dispatch_line(request, bridge), loop
-                ).result(timeout=20)
+                # deadline-aligned wait: the runtime's own E_TIMEOUT (at the envelope
+                # deadline) must be the reply the host sees — not a silent disconnect.
+                response = _dispatch_on_worker(loop, bridge, request)
                 break
             if not ok and ctypes.get_last_error() != 234:  # ERROR_MORE_DATA
                 raise ctypes.WinError(ctypes.get_last_error())

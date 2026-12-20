@@ -63,6 +63,26 @@ describe('MemoryExplorer consent and provenance', () => {
   })
 })
 
+describe('memory edit (v7.6: the user can fix a memory, with a fresh consent)', () => {
+  it('fills the form from the item, refuses to save without consent, then sends action edit', async () => {
+    const stub = memoryStub()
+    stub.items.push({ id: 'saved-9', kind: 'fact', text: 'আমার অফিস ঢাকায়', created_at: 1,
+      provenance: 'user_explicit', consent_at: 1 })
+    render(<MemoryExplorer transport={stub.transport} />)
+    await screen.findByText('আমার অফিস ঢাকায়')
+    fireEvent.click(screen.getByRole('button', { name: 'সম্পাদনা' }))
+    expect(screen.getByText('স্মৃতি সম্পাদনা')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('স্মৃতি সম্পাদনা'), { target: { value: 'আমার অফিস খুলনায়' } })
+    const save = screen.getByRole('button', { name: 'পরিবর্তন সংরক্ষণ' }) as HTMLButtonElement
+    expect(save.disabled).toBe(true)                 // consent is re-required for edits too
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect(save.disabled).toBe(false)
+    fireEvent.click(save)
+    await waitFor(() => expect(stub.calls.some((c) => c.action === 'edit'
+      && c.memory_id === 'saved-9' && c.text === 'আমার অফিস খুলনায়' && c.consent === true)).toBe(true))
+  })
+})
+
 describe('memory export (P4 gate: inspect, export, delete)', () => {
   it('exports the visible memories as a versioned JSON download', async () => {
     const stub = memoryStub()

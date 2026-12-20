@@ -20,7 +20,43 @@ describe('provider Settings', () => {
     expect((screen.getByLabelText('xAI Grok API key') as HTMLInputElement).disabled).toBe(true)
     expect((screen.getByLabelText('Global push-to-talk shortcut') as HTMLSelectElement).disabled).toBe(true)
     expect((screen.getByLabelText('Show floating AURA desktop character') as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByLabelText('ডিফল্ট আবহাওয়ার লোকেশন') as HTMLInputElement).disabled).toBe(true)
     expect(invokeMock).not.toHaveBeenCalled()
+  })
+
+  it('loads and saves the default weather location through the native host', async () => {
+    isTauriMock.mockReturnValue(true)
+    invokeMock.mockImplementation(async (command: string, args?: { location?: string; provider?: string }) => {
+      if (command === 'get_default_location') return 'Khulna, Bangladesh'
+      if (command === 'set_default_location') return args?.location ?? 'Khulna, Bangladesh'
+      if (command === 'provider_key_status') return false
+      if (command === 'ptt_shortcut_status') return null
+      if (command === 'companion_overlay_status') return false
+      return undefined
+    })
+    render(<SettingsPanel />)
+    const location = screen.getByLabelText('ডিফল্ট আবহাওয়ার লোকেশন') as HTMLInputElement
+    await waitFor(() => expect(location.value).toBe('Khulna, Bangladesh'))
+    fireEvent.change(location, { target: { value: 'Satkhira, Bangladesh' } })
+    fireEvent.click(screen.getByRole('button', { name: 'লোকেশন সংরক্ষণ' }))
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('set_default_location', { location: 'Satkhira, Bangladesh' }))
+    expect(await screen.findByText(/পরবর্তী Weather কমান্ডে এটি ব্যবহার হবে/)).toBeTruthy()
+  })
+
+  it('shows one provider status even when the other credential lookup fails', async () => {
+    isTauriMock.mockReturnValue(true)
+    invokeMock.mockImplementation(async (command: string, args?: { provider?: string }) => {
+      if (command === 'provider_key_status' && args?.provider === 'gemini') throw new Error('credential store unavailable')
+      if (command === 'provider_key_status' && args?.provider === 'grok') return false
+      if (command === 'ptt_shortcut_status') return null
+      if (command === 'companion_overlay_status') return false
+      if (command === 'get_default_location') return 'Khulna, Bangladesh'
+      return undefined
+    })
+    render(<SettingsPanel />)
+    await waitFor(() => expect(screen.getByText('সেট করা নেই')).toBeTruthy())
+    expect(screen.getByText('অজানা')).toBeTruthy()
+    expect(screen.getByText(/কিছু provider-এর credential status পড়া যায়নি/)).toBeTruthy()
   })
 
   it('checks only boolean status, stores a key natively, clears the draft, and never displays it back', async () => {

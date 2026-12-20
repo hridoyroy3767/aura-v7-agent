@@ -263,6 +263,13 @@ def local_site(tmp_path):
 
 
 def test_real_playwright_reads_fills_and_submits_a_local_page(tmp_path, local_site):
+    # Playwright's Python package can be present without its browser binary. CI
+    # explicitly installs Chromium; developer/sandbox runs should SKIP honestly
+    # rather than fail during launch when that optional browser is unavailable.
+    sync_api = pytest.importorskip("playwright.sync_api")
+    with sync_api.sync_playwright() as playwright:
+        if not pathlib.Path(playwright.chromium.executable_path).is_file():
+            pytest.skip("Playwright Chromium is not installed; run `playwright install chromium`")
     be = PlaywrightBackend(headless=True)
     ex, br = build(tmp_path, be, guard=lambda u: (True, ""))     # guard relaxed for this test only
     try:

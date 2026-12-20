@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CommandResult, MemoryItem, MemoryManageResult, PersonaId, Transport } from '../../lib/ipc'
 import { errorHint } from '../../lib/ipc'
 import { loadPersona, PERSONA_OPTIONS, savePersona } from '../../lib/persona'
+import { detectCommandLanguage } from '../../lib/language'
 import ApprovalCard from '../approval/ApprovalCard'
 
 const EXAMPLES = [
@@ -132,7 +133,7 @@ export default function CommandCenter({ transport, offline, runtime }: Props) {
     // Per-request permission is consumed by this send; it is never silently reused next time.
     setMemoryEnabled(false); setSelectedMemoryIds(new Set()); setMemoryLoaded(false)
     const r = await transport.call<CommandResult>('UserCommand', {
-      text: value, lang: 'bn', untrusted_source: untrusted, persona_id: personaId,
+      text: value, lang: detectCommandLanguage(value), untrusted_source: untrusted, persona_id: personaId,
       use_memory_context: useMemoryContext,
       ...(useMemoryContext ? { memory_ids: memoryIds } : {}),
       ...(screenOn ? { use_screen_context: true, screen_window: screenWindow.trim() } : {}),

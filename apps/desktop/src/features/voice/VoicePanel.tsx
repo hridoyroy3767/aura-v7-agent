@@ -7,6 +7,7 @@ import { stateBn } from '../command-center/CommandCenter'
 import { loadPersona } from '../../lib/persona'
 import type { CommandResult, Transport } from '../../lib/ipc'
 import { errorHint } from '../../lib/ipc'
+import { detectCommandLanguage } from '../../lib/language'
 import './voice.css'
 
 type Line = { role: 'user' | 'assistant'; text: string }
@@ -36,6 +37,9 @@ export default function VoicePanel({
   // Voice → command bridge: a user transcript line becomes a command only on an
   // explicit send, through the same UserCommand IPC as the Command Center.
   const [sendingIndex, setSendingIndex] = useState<number | null>(null)
+  // Typed command box (v7.2): the screen the user talks to must also accept typing.
+  const [composeDraft, setComposeDraft] = useState('')
+  const [composeBusy, setComposeBusy] = useState(false)
   const [commandResult, setCommandResult] = useState<CommandResult | null>(null)
   const [handled, setHandled] = useState<Set<string>>(new Set())
   const [sessionId, setSessionId] = useState<string | null>(null)
@@ -65,9 +69,27 @@ export default function VoicePanel({
         return [...previous, { role, text }]
       })
     }
+    if (event.type === 'app.tool') {
+      // v7.5: voice-to-PC — show the action line so the user sees what really ran.
+      const verb = String(event.verb ?? '')
+      const ok = Boolean(event.ok)
+      const detail = String(event.detail ?? '')
+      setLines((previous) => [...previous, { role: 'assistant', text: ok ? `🔧 ${verb} — হয়ে গেছে` : `🔧 ${verb} — হয়নি (${detail})` }])
+    }
     if (event.type === 'app.closed') setConsented(false)
   }, [])
-  const voice = useLiveVoice({ onEvent })
+  // v7.5: the packaged voice-to-PC bridge. Every model tool call lands in the
+  // runtime's ToolInvoke (untrusted path — R0/R1 only, R2+ refused with a reason
+  // the model speaks aloud). A thrown E_ code becomes an honest spoken failure.
+  const invokeTool = useCallback(async (verb: string, args: Record<string, unknown>) => {
+    try {
+      return await invoke<unknown>('ipc_call', { op: 'ToolInvoke', payload: { verb, args } })
+    } catch (e) {
+      const s = e instanceof Error ? e.message : String(e ?? '')
+      throw new Error(/\bE_[A-Z_]+/.exec(s)?.[0] ?? (s || 'E_TOOL_FAILED'))
+    }
+  }, [])
+  const voice = useLiveVoice({ onEvent, invokeTool })
   const canStart = voice.status === 'idle' || voice.status === 'closed'
   const voicePresence: VoicePresence = voice.status === 'connecting'
     ? 'connecting'
@@ -176,9 +198,10 @@ export default function VoicePanel({
     setEditingIndex(null)
   }
 
-  // The bridge (gap G3): explicit user confirmation per command, the same
-  // UserCommand path as typed input — policy and approvals apply unchanged.
-  // The transcript travelled through Google's Live API, so it is always untrusted.
+  // The speech transcript is shown to the user before this button appears.
+  // Clicking it is an explicit confirmation to submit that exact visible text as
+  // user intent. It goes through the normal UserCommand policy/approval pipeline;
+  // destructive/high-impact actions still require the separate ApprovalCard.
   async function sendAsCommand(index: number) {
     const line = lines[index]
     const value = line?.text.trim() ?? ''
@@ -188,7 +211,7 @@ export default function VoicePanel({
     setHandled(new Set())
     try {
       const r = await transport.call<CommandResult>('UserCommand', {
-        text: value, lang: 'bn', untrusted_source: true, persona_id: personaId,
+        text: value, lang: detectCommandLanguage(value), untrusted_source: false, persona_id: personaId,
         ...(sessionId ? { session_id: sessionId } : {}),
       })
       if (r.ok && r.result) {
@@ -207,6 +230,40 @@ export default function VoicePanel({
       })
     } finally {
       setSendingIndex(null)
+    }
+  }
+
+  // Typed intent from this screen: explicit user text through the same UserCommand
+  // path as the home chat. Typed input is trusted intent (a voice transcript is not).
+  async function sendTyped(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const value = composeDraft.trim()
+    if (!value || composeBusy) return
+    setComposeDraft('')
+    setComposeBusy(true)
+    setCommandResult(null)
+    setHandled(new Set())
+    try {
+      const r = await transport.call<CommandResult>('UserCommand', {
+        text: value, lang: detectCommandLanguage(value), persona_id: personaId,
+        ...(sessionId ? { session_id: sessionId } : {}),
+      })
+      if (r.ok && r.result) {
+        setCommandResult(r.result)
+        if (r.result.session_id) setSessionId(r.result.session_id)
+      } else {
+        setCommandResult({
+          task_id: '', state: 'failed',
+          error: r.error ?? { code: 'E_TOOL_FAILED', message: '' },
+        })
+      }
+    } catch {
+      setCommandResult({
+        task_id: '', state: 'failed',
+        error: { code: 'E_TOOL_FAILED', message: 'রানটাইমের সাথে সংযোগ হয়নি' },
+      })
+    } finally {
+      setComposeBusy(false)
     }
   }
 
@@ -252,7 +309,7 @@ export default function VoicePanel({
       <header className="voice-head">
         <div>
           <h2 id="voice-title">লাইভ ভয়েস</h2>
-          <p>দুই-মুখী বাংলা/ইংরেজি কথোপকথন · কাজ চালাতে transcript-এ আপনার লাইন থেকে «কমান্ড হিসেবে পাঠান» — একই নীতি ও অনুমোদন প্রযোজ্য</p>
+          <p>দুই-মুখী বাংলা/ইংরেজি কথোপকথন · transcript দেখে «কমান্ড হিসেবে পাঠান» চাপলে AURA সেই লেখাটি চালাবে; ঝুঁকিপূর্ণ কাজের আগে আলাদা অনুমোদন লাগবে।</p>
         </div>
         <span className={'voice-status ' + voice.status} role="status">
           {statusText[voice.status]}{voice.muted && voice.status === 'connected' ? ' · মাইক বন্ধ' : ''}
@@ -325,6 +382,22 @@ export default function VoicePanel({
 
       <div className="voice-transcript" aria-live="polite">
         <h3>কথোপকথনের transcript</h3>
+        <form className="voice-compose" onSubmit={(e) => void sendTyped(e)}>
+          <input
+            type="text"
+            aria-label="AURA-কে কমান্ড লিখুন"
+            placeholder="এখানে লিখুন — যেমন: ইউটিউব খোলো, ভলিউম কম করো, রূপসাগর গান চালাও"
+            value={composeDraft}
+            onChange={(event) => setComposeDraft(event.target.value)}
+            maxLength={2000}
+          />
+          <button className="btn primary" type="submit" disabled={!composeDraft.trim() || composeBusy}>
+            {composeBusy ? 'পাঠানো হচ্ছে…' : 'পাঠান'}
+          </button>
+        </form>
+        <p className="voice-compose-hint">
+          AURA পারে: ইউটিউব/ওয়েবসাইট খোলা, গান চালানো, অ্যাপ খোলা, ভলিউম কম-বাড়ানো, সেটিংস খোলা, ব্রাউজার ট্যাব-তালিকা, স্ট্যাটাস দেখা। ফল নিচে «কমান্ডের ফল»-এ আসবে।
+        </p>
         {lines.length === 0 ? <p>কথা শুরু হলে এখানে transcript দেখা যাবে।</p> : (
           <ol>{lines.map((line, i) => <li key={`${line.role}-${i}`} className={line.role}>
             <b>{line.role === 'user' ? 'আপনি' : 'AURA'}</b>

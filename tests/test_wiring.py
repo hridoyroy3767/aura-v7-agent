@@ -39,6 +39,9 @@ def test_off_windows_every_backend_degrades_to_fail_closed_defaults():
 
 def test_on_windows_the_real_backends_are_wired(monkeypatch):
     monkeypatch.setattr("myagent.wiring._is_windows", lambda: True)
+    # a configured WhatsApp Cloud API is an env question, not a platform one
+    monkeypatch.setenv("WHATSAPP_TOKEN", "test-token")
+    monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "12345")
     ex, report = build_executor(engine=object())
     assert isinstance(ex.uia, Uia)
     assert isinstance(ex.uia.backend, WindowsUiaBackend)
@@ -49,6 +52,17 @@ def test_on_windows_the_real_backends_are_wired(monkeypatch):
     assert isinstance(ex.inputs.backend, WindowsInputBackend)
     assert report.uia and report.foreground and report.capture and report.browser
     assert report.inputs is True
+    # v7.1 gap backends: launcher, audio, status, radios, whatsapp
+    from myagent.tools.apps import AppLauncher, WindowsLauncher
+    from myagent.tools.radio import RadioControl, WindowsRadioBackend
+    from myagent.tools.status import StatusProbe, WindowsStatusBackend
+    from myagent.tools.system import PycawBackend, SystemControl
+    assert isinstance(ex.launcher, AppLauncher) and isinstance(ex.launcher.backend, WindowsLauncher)
+    assert isinstance(ex.system, SystemControl) and isinstance(ex.system.backend, PycawBackend)
+    assert isinstance(ex.status, StatusProbe) and isinstance(ex.status.backend, WindowsStatusBackend)
+    assert isinstance(ex.radio, RadioControl) and isinstance(ex.radio.backend, WindowsRadioBackend)
+    assert report.launcher and report.audio and report.status and report.radio
+    assert report.whatsapp is True
     assert report.degraded == [], report.degraded
 
 

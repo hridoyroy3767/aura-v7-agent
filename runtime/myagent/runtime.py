@@ -65,6 +65,7 @@ class Runtime:
         self.executor.outbox.store = self.store
         self.sessions = self.sessions or SessionManager(self.store)
         self.memory_manager = self.memory_manager or MemoryManager(self.store)
+        self.executor.memory = self.memory_manager   # v7.9: verbs reach user-owned memories
         self.audit = self.audit or AuditLog(self.store.conn)
         self.planner = Planner(self.router, self.engine, load_registry())
 
@@ -100,6 +101,10 @@ class Runtime:
         @bridge.op("HealthProbe")
         async def health(payload: dict) -> dict:
             return self.health(deep=bool(payload.get("deep")))
+
+        @bridge.op("ToolInvoke")
+        async def tool_invoke(payload: dict) -> dict:
+            return await self.handle_tool_invoke(payload)
 
         @bridge.op("MemoryManage")
         async def memory_manage(payload: dict) -> dict:
@@ -224,10 +229,16 @@ class Runtime:
             except ValueError as exc:
                 raise AuraError("unsupported persona profile", code=Code.E_SCHEMA_INVALID) from exc
             selected_memories: list[dict] = []
+            auto_memories: list[dict] = []
             if memory_ids and not use_memory_context:
                 raise AuraError("memory IDs require explicit per-request consent", code=Code.E_POLICY_DENY)
             if use_memory_context:
                 selected_memories = self.memory_manager.select_for_context(memory_ids or [], consent=True)
+            elif not untrusted:
+                # v7.7 auto-recall: a trusted user line silently gets the memories the user
+                # saved themselves (provenance user_explicit, consented). Untrusted input
+                # (screen text) NEVER triggers recall — it cannot even read the memories.
+                auto_memories = self.memory_manager.recall(text, limit=3)
             # G2 — the screen loop: consent + a named window, then capture → OCR → admit.
             # A capture without consent (or consent without a window) is a schema error, not
             # a silent no-op; a missing backend fails the task loudly (E_TOOL_FAILED).
@@ -251,10 +262,12 @@ class Runtime:
             blocks = ([text] if untrusted else [])
             if screen_block is not None:
                 blocks.append(screen_block)
+            memory_context = selected_memories or auto_memories
             plan: PlanResult = await self.planner.plan(text, lang=lang, persona_id=persona_id,
                                                        context=history.messages if history else None,
                                                        untrusted_blocks=blocks or None,
-                                                       memory_context=selected_memories)
+                                                       memory_context=memory_context or None,
+                                                       memory_trusted=bool(auto_memories) and not selected_memories)
         except StepBudgetExceeded as exc:
             task.to(State.FAILED); task.error_code = exc.code.value
             self.store.trace(task.id, 2, "failed", {"code": exc.code.value})
@@ -274,6 +287,7 @@ class Runtime:
             self.store.trace(task.id, 3, "denied", {"steps": [s.verb for s in plan.steps if s.decision.verdict is Verdict.DENY]})
             return {"task_id": task.id, "session_id": sid, "state": task.state.value, "plan": plan.to_dict(),
                     **({"screen": screen_info} if screen_info else {}),
+                    **({"memory": {"auto": [m["text"] for m in auto_memories]}} if auto_memories else {}),
                     "error": {"code": Code.E_POLICY_DENY.value, "message": "plan contains a denied step"}}
 
         task.to(State.POLICY_CHECK)
@@ -297,13 +311,107 @@ class Runtime:
             self.store.trace(task.id, 3, "awaiting_approval", {"count": len(approvals)})
             return {"task_id": task.id, "session_id": sid, "state": task.state.value, "plan": plan.to_dict(),
                     **({"screen": screen_info} if screen_info else {}),
+                    **({"memory": {"auto": [m["text"] for m in auto_memories]}} if auto_memories else {}),
                     "approvals": approvals}
 
         result = self._execute(task, plan)
         result["session_id"] = sid
         if screen_info:
             result["screen"] = screen_info
+        if auto_memories:
+            # transparency: the reply says which saved memories it used
+            result["memory"] = {"auto": [m["text"] for m in auto_memories]}
+        # v7.1 research layer: after a search verb's rows are safely in `results`,
+        # one bounded, citation-locked model call may restate them — never extend them.
+        research = await self._summarize_search(plan, result)
+        if research is not None:
+            result["research"] = research
         return result
+
+    async def handle_tool_invoke(self, payload: dict) -> dict:
+        """Live voice's tool bridge: a model `toolCall` arrives here as IPC `ToolInvoke`.
+
+        Always untrusted — a voice stream is not typed intent — so `decide()` does the
+        whole job: contract check, jsonschema on the args, R0/R1 execute, R2+ refused
+        with the reason (no approval is ever minted on this path; the user is talking,
+        not clicking). Failures come back as `{ok: false, error}` for the relay to say
+        out loud, never as a silent no-op.
+        """
+        verb = payload.get("verb")
+        args = payload.get("args")
+        if not isinstance(verb, str) or not isinstance(args, dict):
+            raise AuraError("ToolInvoke needs 'verb' (string) and 'args' (object)",
+                            code=Code.E_SCHEMA_INVALID)
+        spec = self.engine.registry.get(verb)
+        if spec is None:
+            raise AuraError(f"unknown tool {verb!r} — not in contract",
+                            code=Code.E_SCHEMA_INVALID)
+        decision = self.engine.decide(verb, args, untrusted_source=True)
+        if decision.verdict is not Verdict.ALLOW:
+            raise AuraError(decision.reason or "tool refused on the voice path",
+                            code=decision.code or Code.E_POLICY_DENY)
+        task = Task(uuid.uuid4().hex[:12])
+        self.tasks[task.id] = task
+        # walk the contract's state machine honestly — a voice tool call is a task too
+        task.to(State.INTERPRETING)
+        task.to(State.PLANNING)
+        task.to(State.POLICY_CHECK)
+        task.to(State.EXECUTING)
+        ev, err = self._run_with_recovery(task, verb, args,
+                                          risk_class=decision.risk_class or "")
+        if err is not None:
+            task.to(State.FAILED)
+            self.store.trace(task.id, 4, "tool_failed", {"verb": verb, **err})
+            return {"ok": False, "verb": verb, "task_id": task.id, "error": err}
+        verified, verdict = self._verified_evidence(ev)
+        if verdict.ok:
+            task.to(State.VERIFYING)
+            task.to(State.COMPLETED)
+            self.audit.record(task_id=task.id, verb=verb, args=args,
+                              risk_class=decision.risk_class or "", verdict="ALLOW",
+                              result=ev.data, ms=ev.ms)
+        else:
+            task.to(State.FAILED)
+            self.store.trace(task.id, 5, "verification_uncertain",
+                             {"verb": verb, "reason": verdict.reason})
+        return {"ok": verdict.ok, "verb": verb, "task_id": task.id,
+                "result": verified, "verification": verdict.to_dict()}
+
+    SEARCH_VERBS = ("search_web", "get_latest_news")
+
+    async def _summarize_search(self, plan: PlanResult, result: dict) -> dict | None:
+        """The summarizer seam: rows in → short answer out, or answer=None kept raw.
+
+        No router, no rows, or a provider failure all land here as `answer: None`
+        (or no `research` key at all): the fetched rows remain the answer of record.
+        """
+        if result.get("state") != State.COMPLETED.value or self.router is None:
+            return None
+        if not any(s.verb in self.SEARCH_VERBS for s in plan.steps):
+            return None
+        rows: list[dict] | None = None
+        query = ""
+        news = False
+        for r in result.get("results") or []:
+            data = r.get("data") or {}
+            if isinstance(data.get("results"), list) and data.get("results"):
+                rows = data["results"]
+                query = str(data.get("query") or "")
+                news = r.get("verb") == "get_latest_news"
+                break
+        if not rows:
+            return None                    # an empty result is reported as-is
+        from .research import compose, parse_answer
+        system, user = compose(query, rows, news=news)
+        try:
+            completion = await self.router.complete(
+                [Message(role="system", content=system, untrusted=False),
+                 Message(role="user", content=user, untrusted=True)],
+                max_tokens=600)
+        except Exception:  # noqa: BLE001 — provider down: raw rows stay the answer
+            return {"answer": None, "rows": len(rows), "provider": None}
+        return {"answer": parse_answer(completion.text), "rows": len(rows),
+                "provider": completion.provider}
 
     def _verified_evidence(self, evidence: Evidence) -> tuple[dict, Any]:
         result = evidence.to_dict()

@@ -47,26 +47,73 @@ export default function SettingsPanel({
   const [loading, setLoading] = useState(inTauri)
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [defaultLocation, setDefaultLocation] = useState('Khulna, Bangladesh')
+  const [locationDraft, setLocationDraft] = useState('Khulna, Bangladesh')
+  const [locationLoading, setLocationLoading] = useState(inTauri)
+  const [locationSaving, setLocationSaving] = useState(false)
+  const [locationNotice, setLocationNotice] = useState<string | null>(null)
+  const [locationError, setLocationError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!inTauri) { setLoading(false); return }
     let active = true
     setLoading(true)
-    void Promise.all(PROVIDERS.map(async ({ id }) => {
+    void Promise.allSettled(PROVIDERS.map(async ({ id }) => {
       const value = await invoke<boolean>('provider_key_status', { provider: id })
       return [id, value] as const
     }))
-      .then((entries) => {
+      .then((results) => {
         if (!active) return
-        setConfigured(Object.fromEntries(entries) as ProviderState)
-        setError(null)
-      })
-      .catch(() => {
-        if (active) setError('OS credential store-এর provider status পড়া যায়নি।')
+        const next: ProviderState = { gemini: null, grok: null }
+        let failed = false
+        for (const result of results) {
+          if (result.status === 'fulfilled') {
+            const [id, value] = result.value
+            next[id] = typeof value === 'boolean' ? value : null
+          } else {
+            failed = true
+          }
+        }
+        setConfigured(next)
+        setError(failed ? 'কিছু provider-এর credential status পড়া যায়নি; অন্য provider-এর অবস্থা আলাদাভাবে দেখানো হয়েছে।' : null)
       })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [inTauri])
+
+  useEffect(() => {
+    if (!inTauri) { setLocationLoading(false); return }
+    let active = true
+    void invoke<string>('get_default_location')
+      .then((value) => {
+        if (!active) return
+        const safe = typeof value === 'string' && value.trim() ? value.trim() : 'Khulna, Bangladesh'
+        setDefaultLocation(safe)
+        setLocationDraft(safe)
+      })
+      .catch(() => { if (active) setLocationError('ডিফল্ট আবহাওয়ার লোকেশন পড়া যায়নি।') })
+      .finally(() => { if (active) setLocationLoading(false) })
+    return () => { active = false }
+  }, [inTauri])
+
+  async function saveDefaultLocation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const value = locationDraft.trim()
+    if (!inTauri || locationSaving || locationLoading || value.length < 2 || value.length > 80) return
+    setLocationSaving(true)
+    setLocationNotice(null)
+    setLocationError(null)
+    try {
+      const saved = await invoke<string>('set_default_location', { location: value })
+      setDefaultLocation(saved)
+      setLocationDraft(saved)
+      setLocationNotice(`ডিফল্ট আবহাওয়ার লোকেশন ${saved} সংরক্ষণ হয়েছে। পরবর্তী Weather কমান্ডে এটি ব্যবহার হবে।`)
+    } catch {
+      setLocationError('লোকেশন সংরক্ষণ করা যায়নি। ২–৮০ অক্ষরের একটি বৈধ জায়গার নাম দিন।')
+    } finally {
+      setLocationSaving(false)
+    }
+  }
 
   useEffect(() => {
     if (!inTauri) { setPttLoading(false); return }
@@ -227,6 +274,26 @@ export default function SettingsPanel({
             </label>
             {pttNotice && <p className="settings-notice" role="status">{pttNotice}</p>}
             {pttError && <p className="settings-error" role="alert">{pttError}</p>}
+          </section>
+
+          <section className="settings-section" aria-labelledby="weather-location-title">
+            <div className="settings-section-head">
+              <div><span className="settings-kicker">01 / LOCAL CONTEXT</span><h3 id="weather-location-title">আবহাওয়ার ডিফল্ট লোকেশন</h3></div>
+              <span className="settings-small-status" role="status">{locationLoading ? 'যাচাই হচ্ছে…' : defaultLocation}</span>
+            </div>
+            <p className="settings-section-copy">তুমি শুধু “আজকের আবহাওয়া বলো” বললে AURA এই জায়গার লাইভ আবহাওয়া দেখবে। নির্দিষ্ট শহর বললে সেই অনুরোধে সেটিই ব্যবহার হবে।</p>
+            <form className="ptt-form" onSubmit={(event) => void saveDefaultLocation(event)}>
+              <label className="persona-setting" htmlFor="aura-default-location">শহর / এলাকা</label>
+              <input id="aura-default-location" aria-label="ডিফল্ট আবহাওয়ার লোকেশন" value={locationDraft}
+                maxLength={80} onChange={(event) => setLocationDraft(event.target.value)}
+                placeholder="যেমন: Khulna, Bangladesh" disabled={!inTauri || locationLoading || locationSaving} />
+              <p className="persona-description">ডিফল্ট: Khulna, Bangladesh। API থেকে পাওয়া পর্যবেক্ষণের সময় এবং উৎস AURA উত্তরে দেখাবে; সংযোগ ব্যর্থ হলে অনুমান করে আবহাওয়া বলবে না।</p>
+              <button className="btn primary" type="submit" disabled={!inTauri || locationLoading || locationSaving || locationDraft.trim().length < 2 || locationDraft.trim().length > 80 || locationDraft.trim() === defaultLocation}>
+                {locationSaving ? 'সংরক্ষণ হচ্ছে…' : 'লোকেশন সংরক্ষণ'}
+              </button>
+            </form>
+            {locationNotice && <p className="settings-notice" role="status">{locationNotice}</p>}
+            {locationError && <p className="settings-error" role="alert">{locationError}</p>}
           </section>
 
           <section className="settings-section" aria-labelledby="providers-title">

@@ -172,10 +172,54 @@ class GeminiProvider:
             raise ProviderUnavailable("gemini returned a malformed response") from None
         return text, data
 
+    # ── v7.4: image understanding (NOT part of the text planner above) ──────
+    def describe_image(self, png: bytes, prompt: str) -> str:
+        """Describe a screenshot. Explicit, opt-in, policy-gated (R2 confirm):
+        the pixels leave the machine only for this call — the planner itself
+        stays text-only, as the comment above demands."""
+        if not self.configured():
+            raise ConfigMissing("GEMINI_API_KEY not set — cannot describe images")
+        import base64
+        import urllib.error
+        import urllib.request
+        url = ("https://generativelanguage.googleapis.com/v1beta/models/"
+               f"{self.model}:generateContent")
+        body = {"contents": [{"role": "user", "parts": [
+            {"text": prompt},
+            {"inline_data": {"mime_type": "image/png",
+                             "data": base64.b64encode(png).decode()}},
+        ]}],
+            "generationConfig": {"maxOutputTokens": 512}}
+        req = urllib.request.Request(
+            url, data=json.dumps(body).encode(),
+            headers={"content-type": "application/json", "x-goog-api-key": self.api_key},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=60) as response:
+                raw = response.read(MAX_PROVIDER_RESPONSE_BYTES + 1)
+            if len(raw) > MAX_PROVIDER_RESPONSE_BYTES:
+                raise ProviderUnavailable("gemini response exceeded the size limit")
+        except urllib.error.HTTPError as exc:
+            raise _http_failure(self.name, int(exc.code)) from None
+        except (urllib.error.URLError, TimeoutError, OSError):
+            raise ProviderUnavailable("gemini transport unavailable", retryable=True) from None
+        except ProviderError:
+            raise
+        except Exception:
+            raise ProviderUnavailable("gemini request failed") from None
+        try:
+            text = json.loads(raw)["candidates"][0]["content"]["parts"][0]["text"]
+        except (json.JSONDecodeError, KeyError, IndexError, TypeError):
+            raise ProviderUnavailable("gemini returned a malformed response") from None
+        if not isinstance(text, str) or not text.strip():
+            raise ProviderUnavailable("gemini returned an empty description")
+        return text.strip()
+
 
 class GrokProvider:
     name = "grok"
     model = "grok-4.7"
+    VISION_MODEL = os.environ.get("AURA_XAI_VISION_MODEL", "grok-2-vision")
 
     def __init__(self, api_key: str | None = None, client: Any = None):
         self.api_key = api_key or os.environ.get("XAI_API_KEY")
@@ -183,6 +227,46 @@ class GrokProvider:
 
     def configured(self) -> bool:
         return bool(self.api_key or self._client)
+
+    def describe_image(self, png: bytes, prompt: str) -> str:
+        """Vision via xAI's chat-completions image parts (same R2 gate as Gemini)."""
+        if not self.configured():
+            raise ConfigMissing("XAI_API_KEY not set — cannot describe images")
+        import base64
+        import urllib.error
+        import urllib.request
+        b64 = base64.b64encode(png).decode()
+        body = {"model": self.VISION_MODEL, "max_tokens": 512, "messages": [
+            {"role": "user", "content": [
+                {"type": "text", "text": prompt},
+                {"type": "image_url",
+                 "image_url": {"url": f"data:image/png;base64,{b64}"}},
+            ]}]}
+        req = urllib.request.Request(
+            "https://api.x.ai/v1/chat/completions", data=json.dumps(body).encode(),
+            headers={"content-type": "application/json",
+                     "authorization": f"Bearer {self.api_key}"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=60) as response:
+                raw = response.read(MAX_PROVIDER_RESPONSE_BYTES + 1)
+            if len(raw) > MAX_PROVIDER_RESPONSE_BYTES:
+                raise ProviderUnavailable("grok response exceeded the size limit")
+        except urllib.error.HTTPError as exc:
+            raise _http_failure(self.name, int(exc.code)) from None
+        except (urllib.error.URLError, TimeoutError, OSError):
+            raise ProviderUnavailable("grok transport unavailable", retryable=True) from None
+        except ProviderError:
+            raise
+        except Exception:
+            raise ProviderUnavailable("grok request failed") from None
+        try:
+            text = json.loads(raw)["choices"][0]["message"]["content"]
+        except (json.JSONDecodeError, KeyError, IndexError, TypeError):
+            raise ProviderUnavailable("grok returned a malformed response") from None
+        if not isinstance(text, str) or not text.strip():
+            raise ProviderUnavailable("grok returned an empty description")
+        return text.strip()
 
     async def complete(self, messages, *, json_mode=False, max_tokens=1024) -> Completion:
         if not self.configured():
@@ -357,6 +441,31 @@ class Router:
                     errors.append(f"{p.name}: unavailable")
                     break
         raise ProviderUnavailable("no provider answered — " + ("; ".join(errors) or "none configured"))
+
+    # ── v7.4: vision, one shared gate for every provider ───────────────────
+    def describe_image(self, png: bytes, prompt: str) -> str:
+        """First configured provider that can see images answers; the same
+        sanitised, non-echoing error contract as `complete`."""
+        errors: list[str] = []
+        for p in self.providers:
+            fn = getattr(p, "describe_image", None)
+            if fn is None or not p.configured():
+                errors.append(f"{p.name}: no vision")
+                continue
+            try:
+                return fn(png, prompt)
+            except ProviderError as exc:
+                code = getattr(exc, "code", None)
+                if code is Code.E_PROVIDER_429:
+                    errors.append(f"{p.name}: 429")
+                elif code is Code.E_PROVIDER_5XX:
+                    errors.append(f"{p.name}: service error")
+                else:
+                    errors.append(f"{p.name}: unavailable")
+            except Exception:
+                errors.append(f"{p.name}: unavailable")
+        raise ProviderUnavailable("no provider could describe the image — "
+                                  + ("; ".join(errors) or "none configured"))
 
 
 # ── prompt building: the one place untrusted text is marked ─────────────────

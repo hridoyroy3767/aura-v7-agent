@@ -1,3 +1,5 @@
+> **নথির অবস্থা (2026-12-19):** এই v7.1 পরিকল্পনাটি ঐতিহাসিক audit snapshot; এটি বর্তমান feature inventory নয়। পরবর্তী v7.1.1–v7.4 কাজ `STATUS.md`-এ নথিভুক্ত। বর্তমান সক্ষমতা যাচাইয়ের সময় এই নথির পুরোনো MISSING/NOT_CONNECTED টেবিলকে বর্তমান সত্য হিসেবে ব্যবহার করবেন না।
+
 # AURA v7.1 — Implementation Plan
 
 **Phase 0 deliverable.** Produced from a source audit of this repository on 2026-12-18

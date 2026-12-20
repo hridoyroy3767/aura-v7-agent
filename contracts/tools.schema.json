@@ -22,23 +22,49 @@
     },
     "verb": {
       "enum": [
+        "adjust_volume",
         "capture_window",
         "click_at",
         "click_element",
+        "close_browser_tab",
         "close_window",
+        "connect_wifi",
         "draft_message",
+        "explain_screenshot",
         "fill_form",
         "focus_window",
+        "forget_memory",
+        "get_latest_news",
+        "get_system_status",
+        "get_volume",
+        "get_weather",
+        "list_browser_tabs",
+        "list_wifi_networks",
+        "media_control",
         "move_window",
         "open_app",
+        "open_url",
+        "open_windows_settings",
+        "play_youtube",
         "read_file",
         "read_page",
+        "recall_memory",
+        "record_screen",
+        "remember_memory",
         "run_shell",
         "scroll",
+        "search_contact",
+        "search_web",
         "send_message",
+        "set_bluetooth_state",
+        "set_mute",
         "set_value",
         "set_volume",
+        "set_wifi_state",
         "submit_form",
+        "switch_browser_tab",
+        "system_doctor",
+        "take_screenshot",
         "trash",
         "type_keys",
         "write_file"
@@ -170,6 +196,32 @@
         }
       }
     },
+    "open_url": {
+      "verb": "open_url",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "url + shell_accepted",
+      "argsSpec": "url: http|https (10..2048); managed?: true = Aura-ব্রাউজারে খোলো (পরে ট্যাবের লেখা পড়া যায়)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 2048,
+            "description": "http/https url, e.g. https://www.youtube.com"
+          }
+        }
+      }
+    },
     "click_element": {
       "verb": "click_element",
       "riskClass": "R2",
@@ -264,8 +316,8 @@
       "timeoutMs": 5000,
       "idempotent": true,
       "scope": "read",
-      "returns": "text (untrusted)",
-      "argsSpec": "url or selector",
+      "returns": "text (untrusted) — পাতা বা Aura-ট্যাব থেকে",
+      "argsSpec": "url or tab ref (\"current\", tab id, title fragment)",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -372,7 +424,8 @@
               "mail",
               "whatsapp",
               "telegram",
-              "sms"
+              "sms",
+              "messenger"
             ]
           },
           "target": {
@@ -440,6 +493,212 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 100
+          }
+        }
+      }
+    },
+    "adjust_volume": {
+      "verb": "adjust_volume",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "level before/after + applied delta",
+      "argsSpec": "delta: int -100..100 (nonzero)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "delta"
+        ],
+        "properties": {
+          "delta": {
+            "type": "integer",
+            "minimum": -100,
+            "maximum": 100,
+            "not": {
+              "const": 0
+            },
+            "description": "relative change: negative = quieter, positive = louder"
+          }
+        }
+      }
+    },
+    "play_youtube": {
+      "verb": "play_youtube",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "opened url + how it was chosen",
+      "argsSpec": "query: 2..120 chars",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120,
+            "description": "song/video name; the runtime opens the matching video, or the YouTube search page when nothing matches"
+          }
+        }
+      }
+    },
+    "list_browser_tabs": {
+      "verb": "list_browser_tabs",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "per-window tab titles + count",
+      "argsSpec": "window?: title substring (omit = all known browsers)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "browser window title substring; omit to scan every known browser"
+          }
+        }
+      }
+    },
+    "get_weather": {
+      "verb": "get_weather",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "live temperature, feels-like, description, humidity, wind, observed time",
+      "argsSpec": "location?: 1..80 chars (omit = auto by IP)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "location": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "city/area name; omit to auto-detect by IP"
+          }
+        }
+      }
+    },
+    "take_screenshot": {
+      "verb": "take_screenshot",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "saved PNG path + size",
+      "argsSpec": "none",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "record_screen": {
+      "verb": "record_screen",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "saved video path (mp4; না থাকলে GIF) + frames",
+      "argsSpec": "seconds: 2..120",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "seconds"
+        ],
+        "properties": {
+          "seconds": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 10,
+            "description": "how long to record — bounded so the approval card states the real cost"
+          }
+        }
+      }
+    },
+    "explain_screenshot": {
+      "verb": "explain_screenshot",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "AI-র বাংলা বর্ণনা + ফাইল path (AI-উৎপন্ন লেবেল সহ)",
+      "argsSpec": "path?: .png under AURA_HOME (omit = এখনই স্ক্রিনশট নিয়ে ব্যাখ্যা)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "maxProperties": 0,
+        "description": "prohibited verb — takes no arguments because it never runs"
+      }
+    },
+    "list_wifi_networks": {
+      "verb": "list_wifi_networks",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "networks (ssid, signal, security) + current connection",
+      "argsSpec": "none",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "connect_wifi": {
+      "verb": "connect_wifi",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "ssid + Windows' own connected read-back",
+      "argsSpec": "ssid: 1..32 chars (saved profile only)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ssid"
+        ],
+        "properties": {
+          "ssid": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "description": "a SAVED Windows Wi-Fi profile name; passwords are never accepted here"
           }
         }
       }
@@ -702,6 +961,227 @@
         }
       }
     },
+    "get_volume": {
+      "verb": "get_volume",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "level + muted",
+      "argsSpec": "—",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "set_mute": {
+      "verb": "set_mute",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "muted (read back)",
+      "argsSpec": "muted: bool",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "muted"
+        ],
+        "properties": {
+          "muted": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "get_system_status": {
+      "verb": "get_system_status",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "battery/disk/ram/cpu/network snapshot",
+      "argsSpec": "—",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "open_windows_settings": {
+      "verb": "open_windows_settings",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "section + uri + shell_accepted",
+      "argsSpec": "section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — খালি হলে Settings home)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "section": {
+            "type": "string",
+            "enum": [
+              "bluetooth",
+              "wifi",
+              "display",
+              "sound",
+              "personalization",
+              "windows_update",
+              "network",
+              "apps",
+              "privacy"
+            ],
+            "description": "ms-settings destination; omit to open Settings home. The URI map lives in tools/status.py"
+          }
+        }
+      }
+    },
+    "set_wifi_state": {
+      "verb": "set_wifi_state",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "radio + state_after",
+      "argsSpec": "enabled: bool",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "set_bluetooth_state": {
+      "verb": "set_bluetooth_state",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "radio + state_after",
+      "argsSpec": "enabled: bool",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "search_web": {
+      "verb": "search_web",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "results[] (title,url,snippet,date?)",
+      "argsSpec": "query: str (2..200)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "get_latest_news": {
+      "verb": "get_latest_news",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "articles[] (title,url,published?,source)",
+      "argsSpec": "topic: str (2..120)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "topic"
+        ],
+        "properties": {
+          "topic": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          }
+        }
+      }
+    },
+    "search_contact": {
+      "verb": "search_contact",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "matches[] (exact/ambiguous)",
+      "argsSpec": "name: str, platform?: whatsapp|messenger|telegram|sms|mail",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "whatsapp",
+              "messenger",
+              "telegram",
+              "sms",
+              "mail"
+            ]
+          }
+        }
+      }
+    },
     "run_shell": {
       "verb": "run_shell",
       "riskClass": "R5",
@@ -717,6 +1197,205 @@
         "additionalProperties": false,
         "maxProperties": 0,
         "description": "prohibited verb — takes no arguments because it never runs"
+      }
+    },
+    "remember_memory": {
+      "verb": "remember_memory",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "memory_id + the saved text",
+      "argsSpec": "text (1..400), kind? (fact|preference|goal|constraint)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400,
+            "description": "exactly what the user asked to remember"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "fact",
+              "preference",
+              "goal",
+              "constraint"
+            ]
+          }
+        }
+      }
+    },
+    "forget_memory": {
+      "verb": "forget_memory",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "forgotten memory id + text",
+      "argsSpec": "query (1..200)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "the memory to forget; only a single unambiguous match is forgotten"
+          }
+        }
+      }
+    },
+    "media_control": {
+      "verb": "media_control",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "the media key sent",
+      "argsSpec": "action (play_pause|next|previous|stop)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "play_pause",
+              "next",
+              "previous",
+              "stop"
+            ]
+          }
+        }
+      }
+    },
+    "close_browser_tab": {
+      "verb": "close_browser_tab",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "the closed tab's id/title/url",
+      "argsSpec": "tab (id, title substring, or 'current')",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tab"
+        ],
+        "properties": {
+          "tab": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "a managed tab: id, title substring, or 'current'"
+          }
+        }
+      }
+    },
+    "switch_browser_tab": {
+      "verb": "switch_browser_tab",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "window + direction + keys sent",
+      "argsSpec": "window (browser window name), direction? (next|previous)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "window"
+        ],
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "next",
+              "previous"
+            ]
+          }
+        }
+      }
+    },
+    "system_doctor": {
+      "verb": "system_doctor",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "dict",
+      "argsSpec": {},
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "recall_memory": {
+      "verb": "recall_memory",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "dict",
+      "argsSpec": {
+        "query": "string",
+        "limit?": "int"
+      },
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 200,
+            "description": "what to look for in the user's saved memories"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          }
+        }
       }
     }
   }

@@ -3,7 +3,7 @@
  "specVersion": "1.5",
  "version": 1,
  "metadata": {
-  "timestamp": "2026-12-17T11:18:57+00:00",
+  "timestamp": "2026-12-20T03:13:41+00:00",
   "component": {
    "type": "application",
    "name": "AURA",
@@ -19,6 +19,30 @@
  "components": [
   {
    "type": "library",
+   "name": "PIL",
+   "group": "python",
+   "version": "unpinned",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/tools/screen.py"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "comtypes",
+   "group": "python",
+   "version": "1.5.0",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/tools/system.py"
+    }
+   ]
+  },
+  {
+   "type": "library",
    "name": "cryptography",
    "group": "python",
    "version": "51.0.1",
@@ -26,6 +50,18 @@
     {
      "name": "used_by",
      "value": "installer/updater.py, runtime/myagent/storage/db.py, scripts/msi_rollback_e2e.py, scripts/sign_update.py"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "imageio_ffmpeg",
+   "group": "python",
+   "version": "unpinned",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/tools/doctor.py, runtime/myagent/tools/screen.py"
     }
    ]
   },
@@ -49,7 +85,7 @@
    "properties": [
     {
      "name": "used_by",
-     "value": "runtime/myagent/perception/capture.py"
+     "value": "runtime/myagent/perception/capture.py, runtime/myagent/tools/screen.py"
     }
    ]
   },
@@ -61,7 +97,19 @@
    "properties": [
     {
      "name": "used_by",
-     "value": "runtime/myagent/tools/browser.py"
+     "value": "runtime/myagent/tools/browser.py, runtime/myagent/tools/tabview.py"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "pycaw",
+   "group": "python",
+   "version": "20260927",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/tools/system.py"
     }
    ]
   },
@@ -97,7 +145,7 @@
    "properties": [
     {
      "name": "used_by",
-     "value": "runtime/myagent/perception/ocr.py"
+     "value": "runtime/myagent/perception/ocr.py, runtime/myagent/tools/radio.py"
     }
    ]
   },
@@ -128,15 +176,21 @@
  ],
  "x-notes": {
   "python_third_party": [
+   "PIL",
+   "comtypes",
    "cryptography",
+   "imageio_ffmpeg",
    "jsonschema",
    "mss",
    "playwright",
+   "pycaw",
    "pygetwindow",
    "pywinauto",
    "winsdk"
   ],
   "unpinned": [
+   "PIL",
+   "imageio_ffmpeg",
    "playwright"
   ],
   "generated_from": [

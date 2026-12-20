@@ -423,3 +423,86 @@
   .home-health-details .dash-tiles { grid-template-columns: 1fr 1fr; }
   .home-voice-shell { height: 600px; min-height: 0; }
 }
+
+/* v7.9.1 readability and laptop-scale refinement. Decorative labels stay compact;
+   actual information and controls use comfortable text sizes. */
+.home-world-panel { padding: 15px; }
+.home-world-header { min-height: 40px; }
+.home-kicker, .home-module-label, .visual-hub-kicker, .home-avatar-brand,
+.home-avatar-overline, .home-world-date, .home-world-subtitle, .visual-hub-overline { font-size: 9px; }
+.home-world-subtitle { font-size: 9px; }
+.home-world-globe-wrap { flex-basis: 205px; }
+.home-world-intro h2 { font-size: 16px; }
+.home-world-intro p { font-size: 12px; line-height: 1.6; }
+.home-memory-card { gap: 6px; padding: 11px 12px 11px 14px; }
+.home-memory-meta { font-size: 9px; }
+.home-memory-text { font-size: 12px; line-height: 1.55; }
+.home-memory-empty { font-size: 12px; }
+.home-memory-empty b { font-size: 13px; }
+.home-memory-empty button, .home-world-footer button { font-size: 11px; }
+.home-world-footer > span { font-size: 9px; }
+.home-module-nav { gap: 9px; }
+.home-module-label { font-size: 9px; }
+.home-module-button { min-height: 48px; font-size: 10px; letter-spacing: .04em; }
+.home-avatar-brand { font-size: 9px; }
+.home-system-state { font-size: 9px; }
+.home-avatar-copy p { font-size: 11px; }
+.home-consent-hint { font-size: 9px; }
+.home-open-voice { padding: 7px 10px; font-size: 10px; }
+.visual-hub-kicker, .visual-hub-overline { font-size: 9px; }
+.visual-hub-header h2 { font-size: 11px; }
+.visual-hub-state { font-size: 9px; }
+.visual-hub-body { min-height: 230px; }
+.visual-hub-copy h3 { font-size: clamp(15px, 1.35vw, 19px); }
+.visual-hub-copy p { font-size: 12px; line-height: 1.6; }
+.visual-hub-copy li { font-size: 10px; padding: 6px 0; }
+.visual-hub-copy li span { font-size: 9px; }
+.visual-hub-actions button { padding: 8px 10px; font-size: 10px; }
+.home-health-details summary { font-size: 10px; }
+.home-voice-shell { min-height: 500px; height: min(820px, calc(100vh - 110px)); }
+.home-voice-tabs { gap: 14px; }
+.home-voice-tab { font-size: 10px; }
+.home-voice-header { min-height: 48px; padding: 8px 13px; }
+.home-voice-header-actions button { width: 30px; height: 30px; font-size: 15px; }
+.home-voice-body .voice-status { padding: 4px 8px; font-size: 10px; }
+.home-voice-body .voice-disclosure { padding: 10px 11px; font-size: 11px; line-height: 1.6; }
+.home-voice-body .voice-ptt-note, .home-voice-body .voice-notice, .home-voice-body .voice-error { font-size: 11px; }
+.home-voice-body .voice-key-setup { gap: 9px; padding: 11px; }
+.home-voice-body .voice-key-form label { font-size: 11px; }
+.home-voice-body .voice-key-form input { padding: 10px; font-size: 12px; }
+.home-voice-body .voice-consent { font-size: 11px; line-height: 1.55; }
+.home-voice-body .voice-controls .btn { padding: 9px 11px; font-size: 11px; }
+.home-voice-body .voice-transcript h3 { font-size: 10px; }
+.home-voice-body .voice-transcript > p { font-size: 11px; }
+.home-voice-body .voice-transcript li span { font-size: 12px; }
+.home-voice-body .voice-transcript li b { font-size: 9px; }
+.home-voice-body .voice-transcript li .voice-transcript-edit-btn,
+.home-voice-body .voice-transcript li .voice-transcript-cmd-btn { font-size: 10px; }
+.home-voice-footer { min-height: 50px; padding: 9px 13px; }
+.home-voice-footer span { font-size: 9px; }
+.home-voice-footer button { padding: 8px 10px; font-size: 10px; }
+
+@media (max-width: 800px) {
+  .home-voice-shell { height: min(650px, 76vh); min-height: 460px; }
+  .home-world-intro p, .home-memory-text, .visual-hub-copy p { font-size: 13px; }
+}
+@media (max-width: 560px) {
+  .home-voice-shell { height: min(620px, 78vh); min-height: 420px; }
+  .home-world-panel { padding: 12px; }
+  .home-module-button { font-size: 9px; }
+}
+
+/* v7.9.1: information-first readability; micro labels remain secondary. */
+.home-world-intro p, .home-memory-text, .home-memory-empty,
+.visual-hub-copy p, .home-avatar-copy p { font-size: 13px; line-height: 1.65; }
+.home-module-button { font-size: 11px; }
+.visual-hub-copy li { font-size: 11px; }
+.home-voice-body .voice-disclosure,
+.home-voice-body .voice-ptt-note,
+.home-voice-body .voice-notice,
+.home-voice-body .voice-error,
+.home-voice-body .voice-consent { font-size: 12px; line-height: 1.65; }
+.home-voice-body .voice-transcript li span { font-size: 13px; }
+.home-voice-body .voice-controls .btn,
+.home-voice-body .voice-transcript li .voice-transcript-edit-btn,
+.home-voice-body .voice-transcript li .voice-transcript-cmd-btn { font-size: 11px; }

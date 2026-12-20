@@ -24,8 +24,12 @@ from dataclasses import dataclass, field
 from .perception.capture import Broker, WindowsCaptureBackend
 from .perception.events import windows_foreground
 from .perception.ocr import ContextExtractor, WindowsOcrBackend
+from .tools.apps import AppLauncher, WindowsLauncher
 from .tools.browser import Browser, PlaywrightBackend
 from .tools.executor import Executor
+from .tools.radio import RadioControl, WindowsRadioBackend
+from .tools.status import StatusProbe, WindowsStatusBackend
+from .tools.system import PycawBackend, SystemControl
 from .tools.windows_input import WindowsInput, WindowsInputBackend
 from .tools.windows_uia import Uia, WindowsUiaBackend
 
@@ -53,10 +57,18 @@ class WiringReport:
     ocr: bool = False
     browser: bool = False
     inputs: bool = False
+    # v7.1 — the four Phase 0 gap backends: launcher (open_app/ms-settings), audio
+    # (volume/mute), status (battery/disk/ram/cpu/net), radios (Wi-Fi/Bluetooth)
+    launcher: bool = False
+    audio: bool = False
+    status: bool = False
+    radio: bool = False
+    whatsapp: bool = False
     degraded: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
-        on = [n for n in ("uia", "foreground", "capture", "ocr", "browser", "inputs")
+        on = [n for n in ("uia", "foreground", "capture", "ocr", "browser", "inputs",
+                          "launcher", "audio", "status", "radio", "whatsapp")
               if getattr(self, n)]
         return f"wired={','.join(on) or 'none'}; degraded={'; '.join(self.degraded) or 'none'}"
 
@@ -64,9 +76,37 @@ class WiringReport:
 def build_executor(engine) -> tuple[Executor, WiringReport]:
     report = WiringReport()
     ex = Executor(engine=engine)
+    # WhatsApp Cloud API is cross-platform HTTP: wire it before the Windows gate so a
+    # configured machine sends for real even off-Windows (tests inject their own).
+    try:
+        from .tools.messaging import CloudApiBackend
+        ex.outbox.backend = CloudApiBackend()   # raises when the env creds are absent
+        report.whatsapp = True
+    except Exception as exc:  # noqa: BLE001 — unconfigured is a documented degradation
+        report.degraded.append(f"whatsapp: {exc}")
+    # v7.3 — live weather is keyless and platform-agnostic: available everywhere.
+    try:
+        from .tools.weather import WeatherProbe
+        ex.weather = WeatherProbe()
+    except Exception as exc:  # noqa: BLE001
+        report.degraded.append(f"weather: {exc}")
+    # v7.4 — screenshot explanation rides the same providers as the planner
+    # (describe_image is a separate, R2-gated call), and the managed Aura browser
+    # whose tab text we can read is cross-platform config that degrades at use.
+    try:
+        from .providers.router import GeminiProvider, GrokProvider, Router
+        ex.router = Router([GeminiProvider(), GrokProvider()])
+    except Exception as exc:  # noqa: BLE001
+        report.degraded.append(f"vision: {exc}")
+    try:
+        from .tools.tabview import PlaywrightTabBackend, TabView
+        ex.tabview = TabView(backend=PlaywrightTabBackend())
+    except Exception as exc:  # noqa: BLE001
+        report.degraded.append(f"tabview: {exc}")
     if not _is_windows():
-        report.degraded = ["uia", "foreground", "capture", "browser (not Windows)",
-                           "input (not Windows)"]
+        report.degraded.extend(["uia", "foreground", "capture", "browser (not Windows)",
+                                "input (not Windows)",
+                                "launcher/audio/status/radio (not Windows)"])
         return ex, report
     try:
         ex.uia = Uia(backend=WindowsUiaBackend(), foreground=_foreground_holds)
@@ -78,6 +118,12 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
         report.capture = True
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"capture: {exc}")
+    try:
+        # v7.3 — screenshot/recording for the user's own screen, saved only to AURA_HOME.
+        from .tools.screen import MssBackend, ScreenCapture
+        ex.screen = ScreenCapture(backend=MssBackend())
+    except Exception as exc:  # noqa: BLE001
+        report.degraded.append(f"screen: {exc}")
     try:
         # Constructing is free (playwright imports on first use); in a build
         # without it the verb fails closed with a worker-side import error.
@@ -92,6 +138,27 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
         report.inputs = True
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"input: {exc}")
+    # ── v7.1 gap backends: launcher / audio / status / radios (ADR-011 pattern) ──
+    try:
+        ex.launcher = AppLauncher(backend=WindowsLauncher())
+        report.launcher = True
+    except Exception as exc:  # noqa: BLE001
+        report.degraded.append(f"launcher: {exc}")
+    try:
+        ex.system = SystemControl(backend=PycawBackend())
+        report.audio = True
+    except Exception as exc:  # noqa: BLE001
+        report.degraded.append(f"audio: {exc}")
+    try:
+        ex.status = StatusProbe(backend=WindowsStatusBackend())
+        report.status = True
+    except Exception as exc:  # noqa: BLE001
+        report.degraded.append(f"status: {exc}")
+    try:
+        ex.radio = RadioControl(backend=WindowsRadioBackend())
+        report.radio = True
+    except Exception as exc:  # noqa: BLE001
+        report.degraded.append(f"radio: {exc}")
     return ex, report
 
 

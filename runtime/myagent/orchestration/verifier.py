@@ -48,6 +48,19 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "read_page": ("url", "title", "chars", "truncated", "sha256", "trust", "text"),
     "fill_form": ("form_id", "selector", "fields", "values", "snapshot"),
     "submit_form": ("confirmation_id", "form_id", "fields", "snapshot"),
+    # v7.1 — open_app really launches; this is the proof the launcher must hand back
+    "open_app": ("exe_id", "path", "pid", "window_title", "launched"),
+    "open_url": ("url", "shell_accepted"),
+    "get_volume": ("level", "muted"),
+    "set_mute": ("muted", "requested", "changed"),
+    "get_system_status": ("battery_percent", "disk_free_bytes", "ram_percent",
+                          "cpu_percent", "network_connected", "checked_at"),
+    "open_windows_settings": ("section", "uri", "shell_accepted"),
+    "set_wifi_state": ("radio", "requested", "state_after", "changed"),
+    "set_bluetooth_state": ("radio", "requested", "state_after", "changed"),
+    "search_web": ("query", "provider", "checked_at", "live", "results"),
+    "get_latest_news": ("query", "provider", "checked_at", "live", "results"),
+    "search_contact": ("name", "matches", "exact"),
 }
 
 
@@ -123,6 +136,29 @@ def _valid(result: Mapping, verb: str, data: Mapping) -> bool:
         return isinstance(data["text"], str)
     if verb == "read_page":
         return isinstance(data["truncated"], bool) and isinstance(data["text"], str)
+    # v7.1 — light type checks on the new evidence shapes
+    if verb == "get_volume":
+        return (isinstance(data.get("level"), int) and 0 <= data["level"] <= 100
+                and isinstance(data.get("muted"), bool))
+    if verb == "set_mute":
+        return isinstance(data.get("muted"), bool) and isinstance(data.get("changed"), bool)
+    if verb in ("set_wifi_state", "set_bluetooth_state"):
+        return (data.get("state_after") in ("on", "off")
+                and isinstance(data.get("changed"), bool))
+    if verb in ("search_web", "get_latest_news"):
+        return isinstance(data.get("results"), list)
+    if verb == "open_windows_settings":
+        return data.get("uri", "").startswith("ms-settings:") and data.get("shell_accepted") is True
+    if verb == "open_url":
+        url = data.get("url")
+        return (isinstance(url, str) and url.startswith(("http://", "https://"))
+                and data.get("shell_accepted") is True)
+    if verb == "get_system_status":
+        return isinstance(data.get("checked_at"), (int, float))
+    if verb == "search_contact":
+        return (_nonempty_string(data, "name")
+                and isinstance(data.get("matches"), list) and len(data["matches"]) >= 1
+                and isinstance(data.get("exact"), bool))
     return True
 
 
@@ -146,8 +182,16 @@ class Verifier:
         if not isinstance(ms, int) or isinstance(ms, bool) or ms < 0:
             return VerifiedResult("uncertain", False, "invalid action timing evidence")
         if verb == "open_app":
-            # Executor only resolves an allow-listed app; the Tauri host performs the launch.
-            return VerifiedResult("uncertain", False, "host launch has not been observed")
+            # v7.1: the runtime launches and reports the OS's own pid + window.
+            # Anything less stays uncertain — never "ok" on a resolved path alone.
+            if data.get("launched") is not True:
+                return VerifiedResult("uncertain", False, "launcher did not confirm a launch")
+            pid = data.get("pid")
+            if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+                return VerifiedResult("uncertain", False, "no live process id from the launcher")
+            if not _nonempty_string(data, "window_title"):
+                return VerifiedResult("uncertain", False,
+                                      "launched, but no window has been observed yet")
         if not _valid(action_result, verb, data):
             return VerifiedResult("uncertain", False, "evidence is incomplete or has an invalid shape")
         return VerifiedResult("ok", True, "required evidence shape is present")

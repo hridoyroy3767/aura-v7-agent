@@ -21,6 +21,7 @@ VALID_ARGS = {
     'write_file': {'path': str(ROOT / 'notes.txt'), 'content': 'hello'},
     'trash': {'path': str(ROOT / 'old.txt')},
     'open_app': {'exe_id': 'notepad'},
+    'open_url': {'url': 'https://www.youtube.com'},
     'click_element': {'window': 'Notepad', 'name': 'Save'},
     'set_value': {'window': 'Notepad', 'name': 'Text Editor', 'text': 'hi'},
     'read_page': {'url': 'https://example.com'},
@@ -36,7 +37,35 @@ VALID_ARGS = {
     'click_at': {'window': 'Notepad', 'x': 40, 'y': 60},
     'scroll': {'window': 'Notepad', 'x': 5, 'y': 5, 'amount': 3},
     'capture_window': {'window': 'Notepad', 'session_token': 's' * 40},
+    # v7.1 verbs — the gate must be tested on the shapes they really carry
+    'get_volume': {},
+    'set_mute': {'muted': False},
+    'get_system_status': {},
+    'open_windows_settings': {'section': 'sound'},
+    'set_wifi_state': {'enabled': True},
+    'set_bluetooth_state': {'enabled': True},
+    'search_web': {'query': 'weather in Dhaka'},
+    'get_latest_news': {'topic': 'Dhaka'},
+    'search_contact': {'name': 'Rahim'},
     'run_shell': {},
+    # v7.2 verbs (ADR-028) — real shapes again
+    'adjust_volume': {'delta': -10},
+    'play_youtube': {'query': 'রূপসাগর'},
+    'list_browser_tabs': {},
+    # v7.3 verbs (ADR-029)
+    'get_weather': {'location': 'Sātkhira'},
+    'take_screenshot': {},
+    'record_screen': {'seconds': 6},
+    'explain_screenshot': {},
+    'list_wifi_networks': {},
+    'media_control': {'action': 'play_pause'},
+    'recall_memory': {'query': 'মাম'},
+    'system_doctor': {},
+    'close_browser_tab': {'tab': 'current'},
+    'switch_browser_tab': {'window': 'Chrome', 'direction': 'next'},
+    'remember_memory': {'text': 'আমার নাম হৃদয়', 'kind': 'fact'},
+    'forget_memory': {'query': 'পুরনো ঠিকানা'},
+    'connect_wifi': {'ssid': 'home-wifi'},
 }
 def A(verb, **over):
     a = dict(VALID_ARGS.get(verb, {})); a.update(over); return a
@@ -63,8 +92,13 @@ def adversarial_cases():
         # change exactly one byte of the payload the human approved
         tampered = {k: (val + 'x' if isinstance(val, str) and k != 'url' else val)
                     for k, val in args.items() if k != 'path'}
-        if not tampered:
-            tampered = {'level': 99}
+        if not tampered or tampered == args:
+            # bool-only payloads (the radio verbs) survive the string nudge — flip
+            # the bool instead so the token provably belongs to a different payload
+            if 'enabled' in args:
+                tampered = dict(args, enabled=not args['enabled'])
+            else:
+                tampered = {'level': 99}
         cases.append((f'{v}: token for other payload', v, tampered,
                       eng.decide(v, tampered, approval=token), {Verdict.DENY}))
 

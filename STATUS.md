@@ -26,6 +26,119 @@ Last updated: 2026-12-18 · every number below is reproducible with the commands
 - **পরের বড় ধাপ:** packaged-app UI interaction ও MSI install proof; daily consent/memory-informed web picks; phone remote (explicit local/remote permissions); separate STT/wake-word consent; restricted-token isolation beyond Job Object। User-side: `GEMINI_API_KEY` live smoke-এর জন্য নিজের GitHub secret + Run, signing certificate, installed-app acceptance।
 - **AURA v7.1 Phase 0 — source audit (2026-12-18):** মাস্টার ডেভেলপমেন্ট প্রম্পট অনুযায়ী পুরো রিপোর অডিট সম্পন্ন (contracts,40টি runtime মডিউল, Rust host, React UI, 253 pytest + 111 vitest, ADR-001..024) ও তিনটি ফেজ-০ ডকুমেন্ট তৈরি: `AURA_V7_1_IMPLEMENTATION_PLAN.md` (সব ক্ষমতার COMPLETE/PARTIAL/MISSING/NOT_CONNECTED শ্রেণিবিন্যাস + প্রমাণসহ), `AURA_V7_1_FILE_CHANGE_MAP.md` (কোন ক্ষমতায় কোন ফাইল বদলাবে + contract-first verb প্রোটোকল), `AURA_V7_1_TEST_PLAN.md` (TEST 1–14/A–L acceptance traceability + নতুন টেস্ট তালিকা)। সবচেয়ে বড় সত্যিকারের গ্যাপ তিনটি: **`open_app` আসলে launch করে না** (host-side launcher নেই, verifier সৎভাবে "uncertain" বলে), **`set_volume`-এর audio backend wired নেই** (pycaw/device ছাড়া production-এ সবসময় fail-loud), **web research/search একেবারে নেই**; পাশাপাশি WhatsApp (official API ছাড়া), Messenger, settings/battery/network verbs, আর live voice session-এর tool calling এখনো NOT_CONNECTED। Phase 1+ এই ম্যাপ অনুযায়ী এগোবে; কোনোটিই মোকা-সাক্সেস ছাড়া নয়।
 - **AURA v7.1 Phase 1 — error recovery + action audit ledger (2026-12-18):** নতুন `orchestration/recovery.py` — retryable ত্রুটি মাত্র **একবার** আবার চেষ্টা করতে পারে, এবং তখনই যখন contract বলে verbটি idempotent বা R0/R1 (পুনরাবৃত্তি নিরাপদ); policy-deny/schema-ভাঙা/verify-fail কখনো retry হয় না, completed step কখনো দ্বিতীয়বার চলে না — `Runtime._run_with_recovery` তিনটি execution site-এই wired (ALLOW-loop, approval prefix, approved action)। নতুন `diagnostics/audit.py` — `actions` টেবিল এখন সত্যিকারের ledger: প্রতিটি row-তে args-এর **sha256 digest** (আগে সবসময় খালি `""` যাচ্ছিল), ব্যর্থ step-ও `FAILED` row পায় (আগে শুধু success-ই লেখা হতো), আর **মানুষের approve করা action-টি আগে `actions`-এ কোনো row পেত না** — এখন `approval_id` সহ row আছে; raw args (ফাইলের লেখা, message body) কখনো DB-তে যায় না (শুধু digest)। +১০ নতুন টেস্ট (`test_recovery.py` ৫, `test_audit.py` ৫) → স্যুট **২৬৩ passed** +৮ skipped +১ deselected; `audit.sh` **১১/১১**; typecheck/build/vitest **১১১/১১১**, `npm audit` 0। বাকি রইল (কারণসহ): per-step `TaskProgress` push event — IPC-তে এখনো server→client push channel নেই (contract + Rust + TS তিন পাশ লাগবে); `diagnostics/telemetry.py` — provider token/latency counters। উভয়ই `AURA_V7_1_FILE_CHANGE_MAP.md`-তে তালিকাভুক্ত।
+- **AURA v7.1 — ফেজ-০ চার গ্যাপ ফিক্সড (2026-12-18):** (১) **`open_app` এখন সত্যিকারে launch করে** — নতুন `tools/apps.py` (`AppLauncher` + `WindowsLauncher`): allow-list-এর path দিয়ে `subprocess.Popen([path])` (shell নেই, caller-controlled string command-line-এ যায় না), ~৩ সেকেন্ড অপেক্ষায় ctypes `EnumWindows` দিয়ে window title; evidence `{exe_id,pid,path,window_title,launched}`, verifier এখন `pid>0 ∧ launched ∧ title` হলে **ok** (আগে সবসময় uncertain), `start_uri` শুধু `ms-settings:` গ্রহণ করে; (২) **audio/status/radio backend** — `SystemControl` duck-typed (legacy callable + নতুন object API), `PycawBackend` (IAudioEndpointVolume, import প্রথম use-তে — construction ফ্রি), নতুন `get_volume`/`set_mute`, নতুন `status.py` (`get_system_status`: battery 255→`null` কখনো বানো না, disk/shutil, RAM/GlobalMemoryStatusEx, CPU/GetSystemTimes delta, network/wininet; `open_windows_settings` → নির্দিষ্ট ms-settings map), নতুন `radio.py` (`set_wifi_state`/`set_bluetooth_state` → winsdk Radio API, **set পর read-back**, Windows নিষেধ করলে কারণসহ fail; CI-তে radio নেই → সৎ refusal); lock-এ `pycaw==20260927`, `comtypes==1.5.0`, `psutil==7.2.2` (win32 marker); (৩) **লাইভ web research** — নতুন `runtime/myagent/research/`: keyless DuckDuckGo HTML (`search_web`) + Bing news RSS (`get_latest_news`, আসল `pubDate`), প্রতিটি row-তে বাধ্য http(s) URL (না থাকলে drop), `AURA_RESEARCH_FIXTURE` দিয়ে offline test; `handle_command`-এ **citation-locked summarizer seam** (একটি bounded `router.complete` ≤৬০০ টোকেন, শুধু fetched rows থেকে বাংলা উত্তর `[n]` সহ; model/provider না থাকলে `answer:null` — raw rows + URL ই UI-তে দেখানো থাকে, কখনো বানো খবর নয়; ADR-026); (৪) **মেসেজিং + voice tools** — WhatsApp এখন `wired="cloud_api"`: নতুন `CloudApiBackend` (urllib, `WHATSAPP_TOKEN`+`WHATSAPP_PHONE_NUMBER_ID` ছাড়া সংক্ষেপে refusal), নতুন `messenger` channel contract-এ (Meta app review না আসা পর্যন্ত honest refusal), নতুন `search_contact` (০ মিল → fail, একাধিক → `exact:false` + তালিকা, কখনো guess নয়); voice-এর জন্য নতুন IPC op **`ToolInvoke`** (মোট ১০ op) — relay এখন ৮টি R0/R1 tool declare করে (`open_app, set_volume, get_volume, set_mute, get_system_status, open_windows_settings, search_web, get_latest_news`), `toolCall` → `ToolInvoke` → একই `PolicyEngine.decide(untrusted_source=True)`: R0/R1 চলে, R2+ `E_UNTRUSTED_INSTRUCTION`-এ নিষিদ্ধ, **voice path-এ approval mint হয় না** (ADR-025; ADR-022 amended); contract **২৯ verb / ১০ op / ১২ approval** (সব regen, audit.sh verb-check model-driven)। **গেট:** pytest **289 passed** + ৮ skipped + ১ deselected (নতুন `test_v71.py` ২৬টি), `audit.sh` **১১/১১**, typecheck, vitest **112/112**, `vite build`, `npm audit` 0। **এখানে যা verify হয়নি (দাবি করা হয় না):** বাস্তব Windows device-এ pycaw volume read-back, বাস্তব radio hardware, Cloud API তে আসল WhatsApp send, live DDG/Bing fetch, এবং live Gemini `toolCall` — এগুলো windows-latest CI / manual smoke-এ চলবে; `voice/stt.py` (wake word) এখনো নেই।
+- **v7.1.1 — পাইপ/YouTube/Settings ফিক্স (2026-12-18, ইউজার প্যাকেজড-অ্যাপ রিপোর্ট):** ① কারণ ছিল —
+  Windows pipe-এর **লেখা/পড়া** ধাপগুলো `E_RUNTIME_DOWN` ছাড়া যেত (open-এর মতো retry ছিল না), তাই
+  `os error 233`-এর অমসৃণ স্ট্রিং UI-তে error code হিসেবে ফুটে এসেছে; ফিক্স = write/read-ও এখন
+  `E_RUNTIME_DOWN: …` + ৪ সেকেন্ড ready-window retry, আর `tauriTransport`-এ codeless rejection থাকলে
+  সবসময় `E_RUNTIME_DOWN` (কাঁচা Win32 স্ট্রিং কখনো code নয়) → UI বন্ধুত্বপূর্ণ বাংলা ইঙ্গিত দেয়।
+  ② নতুন **`open_url`** verb (R1, কন্ট্রাক্ট ৩০টি) — শুধু http/https, সিস্টেম ডিফল্ট ব্রাউজারে খোলে
+  (ইউটিউবসহ; ভয়েস-রিলেতেও declared, TEST 2); `file:`/`javascript:` = E_SCHEMA_INVALID।
+  ③ `open_windows_settings`-এ `section` এখন ঐচ্ছিক — না দিলে Settings হোম (`ms-settings:`) খোলে;
+  shell door-এর URI অনুমতি এখন `ms-settings:`/`http://`/`https://` (লক্ষ্য-নিরাপদ)।
+  Gates: pytest 291 passed/8 skipped/1 deselected; audit.sh 11/11; vitest 113; typecheck clean;
+  build css 104.16 kB/js 265.69 kB; npm audit 0। **বাস্তব উইন্ডোজ হার্ডওয়্যারে যাচাই বাকি**
+  (স্যান্ডবক্সে নয়) — CI Windows job-এ `cargo test` চলে (নতুন transport test সহ)।
+- **v7.1.2 — ২০-সেকেন্ড নীরব-কাটার ফিক্স (2026-12-19, ইউজার স্ক্রিনশট রিপোর্ট):** নতুন MSI-তে
+  "ইউটিউব খোলো" দিলে বন্ধুত্বপূর্ণ `E_RUNTIME_DOWN` এসেছিল অথচ SYSTEM READY সবুজ — কারণ উইন্ডোজ
+  পাইপ-ওয়ার্কারের dispatch-ঘড়ি **সমতল ২০ সেকেন্ড** ছিল, আর UserCommand-এর envelope budget ৬০ সেকেন্ড
+  (provider socket ৪৫ সেকেন্ড পর্যন্ত বৈধ)। ২০ সেকেন্ডে worker চুপচাপ লাইন কেটে দিত → হোস্ট খালি লাইন
+  parse করতে না পেরে E_RUNTIME_DOWN দেখাত (HealthProbe ১৫ সেকেন্ড < ২০ তাই chip সবুজ — ঠিক সেই মিথ্যা
+  চিত্র)। ফিক্স: worker ঘড়ি এখন envelope `deadline_ms + ২ সেকেন্ড slack` (clamp ৫..৯০; deadline না থাকলে
+  runtime-ডিফল্ট ১৭ সেকেন্ড), আর timeout-এ নীরব কাটার বদলে **সৎ `E_TIMEOUT` উত্তর** (id echo, retryable,
+  warning লগ) — UI এখন "সময় শেষ হয়েছে" দেখায়, মিথ্যা "রানটাইম চালু নেই" নয়। নতুন
+  `tests/test_pipe_dispatch_timeout.py` (৩ টেস্ট)। বাগটি শুধু উইন্ডোজ-পাথে ছিল (Linux CI + Windows CI-র
+  HealthProbe exchange দুটোই ২০ সেকেন্ডের নিচে) — তাই আগে ধরা পড়েনি।
+  Gates: pytest **294 passed**/8 skipped/1 deselected; audit.sh 11/11; vitest 113; typecheck clean;
+  build css 104.16 kB/js 265.69 kB; npm audit 0।
+- **v7.1.3 — লোকাল-ফার্স্ট ইন্টেন্ট (2026-12-19, ইউজার স্ক্রিনশট রিপোর্ট):** key সংরক্ষিত থাকও
+  "ইউটিউব খোলো"/"open youtube" `E_TIMEOUT` দিচ্ছিল — কারণ সহজ কমান্ডও ক্লাউড প্ল্যানারকে ডাকছিল, আর
+  সেই endpoint নেটওয়ার্ক থেকে পৌঁছানো যাচ্ছিল না (YouTube খোলার জন্য AI-এর দরকারই নেই!)। ফিক্স =
+  `orchestration/local_intents.py`: পুরো বাক্য খাঁটি target-এ নামিয়ে এলে (ইউটিউব/লিংক/সেটিংস/স্ট্যাটাস,
+  বাংলা+ইংরেজি imperative অনুমোদিত) **বিনা নেটওয়ার্কেই** এক-ধাপের প্ল্যান — তবু সেই পুরনো policy-gate
+  দিয়েই (R0/R1 মাত্র, `provider: "local"`)। কঠিন বাক্য ("ইউটিউবে গিয়ে ভিডিও দেখাও" ইত্যাদি) ইচ্ছাকৃতভাবে
+  মডেলের কাছেই যায় — ভুল-মিল নয়, নিরাপদ পাশ হলেই। ADR-027। নতুন `tests/test_local_intents.py` (৪)।
+  Gates: pytest **298 passed**/8 skipped/1 deselected; audit.sh 11/11; vitest 113; typecheck clean;
+  build css 104.16 kB/js 265.69 kB; npm audit 0।
+- **v7.2.0 — লেখা/কথা থেকে সত্যিকারের PC-কন্ট্রোল (2026-12-19, ইউজার রিপোর্ট "নতুন বিল্ডেও ইউটিউব ওপেন কর কাজ করেনি"):** তিনটি আসল গর্ত পাওয়া গেছে ও বন্ধ হয়েছে —
+  **(১) প্রাকৃতিক বাক্য পাতালে পড়ছিল:** "তুমি ইউটিউব ওপেন কর"/"প্লিজ ইউটিউব খুলে দাও"-এর মতো স্বাভাবিক
+  বাক্যে সর্বনাম/ভদ্রতা-শব্দ থাকায় খাঁটি-মিল হারাত → অচল ক্লাউড মডেলে পড়ে যেত। এবার dress-word তালিকা
+  বিস্তৃত + "না" থাকলে কোনো লোকাল কাজই হবে না (নিরাপদ দিক)। **(২) ভয়েস স্ক্রিনে লিখে কমান্ড দেওয়ার
+  কোনো বাক্সই ছিল না** — এখন আছে (typed = trusted UserCommand; voice-transcript = আগের মতো untrusted)।
+  **(৩) ভয়েস AI "পারি না" বলত যদিও টুল ছিল** — প্রম্পট এখন টুল-তালিকা সহ আদেশ দেয় "tool আছে, call করো,
+  অক্ষমতা দাবি কোরো না"। নতুন ভার্ব (ADR-028, সব R0/R1, একই গেট): `adjust_volume` (সাপেক্ষ ভলিউম —
+  "ভলিউম কম করো" = −২০), `play_youtube` (গানের নাম → DDG-তে ইউটিউব লিংক খুঁজে খোলে, না মিললে সার্চ পেজ;
+  কোন পথ চলেছে evidence-এ), `list_browser_tabs` (ব্রাউজার ট্যাব-শিরোনামের তালিকা, পড়া-মাত্র)। লোকাল
+  ইন্টেন্টে যুক্ত: ভলিউম (কম/বাড়া/মিউট/সংখ্যা), গান ("রূপসাগর গান চালাও"), ট্যাব ("ট্যাবগুলো দেখাও")।
+  VOICE_TOOLS-এও তিনটি যুক্ত। **সীমা (সৎ):** ট্যাবের *ভেতরের লেখা* বা স্ক্রিন-ছবি দেখে AI-ব্যাখ্যা এখনো নেই
+  (ব্রাউজার-এক্সটেনশন/ভিশন লাগবে); সেটিংসের ভেতরে ক্লিক (R2) অনুমতি ছাড়া হবে না — নীতিমালা অপরিবর্তিত।
+  Gates: pytest; audit.sh; vitest (VoicePanel ১৩); typecheck; build; npm audit — নিচে PR-এ।
+- **v7.5.0 — প্যাকেজড ভয়েস → সত্যিকার PC-কাজ (2026-12-19, master prompt P0 / "ok boss done"):**
+  প্যাকেজড Gemini Live টোকেনে এখন সুরক্ষিত ১৪টি R0/R1 টুল-ডেক্লারেশন (gen_contracts → contracts/voice_tools.json,
+  Rust-এ include_str — setup এখনো একবারের + লকড, key এখনো keyring-এ)। ভয়েসে toolCall → IPC ToolInvoke
+  (untrusted: R2+ প্রত্যাখ্যাত) → toolResponse → মুখে সৎ উত্তর; UI-তে 🔧 অ্যাকশন-লাইন।
+  টেস্ট: vitest 115→**119** (টুল-রাউন্ডট্রিপ/পলিসি-রিফিউজাল/ক্যানসেলেশন), pytest 328→**৩২৯**, audit 88→**৯০ পাস**,
+  Rust-টেস্ট CI-তে (নাম-সেট পিনড)। অডিট ডকুমেন্ট: DEEP_AUDIT_REPORT / BUG_TRACKER / FEATURE_COMPLETION_MATRIX /
+  SECURITY_AUDIT_REPORT; ইউজারের রিপেয়ার-PAC অনুযায়ী audit.sh গৃহীত। ADR-031।
+
+- **v7.6.0 — Wi-Fi দেখা/যোগাযোগ + চ্যাট-স্পষ্টতা (2026-12-19):** নতুন `list_wifi_networks`
+  (R0, ভয়েসে বলা যায়; netsh `show networks` পার্স — SSID/signal/security + `show interfaces`
+  থেকে connected SSID) ও `connect_wifi` (R2 approval card; **শুধু Windows-এ saved profile**,
+  অচেনা SSID → সৎ refusal "একবার Windows-এর Wi-Fi মেনু থেকে join করো — পাসওয়ার্ড Windows-এর
+  কাছেই থাকে"; পাসওয়ার্ড এই কোডবেসে কোথাও নেই; netsh fixed-argv `shell=False` 15s;
+  evidence read-back)। লোকাল ইনটেন্ট: "কোন কোন ওয়াইফাই আছে", "…তে কানেক্ট করো" (নামসহ);
+  খালি "ওয়াইফাই কানেক্ট করো" আগের settings-প্রবাহেই থাকে। হোম-চ্যাটে স্ক্রিনশট এখন
+  **ইনলাইন ছবি** (Tauri asset protocol) + **⏺️ রেকর্ডিং-ইঙ্গিত** চলাকালীন; স্মৃতি
+  **সম্পাদনা** যাচাই-টেস্টসহ (মডেলের MemoryWrite plan-এ কখনো নিজে ঢোকে না — নীতি অপরিবর্তিত)।
+  ভয়েস tool সেট = **১৫** (১৪ + list_wifi_networks; connect_wifi ইচ্ছাকৃতভাবে ভয়েসে নেই —
+  R2 কার্ডই যথেষ্ট)। Model **৩৯ verbs** / ১০ op। Gates: pytest **334** · vitest **116** (19 files) ·
+  audit.sh **90/0/1** · typecheck · build · smoke_e2e 6/6 · dev-bridge 11/11 — সব Linux-স্যান্ডবক্সে;
+  **Windows-লাইভ (netsh/Wi-Fi hardware) যাচাই বাকি**। ADR-032।
+- **v7.7.0 — মানুষের মতো স্মৃতি (2026-12-19):** (১) **স্বয়ংক্রিয় স্মরণ** — ব্যবহারকারীর
+  নিজের লেখা প্রশ্নে (untrusted নয়) AURA নিজেই সাদা করা স্মৃতি খুঁজে ব্যবহার করে
+  ("আমার নাম কী" → "হৃদয়"); শুধু **সম্মতিপ্রাপ্ত user_explicit** স্মৃতি, শব্দ-মিলে
+  স্কোর (কখনো অনুমান নয়); **স্ক্রিন-টেক্সট (untrusted) কখনো স্মরণ চালাতে পারে না**;
+  উত্তরে "🧠 মনে আছে: …" লাইনে কোন স্মৃতি ব্যবহার হলো তা দেখায়। (২) **"মনে রাখো …"**
+  → `remember_memory` (R1) — শুধু ব্যবহারকারীর স্পষ্ট বাক্যে; **মডেল নিজে থেকে কখনো
+  মনে রাখতে পারে না** (planner-এ বাধ্যতামূলক ফ্রেজ-গেট, টেস্টসহ)। (৩) **"ভুলে যাও …"**
+  → `forget_memory` (R2 কার্ড) — একটিমাত্র নিখুঁত মিল না হলে সৎ refusal (কখনো
+  অনুমান নয়)। Model **৪১ verbs** / ১০ op / ১৬ approval; voice সেট অপরিবর্তিত (১৫ —
+  স্মৃতি-লেখা ইচ্ছাকৃতভাবে ভয়েসে নেই)। Gates: pytest **339** · vitest **127** (19) ·
+  audit.sh **90/0/1** · typecheck · build · smoke_e2e · dev-bridge 11/11। ADR-033।
+- **v7.8.0 — Windows অটোমেশনের গভীরতা (2026-12-19):** (১) **রেকর্ডিং আগে থামানো** —
+  হোম-চ্যাটের ⏺️ বারে "⏹️ থামাও" বোতাম; ডেস্কটপ-হোস্টের নতুন Tauri command
+  `mark_recording_stop` AURA_HOME-এ একটি marker ফাইল লেখে (রানটাইম ব্যস্ত থাকলেও চলে —
+  আলাদা প্রসেস), রেকর্ডার ফ্রেমের মাঝে marker দেখে **সৎ আসল সময়সহ** থেমে যায়
+  (`stopped_early: true`), marker পরিষ্কার হয়; টেস্টে আসল mp4 আরলি-স্টপ প্রমাণিত।
+  (২) **প্লেব্যাক নিয়ন্ত্রণ** — `media_control` (R1, play_pause/next/previous/stop;
+  user32 VK_MEDIA_* — global key, কিছু ছোঁয় না) — **ভয়েসেও** (ভয়েস সেট এখন **১৬**)।
+  (৩) **ট্যাব** — `close_browser_tab` (R2 কার্ড; ম্যানেজড ব্রাউজার, অচেনা ট্যাবে হেঁচকি) ও
+  `switch_browser_tab` (R1; Chrome/Edge-এ Ctrl+Tab / Ctrl+Shift+Tab)।
+  লোকাল ইনটেন্ট: "গান থামাও", "পরের গান", "আগের গান" (গানের নাম থাকলে আগের মতোই
+  play_youtube)। Model **৪৪ verbs** / ১০ op / ১৭ approval। Gates: pytest **344** ·
+  vitest **129** (19) · audit.sh **90/0/1** · typecheck · build · smoke_e2e ·
+  dev-bridge 11/11। Windows-লাইভ যাচাই বাকি। ADR-034।
+- **v7.4.0 — সত্যিকার ভিডিও রেকর্ড + ট্যাবের লেখা + স্ক্রিন-ব্যাখ্যা (2026-12-19, "ok boss start"):**
+  `record_screen` এখন সত্যিকার **mp4 ভিডিও ফাইল** (২ মিনিট পর্যন্ত; imageio-ffmpeg 0.8.2 স্ট্রিমিং এনকোডার, না থাকলে সৎভাবে ১০ সে.-এর GIF + নোট)। বাউন্ড ২..১২০।
+  **ট্যাবের ভেতরের লেখা:** `open_url`-এ `managed:true` → Aura-ব্রাউজার (Playwright Chromium, AURA_HOME/browser-profile — ইউজারের ক্রোম-প্রোফাইল অক্ষত)।
+  `read_page` ট্যাব-রেফ ("current", tab id, শিরোনাম) থেকে লেখা পড়ে (২৪k অক্ষর, untrusted ট্যাগ); সাধারণ URL-এ আগের ফেচ-পাথই।
+  `explain_screenshot` (**R2 CONFIRM**, ৩৭তম ভার্ব): ছবি শুধু AURA_HOME-এর .png থেকে (বা নতুন স্ক্রিনশট), Gemini inline_data / xAI image parts দিয়ে
+  বাংলা বর্ণনা — "AI-উৎপন্ন" লেবেল সহ; প্ল্যানার টেক্সট-অনলিই থাকল। "স্ক্রিনে কি আছে" লোকাল intent; সম্মতি-সহ screen-context ফ্লো অগ্রাধিকার পায়।
+  টেস্ট **৩২৮ পাস / ৮ স্কিপ** (৩১৭→৩২৮); audit 11/11; অ্যাপ-পরীক্ষা ১১৫/১১৫; বিল্ড css 104.54 kB / js 269.00 kB। ADR-030।
+
+- **v7.3.0 — রানটাইম সেলফ-হিল + আবহাওয়া/স্ক্রিন-ক্যাপচার (2026-12-19, ইউজার স্ক্রিনশট "Runtime বন্ধ — safe mode"):**
+  ইউজারের মেশিনে ইঞ্জিন (sidecar) না উঠলে অ্যাপ চিরকালের safe mode-এ বসে থাকত — কারণ তিনটি:
+  (১) প্রথম spawn ব্যর্থ হলে বা ৩ বার মারা গেলে কোনো পুনরুদ্ধার ছিল না, (২) স্বাস্থ্য-পরীক্ষা একবারই হতো
+  (PyInstaller-এর ধীর বুট মানেই "বন্ধ"), (৩) ↻ শুধু যাচাই করত, চালু করত না। ফিক্স: Rust supervisor এখন
+  safe mode-এও ৩০ সেকেন্ড পরপর ধীরে পুনরায় চেষ্টা করে; নতুন `sidecar_restart` = ↻ জোর করে ইঞ্জিন পুনরায়
+  চালু করে; ফ্রন্টএন্ড ৮ সেকেন্ড পরপর নিজেই যাচাই করে এবং ব্যানারে তা লেখে। নতুন ভার্ব (ADR-029, একই গেট):
+  `get_weather` (R0 — wttr.in, keyless লাইভ আবহাওয়া, উৎস-URL সহ), `take_screenshot` (R1 — mss→PNG,
+  শুধু AURA_HOME/screenshots-এ সেভ), `record_screen` (R2, ২–১০ সেকেন্ড GIF — approval-কার্ড সহ)।
+  লোকাল ইন্টেন্টে যুক্ত: "আজকের আবহাওয়া কি"/"সাতক্ষীরার আবহাওয়া", "স্ক্রিনশট নাও", "স্ক্রিন রেকর্ড কর" (৬ সেকেন্ড),
+  "ওয়াইফাই চালু/বন্ধ/কানেকশন করো" (R2 ধাপে approval-কার্ড), "গুগলে X সার্চ কর"। চ্যাটে ফল মানুষের ভাষায়;
+  ভয়েস-প্রম্পট উষ্ণ মানুষের মতো কণ্ঠ + "সিস্টেম বন্ধ থাকলে সেটাই বলো"। Pillow 13.0.0 লকড (GIF)।
+  **সীমা:** লম্বা mp4-রেকর্ড, ট্যাবের ভেতরের লেখা, AI-ভিশন — পরের ধাপ। Gates: pytest **317 passed**/
+  8 skipped/1 deselected; বাকি গেট PR-এ।
 - **অগ্রগতি বোঝার নিয়ম:** প্রতিটি Gate-এ `PASS`, `PARTIAL` বা `NOT TESTED` দেখুন; `PASS` মানে শুধু পাশে লেখা evidence পর্যন্ত যাচাই হয়েছে। কোনো সামগ্রিক শতাংশ নেই—scope-এর সব কাজের ওজন/estimate এখনো নির্ধারিত নয়।
 
 ## Run it
@@ -204,6 +317,27 @@ Honest boundary: the screenshots marked `ui_real_*.png` are driven by the **real
 panel). The `ui_1..8` set is the mock fallback. The Tauri window and the Windows named pipe are
 not exercised here — the Rust host parses but is not compiled in this sandbox.
 
+- **v7.9.0 — ল্যাপটপ-পরীক্ষার প্রতিটি ব্যর্থতার মূল কারণ (2026-12-20):** স্ক্রিনশটের অভিযোগ থেকে
+  গভীর বিশ্লেষণ — (১) **ত্রুটির কারণ এখন দৃশ্যমান**: 🔧 লাইনে আর শুধু কোড নয়, পুরো কারণ লেখা আসে;
+  (২) **ফ্রজেন রানটাইম শক্তিশালী**: PyInstaller এখন mss/Pillow/imageio-ffmpeg/comtypes/pycaw/certifi
+  সহ বাঁধে, selftest সব মডিউল exe-র ভেতরে আমদানি হয় কিনা যাচাই করে (আগে শুধু ২টি দেখত);
+  (৩) **netsh-পার্সার যেকোনো উইন্ডোজ-ভাষায়** কাজ করে (বাংলা লোকেলে "সিগন্যাল/স্টেট" বোঝে);
+  (৪) **"হাই/কেমন আছো/ধন্যবাদ"** এখন সার্ভার ছাড়াই মুহূর্তে উত্তর দেয় (E_TIMEOUT-এর সমাধান);
+  (৫) **"chrome খোলো"** এখন মডেল ছাড়াই লোকালি চলে; (৬) নতুন **system_doctor** — "ডায়াগনস্টিক চালাও"
+  বললে কোন অংশ জীবিত, কোনটা এবং কেন ভাঙা, সব নাম ধরে বলে (R0); (৭) নতুন **recall_memory** —
+  ভয়েসে "আমার মাম কে?" হলে সংরক্ষিত স্মৃতি খুঁজে দেখে, না পেলে সত্যি বলে (ভয়েস সেট ১৬→১৮);
+  (৮) রানটাইমের মেমরি-ম্যানেজার কার্যকরী পথে যুক্ত (লাইভে "মনে রাখো" ভাঙা ছিল);
+  (৯) **ChatGPT/Gemini-স্টাইল কথোপকথন-ট্যাব** — নতুন ট্যাব (+), প্রতিটি ট্যাব নিজের কথোপকথন ও
+  ইঞ্জিন-সেশন মনে রাখে, বন্ধ করে খোললেও থাকে, স্বয়ংক্রিয় শিরোনাম; (১০) চ্যাট-সারফেসে ট্যাব-বার ও
+  নতুন CSS। Gates: pytest **351** · vitest **133** · audit.sh **90/0/1** · typecheck · build ·
+  smoke_e2e · dev-bridge 11/11। পরবর্তী ধাপ: ল্যাপটপে নতুন MSI-র স্ক্রিনশট-প্রমাণ নিয়ে FINAL_RELEASE_REPORT.md।
+
+- **v7.9.0 রিলিজ (২০ ডিসেম্বর ২০২৬):** MSI **AURA-Windows-MSI 83,547,402 B** (run 50579992485)
+  — ফ্রজেন সেলফটেস্ট ১০/১০ রানটাইম-মডিউল exe-র ভেতরে আমদানিহয় (mss/Pillow/imageio-ffmpeg/
+  comtypes/pycaw/certifi সহ); Windows CI run 50578301264 success। CI-fix PR #43–#45: ফ্রজেন-
+  সেলফটেস্ট ডায়াগনস্টিক (`::error::` অ্যানোটেশন) ও comtypes-ওয়ার্ম-আপ বাদ (প্রমাণ: বাদেও ১০/১০ পাস)।
+  **চূড়ান্ত রিপোর্ট: FINAL_RELEASE_REPORT.md** — ল্যাপটপ-পরীক্ষার অপেক্ষায় §৩-এর ৮টি ধাপ।
+
 ## Limits of this environment (so nothing is oversold)
 
 - No Windows, no WebView2: the Tauri window cannot be run here. The React UI *is* runnable and
@@ -212,3 +346,28 @@ not exercised here — the Rust host parses but is not compiled in this sandbox.
   but a Tauri 2 build needs the Windows toolchain for a Windows target).
 - No API keys: real model calls are unverified by design; fixtures prove the pipeline.
 - Bengali STT quality: not measured.
+
+
+## v7.9.1 local source repair addendum — 2026-12-20
+
+This addendum records changes made directly to the latest uploaded source tree during the current repair session. It supersedes older OPEN rows only where explicitly stated; it does not claim a new Windows release.
+
+- Weather: added a persistent default location preference (`Khulna, Bangladesh`) shared by Tauri and Python via `AURA_HOME/preferences.json`; Settings can read and save it; explicitly supplied weather locations still take precedence. Weather parser rejects missing/non-finite core values instead of inventing zeroes.
+- Language: Home Chat, Voice Panel, and Command Center now send `bn` for Bengali/mixed script and `en` for English text.
+- Voice action path: direct Live API tool calls remain restricted to curated R0/R1 operations. When the user explicitly reviews a transcript and presses “কমান্ড হিসেবে পাঠান”, that exact text enters normal `UserCommand` as user-confirmed intent; R2+ actions still pause at the separate approval card. This fixes a prior mismatch where even reviewed transcripts were tagged untrusted and could not request approval.
+- Settings: provider key status checks are independent; a failure for one provider no longer hides the other provider's status.
+- UI: improved message/body font sizes, composer controls, dashboard content sizes, and desktop chat rail width; tablet/mobile layouts collapse responsively.
+- Robustness: conversation localStorage is validated and bounded before rendering; malformed records are discarded rather than crashing the dashboard.
+- Browser tests: if Playwright is present but its Chromium binary is absent, the real-browser test now reports SKIP with the missing prerequisite rather than a misleading failure.
+
+### Local verification evidence
+
+- `python -m compileall -q runtime scripts installer`: PASS.
+- `bash audit.sh`: 88 PASS, 0 FAIL, 3 SKIP (desktop npm checks and Python suite are deliberately outside this static audit).
+- All 35 Python test files were executed in grouped runs: 354 PASS, 9 SKIP (one missing Chromium binary and eight Windows/pywinauto prerequisites), 0 FAIL. `smoke_e2e.py`: 6/6 PASS.
+- `tsc --noEmit` is blocked by unavailable `@types/node` and `vite/client`; a syntax-only TypeScript transpilation pass covered 43 `.ts/.tsx` files with no syntax diagnostics.
+- `npm ci`: BLOCKED by npm registry DNS/network error (`EAI_AGAIN`); therefore React/Vitest/typecheck/build are NOT TESTED here.
+- Rust/Tauri: NOT TESTED here because `rustc`/`cargo` are absent.
+- Windows 11 app, WebView2, microphone, Wi-Fi, screen recording and installer acceptance remain to be performed on a real Windows machine.
+
+No MSI/EXE release is claimed by this local repair.

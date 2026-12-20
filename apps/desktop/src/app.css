@@ -256,3 +256,20 @@ html[data-aura-overlay="true"], html[data-aura-overlay="true"] body, html[data-a
   .topbar-right { margin-left: auto; }
   .workspace-layout.workspace-home .home-voice-shell, .workspace-layout.workspace-voice .home-voice-shell { height: 590px; }
 }
+
+/* v7.9.1: align top-level controls with the larger, more readable workspace typography. */
+.topbar-nav button { padding: 7px 10px; font-size: 10px; }
+.connection-indicator { font-size: 10px; }
+.manual-context-pill { font-size: 9px; padding: 6px 9px; }
+.workspace-layout.workspace-home { grid-template-columns: minmax(235px, 285px) minmax(360px, 1fr) minmax(350px, 410px); gap: 14px; }
+@media (max-width: 1320px) {
+  .workspace-layout.workspace-home { grid-template-columns: minmax(210px, 255px) minmax(330px, 1fr) minmax(320px, 360px); gap: 11px; }
+}
+@media (max-width: 1050px) {
+  .workspace-layout.workspace-home { grid-template-columns: minmax(210px, 250px) minmax(0, 1fr); }
+  .workspace-layout.workspace-home .right-rail.voice-mode { grid-column: 1 / -1; }
+}
+@media (max-width: 800px) {
+  .topbar-nav button { font-size: 9px; }
+  .connection-indicator { font-size: 9px; }
+}

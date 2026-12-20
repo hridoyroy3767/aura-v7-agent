@@ -36,7 +36,8 @@ def selftest() -> int:
     import importlib
 
     failed = []
-    for module in ("pywinauto", "winsdk"):
+    for module in ("pywinauto", "winsdk", "mss", "PIL", "imageio_ffmpeg",
+                   "psutil", "comtypes", "pycaw", "pygetwindow", "certifi"):
         try:
             importlib.import_module(module)
         except Exception as exc:  # noqa: BLE001 — any import failure is a failure
@@ -45,7 +46,7 @@ def selftest() -> int:
         for line in failed:
             print(f"SELFTEST FAIL {line}", flush=True)
         return 1
-    print("SELFTEST OK: pywinauto, winsdk", flush=True)
+    print("SELFTEST OK: all runtime modules import inside the exe", flush=True)
     return 0
 
 

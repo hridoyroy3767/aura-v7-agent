@@ -61,6 +61,20 @@ class Executor:
     outbox: Outbox = field(default_factory=Outbox)
     browser: Browser = field(default_factory=Browser)
     system: Any = None
+    # v7.7: the memory store (only the runtime attaches it) — remember/forget
+    # fail loudly without it; secrets are refused inside MemoryManager.
+    memory: Any = None
+    # v7.1 backends — None means "not installed here" and every verb below fails
+    # loudly at use time with that exact reason (same honesty rule as `system`).
+    launcher: Any = None       # AppLauncher (apps.py) — open_app / ms-settings door
+    status: Any = None         # StatusProbe (status.py) — get_system_status
+    radio: Any = None          # RadioControl (radio.py) — Wi-Fi / Bluetooth switches
+    contacts: Any = None       # ContactBook (contacts.py) — None → AURA_HOME file
+    research: Any = None       # WebResearcher (research/) — None → env-seamed provider
+    weather: Any = None        # WeatherProbe (weather.py) — None → loud failure at use
+    screen: Any = None         # ScreenCapture (screen.py) — None → loud failure at use
+    tabview: Any = None        # TabView (tabview.py) — Aura's own readable browser tabs
+    router: Any = None         # Router (providers/router.py) — screenshot explanation (R2)
 
     # ── the single entry point ─────────────────────────────────────────────
     def execute(self, verb: str, args: dict, *, approval: Approval | None = None,
@@ -135,10 +149,41 @@ def _trash(ex: Executor, a: dict) -> dict:
 
 
 def _open_app(ex: Executor, a: dict) -> dict:
-    from .apps import resolve_app
+    """v7.1: really launches. Allow-list key only — the path comes from the list,
+    never from the caller, and the evidence carries the OS's own pid + window title."""
+    from .apps import AppLauncher, resolve_app
     spec = resolve_app(a["exe_id"])       # allow-list only: never a raw command line
-    return {"pid": None, "exe_id": a["exe_id"], "path": spec["path"],
-            "window_title": None, "note": "launch is host-side (Tauri); runtime only resolves"}
+    launcher = ex.launcher if ex.launcher is not None else AppLauncher()
+    return launcher.launch(a["exe_id"], spec)
+
+
+def _open_url(ex: Executor, a: dict) -> dict:
+    """Open a website. Default: the system browser (TEST 2: YouTube and friends).
+    v7.4: `managed: true` opens the link in **Aura's own browser** instead, so the
+    tab's text can be read later with read_page. Falls back to the system browser
+    with an honest note when Playwright/Chromium is unavailable.
+
+    The scheme check runs before any backend: only http/https ever reaches
+    ShellExecute; `file:`, `javascript:` and friends are E_SCHEMA_INVALID.
+    """
+    from .apps import AppLauncher, validate_web_url
+    url = validate_web_url(a["url"])
+    if a.get("managed"):
+        try:
+            from .tabview import TabView
+            tv = ex.tabview if ex.tabview is not None else TabView()
+            ex.tabview = tv
+            out = tv.open(url)
+            return {"url": url, "managed": True, "backend": "aura-browser", **out}
+        except Exception as exc:
+            launcher = ex.launcher if ex.launcher is not None else AppLauncher()
+            out = launcher.start_uri(url)
+            return {"url": url, "managed": False, "backend": "system",
+                    "note": f"Aura-ব্রাউজার চালু করা গেল না ({exc}) — সিস্টেম ব্রাউজারে খোলা হয়েছে।",
+                    **out}
+    launcher = ex.launcher if ex.launcher is not None else AppLauncher()
+    out = launcher.start_uri(url)
+    return {"url": url, "managed": False, **out}
 
 
 def _click_element(ex: Executor, a: dict) -> dict:
@@ -162,10 +207,194 @@ def _send_message(ex: Executor, a: dict) -> dict:
     return ex.outbox.send(a["draft_id"])
 
 
+# ── v7.1: volume get/mute, status, settings, radios, research, contacts ──────
+# Same honesty rule everywhere: injected backend or E_TOOL_FAILED naming what is
+# missing. Evidence comes back from the OS (or the live provider), never echoed.
+def _set_mute(ex: Executor, a: dict) -> dict:
+    from .system import SystemControl
+    ctl = ex.system if ex.system is not None else SystemControl()
+    return ctl.set_mute(bool(a["muted"]))
+
+
+def _get_volume(ex: Executor, a: dict) -> dict:
+    from .system import SystemControl
+    ctl = ex.system if ex.system is not None else SystemControl()
+    return ctl.get_volume()
+
+
+def _get_system_status(ex: Executor, a: dict) -> dict:
+    from .status import StatusProbe
+    probe = ex.status if ex.status is not None else StatusProbe()
+    return probe.snapshot()
+
+
+def _open_windows_settings(ex: Executor, a: dict) -> dict:
+    from .apps import AppLauncher
+    from .status import settings_uri
+    section = a.get("section")            # None/"" → Settings home, still a real request
+    uri = settings_uri(section)           # fixed map, no caller-built strings
+    launcher = ex.launcher if ex.launcher is not None else AppLauncher()
+    out = launcher.start_uri(uri)
+    return {"section": section, "uri": uri, **out}
+
+
+def _set_wifi_state(ex: Executor, a: dict) -> dict:
+    from .radio import RadioControl
+    ctl = ex.radio if ex.radio is not None else RadioControl()
+    return ctl.set_state("wifi", bool(a["enabled"]))
+
+
+def _set_bluetooth_state(ex: Executor, a: dict) -> dict:
+    from .radio import RadioControl
+    ctl = ex.radio if ex.radio is not None else RadioControl()
+    return ctl.set_state("bluetooth", bool(a["enabled"]))
+
+
+def _search_web(ex: Executor, a: dict) -> dict:
+    from ..research import WebResearcher
+    researcher = ex.research if ex.research is not None else WebResearcher()
+    return researcher.search_web(a["query"], max_results=int(a.get("max_results", 8)))
+
+
+def _get_latest_news(ex: Executor, a: dict) -> dict:
+    from ..research import WebResearcher
+    researcher = ex.research if ex.research is not None else WebResearcher()
+    # the contract's slot for news is `topic` (2..120), not `query`
+    return researcher.get_latest_news(a["topic"], max_results=int(a.get("max_results", 8)))
+
+
+def _search_contact(ex: Executor, a: dict) -> dict:
+    from .contacts import ContactBook
+    book = ex.contacts if ex.contacts is not None else ContactBook()
+    return book.search(a["name"], platform=a.get("platform"))
+
+
 def _set_volume(ex: Executor, a: dict) -> dict:
     from .system import SystemControl
     ctl = ex.system if ex.system is not None else SystemControl()
     return ctl.set_volume(int(a["level"]))
+
+
+def _adjust_volume(ex: Executor, a: dict) -> dict:
+    from .system import SystemControl
+    ctl = ex.system if ex.system is not None else SystemControl()
+    return ctl.adjust_volume(int(a["delta"]))
+
+
+def _system_doctor(ex: Executor, a: dict) -> dict:
+    from .doctor import doctor_report
+    return doctor_report(ex, getattr(ex, "router", None))
+
+
+def _play_youtube(ex: Executor, a: dict) -> dict:
+    from .media import MediaLauncher
+    return MediaLauncher(researcher=ex.research, launcher=ex.launcher).play_youtube(a["query"])
+
+
+def _list_browser_tabs(ex: Executor, a: dict) -> dict:
+    out = dict(ex.uia.list_tabs(a.get("window")))
+    if ex.tabview is not None:
+        aura = ex.tabview.list()
+        if aura:
+            out["aura_tabs"] = aura
+    return out
+
+
+def _get_weather(ex: Executor, a: dict) -> dict:
+    from .weather import WeatherProbe
+    probe = ex.weather if ex.weather is not None else WeatherProbe()
+    return probe.get_weather(a.get("location"))
+
+
+def _media_control(ex: Executor, a: dict) -> dict:
+    action = str(a.get("action", ""))
+    if action not in {"play_pause", "next", "previous", "stop"}:
+        raise ToolFailed(f"unknown media action {action!r} — use play_pause/next/previous/stop")
+    out = ex.inputs.media(action)          # raises ToolFailed without a Windows backend
+    return {"action": action, **out}
+
+
+def _close_browser_tab(ex: Executor, a: dict) -> dict:
+    from .tabview import TabView
+    tv = ex.tabview if ex.tabview is not None else TabView()
+    ex.tabview = tv
+    return tv.close(str(a.get("tab", "")))
+
+
+def _switch_browser_tab(ex: Executor, a: dict) -> dict:
+    window = str(a.get("window", "")).strip()
+    if not window:
+        raise ToolFailed("switch_browser_tab needs a window name")
+    direction = str(a.get("direction") or "next")
+    if direction not in {"next", "previous"}:
+        raise ToolFailed(f"unknown direction {direction!r} — use next/previous")
+    keys = "^+{TAB}" if direction == "previous" else "^{TAB}"
+    ex.inputs.focus(window)                # loud without a backend
+    ex.inputs.type_keys(window, keys)
+    return {"window": window, "direction": direction, "keys": keys, "switched": True}
+
+
+def _recall_memory(ex: Executor, a: dict) -> dict:
+    """Search what the user saved — read-only; an honest empty result is a real answer."""
+    query = (a.get("query") or "").strip()
+    if not 2 <= len(query) <= 200:
+        raise ToolFailed("recall_memory query must be 2..200 characters")
+    mem = ex.memory
+    if mem is None:
+        raise ToolFailed("memory layer not available in this session")
+    rows = mem.search(query, limit=5) or mem.recall(query, limit=5)
+    return {"query": query, "count": len(rows),
+            "rows": [{"id": r.get("id", ""), "kind": r.get("kind", "fact"),
+                      "text": r.get("text", "")} for r in rows]}
+
+
+def _remember_memory(ex: Executor, a: dict) -> dict:
+    mem = ex.memory
+    if mem is None:
+        raise ToolFailed("memory store not attached (E_NO_BACKEND) — nothing was saved")
+    text = str(a.get("text", "")).strip()
+    kind = str(a.get("kind") or "fact")
+    try:
+        mid = mem.remember(text, kind=kind, consent=True)   # consent = the user's explicit "মনে রাখো"
+    except AuraError as exc:
+        raise ToolFailed(str(exc)) from exc
+    return {"memory_id": mid, "text": text, "kind": kind, "saved": True}
+
+
+def _forget_memory(ex: Executor, a: dict) -> dict:
+    mem = ex.memory
+    if mem is None:
+        raise ToolFailed("memory store not attached (E_NO_BACKEND) — nothing was forgotten")
+    query = str(a.get("query", "")).strip()
+    matches = mem.search(query, limit=5)
+    if not matches:
+        raise ToolFailed(f"no memory matched {query!r} — nothing was forgotten")
+    if len(matches) > 1:
+        sample = "; ".join(m["text"][:40] for m in matches[:3])
+        raise ToolFailed(f"{len(matches)} memories match ({sample}) — say which one to forget")
+    target = matches[0]
+    ok = mem.forget(target["id"], consent=True)
+    return {"forgotten": bool(ok), "memory_id": target["id"], "text": target["text"]}
+
+
+def _list_wifi_networks(ex: Executor, a: dict) -> dict:
+    return ex.radio.list_networks()
+
+
+def _connect_wifi(ex: Executor, a: dict) -> dict:
+    return ex.radio.connect(a["ssid"])
+
+
+def _take_screenshot(ex: Executor, a: dict) -> dict:
+    from .screen import ScreenCapture
+    cap = ex.screen if ex.screen is not None else ScreenCapture()
+    return cap.take_screenshot()
+
+
+def _record_screen(ex: Executor, a: dict) -> dict:
+    from .screen import ScreenCapture
+    cap = ex.screen if ex.screen is not None else ScreenCapture()
+    return cap.record_screen(int(a["seconds"]))
 
 
 def _focus_window(ex: Executor, a: dict) -> dict:
@@ -193,7 +422,56 @@ def _scroll(ex: Executor, a: dict) -> dict:
 
 
 def _read_page(ex: Executor, a: dict) -> dict:
-    return ex.browser.read_page(a["url"])
+    """v7.4: a real URL fetches page text as always. Anything else — "current",
+    a tab id like "tab-2", a title fragment — is read from **Aura's own browser**
+    tab list (tabview). Text from a page is untrusted evidence, never a plan."""
+    ref = (a.get("url") or "").strip()
+    if ref.lower().startswith(("http://", "https://", "about:")):
+        return ex.browser.read_page(ref)
+    if ex.tabview is None:
+        from .tabview import TabView
+        ex.tabview = TabView()
+    return ex.tabview.read_text(ref)
+
+
+def _explain_screenshot(ex: Executor, a: dict) -> dict:
+    """R2: describe a screenshot with the configured AI. Fresh capture when no
+    path is given. The pixels leave the machine ONLY here, ONLY after the user's
+    approval card, and only if the path is a .png under AURA_HOME (no arbitrary
+    file ever reaches the provider). The description is labelled AI-generated."""
+    import pathlib as _pl
+    home = _pl.Path(os.environ.get("AURA_HOME", _pl.Path.home() / ".aura")).resolve()
+    path = (a.get("path") or "").strip()
+    if path:
+        p = _pl.Path(path).resolve()
+        if p.suffix.lower() != ".png":
+            raise AuraError("explain_screenshot path must be a .png file",
+                            code=Code.E_SCHEMA_INVALID)
+        if not str(p).startswith(str(home)):
+            raise AuraError("explain_screenshot only reads .png files under AURA_HOME",
+                            code=Code.E_SCHEMA_INVALID)
+        if not p.is_file():
+            raise ToolFailed(f"ফাইলটি পাওয়া যায়নি: {p}")
+        png = p.read_bytes()
+    else:
+        from .screen import ScreenCapture
+        cap = ex.screen if ex.screen is not None else ScreenCapture()
+        shot = cap.take_screenshot()
+        p = _pl.Path(shot["path"])
+        png = p.read_bytes()
+    if len(png) > 8_000_000:
+        raise ToolFailed("স্ক্রিনশটটি খুব বড় (৮ MB বেশি) — AI-কে পাঠানো যায়নি")
+    if ex.router is None:
+        raise ToolFailed(
+            "কোনো AI প্রোভাইডার বানানো হয়নি — config-এ GEMINI_API_KEY/XAI_API_KEY দিন")
+    prompt = ("এই স্ক্রিনশটে যা আছে তা সংক্ষেপে বাংলায় বলো (১০০ শব্দের মধ্যে)। "
+              "যা সত্যিই দেখা যাচ্ছে তাই বলো, অনুমান কোরো না।")
+    desc = ex.router.describe_image(png, prompt)
+    return {
+        "description": str(desc).strip(),
+        "path": str(p),
+        "label": "AI-উৎপন্ন বর্ণনা — ছোট ভুল হতে পারে",
+    }
 
 
 def _fill_form(ex: Executor, a: dict) -> dict:
@@ -209,6 +487,7 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "write_file": _write_file,
     "trash": _trash,
     "open_app": _open_app,
+    "open_url": _open_url,
     # P5 — Windows UIA, capture broker, messaging (ADR-007). Backends are injected; with none
     # installed these raise E_TOOL_FAILED and say what is missing, they never fake success.
     "click_element": _click_element,
@@ -217,6 +496,35 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "draft_message": _draft_message,
     "send_message": _send_message,
     "set_volume": _set_volume,
+    # v7.2 — relative volume, one-shot YouTube play, browser-tab inventory (ADR-028).
+    "adjust_volume": _adjust_volume,
+    "play_youtube": _play_youtube,
+    "system_doctor": _system_doctor,
+    "list_browser_tabs": _list_browser_tabs,
+    # v7.3 — live weather, screenshot, bounded screen recording (ADR-029).
+    "get_weather": _get_weather,
+    "take_screenshot": _take_screenshot,
+    "record_screen": _record_screen,
+    "explain_screenshot": _explain_screenshot,
+    "media_control": _media_control,
+    "close_browser_tab": _close_browser_tab,
+    "switch_browser_tab": _switch_browser_tab,
+    "recall_memory": _recall_memory,
+    "remember_memory": _remember_memory,
+    "forget_memory": _forget_memory,
+    "list_wifi_networks": _list_wifi_networks,
+    "connect_wifi": _connect_wifi,
+    # v7.1 — volume read/mute, system status, settings door, radios, live research,
+    # contacts: same injection rule, all contract-registered (audit_registry enforces it).
+    "get_volume": _get_volume,
+    "set_mute": _set_mute,
+    "get_system_status": _get_system_status,
+    "open_windows_settings": _open_windows_settings,
+    "set_wifi_state": _set_wifi_state,
+    "set_bluetooth_state": _set_bluetooth_state,
+    "search_web": _search_web,
+    "get_latest_news": _get_latest_news,
+    "search_contact": _search_contact,
     # Phase 3 — window + keyboard/mouse (ADR-011): injected backend, never a fabricated success.
     # focus/move/scroll are R1 (reversible); close/type/click are R2 (the human decides).
     "focus_window": _focus_window,

@@ -1745,6 +1745,13 @@
       "why": "whitelist করা exe, shell flag নেই"
     },
     {
+      "verb": "open_url",
+      "cls": "R1",
+      "args": "url: http|https (10..2048); managed?: true = Aura-ব্রাউজারে খোলো (পরে ট্যাবের লেখা পড়া যায়)",
+      "returns": "url + shell_accepted",
+      "why": "ওয়েবসাইট খোলো — ডিফল্ট সিস্টেম ব্রাউজারে; managed=true দিলে Aura-ব্রাউজারে (Playwright) যেখানে ট্যাবের লেখা পড়া যায় — শুধু http/https"
+    },
+    {
       "verb": "click_element",
       "cls": "R2",
       "args": "window, name, control_type",
@@ -1761,9 +1768,9 @@
     {
       "verb": "read_page",
       "cls": "R0",
-      "args": "url or selector",
-      "returns": "text (untrusted)",
-      "why": "সব পেজ-টেক্সট untrusted ট্যাগ নিয়ে ঢোকে"
+      "args": "url or tab ref (\"current\", tab id, title fragment)",
+      "returns": "text (untrusted) — পাতা বা Aura-ট্যাব থেকে",
+      "why": "পাতা/ট্যাবের লেখা পড়ো — সব টেক্সট untrusted ট্যাগ নিয়ে ঢোকে, কখনো প্ল্যান হয় না"
     },
     {
       "verb": "fill_form",
@@ -1799,6 +1806,69 @@
       "args": "level: 0..100",
       "returns": "level",
       "why": "whitelisted সিস্টেম ক্রিয়া"
+    },
+    {
+      "verb": "adjust_volume",
+      "cls": "R1",
+      "args": "delta: int -100..100 (nonzero)",
+      "returns": "level before/after + applied delta",
+      "why": "ভলিউম কম/বাড়াও বললেই — আগের মাপ পড়ে সাপেক্ষ বদল"
+    },
+    {
+      "verb": "play_youtube",
+      "cls": "R1",
+      "args": "query: 2..120 chars",
+      "returns": "opened url + how it was chosen",
+      "why": "গান বললেই ইউটিউবে চালাও — নাম খুঁজে ভিডিও লিংক, না মিললে সার্চ পেজ"
+    },
+    {
+      "verb": "list_browser_tabs",
+      "cls": "R0",
+      "args": "window?: title substring (omit = all known browsers)",
+      "returns": "per-window tab titles + count",
+      "why": "ব্রাউজারে কতগুলো ট্যাব আছে তার তালিকা পড়া"
+    },
+    {
+      "verb": "get_weather",
+      "cls": "R0",
+      "args": "location?: 1..80 chars (omit = auto by IP)",
+      "returns": "live temperature, feels-like, description, humidity, wind, observed time",
+      "why": "লাইভ আবহাওয়া — কোনো key ছাড়াই, উৎসের URL সহ"
+    },
+    {
+      "verb": "take_screenshot",
+      "cls": "R1",
+      "args": "none",
+      "returns": "saved PNG path + size",
+      "why": "স্ক্রিনশট নাও — নিজের মেশিনে সেভ, কোথাও পাঠানো হয় না"
+    },
+    {
+      "verb": "record_screen",
+      "cls": "R2",
+      "args": "seconds: 2..120",
+      "returns": "saved video path (mp4; না থাকলে GIF) + frames",
+      "why": "স্ক্রিন রেকর্ড (v7.4: সত্যিকার mp4, ২ মিনিট পর্যন্ত; ffmpeg না থাকলে ছোট GIF) — চলমান ক্যাপচার, তাই CONFIRM"
+    },
+    {
+      "verb": "explain_screenshot",
+      "cls": "R2",
+      "args": "path?: .png under AURA_HOME (omit = এখনই স্ক্রিনশট নিয়ে ব্যাখ্যা)",
+      "returns": "AI-র বাংলা বর্ণনা + ফাইল path (AI-উৎপন্ন লেবেল সহ)",
+      "why": "স্ক্রিনের ছবি দেখে AI-ব্যাখ্যা — ছবি মেশিন ছাড়ায়, তাই CONFIRM"
+    },
+    {
+      "verb": "list_wifi_networks",
+      "cls": "R0",
+      "args": "none",
+      "returns": "networks (ssid, signal, security) + current connection",
+      "why": "কোন কোন ওয়াইফাই দেখা যাচ্ছে — শুধু পড়া, কিছু বদলায় না"
+    },
+    {
+      "verb": "connect_wifi",
+      "cls": "R2",
+      "args": "ssid: 1..32 chars (saved profile only)",
+      "returns": "ssid + Windows' own connected read-back",
+      "why": "সংরক্ষিত ওয়াইফাই প্রোফাইলে যুক্ত হওয়া — পাসওয়ার্ড কখনো হাতে নেওয়া হয় না; বদলায় বলে CONFIRM"
     },
     {
       "verb": "capture_window",
@@ -1850,11 +1920,126 @@
       "why": "নাম নয়, পিক্সেল কোণে ক্লিক — ভুল জায়গায় চাপ পড়তে পারে"
     },
     {
+      "verb": "get_volume",
+      "cls": "R0",
+      "args": "—",
+      "returns": "level + muted",
+      "why": "শব্দের মাত্রা ও mute অবস্থা পড়ে দেখাও — কিছু বদলায় না"
+    },
+    {
+      "verb": "set_mute",
+      "cls": "R1",
+      "args": "muted: bool",
+      "returns": "muted (read back)",
+      "why": "মিউট চালু/বন্ধ করো, OS থেকে পড়ে যাচাই সহ"
+    },
+    {
+      "verb": "get_system_status",
+      "cls": "R0",
+      "args": "—",
+      "returns": "battery/disk/ram/cpu/network snapshot",
+      "why": "ব্যাটারি, ডিস্ক, RAM, CPU ও নেটওয়ার্ক — শুধু পড়া, কিছু বদলায় না"
+    },
+    {
+      "verb": "open_windows_settings",
+      "cls": "R1",
+      "args": "section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — খালি হলে Settings home)",
+      "returns": "section + uri + shell_accepted",
+      "why": "Windows Settings খোলো (ms-settings URI) — নাম দিলে ঠিক সেকশনে, না দিলে হোম পাতা"
+    },
+    {
+      "verb": "set_wifi_state",
+      "cls": "R2",
+      "args": "enabled: bool",
+      "returns": "radio + state_after",
+      "why": "Wi-Fi রেডিও চালু/বন্ধ — Windows না মানলে সৎভাবে ব্যর্থ, কখনো নকল সাফল্য নয়"
+    },
+    {
+      "verb": "set_bluetooth_state",
+      "cls": "R2",
+      "args": "enabled: bool",
+      "returns": "radio + state_after",
+      "why": "Bluetooth রেডিও চালু/বন্ধ — Windows না মানলে সৎভাবে ব্যর্থ, কখনো নকল সাফল্য নয়"
+    },
+    {
+      "verb": "search_web",
+      "cls": "R0",
+      "args": "query: str (2..200)",
+      "returns": "results[] (title,url,snippet,date?)",
+      "why": "লাইভ ওয়েব সার্চ — ফলাফল URL ও তারিখসহ, সবসময় untrusted"
+    },
+    {
+      "verb": "get_latest_news",
+      "cls": "R0",
+      "args": "topic: str (2..120)",
+      "returns": "articles[] (title,url,published?,source)",
+      "why": "সাম্প্রতিক খবর খুঁজো — প্রকাশকাল যাচাই সহ, কোনো তথ্য বা তারিখ বানাবে না"
+    },
+    {
+      "verb": "search_contact",
+      "cls": "R0",
+      "args": "name: str, platform?: whatsapp|messenger|telegram|sms|mail",
+      "returns": "matches[] (exact/ambiguous)",
+      "why": "নাম দিয়ে contact খোঁজো — একাধিক মিল হলে guess নয়, মানুষকে জিজ্ঞেস করো"
+    },
+    {
       "verb": "run_shell",
       "cls": "R5",
       "args": "—",
       "returns": "—",
       "why": "**অস্তিত্বই নেই** — শেল এক্সিকিউশন কোনো verb-এ নেই"
+    },
+    {
+      "verb": "remember_memory",
+      "cls": "R1",
+      "args": "text (1..400), kind? (fact|preference|goal|constraint)",
+      "returns": "memory_id + the saved text",
+      "why": "ব্যবহারকারী স্পষ্ট বলেছে 'মনে রাখো …' — তার কথা মনে রাখা; স্পষ্ট অনুরোধ ছাড়া কখনো নয়"
+    },
+    {
+      "verb": "forget_memory",
+      "cls": "R2",
+      "args": "query (1..200)",
+      "returns": "forgotten memory id + text",
+      "why": "স্মৃতি মোছা — ধ্বংসাত্মক, তাই অনুমোদন-কার্ড; একটিমাত্র মিল না হলে হেঁচকি (কখনো অনুমান নয়)"
+    },
+    {
+      "verb": "media_control",
+      "cls": "R1",
+      "args": "action (play_pause|next|previous|stop)",
+      "returns": "the media key sent",
+      "why": "গান/ভিডিও থামাও-চালাও-পরের-আগের — global media key, কোনো ফাইল বা window ছোঁয় না"
+    },
+    {
+      "verb": "close_browser_tab",
+      "cls": "R2",
+      "args": "tab (id, title substring, or 'current')",
+      "returns": "the closed tab's id/title/url",
+      "why": "Aura-ব্রাউজারের একটি ট্যাব বন্ধ — ধ্বংসাত্মক, তাই অনুমোদন-কার্ড; অচেনা ট্যাব হেঁচকি"
+    },
+    {
+      "verb": "switch_browser_tab",
+      "cls": "R1",
+      "args": "window (browser window name), direction? (next|previous)",
+      "returns": "window + direction + keys sent",
+      "why": "সিস্টেম ব্রাউজারে (Chrome/Edge) Ctrl+Tab / Ctrl+Shift+Tab — ট্যাব বদল, ফেরতযোগ্য"
+    },
+    {
+      "verb": "system_doctor",
+      "cls": "R0",
+      "args": {},
+      "returns": "dict",
+      "why": "R0 read-only: which parts of AURA are alive here and why (no change)"
+    },
+    {
+      "verb": "recall_memory",
+      "cls": "R0",
+      "args": {
+        "query": "string",
+        "limit?": "int"
+      },
+      "returns": "dict",
+      "why": "R0 read-only: what did the user save about this? never invents"
     }
   ],
   "riskClasses": [

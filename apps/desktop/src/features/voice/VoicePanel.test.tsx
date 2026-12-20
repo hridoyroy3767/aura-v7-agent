@@ -135,7 +135,7 @@ describe('transcript correction (P3 gate: read and correct)', () => {
 
     expect(screen.getByText('আমি বললাম — ঠিক করা বাক্য')).toBeTruthy()
     expect(screen.queryByText('আমি বললাম হ্যালো')).toBeNull()
-    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'লাইন 1 সংশোধন' })).toBeNull()
     view.unmount()
   })
 
@@ -154,7 +154,7 @@ describe('transcript correction (P3 gate: read and correct)', () => {
     fireEvent.change(textarea, { target: { value: 'ভুল লেখা' } })
     fireEvent.click(screen.getByRole('button', { name: 'বাতিল' }))
     expect(screen.getByText('নমস্কার, কীভাবে সাহায্য করব?')).toBeTruthy()
-    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'লাইন 1 সংশোধন' })).toBeNull()
     view.unmount()
   })
 
@@ -203,7 +203,7 @@ describe('voice → command bridge (gap G3)', () => {
     blocked: [], needs_approval: 0, denied: 0,
   }
 
-  it('offers the bridge only on user lines and sends the text as untrusted through UserCommand', async () => {
+  it('offers the bridge only on user lines and submits reviewed text as user intent', async () => {
     const calls: { op: string; payload: Record<string, unknown> }[] = []
     const transport = stubTransport(async (op, payload) => {
       calls.push({ op, payload })
@@ -223,7 +223,7 @@ describe('voice → command bridge (gap G3)', () => {
     const first = calls[0]
     expect(first?.op).toBe('UserCommand')
     expect(first?.payload).toMatchObject({
-      text: 'ফাইলটা পড়ে শোনাও', lang: 'bn', untrusted_source: true,
+      text: 'ফাইলটা পড়ে শোনাও', lang: 'bn', untrusted_source: false,
     })
     expect(typeof first?.payload.persona_id).toBe('string')
     expect(screen.getByText(/সম্পন্ন/)).toBeTruthy()
@@ -250,6 +250,7 @@ describe('voice → command bridge (gap G3)', () => {
     await feed(socket, userLine)
     await screen.findByText('ফাইলটা পড়ে শোনাও')
     fireEvent.click(screen.getByRole('button', { name: 'লাইন 1 কমান্ড হিসেবে পাঠান' }))
+    expect(calls[0]?.payload.untrusted_source).toBe(false)
 
     const approve = await screen.findByRole('button', { name: 'হ্যাঁ, চালাও' })
     fireEvent.click(approve)
@@ -274,5 +275,65 @@ describe('voice → command bridge (gap G3)', () => {
     expect(alert.textContent).toContain('E_POLICY_DENY')
     expect(alert.textContent).toContain('এই কাজের অনুমোদন নেই')
     view.unmount()
+  })
+})
+
+describe('typed command box (v7.2)', () => {
+  const plan = {
+    provider: 'local',
+    steps: [{ verb: 'open_url', args: { url: 'https://www.youtube.com' }, verdict: 'ALLOW', risk_class: 'R1', scope: 'local-reversible' }],
+    blocked: [], needs_approval: 0, denied: 0,
+  }
+
+  it('sends typed text as trusted UserCommand and shows the outcome', async () => {
+    const calls: { op: string; payload: Record<string, unknown> }[] = []
+    const transport = stubTransport(async (op, payload) => {
+      calls.push({ op, payload })
+      return { v: 7, id: 'test', op, ok: true, result: { task_id: 't2', state: 'completed', plan } }
+    })
+    render(<VoicePanel transport={transport} />)
+
+    const input = screen.getByLabelText('AURA-কে কমান্ড লিখুন')
+    fireEvent.change(input, { target: { value: 'ইউটিউব খোলো' } })
+    fireEvent.click(screen.getByRole('button', { name: 'পাঠান' }))
+
+    await screen.findByText('কমান্ডের ফল')
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.op).toBe('UserCommand')
+    // typed intent is trusted: unlike the voice bridge, no untrusted_source flag
+    expect(calls[0]?.payload).toMatchObject({ text: 'ইউটিউব খোলো', lang: 'bn' })
+    expect(calls[0]?.payload.untrusted_source).toBeUndefined()
+    expect(screen.getByText(/সম্পন্ন/)).toBeTruthy()
+  })
+
+  it('sends English typed commands with an English language hint', async () => {
+    const calls: { op: string; payload: Record<string, unknown> }[] = []
+    const transport = stubTransport(async (op, payload) => {
+      calls.push({ op, payload })
+      return { v: 7, id: 'test', op, ok: true, result: { task_id: 't3', state: 'completed', plan } }
+    })
+    render(<VoicePanel transport={transport} />)
+    fireEvent.change(screen.getByLabelText('AURA-কে কমান্ড লিখুন'), {
+      target: { value: 'Open Chrome and search for today weather' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'পাঠান' }))
+    await screen.findByText('কমান্ডের ফল')
+    expect(calls[0]?.payload).toMatchObject({
+      text: 'Open Chrome and search for today weather', lang: 'en',
+    })
+  })
+
+  it('an empty box cannot be sent and the runtime error is shown honestly', async () => {
+    const transport = stubTransport(async (op) => {
+      throw new Error('pipe down')
+    })
+    render(<VoicePanel transport={transport} />)
+    const button = screen.getByRole('button', { name: 'পাঠান' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('AURA-কে কমান্ড লিখুন'), { target: { value: 'status' } })
+    expect(button.disabled).toBe(false)
+    fireEvent.click(button)
+    await screen.findByText(/E_TOOL_FAILED/)
+    expect(screen.getByText(/রানটাইমের সাথে সংযোগ হয়নি/)).toBeTruthy()
   })
 })

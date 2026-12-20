@@ -77,3 +77,18 @@
   .provider-grid { grid-template-columns: 1fr; }
   .settings-small-status { padding-top: 0; }
 }
+
+/* v7.9.1: shared location preference field uses the same accessible control style as settings inputs. */
+.ptt-form input {
+  width: min(100%, 460px);
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  color: var(--fg-0);
+  background: var(--bg-0);
+  font: 13px var(--font);
+}
+.ptt-form input::placeholder { color: var(--fg-3); }
+.ptt-form input:focus { outline: 2px solid color-mix(in oklab, var(--accent) 72%, transparent); outline-offset: 2px; }
+.ptt-form input:disabled { opacity: .62; cursor: not-allowed; }
