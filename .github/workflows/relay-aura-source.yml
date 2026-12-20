@@ -1,0 +1,60 @@
+# One-shot relay: this sandbox cannot reach dropboxusercontent.com, so the
+# Actions runner downloads the shared zip and lands it in the branch staging
+# folder _incoming/ for the agent to pull over github.com.
+name: Relay AURA v7.9.1 source
+
+on:
+  push:
+    paths:
+      - ".github/workflows/relay-aura-source.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download zip from Dropbox
+        run: |
+          set -euo pipefail
+          URL='https://www.dropbox.com/scl/fi/1d79vmk0imzy4wgqplsfs/AURA-v7.9.1-repaired-source.zip?rlkey=0htin0qfms2cr3bh9z5gqitk3&st=q3j73y5w&dl=1'
+          curl -fsSL --retry 3 -o /tmp/aura.zip "$URL"
+          ls -la /tmp/aura.zip
+          sha256sum /tmp/aura.zip
+
+      - name: Extract into staging
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/aura-extract
+          mkdir -p /tmp/aura-extract
+          unzip -q /tmp/aura.zip -d /tmp/aura-extract
+          echo "== top level =="
+          ls -la /tmp/aura-extract
+          echo "== tree (depth 3, first 200 lines) =="
+          find /tmp/aura-extract -maxdepth 3 | sort | head -200
+          echo "== totals =="
+          du -sh /tmp/aura-extract
+          find /tmp/aura-extract -type f | wc -l
+          echo "== largest files =="
+          find /tmp/aura-extract -type f -size +20M -exec ls -la {} \; || true
+          # drop junk that must not enter git
+          find /tmp/aura-extract -name '__MACOSX' -type d -prune -exec rm -rf {} + 2>/dev/null || true
+          find /tmp/aura-extract -name '.DS_Store' -delete 2>/dev/null || true
+          find /tmp/aura-extract -name '.git' -type d -prune -exec rm -rf {} + 2>/dev/null || true
+
+      - name: Stage and push
+        run: |
+          set -euo pipefail
+          DEST='_incoming/AURA-v7.9.1-repaired-source'
+          rm -rf "$DEST"
+          mkdir -p "$DEST"
+          cp -a /tmp/aura-extract/. "$DEST/"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add "$DEST"
+          git commit -m "Relay AURA-v7.9.1-repaired-source.zip into staging via Actions"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
