@@ -50,7 +50,8 @@ ALLOW: dict[str, dict] = {
 def resolve_app(exe_id: str) -> dict:
     spec = ALLOW.get(exe_id.lower())
     if spec is None:
-        raise AuraError(f"app {exe_id!r} is not on the allow-list", code=Code.E_SCOPE_DENIED)
+        raise AuraError(f"app {exe_id!r} is not on the allow-list — available: {', '.join(sorted(ALLOW))}",
+                        code=Code.E_SCOPE_DENIED)
     return spec
 
 
@@ -174,7 +175,10 @@ class WindowsLauncher:
             raise ToolFailed(f"refusing unsafe uri: {uri}")
         import os
         try:
-            os.startfile(uri)          # ShellExecute: ms-settings sections and http(s) links
+            try:
+                os.startfile(uri)      # ShellExecute: ms-settings sections and http(s) links
+            except OSError as exc:
+                raise ToolFailed(f"could not open {uri!r}: {exc}") from exc
         except OSError as exc:
             raise ToolFailed(f"Windows shell refused {uri}: {exc}") from exc
         return {"uri": uri, "shell_accepted": True}

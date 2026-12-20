@@ -65,6 +65,7 @@ class Runtime:
         self.executor.outbox.store = self.store
         self.sessions = self.sessions or SessionManager(self.store)
         self.memory_manager = self.memory_manager or MemoryManager(self.store)
+        self.executor.memory = self.memory_manager   # v7.9: verbs reach user-owned memories
         self.audit = self.audit or AuditLog(self.store.conn)
         self.planner = Planner(self.router, self.engine, load_registry())
 

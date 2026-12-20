@@ -63,9 +63,7 @@ describe('Gemini Live relay boundary', () => {
     google.open()
     expect(google.lastSent().setup.model).toBe('models/gemini-test-live')
     const declared = (google.lastSent().setup.tools?.[0]?.functionDeclarations ?? []).map((t: { name: string }) => t.name)
-    expect(declared).toEqual(['open_app', 'set_volume', 'get_volume', 'set_mute',
-      'adjust_volume', 'play_youtube', 'media_control', 'list_browser_tabs', 'get_weather', 'take_screenshot',
-      'get_system_status', 'open_url', 'open_windows_settings', 'search_web', 'get_latest_news', 'list_wifi_networks'])
+    expect(declared).toEqual(['open_app', 'set_volume', 'get_volume', 'set_mute', 'adjust_volume', 'play_youtube', 'media_control', 'list_browser_tabs', 'system_doctor', 'recall_memory', 'get_weather', 'take_screenshot', 'get_system_status', 'open_url', 'open_windows_settings', 'search_web', 'get_latest_news', 'list_wifi_networks'])
     expect(declared).not.toContain('run_shell')
     expect(declared).not.toContain('click_at')
     google.receive({ setupComplete: {} })

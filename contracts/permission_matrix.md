@@ -2,7 +2,7 @@
 
 Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.
 
-- verbs: **44**
+- verbs: **46**
 - approval-required: **17**
 - denied: **1**
 
@@ -16,8 +16,10 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `list_wifi_networks` | R0 | ALLOW | no | 5s | yes | read |
 | `read_file` | R0 | ALLOW | no | 5s | yes | read |
 | `read_page` | R0 | ALLOW | no | 5s | yes | read |
+| `recall_memory` | R0 | ALLOW | no | 5s | yes | read |
 | `search_contact` | R0 | ALLOW | no | 5s | yes | read |
 | `search_web` | R0 | ALLOW | no | 5s | yes | read |
+| `system_doctor` | R0 | ALLOW | no | 5s | yes | read |
 | `adjust_volume` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `capture_window` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `draft_message` | R1 | ALLOW | no | 10s | no | local-reversible |

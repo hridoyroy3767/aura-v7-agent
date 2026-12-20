@@ -281,6 +281,11 @@ def _adjust_volume(ex: Executor, a: dict) -> dict:
     return ctl.adjust_volume(int(a["delta"]))
 
 
+def _system_doctor(ex: Executor, a: dict) -> dict:
+    from .doctor import doctor_report
+    return doctor_report(ex, getattr(ex, "router", None))
+
+
 def _play_youtube(ex: Executor, a: dict) -> dict:
     from .media import MediaLauncher
     return MediaLauncher(researcher=ex.research, launcher=ex.launcher).play_youtube(a["query"])
@@ -327,6 +332,20 @@ def _switch_browser_tab(ex: Executor, a: dict) -> dict:
     ex.inputs.focus(window)                # loud without a backend
     ex.inputs.type_keys(window, keys)
     return {"window": window, "direction": direction, "keys": keys, "switched": True}
+
+
+def _recall_memory(ex: Executor, a: dict) -> dict:
+    """Search what the user saved — read-only; an honest empty result is a real answer."""
+    query = (a.get("query") or "").strip()
+    if not 2 <= len(query) <= 200:
+        raise ToolFailed("recall_memory query must be 2..200 characters")
+    mem = ex.memory
+    if mem is None:
+        raise ToolFailed("memory layer not available in this session")
+    rows = mem.search(query, limit=5) or mem.recall(query, limit=5)
+    return {"query": query, "count": len(rows),
+            "rows": [{"id": r.get("id", ""), "kind": r.get("kind", "fact"),
+                      "text": r.get("text", "")} for r in rows]}
 
 
 def _remember_memory(ex: Executor, a: dict) -> dict:
@@ -480,6 +499,7 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     # v7.2 — relative volume, one-shot YouTube play, browser-tab inventory (ADR-028).
     "adjust_volume": _adjust_volume,
     "play_youtube": _play_youtube,
+    "system_doctor": _system_doctor,
     "list_browser_tabs": _list_browser_tabs,
     # v7.3 — live weather, screenshot, bounded screen recording (ADR-029).
     "get_weather": _get_weather,
@@ -489,6 +509,7 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "media_control": _media_control,
     "close_browser_tab": _close_browser_tab,
     "switch_browser_tab": _switch_browser_tab,
+    "recall_memory": _recall_memory,
     "remember_memory": _remember_memory,
     "forget_memory": _forget_memory,
     "list_wifi_networks": _list_wifi_networks,

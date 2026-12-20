@@ -2023,6 +2023,23 @@
       "args": "window (browser window name), direction? (next|previous)",
       "returns": "window + direction + keys sent",
       "why": "সিস্টেম ব্রাউজারে (Chrome/Edge) Ctrl+Tab / Ctrl+Shift+Tab — ট্যাব বদল, ফেরতযোগ্য"
+    },
+    {
+      "verb": "system_doctor",
+      "cls": "R0",
+      "args": {},
+      "returns": "dict",
+      "why": "R0 read-only: which parts of AURA are alive here and why (no change)"
+    },
+    {
+      "verb": "recall_memory",
+      "cls": "R0",
+      "args": {
+        "query": "string",
+        "limit?": "int"
+      },
+      "returns": "dict",
+      "why": "R0 read-only: what did the user save about this? never invents"
     }
   ],
   "riskClasses": [

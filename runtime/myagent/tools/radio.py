@@ -27,50 +27,97 @@ RADIO_KINDS: dict[str, int] = {"wifi": 1, "bluetooth": 5}
 _ACCESS_ALLOWED = 1
 
 
-# ── v7.6: netsh output parsing (pure functions — tested without Windows) ────
+# ── v7.6/7.9: netsh output parsing (pure functions — tested without Windows) ──
+# v7.9: locale-tolerant. netsh translates its KEYS per Windows display language
+# (Signal → সিগন্যাল, …) but keeps the " : " shape and the numeric block index,
+# so parsing is structural first, key-alias second. The doctor can dump a raw
+# sample so any missing language variant gets added from real output, not guesses.
+
+import re as _re
+
+_SSID_RE = _re.compile(r"(^|[^a-z])ssid([^a-z]|$)")
+_SSID_KEYS = ("এসএসআইডি", "এস এস আই ডি", "নেটওয়ার্কের নাম")
+
+
+def _is_ssid_key(low: str) -> bool:
+    return bool(_SSID_RE.search(low)) or any(alias in low for alias in _SSID_KEYS)
+_STATE_KEYS = ("state", "স্টেট", "অবস্থা")
+_AUTH_KEYS = ("authentication", "auth", "প্রমাণীকরণ", "প্রমাণ")
+_CONNECTED_WORDS = ("connected", "সংযুক্ত", "যুক্ত")
+_PROFILE_KEYS = ("profile", "প্রোফাইল")
+
+
+def _kv(line: str) -> tuple[str, str] | None:
+    if ":" not in line:
+        return None
+    key, _, value = line.strip().partition(":")
+    key, value = key.strip(), value.strip()
+    if not key or not value:
+        return None
+    return key, value
+
 
 def _parse_networks(output: str) -> list[dict]:
-    """Parse `netsh wlan show networks mode=bssid` into ssid/signal/security rows."""
+    """`netsh wlan show networks` → ssid/signal/security rows, any display language.
+
+    A block starts at an SSID-shaped key ("SSID 1 :" in English, an alias in
+    others). Signal is the property whose value ends in %; security is the
+    authentication-shaped property. Hidden networks are skipped — never guessed.
+    """
     rows: list[dict] = []
     current: dict | None = None
-    for line in (output or "").splitlines():
-        stripped = line.strip()
-        if stripped.lower().startswith("ssid") and " : " in stripped:
-            name = stripped.split(" : ", 1)[1].strip()
-            if not name:
-                current = None          # hidden network — skip, never guess a name
+    for raw in (output or "").splitlines():
+        pair = _kv(raw)
+        if pair is None:
+            continue
+        key, value = pair
+        low = key.casefold()
+        if _is_ssid_key(low):
+            if not value:
+                current = None
                 continue
-            current = {"ssid": name, "signal": "", "security": ""}
+            current = {"ssid": value, "signal": "", "security": ""}
             rows.append(current)
-        elif current is not None and " : " in stripped:
-            key, value = stripped.split(" : ", 1)
-            key = key.strip().lower()
-            if key.startswith("signal"):
-                current["signal"] = value.strip()
-            elif key.startswith("authentication"):
-                current["security"] = value.strip()
+            continue
+        if current is None:
+            continue
+        if value.endswith("%") and not current["signal"]:
+            current["signal"] = value
+        elif (any(a in low for a in _AUTH_KEYS) or "WPA" in value.upper()
+              or "WEP" in value.upper()) and not current["security"]:
+            current["security"] = value
     return rows
 
 
 def _parse_interfaces(output: str) -> str:
-    """Parse `netsh wlan show interfaces` → the currently connected SSID (or '')."""
-    for line in (output or "").splitlines():
-        stripped = line.strip()
-        if stripped.lower().startswith("ssid") and " : " in stripped:
-            return stripped.split(" : ", 1)[1].strip()
-    return ""
+    """`netsh wlan show interfaces` → the currently connected SSID (or '')."""
+    ssid = ""
+    for raw in (output or "").splitlines():
+        pair = _kv(raw)
+        if pair is None:
+            continue
+        key, value = pair
+        low = key.casefold()
+        if _is_ssid_key(low) and not ssid:
+            ssid = value
+        elif any(alias in low for alias in _STATE_KEYS):
+            if value.casefold().rstrip(".") not in _CONNECTED_WORDS:
+                return ""          # an explicit "disconnected" wins over a stale ssid
+    return ssid
 
 
 def _parse_profiles(output: str) -> list[str]:
-    """Parse `netsh wlan show profiles` → saved profile names."""
+    """`netsh wlan show profiles` → saved profile names, any display language."""
     names: list[str] = []
-    for line in (output or "").splitlines():
-        stripped = line.strip()
-        for marker in ("All User Profile", "User Profile", "All User Profile     ",
-                       "Group Policy Profile"):
-            if marker in stripped and " : " in stripped:
-                names.append(stripped.split(" : ", 1)[1].strip())
-                break
+    for raw in (output or "").splitlines():
+        pair = _kv(raw)
+        if pair is None:
+            continue
+        key, value = pair
+        low = key.casefold()
+        if any(alias in low for alias in _PROFILE_KEYS):
+            if value and value not in ("<None>", "(none)"):
+                names.append(value)
     return names
 
 
