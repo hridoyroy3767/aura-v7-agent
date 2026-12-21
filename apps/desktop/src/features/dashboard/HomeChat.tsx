@@ -82,7 +82,11 @@ export function composeReply(result: CommandResult): { text: string; action?: Ch
   const conversational = Boolean(plan?.question) && (plan?.steps?.length ?? 0) === 0 && !result.error
 
   if (result.error) {
-    lines.push(`${result.error.code} — ${result.error.message ?? errorHint(result.error.code) ?? 'কিছুই চালানো হয়নি'}`)
+    const hint = errorHint(result.error.code)
+    lines.push(`${result.error.code} — ${result.error.message ?? hint ?? 'কিছুই চালানো হয়নি'}`)
+    if (hint && result.error.message) lines.push(`💡 ${hint}`)
+    // proactive: AURA offers the next step instead of leaving a dead end
+    lines.push('🔧 সমস্যাটা নিজে ধরতে চাইলে "ডায়াগনস্টিক চালাও" বলো — AURA যাচাই করে বলবে কী ভুল হচ্ছে।')
   }
 
   const autoMemory: string[] = (result as { memory?: { auto?: string[] } }).memory?.auto ?? []
@@ -160,6 +164,17 @@ export function composeReply(result: CommandResult): { text: string; action?: Ch
       } else if (r.verb === 'read_page' && typeof data.text === 'string') {
         lines.push(`📄 পাতা/ট্যাবের লেখা (${data.title ? String(data.title) : 'পাতা'}):`)
         lines.push(data.text.slice(0, 600) + (data.text.length > 600 ? '…' : ''))
+      } else if (r.verb === 'open_app' && typeof data.exe_id === 'string') {
+        lines.push(`খুলেছি: ${String(data.exe_id)}${data.window_title ? ` — ${String(data.window_title)}` : ''}`
+          + `${data.profile ? ` (${String(data.profile)} প্রোফাইলে)` : ''}`)
+      } else if (r.verb === 'list_browser_tabs') {
+        const tabbed = data as { windows?: Array<{ title?: string; tabs?: string[] }>; count?: number }
+        if (Array.isArray(tabbed.windows)) {
+          lines.push(`🗂 খোলা ট্যাব ${bn(Number(tabbed.count ?? 0))}টি:`)
+          for (const w of tabbed.windows) {
+            lines.push(`▸ ${String(w.title ?? '')}: ${(w.tabs ?? []).join(' · ')}`)
+          }
+        }
       } else if (r.verb === 'play_youtube' && typeof data.url === 'string') {
         lines.push(`খুলেছি: ${String(data.title || data.url)}`)
       }

@@ -5,7 +5,9 @@ machine without the app fails with the candidate paths it checked instead of pre
 The OS calls live behind an injected backend (ADR-011): `WindowsLauncher` starts the
 resolved path with `subprocess.Popen([path], shell=False)` — no shell, no arguments, no
 user-controlled string ever reaches the command line — then looks for a visible window
-belonging to that pid so the evidence carries a real `pid` and `window_title`.
+belonging to that pid so the evidence carries a real `pid` and `window_title`. The one
+addition in v7.9.2 is `--profile-directory=` (or Firefox `-P`) for a named browser
+profile: the flag list is prepared and validated up front, still never a shell string.
 
 `start_uri` is the shared shell door: `open_windows_settings` walks it with
 `ms-settings:` URIs and `open_url` walks it with http(s) links. The prefix allow-list
@@ -57,6 +59,68 @@ def resolve_app(exe_id: str) -> dict:
 
 def candidates(spec: dict) -> list[str]:
     return list(spec.get("candidates") or [spec["path"]])
+
+
+#: browsers whose "profile" the user sees by name ("Hridoy Roy") and how to launch it
+PROFILE_ARG = {"chrome": "--profile-directory=", "edge": "--profile-directory=", "firefox": "-P"}
+
+
+def profile_user_data_dir(exe_id: str) -> str | None:
+    """The browser's User Data folder (Chrome/Edge/Chromium layout), or None."""
+    import os
+    local = os.environ.get("LOCALAPPDATA", "")
+    if not local:
+        return None
+    rel = {"chrome": ("Google", "Chrome"), "edge": ("Microsoft", "Edge")}
+    parts = rel.get(exe_id)
+    return os.path.join(local, *parts, "User Data") if parts else None
+
+
+def resolve_profile_dir(user_data_dir: str, profile_name: str) -> str:
+    """Map the profile NAME the user sees ("Hridoy Roy") to its launch value ("Profile 4").
+
+    Chrome keeps name → directory in `Local State` → profile.info_cache. Exact match
+    wins, then a case-insensitive substring ("hridoy" finds "Hridoy Roy"). A miss is a
+    loud ToolFailed listing the profile names that exist — never a silent default.
+    """
+    import json
+    import pathlib
+    state = pathlib.Path(user_data_dir) / "Local State"
+    if not state.is_file():
+        raise ToolFailed(f"no browser profiles found at {state} — is the browser installed?")
+    try:
+        data = json.loads(state.read_text(encoding="utf-8"))
+        cache = (data.get("profile") or {}).get("info_cache") or {}
+    except (OSError, ValueError) as exc:
+        raise ToolFailed(f"could not read browser profiles from {state}: {exc}") from exc
+    want = (profile_name or "").strip().casefold()
+    names = {d: str(info.get("name", "")).strip() for d, info in cache.items()}
+
+    def _squeeze(s: str) -> str:
+        return s.replace(" ", "")          # "হৃদয়রায়" still finds "হৃদয় রায়"
+
+    want_q = _squeeze(want)
+    exact = [d for d, n in names.items() if want_q and _squeeze(n.casefold()) == want_q]
+    loose = [d for d, n in names.items() if want_q and want_q in _squeeze(n.casefold())]
+    match = (exact or loose)
+    if not match:
+        listing = ", ".join(sorted(n for n in names.values() if n)) or "(none)"
+        raise ToolFailed(f"profile {profile_name!r} not found — available: {listing}")
+    return match[0]
+
+
+def browser_profile_arg(exe_id: str, profile_name: str) -> list[str]:
+    """The argv fragment that opens `exe_id` in the named profile — or a loud refusal."""
+    exe_id = exe_id.lower()
+    if exe_id not in PROFILE_ARG:
+        raise ToolFailed(f"{exe_id} has no named profiles — only chrome/edge/firefox do")
+    if exe_id == "firefox":
+        # Firefox addresses profiles by the name itself, no Local State lookup.
+        return ["-P", profile_name]
+    root = profile_user_data_dir(exe_id)
+    if root is None:
+        raise ToolFailed("cannot locate the browser profile folder on this machine")
+    return [PROFILE_ARG[exe_id] + resolve_profile_dir(root, profile_name)]
 
 
 def installed_path(spec: dict) -> str:
@@ -128,14 +192,19 @@ class WindowsLauncher:
 
     def launch(self, exe_id: str, spec: dict) -> dict:
         path = installed_path(spec)      # platform fact first: is the app actually here?
+        # v7.9.2: a named browser profile ("লগইন করা প্রোফাইলে খোলো") arrives as a
+        # prepared flag list in the spec copy — still no shell, just argv flags.
+        profile = str(spec.get("profile") or "").strip()
+        args = [path] + list(spec.get("profile_args") or [])
         import subprocess
         try:
-            proc = subprocess.Popen([path], shell=False)   # fixed path, no arguments
+            proc = subprocess.Popen(args, shell=False)   # fixed path; only profile flags
         except OSError as exc:
             raise ToolFailed(f"could not start {path}: {exc}") from exc
         title = self._wait_window(proc.pid, timeout=3.0)
         return {"exe_id": exe_id, "pid": proc.pid, "path": path,
-                "window_title": title, "launched": True}
+                "window_title": title, "launched": True,
+                **({"profile": profile} if profile else {})}
 
     @staticmethod
     def _wait_window(pid: int, timeout: float) -> str:

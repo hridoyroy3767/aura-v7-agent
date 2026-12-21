@@ -47,10 +47,12 @@ describe('screen consent fields (G2)', () => {
 })
 
 describe('errorHint (the host crosses with a bare code — the UI owes the user words)', () => {
-  it('explains a timeout and a dead runtime, and stays quiet otherwise', () => {
+  it('explains every core code with a fix, and stays quiet on unknown ones (v7.9.2)', () => {
     expect(errorHint('E_TIMEOUT')).toContain('আবার চেষ্টা করুন')
     expect(errorHint('E_RUNTIME_DOWN')).toContain('রানটাইম')
-    expect(errorHint('E_POLICY_DENY')).toBeNull()
+    expect(errorHint('E_POLICY_DENY')).toContain('নিরাপত্তা')          // was silent pre-v7.9.2
+    expect(errorHint('E_TOOL_FAILED')).toContain('ডায়াগনস্টিক')
+    expect(errorHint('E_SOMETHING_BRAND_NEW')).toBeNull()              // never invent
   })
 })
 

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { errorHint } from '../../lib/ipc'
 import type { CommandResult, Transport } from '../../lib/ipc'
 
 const core = vi.hoisted(() => ({ tauri: true }))
@@ -413,5 +414,60 @@ describe('v7.9 · composeReply local voice of the machine', () => {
     expect(text).not.toContain('অবস্থা')
     // conversation is not a task: no "done" stamp either
     expect(text).not.toContain('✓ সম্পন্ন')
+  })
+})
+
+
+describe('v7.9.2 tab inventory, app launch, and proactive error guidance', () => {
+  const shell = (results: unknown[]) => ({
+    state: 'completed',
+    plan: { steps: [], blocked: [] },
+    results,
+    approvals: [],
+  }) as unknown as CommandResult
+
+  it('lists every open browser window and what is on its tabs', () => {
+    const reply = composeReply(shell([{
+      verb: 'list_browser_tabs',
+      data: {
+        windows: [
+          { title: 'Chrome', tabs: ['Gmail', 'YouTube', 'হাত পাখা — উইকিপিডিয়া'] },
+          { title: 'Edge', tabs: ['AURA'] },
+        ],
+        count: 4,
+      },
+    }]))
+    expect(reply.text).toContain('ট্যাব')
+    expect(reply.text).toContain('Gmail')
+    expect(reply.text).toContain('হাত পাখা')
+    expect(reply.text).toContain('Edge')
+  })
+
+  it('says which app opened and in which named profile', () => {
+    const reply = composeReply(shell([{
+      verb: 'open_app',
+      data: { exe_id: 'chrome', window_title: 'Chrome', profile: 'হৃদয় রায়', pid: 7, launched: true },
+    }]))
+    expect(reply.text).toContain('খুলেছি: chrome')
+    expect(reply.text).toContain('হৃদয় রায় প্রোফাইলে')
+  })
+
+  it('a failed step says what to fix and offers the doctor', () => {
+    const result = shell([]) as unknown as { error?: unknown }
+    result.error = { code: 'E_TOOL_FAILED', message: 'ভিডিও পাওয়া যায়নি' }
+    const reply = composeReply(result as unknown as CommandResult)
+    expect(reply.text).toContain('E_TOOL_FAILED')
+    expect(reply.text).toContain('ভিডিও পাওয়া যায়নি')
+    expect(reply.text).toContain('ডায়াগনস্টিক')
+    expect(reply.text).toContain('কাজটা করা যায়নি')      // the E_TOOL_FAILED hint
+  })
+
+  it('every core error code carries a human fix hint', () => {
+    for (const code of ['E_TIMEOUT', 'E_RUNTIME_DOWN', 'E_TOOL_FAILED', 'E_POLICY_DENY',
+      'E_APPROVAL_MISMATCH', 'E_SCHEMA_INVALID', 'E_VERIFY_FAILED', 'E_SCOPE_DENIED',
+      'E_STEP_BUDGET']) {
+      expect(errorHint(code), code).toBeTruthy()
+    }
+    expect(errorHint('E_SOMETHING_NEW')).toBeNull()
   })
 })

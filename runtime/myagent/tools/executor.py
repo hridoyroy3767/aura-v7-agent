@@ -150,9 +150,17 @@ def _trash(ex: Executor, a: dict) -> dict:
 
 def _open_app(ex: Executor, a: dict) -> dict:
     """v7.1: really launches. Allow-list key only — the path comes from the list,
-    never from the caller, and the evidence carries the OS's own pid + window title."""
-    from .apps import AppLauncher, resolve_app
+    never from the caller, and the evidence carries the OS's own pid + window title.
+    v7.9.2: an optional `profile` names the browser profile to open into (chrome/
+    edge/firefox) — resolved against the browser's own Local State, never guessed."""
+    from .apps import AppLauncher, browser_profile_arg, resolve_app
     spec = resolve_app(a["exe_id"])       # allow-list only: never a raw command line
+    profile = str(a.get("profile") or "").strip()
+    if profile:
+        # resolve the name BEFORE anything launches: a missing profile is a refusal
+        # that lists the names that exist — never a silent launch into "Default".
+        spec = {**spec, "profile": profile,
+                "profile_args": browser_profile_arg(a["exe_id"], profile)}
     launcher = ex.launcher if ex.launcher is not None else AppLauncher()
     return launcher.launch(a["exe_id"], spec)
 

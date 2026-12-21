@@ -152,7 +152,9 @@ def _say(text: str) -> Plan:
 
 
 _OPEN_VERBS = {"খোলো", "খুলে", "খুল", "ওপেন", "open", "চালাও", "চাল",
-               "লঞ্চ", "launch", "দেখাও", "show"}
+               "লঞ্চ", "launch", "দেখাও", "show", "ইউজ", "use", "ব্যবহার"}
+#: "হৃদয় রায় প্রোফাইলে ক্রোম খোলো" — the words before this marker name the browser profile
+_PROFILE_MARKERS = {"প্রোফাইলে", "প্রোফাইল", "প্রোফাইলের", "profile", "profiles"}
 _APP_ALIASES = {
     "notepad": "notepad", "নোটপ্যাড": "notepad",
     "chrome": "chrome", "ক্রোম": "chrome", "গুগলক্রোম": "chrome",
@@ -170,11 +172,24 @@ _APP_ALIASES = {
 
 
 def _app_intent(tokens: list[str]) -> Plan | None:
-    """"chrome খোলো" → open_app locally — offline, instant, no model round-trip."""
+    """"chrome খোলো" / "হৃদয় রায় প্রোফাইলে ক্রোম খোলো" → open_app locally — offline,
+    instant, no model round-trip. The profile rides as a plain arg; the launcher
+    resolves the name against the browser's own Local State."""
     names = {_APP_ALIASES[t] for t in tokens if t in _APP_ALIASES}
     if len(names) == 1 and set(tokens) & _OPEN_VERBS:
         exe = names.pop()
-        return _plan("open_app", {"exe_id": exe}, f"local intent: open {exe}")
+        args: dict = {"exe_id": exe}
+        why = f"local intent: open {exe}"
+        for i, t in enumerate(tokens):
+            if t in _PROFILE_MARKERS:
+                name_words = [w for w in tokens[:i]
+                              if w not in _APP_ALIASES and w not in _DRESS
+                              and w not in _OPEN_VERBS and w not in _PROFILE_MARKERS]
+                if name_words:
+                    args["profile"] = " ".join(name_words)
+                    why += f" with profile {args['profile']!r}"
+                break
+        return _plan("open_app", args, why)
     return None
 
 

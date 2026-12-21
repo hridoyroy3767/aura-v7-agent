@@ -180,7 +180,7 @@
       "idempotent": false,
       "scope": "local-reversible",
       "returns": "pid + window_title",
-      "argsSpec": "exe_id or path",
+      "argsSpec": "exe_id (allow-list key); profile?: browser profile name as the user sees it (chrome/edge/firefox)",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -192,6 +192,12 @@
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9._-]{1,60}$",
             "description": "allow-list key (e.g. \"notepad\"), not a raw command line"
+          },
+          "profile": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "browser profile name as the user sees it (e.g. \"Hridoy Roy\") — chrome/edge/firefox only; resolved against the browser's own Local State, never guessed"
           }
         }
       }

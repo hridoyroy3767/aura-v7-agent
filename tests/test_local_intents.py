@@ -210,3 +210,19 @@ def test_v74_screen_explain_family_and_its_negatives():
     for text in ["স্ক্রিনে কি আছে না", "স্ক্রিনশট নাও", "স্ক্রিন রেকর্ড কর"]:
         plan = local_plan(text)
         assert plan is None or plan.steps[0].verb != "explain_screenshot", text
+
+
+def test_v792_use_verb_and_named_profile_open_offline():
+    """"ক্রোম ইউজ করো" and "হৃদয় রায় প্রোফাইলে ক্রোম খোলো" never need the model."""
+    from myagent.orchestration.local_intents import local_plan
+    plan = local_plan("ক্রোম ইউজ করো")                       # "use" family, v7.9.2
+    assert plan is not None and plan.steps[0].args["exe_id"] == "chrome"
+    plan = local_plan("হৃদয় রায় প্রোফাইলে ক্রোম খোলো")
+    assert plan is not None
+    assert (plan.steps[0].verb, plan.steps[0].args) == (
+        "open_app", {"exe_id": "chrome", "profile": "হৃদয় রায়"})
+    plan = local_plan("হৃদয়রায় প্রোফাইলে ক্রোম খোলো")          # joined name
+    assert plan is not None and plan.steps[0].args.get("profile") == "হৃদয়রায়"
+    # the profile stays optional: a plain open stays plain
+    plan = local_plan("ক্রোম খোলো")
+    assert plan is not None and plan.steps[0].args == {"exe_id": "chrome"}
