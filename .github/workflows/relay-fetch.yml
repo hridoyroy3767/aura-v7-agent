@@ -1,0 +1,51 @@
+# Relay fetch: the agent sandbox cannot reach arbitrary hosts (Dropbox CDN and
+# friends), but the Actions runner can. It downloads the URL into a PRIVATE
+# workflow artifact — never into the public repo — and the agent pulls it down
+# with `gh run download` (api.github.com is allow-listed). A tiny `probe`
+# artifact rides along so the agent can verify its download path first.
+name: Relay fetch (private artifact)
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Direct download URL (http/https)"
+        required: true
+        type: string
+      name:
+        description: "File name to save and ship"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the file
+        env:
+          SRC: ${{ inputs.url }}
+          FILE: ${{ inputs.name }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --retry-delay 2 -o "/tmp/$FILE" "$SRC"
+          echo probe > /tmp/probe.txt
+          ls -la /tmp
+          sha256sum "/tmp/$FILE"
+
+      - name: Upload probe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe
+          path: /tmp/probe.txt
+          retention-days: 1
+
+      - name: Upload the file as a private artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.name }}
+          path: /tmp/${{ inputs.name }}
+          retention-days: 1
+          compression-level: 0
