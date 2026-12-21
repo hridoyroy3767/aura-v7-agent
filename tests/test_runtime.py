@@ -62,8 +62,24 @@ def test_read_only_plan_runs_end_to_end(tmp_path):
     out = run(rt.handle_command("ফাইলটা পড়ো"))
     assert out["state"] == "completed"
     assert out["results"][0]["data"]["bytes"] == 5
+    # v7.9.1: the plan travels with the completed result — the UI needs the step
+    # breakdown (and plan.question) even when nothing needed approval.
+    assert [s["verb"] for s in out["plan"]["steps"]] == ["read_file"]
     assert out["results"][0]["verification"]["status"] == "ok"
     assert rt.store.replay(out["task_id"])[0]["stage"] == "received"
+
+
+def test_v791_completed_response_keeps_the_local_chatter_answer(tmp_path):
+    # v7.9.1 regression: completed responses used to drop `plan` entirely, so the
+    # local chatter answer ("হাই! আমি ঠিক আছি…") never reached the UI and chat could
+    # only print state noise ("অবস্থা: সম্পন্ন / ✓ সম্পন্ন").
+    rt, _ = build(tmp_path, {"steps": [], "blocked": [], "question": None})
+    out = run(rt.handle_command("hi"))
+    assert out["state"] == "completed"
+    assert out["results"] == []
+    assert out["plan"]["question"] and "হাই" in out["plan"]["question"]
+    out2 = run(rt.handle_command("ki koro"))
+    assert "প্রস্তুত" in out2["plan"]["question"]
 
 
 def test_side_effect_stops_at_approval_then_runs_on_yes(tmp_path):

@@ -89,6 +89,24 @@ def test_pure_open_and_status_requests_map_locally():
         assert plan.source == "local"
 
 
+def test_v791_romanized_chit_chat_answers_offline():
+    # "ki koro" / "kemon acho" are conversation, not commands — they must answer
+    # instantly and locally, with no plan steps and no provider round-trip.
+    cases = {
+        "hi": "হাই",
+        "hello": "হাই",
+        "ki koro": "প্রস্তুত",
+        "kemon acho": "ভালো আছি",
+        "dhonnobad": "সবসময় আছি",
+    }
+    for goal, needle in cases.items():
+        p = local_plan(goal)
+        assert p is not None, goal
+        assert p.steps == [] and p.question and needle in p.question, goal
+    # one word outside the chatter vocabulary disarms it entirely — the model keeps it
+    assert local_plan("hi qwertyuiop") is None
+
+
 def test_richer_utterances_stay_with_the_model():
     for text in [
         "ইউটিউবে গিয়ে আমার ভিডিওগুলো দেখাও",   # mentions YouTube but is not "open YouTube"

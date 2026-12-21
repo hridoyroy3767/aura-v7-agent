@@ -316,6 +316,10 @@ class Runtime:
 
         result = self._execute(task, plan)
         result["session_id"] = sid
+        # The plan travels with every completed result too — a local chatter answer
+        # (plan.question) or a model clarifying question must reach the UI, and the
+        # caller needs the step breakdown even when nothing needed approval.
+        result["plan"] = plan.to_dict()
         if screen_info:
             result["screen"] = screen_info
         if auto_memories:

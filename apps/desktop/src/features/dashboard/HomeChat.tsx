@@ -77,6 +77,9 @@ export function composeReply(result: CommandResult): { text: string; action?: Ch
   const lines: string[] = []
   let image: string | undefined
   const plan = result.plan
+  // A plan that only speaks (chatter/clarify) is conversation — never dress it up
+  // with state dumps or "done" stamps.
+  const conversational = Boolean(plan?.question) && (plan?.steps?.length ?? 0) === 0 && !result.error
 
   if (result.error) {
     lines.push(`${result.error.code} — ${result.error.message ?? errorHint(result.error.code) ?? 'কিছুই চালানো হয়নি'}`)
@@ -165,7 +168,7 @@ export function composeReply(result: CommandResult): { text: string; action?: Ch
         if (row.url) lines.push(`• ${row.title ?? ''}${row.published ? ` (${row.published})` : ''} — ${row.url}`)
       }
     }
-  } else if (result.state === 'completed') {
+  } else if (result.state === 'completed' && !conversational) {
     lines.push('✓ সম্পন্ন')
   }
 

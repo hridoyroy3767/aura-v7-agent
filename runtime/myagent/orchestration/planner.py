@@ -34,6 +34,10 @@ class PlanResult:
     provider: str
     needs_approval: int
     denied: int
+    # True when the planner invented the question because the model returned
+    # nothing at all. Internal signal (never on the wire): the live smoke must
+    # still fail on an empty model plan even though the user gets a polite ask.
+    fallback: bool = False
 
     @property
     def executable(self) -> bool:
@@ -99,7 +103,18 @@ class Planner:
                                    untrusted_source=bool(untrusted_blocks) or context_is_untrusted
                                    or (bool(memory_context) and not memory_trusted))
             steps.append(PlannedStep(s.verb, s.args, s.why, d))
+        question = plan.question
+        fallback = False
+        if not steps and not question:
+            # An empty plan is not a successful answer: with no steps, no blocked note
+            # and no question the task would "complete" having done nothing — a fake
+            # success. Say honestly that nothing was understood and ask for detail.
+            question = ("ঠিক মতো বুঝে উঠতে পারিনি — অনুগ্রহ করে একটু বিস্তারিত বলো?"
+                        if lang.startswith("bn") else
+                        "I could not turn that into an action — could you say a bit more?")
+            fallback = True
         return PlanResult(steps=steps, blocked=list(plan.blocked) + [f"unknown verb: {u}" for u in unknown],
-                          question=plan.question, provider=provider,
+                          question=question, provider=provider,
                           needs_approval=sum(1 for s in steps if s.decision.verdict is Verdict.CONFIRM),
-                          denied=sum(1 for s in steps if s.decision.verdict is Verdict.DENY))
+                          denied=sum(1 for s in steps if s.decision.verdict is Verdict.DENY),
+                          fallback=fallback)

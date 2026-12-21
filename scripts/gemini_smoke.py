@@ -46,7 +46,9 @@ def run_smoke(provider: GeminiProvider) -> dict:
         raise SmokeFail(f"{type(exc).__name__}: {exc}") from None
     if result.provider != provider.name:
         raise SmokeFail(f"expected provider {provider.name!r}, got {result.provider!r}")
-    if not (result.steps or result.blocked or result.question):
+    if not (result.steps or result.blocked or result.question) or result.fallback:
+        # `fallback` means the planner had to invent a question because the model
+        # itself returned nothing — for this goal that is still a smoke failure.
         raise SmokeFail("live model returned an empty plan for a goal that demands one")
     return {
         "result": "pass",

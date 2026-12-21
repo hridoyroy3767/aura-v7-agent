@@ -133,7 +133,15 @@ _GREET_ROOTS = {"hi", "hello", "hey", "হাই", "হ্যালো", "হ্
                 "সালাম", "assalamu"}
 _CHATTER_OK = _GREET_ROOTS | {"কেমন", "আছো", "আছেন", "আছ", "how", "are", "you",
                               "ভালো", "আছি", "ধন্যবাদ", "thanks", "thank", "আমি",
-                              "ঠিক", "বলো", "করতে", "হবে"}
+                              "ঠিক", "বলো", "করতে", "হবে",
+                              # romanized Bangla chit-chat ("ki koro", "kemon acho",
+                              # "valo achi", "dhonnobad") — conversation only, never an
+                              # action, so widening this set cannot open anything.
+                              "ki", "kemon", "kemon", "acho", "achho", "achis",
+                              "valo", "bhalo", "valoi", "achi", "thik", "dhonnobad",
+                              "koro", "korchi", "korcho", "bolo", "ar", "kono",
+                              "dorkar", "hobe", "khobor", "ki", "obossoi", "ami",
+                              "tumi", "apni", "tomake", "amake"}
 _DIAG_ROOTS = {"ডায়াগনস্টিক", "ডাগনস্টিক", "ডায়াগনোস্টিক", "diagnostic",
                "diagnose", "doctor", "ডাক্তার", "সেলফটেস্ট", "selftest", "self-test"}
 _DIAG_OK = _DIAG_ROOTS | {"চালাও", "করো", "run", "check", "দেখাও", "কর"}
@@ -178,10 +186,12 @@ def _chatter_intent(goal: str) -> Plan | None:
         return _plan("system_doctor", {}, "নিজের সমস্যা যাচাই — কোনো পরিবর্তন নয়")
     if tokens & _GREET_ROOTS:
         return _say("হাই! আমি ঠিক আছি। বলো, কী করে দেবো?")
-    if "কেমন" in tokens or "how" in tokens:
+    if "কেমন" in tokens or "kemon" in tokens or "how" in tokens:
         return _say("ভালো আছি, ধন্যবাদ! তুমি কেমন আছো — বলো কী সাহায্য দরকার?")
-    if "ধন্যবাদ" in tokens or "thanks" in tokens or "thank" in tokens:
+    if "ধন্যবাদ" in tokens or "dhonnobad" in tokens or "thanks" in tokens or "thank" in tokens:
         return _say("সবসময় আছি! আর কিছু দরকার হলে বলো।")
+    if tokens & {"koro", "korchi", "korcho"}:
+        return _say("কিছু বিশেষ না — তোমার জন্য প্রস্তুত আছি! বলো, কী করে দেবো?")
     return _say("ঠিক আছি! বলো কী কাজ করতে হবে।")
 
 

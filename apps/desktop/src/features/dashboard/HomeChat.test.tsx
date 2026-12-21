@@ -411,5 +411,7 @@ describe('v7.9 · composeReply local voice of the machine', () => {
     expect(text).toContain('হাই! আমি ঠিক আছি।')
     expect(text).not.toContain('❓')
     expect(text).not.toContain('অবস্থা')
+    // conversation is not a task: no "done" stamp either
+    expect(text).not.toContain('✓ সম্পন্ন')
   })
 })

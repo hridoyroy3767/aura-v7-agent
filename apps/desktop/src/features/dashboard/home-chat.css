@@ -1,6 +1,8 @@
 /* Right-rail chat box: conversation on top, composer below. Motion is CSS-only and every
    entrance uses the `translate` property (not `transform`) so hover styles keep working. */
-.home-chat { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%; min-height: 0; }
+/* Three rows: tab strip (auto) · message scroll (flex) · composer (auto). The old
+   two-row template crushed the tab strip onto the messages when tabs shipped in v7.9. */
+.home-chat { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; min-height: 0; }
 .home-chat-scroll {
   display: flex;
   flex-direction: column;
