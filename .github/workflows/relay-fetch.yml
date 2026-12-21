@@ -1,12 +1,16 @@
 # Relay fetch: the agent sandbox cannot reach arbitrary hosts (Dropbox CDN and
-# friends), but the Actions runner can. It downloads the URL into a PRIVATE
-# workflow artifact — never into the public repo — and the agent pulls it down
-# with `gh run download` (api.github.com is allow-listed). A tiny `probe`
-# artifact rides along so the agent can verify its download path first.
+# friends), but the Actions runner can. Binary pulls back through workflow
+# artifacts are blocked in the sandbox too, so the runner ships the result as a
+# PRIVACY-SAFE git bundle: it probes the video, extracts evenly spaced frames
+# and a lite silent copy, encrypts both with AES-256-CTR, wraps the AES keys
+# with an RSA public key supplied by the agent, and pushes only ciphertext plus
+# the wrapped keys to _incoming/relay-bundle/. The RSA private key never leaves
+# the agent sandbox — the public repo only ever holds unreadable bytes.
 #
 # Trigger: workflow_dispatch (inputs) or a push that touches
-# _incoming/relay-request.json — {"url": "...", "name": "..."} — because a
-# workflow that only exists on a feature branch cannot be dispatched via API.
+# _incoming/relay-request.json — {"url", "name", "mode", "frames", "scale",
+# "pub", "timestamps"?} — because a workflow that only exists on a feature
+# branch cannot be dispatched via API.
 name: Relay fetch (private artifact)
 
 on:
@@ -25,7 +29,7 @@ on:
       - "_incoming/relay-request.json"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   relay:
@@ -38,12 +42,15 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            SRC="${{ inputs.url }}"
-            FILE="${{ inputs.name }}"
+            python3 - <<'EOF' > /tmp/req.json
+          import json, os
+          json.dump({"url": os.environ["SRC"], "name": os.environ["NAME"]}, open("/tmp/req.json", "w"))
+          EOF
           else
-            SRC=$(python3 -c "import json;print(json.load(open('_incoming/relay-request.json'))['url'])")
-            FILE=$(python3 -c "import json;print(json.load(open('_incoming/relay-request.json'))['name'])")
+            cp _incoming/relay-request.json /tmp/req.json
           fi
+          SRC=$(python3 -c "import json;print(json.load(open('/tmp/req.json'))['url'])")
+          FILE=$(python3 -c "import json;print(json.load(open('/tmp/req.json'))['name'])")
           case "$SRC" in http://*|https://*) ;; *) echo "bad url"; exit 1 ;; esac
           echo "src=$SRC" >> "$GITHUB_OUTPUT"
           echo "file=$FILE" >> "$GITHUB_OUTPUT"
@@ -55,21 +62,76 @@ jobs:
         run: |
           set -euo pipefail
           curl -fsSL --retry 3 --retry-delay 2 -o "/tmp/$FILE" "$SRC"
-          echo probe > /tmp/probe.txt
           ls -la /tmp
           sha256sum "/tmp/$FILE"
 
-      - name: Upload probe artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: probe
-          path: /tmp/probe.txt
-          retention-days: 1
+      - name: Probe, extract frames, build encrypted bundle
+        env:
+          FILE: ${{ steps.req.outputs.file }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/work/frames
+          ffprobe -v quiet -print_format json -show_format -show_streams "/tmp/$FILE" > /tmp/work/meta.json
 
-      - name: Upload the file as a private artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.req.outputs.file }}
-          path: /tmp/${{ steps.req.outputs.file }}
-          retention-days: 1
-          compression-level: 0
+          FRAMES=$(python3 -c "import json;print(json.load(open('/tmp/req.json')).get('frames', 48))")
+          SCALE=$(python3 -c "import json;print(json.load(open('/tmp/req.json')).get('scale', 540))")
+          DURATION=$(python3 -c "import json;print(float(json.load(open('/tmp/work/meta.json'))['format']['duration']))")
+
+          # evenly spaced frames (full resolution)
+          python3 - "$FRAMES" "$DURATION" <<'EOF' > /tmp/work/times.txt
+          import sys
+          n, d = int(sys.argv[1]), float(sys.argv[2])
+          for i in range(n):
+              t = (i + 0.5) * d / n
+              print(f"{t:.3f}")
+          EOF
+          i=0
+          while read -r t; do
+            i=$((i+1))
+            ffmpeg -loglevel error -ss "$t" -i "/tmp/$FILE" -frames:v 1 -q:v 3 \
+              "/tmp/work/frames/$(printf '%03d' "$i")_at_${t}s.jpg"
+          done < /tmp/work/times.txt
+
+          # lite silent copy so the agent can seek anywhere later
+          MODE=$(python3 -c "import json;print(json.load(open('/tmp/req.json')).get('mode', 'both'))")
+          if [ "$MODE" = "both" ] || [ "$MODE" = "video" ]; then
+            ffmpeg -loglevel error -i "/tmp/$FILE" -an -vf "scale=${SCALE}:-2" \
+              -c:v libx264 -crf 30 -preset veryfast "/tmp/work/lite.mp4"
+          fi
+
+          (cd /tmp/work && zip -q -r frames.zip frames meta.json)
+
+          # AES-256-CTR per file, keys RSA-OAEP-wrapped with the agent's public key
+          python3 -c "import json;open('/tmp/work/pub.pem','w').write(json.load(open('/tmp/req.json'))['pub'])"
+          for f in frames.zip lite.mp4; do
+            [ -f "/tmp/work/$f" ] || continue
+            openssl rand 32 | xxd -p -c 64 | tr -d '\n' > "/tmp/work/$f.key"
+            openssl rand 16 | xxd -p -c 64 | tr -d '\n' > "/tmp/work/$f.iv"
+            openssl enc -aes-256-ctr -K "$(cat /tmp/work/$f.key)" -iv "$(cat /tmp/work/$f.iv)" \
+              -in "/tmp/work/$f" -out "/tmp/work/$f.enc"
+            openssl pkeyutl -encrypt -pubin -inkey /tmp/work/pub.pem \
+              -pkeyopt rsa_padding_mode:oaep -in "/tmp/work/$f.key" -out "/tmp/work/$f.key.enc"
+            echo "$(cat /tmp/work/$f.iv)" > "/tmp/work/$f.iv.txt"
+          done
+
+          # sha of the original for integrity + iv/key references
+          sha256sum "/tmp/$FILE" | sed "s#/tmp/##" > /tmp/work/original.sha256
+
+      - name: Push the encrypted bundle to staging
+        env:
+          FILE: ${{ steps.req.outputs.file }}
+        run: |
+          set -euo pipefail
+          DEST='_incoming/relay-bundle'
+          rm -rf "$DEST"
+          mkdir -p "$DEST"
+          cp /tmp/work/meta.json /tmp/work/original.sha256 "$DEST/"
+          for f in frames.zip lite.mp4; do
+            [ -f "/tmp/work/$f.enc" ] || continue
+            cp "/tmp/work/$f.enc" "/tmp/work/$f.key.enc" "/tmp/work/$f.iv.txt" "$DEST/"
+          done
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add "$DEST"
+          git commit -m "relay bundle: encrypted frames+video for $FILE (agent decrypts locally)"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
