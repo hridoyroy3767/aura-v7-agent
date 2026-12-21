@@ -19,7 +19,7 @@ import {
 import { stateBn } from '../command-center/CommandCenter'
 import { detectCommandLanguage } from '../../lib/language'
 export { detectCommandLanguage } from '../../lib/language'
-import type { HomeView } from './HomeDashboard'
+import { isHomeView, type HomeView } from '../../lib/views'
 import './home-chat.css'
 
 interface ChatMessage {
@@ -214,7 +214,6 @@ interface Conversation {
 }
 
 const MAX_MESSAGES_PER_TAB = 200
-const HOME_VIEWS: readonly HomeView[] = ['home', 'assistant', 'screen', 'memory', 'skills', 'character', 'settings']
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -237,8 +236,8 @@ function sanitizeConversations(value: unknown): Conversation[] {
       if (item.error === true) message.error = true
       if (typeof item.image === 'string' && item.image.length <= 2048) message.image = item.image
       if (isRecord(item.action) && typeof item.action.label === 'string'
-        && typeof item.action.view === 'string' && HOME_VIEWS.includes(item.action.view as HomeView)) {
-        message.action = { label: item.action.label.slice(0, 100), view: item.action.view as HomeView }
+        && isHomeView(item.action.view)) {
+        message.action = { label: item.action.label.slice(0, 100), view: item.action.view }
       }
       return [message]
     })

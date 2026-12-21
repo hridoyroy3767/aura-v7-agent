@@ -1,31 +1,45 @@
 /**
- * AURA's desktop workspace: a quiet, atmospheric shell around real capabilities.
- * The shell remains usable in safe mode so provider settings and status are visible even if the
- * Python runtime is unavailable. Feature actions continue to fail closed through the transport.
+ * AURA v8.0 — the Maya-style workspace shell.
+ *
+ * Dark office shell around real capabilities: office dashboard, team console,
+ * memory graph, business counter, phone link, plugin garage and the nine-tab
+ * settings. The transport, approval and safety layers are unchanged; the
+ * first boot runs the cinematic onboarding once.
  */
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useState } from 'react'
 import CommandCenter from './features/command-center/CommandCenter'
-import HomeDashboard, { WorldPanel, type HomeView } from './features/dashboard/HomeDashboard'
 import { HomeChat, HomeNotes } from './features/dashboard/HomeChat'
+import OfficeDashboard from './features/dashboard/OfficeDashboard'
+import TeamChat from './features/dashboard/TeamChat'
 import UpdateOffer from './features/status/UpdateOffer'
 import ScreenHud from './features/screen/ScreenHud'
 import MemoryExplorer from './features/memory/MemoryExplorer'
+import MemoryGraph from './features/memory/MemoryGraph'
 import VoicePanel, { type VoicePresence } from './features/voice/VoicePanel'
 import CompanionOverlay from './features/voice/CompanionOverlay'
 import SettingsPanel from './features/settings/SettingsPanel'
 import CharacterPanel from './features/character/CharacterPanel'
 import SkillsPanel from './features/skills/SkillsPanel'
+import BusinessPanel from './features/business/BusinessPanel'
+import PhoneLinkPanel from './features/phone/PhoneLinkPanel'
+import PluginsPanel from './features/plugins/PluginsPanel'
+import Onboarding, { isOnboardingDone, loadProfile, finishOnboarding } from './features/onboarding/Onboarding'
+import { loadCharacter, type CharacterSettings } from './lib/characters'
 import { createMock } from './lib/mock'
 import { tauriTransport, type Transport } from './lib/ipc'
 import { isDev, runtimeTransport } from './lib/runtime'
 import { applyTheme, initialTheme, storeTheme, toggleTheme, type Theme } from './lib/theme'
+import type { HomeView } from './lib/views'
 import './design-system/tokens.css'
 import './features/approval/approval.css'
 import './features/command-center/cc.css'
 import './features/settings/settings.css'
 import './features/character/character.css'
 import './features/skills/skills.css'
+import './features/dashboard/home-chat.css'
+import './features/memory/memory.css'
+import './features/voice/voice.css'
 import './app.css'
 import './design-system/light.css'
 
@@ -38,23 +52,29 @@ interface Health {
 }
 
 const NAV: { id: HomeView; label: string; icon: string; group?: string }[] = [
-  { id: 'home', label: 'আজকের অবস্থা', icon: '◈', group: 'WORKSPACE' },
-  { id: 'assistant', label: 'কথা ও কাজ', icon: '✧' },
+  { id: 'home', label: 'অফিস ড্যাশবোর্ড', icon: '◈', group: 'WORKSPACE' },
+  { id: 'assistant', label: 'এজেন্ট চ্যাট', icon: '✧' },
   { id: 'screen', label: 'স্ক্রিন কনটেক্সট', icon: '▧' },
   { id: 'memory', label: 'মেমোরি', icon: '◎', group: 'SYSTEM CORE' },
+  { id: 'business', label: 'বিজনেস', icon: '🏪' },
+  { id: 'phone', label: 'ফোন লিংক', icon: '📞' },
+  { id: 'plugins', label: 'প্লাগইন', icon: '🧩' },
   { id: 'skills', label: 'দক্ষতা', icon: '⌘' },
   { id: 'character', label: 'চরিত্র', icon: '◉' },
-  { id: 'settings', label: 'সেটিংস', icon: '⚙' },
+  { id: 'settings', label: 'সেটিংস', icon: '⚙', group: 'CONTROL ROOM' },
 ]
 
 const VIEW_META: Record<HomeView, { eyebrow: string; title: string; description: string }> = {
-  home: { eyebrow: 'YOUR DESKTOP · AURA', title: 'তোমার কাজের জায়গা', description: 'স্ট্যাটাস, মেমোরি ও অনুমোদিত কাজ—একটি শান্ত workspace-এ।' },
-  assistant: { eyebrow: 'VOICE & TASKS', title: 'কথা বলো, কাজ বোঝাও', description: 'Voice কথোপকথন আর computer action আলাদা—কাজের আগে plan ও approval দেখা যাবে।' },
+  home: { eyebrow: 'YOUR DESKTOP · AURA OFFICE', title: 'তোমার অফিস', description: 'ঘর, স্ট্যাটাস ও দ্রুত কাজ — সব এক নজরে।' },
+  assistant: { eyebrow: 'TEAM CONSOLE · AGENT CHAT', title: 'এজেন্ট চ্যাট', description: 'কথা বলো, কাজ বোঝাও — plan ও approval সবসময় আগে দেখা যাবে।' },
   screen: { eyebrow: 'PERCEPTION · EXPLICIT CONSENT', title: 'স্ক্রিন কনটেক্সট', description: 'কোন window-এর তথ্য যাবে তা তুমি বেছে নাও; কোনো silent desktop capture নেই।' },
-  memory: { eyebrow: 'USER-OWNED CONTEXT', title: 'তোমার মেমোরি', description: 'যা সংরক্ষিত, তা তুমি দেখতে, খুঁজতে, সম্পাদনা বা মুছতে পারো।' },
-  skills: { eyebrow: 'SYSTEM CORE', title: 'দক্ষতা ও ক্ষমতা', description: 'বর্তমান capability আর reference-এর সঙ্গে parity gap—কোনো fake “সব প্রস্তুত” badge নয়।' },
+  memory: { eyebrow: 'USER-OWNED CONTEXT', title: 'তোমার মেমোরি', description: 'সিন্যাপস গ্রাফ ও সংরক্ষিত তথ্য — দেখতে, খুঁজতে, মুছতে পারো।' },
+  business: { eyebrow: 'BUSINESS MODE', title: 'বিজনেস কাউন্টার', description: 'কল লগ, উদ্দার খাতা ও অর্ডার — তোমার দোকানের হিসাব।' },
+  phone: { eyebrow: 'PHONE LINK', title: 'ফোন লিংক', description: 'পেয়ারিং, GSM বোর্ড ও মেসেজিং চ্যানেলের সেটআপ।' },
+  plugins: { eyebrow: 'EXTENSIBILITY', title: 'প্লাগইন গ্যারেজ', description: 'Python প্লাগইন, MCP সার্ভার ও ক্রোম ব্রিজ।' },
+  skills: { eyebrow: 'SYSTEM CORE', title: 'দক্ষতা ও ক্ষমতা', description: 'বর্তমান capability আর reference-এর সঙ্গে parity gap — কোনো fake “সব প্রস্তুত” badge নয়।' },
   character: { eyebrow: 'PERSONALITY · STYLE ONLY', title: 'চরিত্র', description: 'AURA কীভাবে কথা বলবে তা বেছে নাও; নিরাপত্তা বা অনুমতি বদলায় না।' },
-  settings: { eyebrow: 'CONTROL ROOM', title: 'সেটিংস', description: 'AI provider credential ডিভাইসে সুরক্ষিত রাখো এবং status দেখো।' },
+  settings: { eyebrow: 'CONTROL ROOM', title: 'সেটিংস', description: 'রূপ, গলা, সচেতনতা, এআই ও টুল — নয়টি ট্যাবে সবকিছু।' },
 }
 
 export default function App() {
@@ -76,6 +96,9 @@ function WorkspaceApp() {
   const [railTab, setRailTab] = useState<'voice' | 'notes'>('voice')
   const [voiceOpen, setVoiceOpen] = useState(false)
   const [theme, setTheme] = useState<Theme>(() => initialTheme())
+  const [onboarding, setOnboarding] = useState(() => !isOnboardingDone())
+  const [character, setCharacter] = useState<CharacterSettings>(() => loadCharacter())
+  const [profile, setProfile] = useState(() => loadProfile())
   const offline = transport?.kind === 'mock'
 
   useEffect(() => {
@@ -184,66 +207,64 @@ function WorkspaceApp() {
         <main className="connecting-screen"><div className="mini-orb" /><p>নিরাপদ সংযোগ তৈরি হচ্ছে…</p></main>
       ) : (
         <div className={`workspace-layout ${view === 'home' ? 'workspace-home' : ''} ${view === 'assistant' ? 'workspace-voice' : ''}`}>
-          {view === 'home' ? (
-            <WorldPanel transport={transport} onNavigate={setView} />
-          ) : (
-            <nav className="module-nav" aria-label="প্রধান নেভিগেশন">
-              <p className="nav-heading">YOUR SPACE</p>
-              <div className="nav-items">
-                {NAV.map((item, index) => (
-                  <div className="nav-entry" key={item.id}>
-                    {item.group && (index > 0 || item.id !== 'home') && <span className="nav-group-label">{item.group}</span>}
-                    <button className={`nav-item ${view === item.id ? 'active' : ''}`} aria-current={view === item.id ? 'page' : undefined}
-                      onClick={() => setView(item.id)}>
-                      <span className="nav-icon" aria-hidden>{item.icon}</span><span>{item.label}</span>
-                      {view === item.id && <i className="nav-active-line" aria-hidden />}
-                    </button>
-                  </div>
-                ))}
-              </div>
-              <div className="nav-bottom">
-                <div className="nav-mini-orb"><i /></div>
-                <span><b>AURA</b><small>{safeMode ? 'Runtime unavailable' : 'তোমার সঙ্গে আছি'}</small></span>
-              </div>
-            </nav>
-          )}
+          <nav className="module-nav" aria-label="প্রধান নেভিগেশন">
+            <p className="nav-heading">YOUR SPACE</p>
+            <div className="nav-items">
+              {NAV.map((item, index) => (
+                <div className="nav-entry" key={item.id}>
+                  {item.group && (index > 0 || item.id !== 'home') && <span className="nav-group-label">{item.group}</span>}
+                  <button className={`nav-item ${view === item.id ? 'active' : ''}`} aria-current={view === item.id ? 'page' : undefined}
+                    onClick={() => setView(item.id)}>
+                    <span className="nav-icon" aria-hidden>{item.icon}</span><span>{item.label}</span>
+                    {view === item.id && <i className="nav-active-line" aria-hidden />}
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div className="nav-bottom">
+              <div className="nav-mini-orb"><i /></div>
+              <span><b>{profile.agentName || 'AURA'}</b><small>{safeMode ? 'Runtime unavailable' : 'তোমার সঙ্গে আছি'}</small></span>
+            </div>
+          </nav>
 
           <main className={`main-view ${view === 'home' ? 'home-main' : ''}`}>
-            {view === 'home' ? (
-              <HomeDashboard
-                transport={transport}
-                offline={offline ?? false}
-                health={health}
-                safeMode={safeMode}
-                presenceCopy={presenceCopy}
-                voicePresence={voicePresence}
-                onNavigate={setView}
-              />
-            ) : (
-              <>
-                <header className="view-heading">
-                  <div><p className="view-eyebrow">{meta.eyebrow}</p><h1>{meta.title}</h1><p>{meta.description}</p></div>
-                  {view === 'assistant' && <span className="view-mode-label">VOICE + TASKS</span>}
-                </header>
-                {safeMode && (
-                  <section className="safe-mode-banner" role="alert">
-                    <span className="safe-mode-icon">!</span><div><b>Runtime বন্ধ — safe mode</b><p>কোনো computer action চলবে না। Settings ও local UI খোলা আছে। নিজে থেকে পুনরায় চেষ্টা চলছে; জোর করে এখনই চালু করতে উপরের ↻ চাপুন।</p></div>
-                  </section>
-                )}
-                <div className={`view-content view-${view}`}>
-                  {view === 'assistant' && <div className="assistant-note"><span aria-hidden>◈</span><p>Voice আলাদা কথোপকথন। Computer action-এর জন্য transcript থেকে explicit command পাঠাতে হবে; plan ও policy approval আগের মতোই প্রযোজ্য।</p></div>}
-                  {view === 'assistant' && <CommandCenter transport={transport} offline={offline ?? false} runtime={transport.kind === 'runtime'} />}
-                  {view === 'screen' && <div className="screen-page-stack">
-                    <div className="assistant-note"><span aria-hidden>◈</span><p>স্ক্রিন থেকে নেওয়া লেখা untrusted data। প্রকৃত selected-window capture task composer-এ consent ও window name দিয়ে চালু হয়; এখানে intake/redaction preview করা যায়।</p></div>
-                    <ScreenHud transport={transport} />
-                  </div>}
-                  {view === 'memory' && <MemoryExplorer transport={transport} />}
-                  {view === 'skills' && <SkillsPanel health={health} />}
-                  {view === 'character' && <CharacterPanel />}
-                  {view === 'settings' && <SettingsPanel onPttShortcutChange={setPttShortcut} />}
-                </div>
-              </>
+            <header className="view-heading">
+              <div><p className="view-eyebrow">{meta.eyebrow}</p><h1>{meta.title}</h1><p>{meta.description}</p></div>
+              {view === 'assistant' && <span className="view-mode-label">TEAM CONSOLE</span>}
+            </header>
+            {safeMode && (
+              <section className="safe-mode-banner" role="alert">
+                <span className="safe-mode-icon">!</span><div><b>Runtime বন্ধ — safe mode</b><p>কোনো computer action চলবে না। Settings ও local UI খোলা আছে। নিজে থেকে পুনরায় চেষ্টা চলছে; জোর করে এখনই চালু করতে উপরের ↻ চাপুন।</p></div>
+              </section>
             )}
+            <div className={`view-content view-${view}`}>
+              {view === 'home' && (
+                <OfficeDashboard
+                  transport={transport} offline={offline ?? false} safeMode={safeMode}
+                  character={character} bossName={profile.bossName} agentName={profile.agentName}
+                  wakeWord={profile.wakeWord} onNavigate={setView}
+                />
+              )}
+              {view === 'assistant' && (
+                <TeamChat transport={transport} main={
+                  <CommandCenter transport={transport} offline={offline ?? false} runtime={transport.kind === 'runtime'} />
+                } />
+              )}
+              {view === 'screen' && <div className="screen-page-stack">
+                <div className="assistant-note"><span aria-hidden>◈</span><p>স্ক্রিন থেকে নেওয়া লেখা untrusted data। প্রকৃত selected-window capture task composer-এ consent ও window name দিয়ে চালু হয়; এখানে intake/redaction preview করা যায়।</p></div>
+                <ScreenHud transport={transport} />
+              </div>}
+              {view === 'memory' && <div className="memory-page-stack">
+                <MemoryGraph transport={transport} />
+                <MemoryExplorer transport={transport} />
+              </div>}
+              {view === 'business' && <BusinessPanel />}
+              {view === 'phone' && <PhoneLinkPanel />}
+              {view === 'plugins' && <PluginsPanel />}
+              {view === 'skills' && <SkillsPanel health={health} />}
+              {view === 'character' && <CharacterPanel />}
+              {view === 'settings' && <SettingsPanel onPttShortcutChange={setPttShortcut} />}
+            </div>
           </main>
 
           <aside className={`right-rail ${voiceRail ? 'voice-mode' : ''}`} aria-label={voiceRail ? 'AURA voice and chat' : 'AURA status and safety'}>
@@ -296,7 +317,7 @@ function WorkspaceApp() {
               <section className="character-presence" data-presence={presenceMode} aria-label="AURA companion">
                 <div className="presence-visual" aria-hidden><div className="presence-ring presence-ring-a" /><div className="presence-ring presence-ring-b" /><div className="presence-core"><i /><b /></div></div>
                 <span className="presence-eyebrow">YOUR DESKTOP COMPANION</span>
-                <h2>AURA</h2>
+                <h2>{profile.agentName || 'AURA'}</h2>
                 <p aria-live="polite">{presenceCopy}</p>
                 <div className="presence-actions">
                   <button onClick={() => setView('assistant')}>কথা বলো <span aria-hidden>↗</span></button>
@@ -322,6 +343,15 @@ function WorkspaceApp() {
             </div>
           </aside>
         </div>
+      )}
+
+      {onboarding && transport && (
+        <Onboarding onDone={(nextProfile, nextCharacter) => {
+          finishOnboarding()
+          setProfile(nextProfile)
+          setCharacter(nextCharacter)
+          setOnboarding(false)
+        }} />
       )}
     </div>
   )

@@ -1,0 +1,21 @@
+.mgraph { display: flex; flex-direction: column; gap: 14px; }
+.mgraph-head { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; }
+.mgraph-eyebrow { margin: 0 0 4px; font-size: 11px; letter-spacing: .18em; color: #22d3ee; }
+.mgraph-head h3 { margin: 0; color: #f1f5f9; font-size: 20px; }
+.mgraph-stats { display: flex; align-items: baseline; gap: 8px; }
+.mgraph-stats b { font-size: 22px; color: #7dd3fc; }
+.mgraph-stats span { font-size: 11px; letter-spacing: .12em; color: #64748b; margin-right: 12px; }
+.mgraph-canvas {
+  background: radial-gradient(700px 320px at 50% 30%, rgba(34, 211, 238, .07), transparent 70%),
+    rgba(2, 6, 23, .5);
+  border: 1px solid rgba(148, 163, 184, .15); border-radius: 16px; padding: 10px;
+}
+.mgraph-canvas svg { display: block; width: 100%; height: auto; }
+.mgraph-legend { list-style: none; display: flex; gap: 16px; margin: 0; padding: 0; flex-wrap: wrap; }
+.mgraph-legend li { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: #94a3b8; }
+.mgraph-legend i { width: 10px; height: 10px; border-radius: 99px; }
+.mgraph-empty, .mgraph-error {
+  margin: 0; padding: 16px; border-radius: 12px; font-size: 13.5px; line-height: 1.7;
+}
+.mgraph-empty { background: rgba(148, 163, 184, .08); color: #94a3b8; }
+.mgraph-error { background: rgba(248, 113, 113, .1); color: #fca5a5; }

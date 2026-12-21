@@ -64,3 +64,66 @@ def get_persona(persona_id: str | None = None) -> Persona:
 def persona_prompt(lang: str = "bn", persona_id: str | None = None) -> str:
     """Return a reviewed style prompt for the requested language and profile."""
     return get_persona(persona_id).prompt(lang)
+
+
+# --- v8.0 character + voice layer (Maya-style personas) -----------------------
+# A character is an identity/voice mapping only. It selects one of the reviewed
+# style profiles above and names the TTS voice to request; it never carries free
+# text into prompts and never changes policy, permissions or tool limits.
+
+from dataclasses import dataclass as _dataclass
+
+
+@_dataclass(frozen=True)
+class Character:
+    key: str
+    name: str
+    title_bn: str
+    voice_name: str
+    voice_engine: str          # gemini-live | elevenlabs | built-in
+    language: str
+    style: str                 # key into PERSONAS (reviewed styles only)
+    wake_line_bn: str
+
+    def prompt(self, lang: str = "bn") -> str:
+        return PERSONAS[self.style].prompt(lang)
+
+
+CHARACTERS: dict[str, Character] = {
+    "aura": Character("aura", "AURA", "ব্যালান্সড সঙ্গী", "AURA-Breezy", "gemini-live",
+                      "bn", "friendly_clear", "আমি তৈরি, বলো কী করব?"),
+    "friday": Character("friday", "FRIDAY", "প্রফেশনাল অ্যাসিস্ট্যান্ট", "FRIDAY-Firm", "gemini-live",
+                        "en", "concise", "Systems ready. কী নিয়ে কাজ করব?"),
+    "venom": Character("venom", "VENOM", "যত্নশীল বন্ধু", "VENOM-Youthful", "elevenlabs",
+                       "bn", "friendly_clear", "আমি আছি তোমার পাশে।"),
+    "jarvis": Character("jarvis", "JARVIS", "ফরমাল বাটলার", "JARVIS-Bright", "gemini-live",
+                        "en", "detailed", "At your service."),
+    "ultron": Character("ultron", "ULTRON", "দেশি এনার্জি", "ULTRON-Upbeat", "gemini-live",
+                        "bn", "friendly_clear", "হ্যাঁ বস! বলো আজ কী ধমাল করব?"),
+    "companion": Character("companion", "COMPANION", "কমফোর্ট ভয়েস", "COMFORT-Soft", "built-in",
+                           "bn", "friendly_clear", "আস্তে আস্তে বলো, আমি শুনছি।"),
+    "custom": Character("custom", "CUSTOM", "নিজের পার্সোনা", "NEUTRAL-Calm", "built-in",
+                        "bn", "friendly_clear", "বলো, আমি কেমন হতে চাই?"),
+}
+DEFAULT_CHARACTER_ID = "aura"
+
+
+def get_character(character_id: str | None = None) -> Character:
+    """Resolve only a reviewed character; unknown keys are a loud ValueError."""
+    key = character_id or DEFAULT_CHARACTER_ID
+    try:
+        return CHARACTERS[key]
+    except KeyError as exc:
+        raise ValueError(f"unknown character id: {key}") from exc
+
+
+def character_voice(character_id: str | None = None) -> dict:
+    """The voice request shape a TTS client needs — names only, never secrets."""
+    character = get_character(character_id)
+    return {
+        "character": character.key,
+        "voice_name": character.voice_name,
+        "voice_engine": character.voice_engine,
+        "language": character.language,
+        "style": character.style,
+    }

@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "AURA Browser Bridge",
+  "version": "8.0.0",
+  "description": "AURA ডেস্কটপ এজেন্টের সঙ্গে ক্রোম ব্রিজ — লোকাল WebSocket, ইন্টারনেটে কিছু পাঠায় না।",
+  "permissions": ["tabs", "activeTab", "scripting"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_title": "AURA Browser Bridge" },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

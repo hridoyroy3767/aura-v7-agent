@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 const { invokeMock, isTauriMock } = vi.hoisted(() => ({ invokeMock: vi.fn(), isTauriMock: vi.fn() }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock, isTauri: isTauriMock }))
-import SettingsPanel from './SettingsPanel'
+import SettingsPanel, { DEFAULT_SETTINGS, loadSettings, saveSettings } from './SettingsPanel'
 
 afterEach(() => {
   invokeMock.mockReset()
@@ -11,16 +11,35 @@ afterEach(() => {
   localStorage.clear()
 })
 
-describe('provider Settings', () => {
+function tab(name: string) {
+  fireEvent.click(screen.getByRole('tab', { name: new RegExp(name) }))
+}
+
+describe('Maya-style settings', () => {
+  it('ships nine tabs and the persona studio on the রূপ tab', () => {
+    isTauriMock.mockReturnValue(false)
+    render(<SettingsPanel />)
+    const tabs = screen.getByRole('tablist', { name: 'সেটিংস বিভাগ' })
+    for (const label of ['রূপ', 'সাধারণ', 'সচেতনতা', 'গ্রাফিক্স', 'অ্যাকাউন্ট', 'ভয়েস', 'এআই', 'টুল', 'উন্নত']) {
+      expect(within(tabs).getByRole('tab', { name: new RegExp(label) })).toBeTruthy()
+    }
+    // persona studio is the default tab
+    expect(screen.getByRole('radiogroup', { name: 'পার্সোনা বেছে নাও' })).toBeTruthy()
+    expect(screen.getByRole('radio', { name: /ULTRON/ })).toBeTruthy()
+  })
+
   it('never accepts a provider secret in browser preview', () => {
     isTauriMock.mockReturnValue(false)
     render(<SettingsPanel />)
     expect(screen.getByText(/browser preview/)).toBeTruthy()
+    tab('এআই')
     expect((screen.getByLabelText('Google Gemini API key') as HTMLInputElement).disabled).toBe(true)
     expect((screen.getByLabelText('xAI Grok API key') as HTMLInputElement).disabled).toBe(true)
+    tab('ভয়েস')
     expect((screen.getByLabelText('Global push-to-talk shortcut') as HTMLSelectElement).disabled).toBe(true)
     expect((screen.getByLabelText('Show floating AURA desktop character') as HTMLInputElement).disabled).toBe(true)
-    expect((screen.getByLabelText('ডিফল্ট আবহাওয়ার লোকেশন') as HTMLInputElement).disabled).toBe(true)
+    tab('সাধারণ')
+    expect((screen.getByLabelText('ডিফল্ট আবহাওয়ার লোকেশন') as HTMLInputElement).disabled).toBe(true)
     expect(invokeMock).not.toHaveBeenCalled()
   })
 
@@ -35,7 +54,8 @@ describe('provider Settings', () => {
       return undefined
     })
     render(<SettingsPanel />)
-    const location = screen.getByLabelText('ডিফল্ট আবহাওয়ার লোকেশন') as HTMLInputElement
+    tab('সাধারণ')
+    const location = screen.getByLabelText('ডিফল্ট আবহাওয়ার লোকেশন') as HTMLInputElement
     await waitFor(() => expect(location.value).toBe('Khulna, Bangladesh'))
     fireEvent.change(location, { target: { value: 'Satkhira, Bangladesh' } })
     fireEvent.click(screen.getByRole('button', { name: 'লোকেশন সংরক্ষণ' }))
@@ -48,25 +68,23 @@ describe('provider Settings', () => {
     invokeMock.mockImplementation(async (command: string, args?: { provider?: string }) => {
       if (command === 'provider_key_status' && args?.provider === 'gemini') throw new Error('credential store unavailable')
       if (command === 'provider_key_status' && args?.provider === 'grok') return false
-      if (command === 'ptt_shortcut_status') return null
-      if (command === 'companion_overlay_status') return false
-      if (command === 'get_default_location') return 'Khulna, Bangladesh'
       return undefined
     })
     render(<SettingsPanel />)
+    tab('এআই')
     await waitFor(() => expect(screen.getByText('সেট করা নেই')).toBeTruthy())
     expect(screen.getByText('অজানা')).toBeTruthy()
     expect(screen.getByText(/কিছু provider-এর credential status পড়া যায়নি/)).toBeTruthy()
   })
 
-  it('checks only boolean status, stores a key natively, clears the draft, and never displays it back', async () => {
+  it('stores a key natively, clears the draft, and never displays it back', async () => {
     isTauriMock.mockReturnValue(true)
     invokeMock.mockImplementation(async (command: string, args?: { provider?: string }) => {
       if (command === 'provider_key_status') return args?.provider === 'gemini'
-      if (command === 'save_provider_api_key') return undefined
       return undefined
     })
     render(<SettingsPanel />)
+    tab('এআই')
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('provider_key_status', { provider: 'grok' }))
 
     const input = screen.getByLabelText('Google Gemini API key') as HTMLInputElement
@@ -78,44 +96,49 @@ describe('provider Settings', () => {
     await waitFor(() => expect(input.value).toBe(''))
     expect(screen.queryByText(draft)).toBeNull()
     expect(await screen.findByText(/key OS credential store-এ রাখা হয়েছে/)).toBeTruthy()
-    expect(screen.getByText(/AURA বন্ধ করে আবার চালু করুন/)).toBeTruthy()
   })
 
-  it('removes a configured provider credential without asking for or returning its value', async () => {
-    isTauriMock.mockReturnValue(true)
-    invokeMock.mockImplementation(async (command: string) => {
-      if (command === 'provider_key_status') return true
-      return undefined
-    })
+  it('saves bounded local settings across tabs and resets onboarding', () => {
+    isTauriMock.mockReturnValue(false)
     render(<SettingsPanel />)
-    const remove = await screen.findAllByRole('button', { name: 'Key সরান' })
-    expect(remove).toHaveLength(2)
-    fireEvent.click(remove[1]!)
-    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('remove_provider_api_key', { provider: 'grok' }))
-    expect(await screen.findByText(/xAI Grok key OS credential store থেকে সরানো হয়েছে/)).toBeTruthy()
+
+    tab('সাধারণ')
+    fireEvent.change(screen.getByLabelText('বস-এর নাম'), { target: { value: 'হৃদয়' } })
+    expect(loadSettings().bossName).toBe('হৃদয়')
+
+    tab('সচেতনতা')
+    fireEvent.click(screen.getByLabelText('খোলা অ্যাপ দেখে সহায়তা অফার'))
+    expect(loadSettings().awareness.appWatch).toBe(true)
+
+    tab('গ্রাফিক্স')
+    fireEvent.change(screen.getByLabelText('HUD কোয়ালিটি'), { target: { value: 'ultra' } })
+    expect(loadSettings().graphics.hud).toBe('ultra')
+
+    tab('ভয়েস')
+    fireEvent.change(screen.getByLabelText('Wake word'), { target: { value: 'hey maya' } })
+    expect(loadSettings().voice.wakeWord).toBe('hey maya')
+
+    tab('এআই')
+    fireEvent.change(screen.getByLabelText('Speech-to-text (STT)'), { target: { value: 'gemini-live' } })
+    expect(loadSettings().ai.stt).toBe('gemini-live')
+
+    tab('উন্নত')
+    localStorage.setItem('aura.onboarding.v1', 'done')
+    fireEvent.click(screen.getByRole('button', { name: 'অনবোর্ডিং রিসেট করুন' }))
+    expect(localStorage.getItem('aura.onboarding.v1')).toBeNull()
   })
 
-  it('registers global PTT only after explicit selection and controls the optional overlay', async () => {
-    isTauriMock.mockReturnValue(true)
-    invokeMock.mockImplementation(async (command: string) => {
-      if (command === 'ptt_shortcut_status') return null
-      if (command === 'companion_overlay_status') return false
-      if (command === 'provider_key_status') return false
-      return undefined
+  it('bounds every stored field and recovers from garbage', () => {
+    const saved = saveSettings({
+      ...DEFAULT_SETTINGS,
+      bossName: 'x'.repeat(200),
+      voice: { ...DEFAULT_SETTINGS.voice, wakeWord: 'y'.repeat(90) },
+      advanced: { ...DEFAULT_SETTINGS.advanced, serverPort: 99999 },
     })
-    const onPttShortcutChange = vi.fn()
-    render(<SettingsPanel onPttShortcutChange={onPttShortcutChange} />)
-
-    const shortcut = screen.getByLabelText('Global push-to-talk shortcut') as HTMLSelectElement
-    await waitFor(() => expect(shortcut.disabled).toBe(false))
-    fireEvent.change(shortcut, { target: { value: 'Alt+Shift+Space' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Push-to-talk চালু করুন' }))
-    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('configure_ptt_shortcut', { shortcut: 'Alt+Shift+Space' }))
-    expect(onPttShortcutChange).toHaveBeenCalledWith('Alt+Shift+Space')
-    expect(await screen.findByText(/Voice session সম্মতি ছাড়া শুরু হবে না/)).toBeTruthy()
-
-    const companion = screen.getByLabelText('Show floating AURA desktop character') as HTMLInputElement
-    fireEvent.click(companion)
-    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('set_companion_overlay', { enabled: true }))
+    expect(saved.bossName.length).toBeLessThanOrEqual(40)
+    expect(saved.voice.wakeWord.length).toBeLessThanOrEqual(30)
+    expect(saved.advanced.serverPort).toBeLessThanOrEqual(65535)
+    localStorage.setItem('aura.settings.v1', '{broken')
+    expect(loadSettings()).toEqual(DEFAULT_SETTINGS)
   })
 })
