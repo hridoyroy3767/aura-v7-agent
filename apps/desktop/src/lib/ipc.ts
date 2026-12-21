@@ -189,6 +189,8 @@ export function errorHint(code: string): string | null {
   if (code === 'E_VERIFY_FAILED') return 'কাজ হয়েছে কিন্তু যাচাই করা যায়নি — ফলাফলটা নিজে দেখে নিন'
   if (code === 'E_SCOPE_DENIED') return 'এটা AURA-র অনুমোদিত এলাকার বাইরে — অনুমতি সেটিংস থেকে দেখুন'
   if (code === 'E_STEP_BUDGET') return 'একবারে অনেক ধাপ হয়ে গেছে — কাজটা ছোট ভাগে ভেগে বলুন'
+  if (code === 'E_PROVIDER_UNAVAILABLE') return 'AI মডেলের key যুক্ত হয়নি — সেটিংস → এআই ট্যাবে Gemini বা Grok key দিন। "ক্রোম খোলো", "ভলিউম বাড়াও" এরকম কমান্ড key ছাড়াই চলে'
+  if (code === 'E_NO_BACKEND') return 'এই কাজের জন্য সিস্টেমের যন্ত্রপাতি পাওয়া যায়নি — "ডায়াগনস্টিক চালাও" বলে দেখুন'
   return null
 }
 

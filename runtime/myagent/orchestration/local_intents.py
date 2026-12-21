@@ -155,15 +155,21 @@ _OPEN_VERBS = {"খোলো", "খুলে", "খুল", "ওপেন", "ope
                "লঞ্চ", "launch", "দেখাও", "show", "ইউজ", "use", "ব্যবহার"}
 #: "হৃদয় রায় প্রোফাইলে ক্রোম খোলো" — the words before this marker name the browser profile
 _PROFILE_MARKERS = {"প্রোফাইলে", "প্রোফাইল", "প্রোফাইলের", "profile", "profiles"}
+# v8.1: every alias maps to an exe_id the executor's ALLOW list ACTUALLY knows
+# (calc, winword, powerpnt …). "calculator"/"word"/"powerpoint" were not keys there,
+# so "ক্যালকুলেটর খোলো"/"ওয়ার্ড খোলো" planned an app the launcher then refused —
+# one half of the "পিসি কন্ট্রোল করতে পারছে না" report.
 _APP_ALIASES = {
     "notepad": "notepad", "নোটপ্যাড": "notepad",
     "chrome": "chrome", "ক্রোম": "chrome", "গুগলক্রোম": "chrome",
     "edge": "edge", "এজ": "edge",
-    "word": "word", "ওয়ার্ড": "word",
+    "word": "winword", "ওয়ার্ড": "winword", "ms word": "winword",
     "excel": "excel", "এক্সেল": "excel",
-    "powerpoint": "powerpoint", "পাওয়ারপয়েন্ট": "powerpoint",
-    "calculator": "calculator", "ক্যালকুলেটর": "calculator", "ক্যালকুলেটার": "calculator",
+    "powerpoint": "powerpnt", "পাওয়ারপয়েন্ট": "powerpnt",
+    "calculator": "calc", "ক্যালকুলেটর": "calc", "ক্যালকুলেটার": "calc",
     "explorer": "explorer", "ফাইলএক্সপ্লোরার": "explorer",
+    "taskmgr": "taskmgr", "task manager": "taskmgr", "টাস্কম্যানেজার": "taskmgr",
+    "mspaint": "mspaint", "paint": "mspaint", "পেইন্ট": "mspaint",
     "terminal": "terminal", "টার্মিনাল": "terminal",
     "camera": "camera", "ক্যামেরা": "camera",
     "copilot": "copilot", "কপিলট": "copilot",
@@ -355,13 +361,20 @@ _REMEMBER_NOISE = {"আমাকে", "আমার", "যে", "কথাটা
 
 
 def _remember_intent(tokens: list[str]) -> Plan | None:
-    """"মনে রাখো আমার নাম হৃদয়" → remember_memory (the phrase IS the consent)."""
+    """"মনে রাখো আমার নাম হৃদয়" AND "আমার নাম হৃদয় মনে রাখো" → remember_memory.
+
+    v8.1 bug fix: real people say the fact FIRST and "মনে রাখো" LAST. The old code
+    only kept the words AFTER the marker, so "আমার নাম হৃদয় মনে রাখো" planned nothing
+    and the model fallback (offline: dead) lost the memory entirely. Both sides of the
+    marker are the content; the marker pair and the filler words are not."""
+    idx = next((i for i, t in enumerate(tokens) if t in _REMEMBER_MARKERS), None)
+    if idx is None:
+        return None
     if not any(t in {"মনে", "মনের"} for t in tokens):
         return None
-    idx = next((i for i, t in enumerate(tokens) if t in _REMEMBER_MARKERS), None)
-    if idx is None or "মনে" not in tokens[:idx] and "মনের" not in tokens[:idx]:
-        return None
-    rest = [t for t in tokens[idx + 1:] if t not in _FILLER]
+    noise = _FILLER | {"মনে", "মনের", "দাও", "দেন", "শুধু", "just", "only", "please"} \
+        | _REMEMBER_MARKERS
+    rest = [t for t in tokens if t not in noise]
     if not rest:
         return None
     text = " ".join(rest)[:400]
@@ -387,6 +400,30 @@ def _forget_intent(tokens: list[str]) -> Plan | None:
         return None
     return _plan("forget_memory", {"query": " ".join(rest)[:200]},
                  "local intent: the user explicitly asked to forget this (R2 card follows)")
+
+
+_RECALL_HINTS = {"মনে", "মনের", "স্মৃতি", "memory"}
+_RECALL_BE = {"আছে", "আছো", "আছেন", "আছিস", "পড়ে", "পড়েছে", "পড়েন", "জানো", "জানেন"}
+
+
+def _recall_intent(tokens: list[str]) -> Plan | None:
+    """\"আমার নাম কী মনে আছে?\" → recall_memory — ask what is saved, locally (R0).
+
+    v8.1: before this, a plain \"মনে আছে?\" question needed a live model just to look
+    the answer up in the user's own store, so offline it said "no provider" instead
+    of the fact. Read-only; a negation (\"মনে নেই\") already disarmed the whole local
+    path in `local_plan`, and save/forget phrases are matched earlier in the chain."""
+    if not (set(tokens) & _RECALL_HINTS) or not (set(tokens) & _RECALL_BE):
+        return None
+    if any(t in _REMEMBER_MARKERS for t in tokens):
+        return None
+    if any(a in tokens and b in tokens for a, b in _FORGET_PHRASES):
+        return None
+    query = " ".join(tokens)[:200]
+    if len(query.strip()) < 2:
+        return None
+    return _plan("recall_memory", {"query": query},
+                 "local intent: look up what the user saved about this")
 
 
 _WIFI_CONNECT_NOISE = {"ওয়াইফাই", "ওয়াই-ফাই", "wifi", "wi-fi", "কানেক্ট", "কানেকশন",
@@ -500,7 +537,7 @@ def local_plan(goal: str) -> Plan | None:
     # 2) pattern families — each demands its own explicit keyword + action word.
     # Google first: an explicit "search" request wins over the weather/song reading of
     # the same words ("google search weather dhaka" is a search, not a forecast).
-    for intent in (_remember_intent, _forget_intent, _song_intent, _media_intent, _volume_intent, _tabs_intent,
+    for intent in (_remember_intent, _forget_intent, _recall_intent, _song_intent, _media_intent, _volume_intent, _tabs_intent,
                    _google_intent, _weather_intent, _screenshot_intent, _explain_intent,
                    _record_intent, _wifi_connect_intent, _radio_intent, _wifi_list_intent):
         plan = intent(tokens)

@@ -61,6 +61,25 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "search_web": ("query", "provider", "checked_at", "live", "results"),
     "get_latest_news": ("query", "provider", "checked_at", "live", "results"),
     "search_contact": ("name", "matches", "exact"),
+    # v8.1 — verbs that executed fine but were reported "failed" because the table
+    # had no shape for them. Every verb in the contract's x-verbs (except run_shell,
+    # which the gate denies before any evidence can exist) must have a shape here.
+    "remember_memory": ("memory_id", "text", "kind", "saved"),
+    "forget_memory": ("forgotten", "memory_id", "text"),
+    "recall_memory": ("query", "count", "rows"),
+    "adjust_volume": ("level", "previous", "requested_delta", "applied_delta"),
+    "play_youtube": ("url", "query", "found_video", "shell_accepted"),
+    "list_browser_tabs": ("windows", "count"),
+    "get_weather": ("location", "country", "temp_c", "feels_like_c", "desc"),
+    "media_control": ("action", "sent"),
+    "close_browser_tab": ("closed", "tab_id"),
+    "switch_browser_tab": ("window", "direction", "keys", "switched"),
+    "system_doctor": ("ok", "problems", "checks", "summary"),
+    "connect_wifi": ("ssid", "connected", "connected_ssid", "source"),
+    "list_wifi_networks": ("networks", "count", "source"),
+    "take_screenshot": ("path", "width", "height", "bytes"),
+    "record_screen": ("path", "frames", "seconds", "mime"),
+    "explain_screenshot": ("description", "path", "label"),
 }
 
 
@@ -159,6 +178,68 @@ def _valid(result: Mapping, verb: str, data: Mapping) -> bool:
         return (_nonempty_string(data, "name")
                 and isinstance(data.get("matches"), list) and len(data["matches"]) >= 1
                 and isinstance(data.get("exact"), bool))
+    # v8.1 — the shapes above, enforced
+    if verb == "remember_memory":
+        return (_nonempty_string(data, "memory_id") and _nonempty_string(data, "text")
+                and _nonempty_string(data, "kind") and data.get("saved") is True)
+    if verb == "forget_memory":
+        return (data.get("forgotten") is True and _nonempty_string(data, "memory_id")
+                and _nonempty_string(data, "text"))
+    if verb == "recall_memory":
+        return (_nonempty_string(data, "query")
+                and isinstance(data.get("count"), int) and not isinstance(data.get("count"), bool)
+                and data["count"] >= 0 and isinstance(data.get("rows"), list))
+    if verb == "adjust_volume":
+        return (isinstance(data.get("level"), int) and 0 <= data["level"] <= 100
+                and isinstance(data.get("previous"), int) and not isinstance(data.get("previous"), bool)
+                and isinstance(data.get("requested_delta"), int)
+                and not isinstance(data.get("requested_delta"), bool)
+                and isinstance(data.get("applied_delta"), int)
+                and not isinstance(data.get("applied_delta"), bool))
+    if verb == "play_youtube":
+        url = data.get("url")
+        return (isinstance(url, str) and url.startswith(("http://", "https://"))
+                and _nonempty_string(data, "query") and data.get("shell_accepted") is True)
+    if verb == "list_browser_tabs":
+        return (isinstance(data.get("windows"), list)
+                and isinstance(data.get("count"), int) and not isinstance(data.get("count"), bool)
+                and data["count"] >= 0)
+    if verb == "get_weather":
+        return (_nonempty_string(data, "location") and _nonempty_string(data, "desc")
+                and isinstance(data.get("temp_c"), (int, float))
+                and not isinstance(data.get("temp_c"), bool))
+    if verb == "media_control":
+        return (data.get("action") in {"play_pause", "next", "previous", "stop"}
+                and data.get("sent") is True)
+    if verb == "close_browser_tab":
+        return data.get("closed") is True and _nonempty_string(data, "tab_id")
+    if verb == "switch_browser_tab":
+        return (data.get("direction") in {"next", "previous"}
+                and _nonempty_string(data, "keys") and data.get("switched") is True)
+    if verb == "system_doctor":
+        return (isinstance(data.get("ok"), bool) and isinstance(data.get("problems"), list)
+                and isinstance(data.get("checks"), list) and _nonempty_string(data, "summary"))
+    if verb == "connect_wifi":
+        return (_nonempty_string(data, "ssid") and isinstance(data.get("connected"), bool)
+                and isinstance(data.get("connected_ssid"), str)
+                and _nonempty_string(data, "source"))
+    if verb == "list_wifi_networks":
+        return (isinstance(data.get("networks"), list)
+                and isinstance(data.get("count"), int) and not isinstance(data.get("count"), bool)
+                and data["count"] >= 0 and _nonempty_string(data, "source"))
+    if verb == "take_screenshot":
+        return (_nonempty_string(data, "path")
+                and all(isinstance(data.get(k), int) and not isinstance(data.get(k), bool)
+                        and data[k] >= 1 for k in ("width", "height", "bytes")))
+    if verb == "record_screen":
+        return (_nonempty_string(data, "path") and _nonempty_string(data, "mime")
+                and isinstance(data.get("frames"), int) and not isinstance(data.get("frames"), bool)
+                and data["frames"] >= 0
+                and isinstance(data.get("seconds"), (int, float))
+                and not isinstance(data.get("seconds"), bool))
+    if verb == "explain_screenshot":
+        return (_nonempty_string(data, "description") and _nonempty_string(data, "path")
+                and _nonempty_string(data, "label"))
     return True
 
 
