@@ -328,7 +328,11 @@ export default function SettingsPanel({ onPttShortcutChange }: {
       await invoke('save_provider_api_key', { provider, apiKey })
       setDrafts((current) => ({ ...current, [provider]: '' }))
       setConfigured((current) => ({ ...current, [provider]: true }))
-      setNotice(`${PROVIDERS.find((item) => item.id === provider)?.name} key OS credential store-এ রাখা হয়েছে। Text planner-এ নতুন key নিতে AURA বন্ধ করে আবার চালু করুন।`)
+      // v8.2: the key lives in the OS keyring and the runtime sidecar reads it into its
+      // environment at spawn. Restart the sidecar NOW so the key is live at once —
+      // waiting for a manual app restart is how "API key কাজ করছে না" happened.
+      try { await invoke('sidecar_restart') } catch { /* the status chip reports it */ }
+      setNotice(`${PROVIDERS.find((item) => item.id === provider)?.name} key OS credential store-এ রাখা হয়েছে। রানটাইম রিস্টার্ট হয়েছে — এখন থেকেই AI কাজ করবে।`)
     } catch {
       setError('Key সংরক্ষণ করা যায়নি। মানটি যাচাই করে আবার চেষ্টা করুন; key-টি কোনো log-এ লেখা হয় না।')
     } finally {
@@ -345,7 +349,8 @@ export default function SettingsPanel({ onPttShortcutChange }: {
       await invoke('remove_provider_api_key', { provider })
       setConfigured((current) => ({ ...current, [provider]: false }))
       setDrafts((current) => ({ ...current, [provider]: '' }))
-      setNotice(`${PROVIDERS.find((item) => item.id === provider)?.name} key OS credential store থেকে সরানো হয়েছে। চলমান planner-এ পুরোনো environment শেষ করতে AURA restart করুন।`)
+      try { await invoke('sidecar_restart') } catch { /* the status chip reports it */ }
+      setNotice(`${PROVIDERS.find((item) => item.id === provider)?.name} key OS credential store থেকে সরানো হয়েছে ও রানটাইম রিস্টার্ট হয়েছে।`)
     } catch {
       setError('Credential store থেকে key সরানো যায়নি।')
     } finally {

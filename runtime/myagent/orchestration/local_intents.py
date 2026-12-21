@@ -174,6 +174,9 @@ _APP_ALIASES = {
     "camera": "camera", "ক্যামেরা": "camera",
     "copilot": "copilot", "কপিলট": "copilot",
     "spotify": "spotify", "স্পটিফাই": "spotify",
+    # v8.2: the words people actually say for "the browser / the file manager"
+    "গুগল": "chrome", "ব্রাউজার": "chrome", "browser": "chrome",
+    "ফাইল এক্সপ্লোরার": "explorer",
 }
 
 
@@ -181,7 +184,10 @@ def _app_intent(tokens: list[str]) -> Plan | None:
     """"chrome খোলো" / "হৃদয় রায় প্রোফাইলে ক্রোম খোলো" → open_app locally — offline,
     instant, no model round-trip. The profile rides as a plain arg; the launcher
     resolves the name against the browser's own Local State."""
-    names = {_APP_ALIASES[t] for t in tokens if t in _APP_ALIASES}
+    # v8.2: match two-word aliases too ("task manager খোলো", "ফাইল এক্সপ্লোরার খোলো") —
+    # the tokenizer splits on spaces, so a two-word alias never matched as one token.
+    keys = list(tokens) + [f"{tokens[i]} {tokens[i + 1]}" for i in range(len(tokens) - 1)]
+    names = {_APP_ALIASES[t] for t in keys if t in _APP_ALIASES}
     if len(names) == 1 and set(tokens) & _OPEN_VERBS:
         exe = names.pop()
         args: dict = {"exe_id": exe}

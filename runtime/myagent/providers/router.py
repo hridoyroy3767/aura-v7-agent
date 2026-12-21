@@ -94,6 +94,10 @@ def _http_failure(provider: str, status: int) -> ProviderError:
     return ProviderUnavailable(f"{provider} request rejected (HTTP {status})")
 
 
+class _ModelGone(Exception):
+    """Internal: this model id 404s at Google — walk the catalog chain, never surfaces."""
+
+
 class GeminiProvider:
     name = "gemini"
     DEFAULT_MODEL = "gemini-3.8-flash"
@@ -126,23 +130,39 @@ class GeminiProvider:
         try:
             if self._client is not None:                   # injected in tests: no network
                 text, raw = await self._client(messages, json_mode=json_mode, max_tokens=max_tokens)
+                served_model = self.model
             else:
-                text, raw = await self._call_api(messages, json_mode, max_tokens)
+                text, raw, served_model = await self._call_api(messages, json_mode, max_tokens)
         except Exception as exc:
             raise _sanitize_provider_error(self.name, exc) from None
         if not isinstance(text, str) or not text.strip():
             raise ProviderUnavailable("gemini returned an empty response")
-        return Completion(text=text, provider=self.name, model=self.model,
+        # v8.2: report the model that ACTUALLY answered (the catalog fallback may
+        # have carried on with the next id) — never a model that 404'd.
+        return Completion(text=text, provider=self.name, model=served_model,
                           ms=int((time.perf_counter() - t0) * 1000), raw=raw)
 
     async def _call_api(self, messages, json_mode, max_tokens):
         return await asyncio.to_thread(self._call_api_sync, messages, json_mode, max_tokens)
 
     def _call_api_sync(self, messages, json_mode, max_tokens):
+        # v8.2: a dead model id must not take the whole assistant down — Google's
+        # 404 "model not found" walks the next verified catalog ids (bounded to 3).
+        chain = [self.model] + [m for m in self.MODEL_OPTIONS if m != self.model][:2]
+        for i, model in enumerate(chain):
+            try:
+                text, raw = self._one_request_sync(model, messages, json_mode, max_tokens)
+                return text, raw, model
+            except _ModelGone:
+                if i == len(chain) - 1:
+                    raise ProviderUnavailable("gemini request rejected (HTTP 404)") from None
+        raise ProviderUnavailable("gemini request failed")  # pragma: no cover
+
+    def _one_request_sync(self, model, messages, json_mode, max_tokens):
         import urllib.error
         import urllib.request
         url = ("https://generativelanguage.googleapis.com/v1beta/models/"
-               f"{self.model}:generateContent")
+               f"{model}:generateContent")
         body = {"contents": [{"role": "user" if m.role == "user" else "model",
                               "parts": [{"text": m.content}]} for m in messages if m.role != "system"],
                 "systemInstruction": {"parts": [{"text": "\n".join(m.content for m in messages if m.role == "system")}]},
@@ -153,11 +173,15 @@ class GeminiProvider:
             headers={"content-type": "application/json", "x-goog-api-key": self.api_key},
         )
         try:
-            with urllib.request.urlopen(req, timeout=45) as response:
+            # v8.2: 25s keeps a whole fallback chain inside the host's 60s
+            # UserCommand deadline (the old 45s could exhaust it on retries alone).
+            with urllib.request.urlopen(req, timeout=25) as response:
                 raw = response.read(MAX_PROVIDER_RESPONSE_BYTES + 1)
             if len(raw) > MAX_PROVIDER_RESPONSE_BYTES:
                 raise ProviderUnavailable("gemini response exceeded the size limit")
         except urllib.error.HTTPError as exc:
+            if int(exc.code) == 404:
+                raise _ModelGone from None    # try the next catalog id
             raise _http_failure(self.name, int(exc.code)) from None
         except (urllib.error.URLError, TimeoutError, OSError):
             raise ProviderUnavailable("gemini transport unavailable", retryable=True) from None

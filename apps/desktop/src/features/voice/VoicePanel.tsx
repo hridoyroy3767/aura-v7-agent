@@ -163,6 +163,8 @@ export default function VoicePanel({
       await invoke('save_gemini_api_key', { apiKey: apiKeyDraft })
       setApiKeyDraft('')
       setRelayReady(true)
+      // same keyring entry feeds the text planner's sidecar env — restart so both live
+      try { await invoke('sidecar_restart') } catch { /* the status chip reports it */ }
     } catch {
       setNativeError('Key OS credential store-এ সংরক্ষণ করা যায়নি।')
     } finally {
@@ -179,6 +181,7 @@ export default function VoicePanel({
       setRelayReady(false)
       setApiKeyDraft('')
       setConsented(false)
+      try { await invoke('sidecar_restart') } catch { /* the status chip reports it */ }
     } catch {
       setNativeError('OS credential store থেকে key সরানো যায়নি।')
     } finally {

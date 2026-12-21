@@ -42,6 +42,7 @@ import './features/memory/memory.css'
 import './features/voice/voice.css'
 import './app.css'
 import './design-system/light.css'
+import './design-system/motion.css'
 
 interface Health {
   alive: boolean
@@ -237,7 +238,7 @@ function WorkspaceApp() {
                 <span className="safe-mode-icon">!</span><div><b>Runtime বন্ধ — safe mode</b><p>কোনো computer action চলবে না। Settings ও local UI খোলা আছে। নিজে থেকে পুনরায় চেষ্টা চলছে; জোর করে এখনই চালু করতে উপরের ↻ চাপুন।</p></div>
               </section>
             )}
-            <div className={`view-content view-${view}`}>
+            <div key={view} className={`view-content view-${view}`}>
               {view === 'home' && (
                 <OfficeDashboard
                   transport={transport} offline={offline ?? false} safeMode={safeMode}

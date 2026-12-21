@@ -21,8 +21,10 @@ from urllib.parse import urlparse
 
 from ..errors import AuraError, Code, ToolFailed
 
-# System-wide locations only — no user-profile paths (portability rule), candidates
-# checked in order so both Program Files layouts work.
+# System-wide locations first so both Program Files layouts work, then the per-user
+# install locations through environment variables (`%LOCALAPPDATA%`) — never a
+# hardcoded user name. Per-user Chrome/Firefox installs are common, and an exe the
+# launcher cannot find is exactly how "পিসি কন্ট্রোল করতে পারছে না" feels.
 ALLOW: dict[str, dict] = {
     "notepad": {"path": r"C:\Windows\System32\notepad.exe", "title": "Notepad"},
     "explorer": {"path": r"C:\Windows\explorer.exe", "title": "File Explorer"},
@@ -39,14 +41,17 @@ ALLOW: dict[str, dict] = {
     "chrome": {"path": r"C:\Program Files\Google\Chrome\Application\chrome.exe",
                "title": "Chrome",
                "candidates": [r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-                              r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"]},
+                              r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+                              r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"]},
     "edge": {"path": r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
              "title": "Edge",
              "candidates": [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-                            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"]},
+                            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+                            r"%LOCALAPPDATA%\Microsoft\Edge\Application\msedge.exe"]},
     "firefox": {"path": r"C:\Program Files\Mozilla Firefox\firefox.exe", "title": "Firefox",
                 "candidates": [r"C:\Program Files\Mozilla Firefox\firefox.exe",
-                               r"C:\Program Files (x86)\Mozilla Firefox\firefox.exe"]},
+                               r"C:\Program Files (x86)\Mozilla Firefox\firefox.exe",
+                               r"%LOCALAPPDATA%\Mozilla Firefox\firefox.exe"]},
     "settings": {"path": r"C:\Windows\ImmersiveControlPanel\SystemSettings.exe",
                  "title": "Settings"},
     "taskmgr": {"path": r"C:\Windows\System32\Taskmgr.exe", "title": "Task Manager"},
@@ -62,7 +67,18 @@ def resolve_app(exe_id: str) -> dict:
 
 
 def candidates(spec: dict) -> list[str]:
-    return list(spec.get("candidates") or [spec["path"]])
+    """Candidate paths with environment variables resolved (`%LOCALAPPDATA%` → the
+    real folder) — an unexpanded token can never exist, so it must resolve first."""
+    import os
+    import re
+
+    def expand(raw: str) -> str:
+        out = os.path.expandvars(raw)                       # $VAR / ${VAR}
+        out = re.sub(r"%([^%]+)%",                          # %VAR% (Windows style)
+                     lambda m: os.environ.get(m.group(1), m.group(0)), out)
+        return out
+
+    return [expand(raw) for raw in (spec.get("candidates") or [spec["path"]])]
 
 
 #: browsers whose "profile" the user sees by name ("Hridoy Roy") and how to launch it
