@@ -16,6 +16,7 @@ lives here — anything else (file:, javascript:, a UNC path) never reaches Shel
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Protocol
 from urllib.parse import urlparse
 
@@ -58,12 +59,108 @@ ALLOW: dict[str, dict] = {
 }
 
 
+# ── v9 (STONIC port): dynamic discovery for anything else that is installed ──
+_DISCOVERY_CACHE: dict = {"t": 0.0, "apps": []}
+_DISCOVERY_TTL_S = 300.0
+
+
+def _norm_name(s: str) -> str:
+    return re.sub(r"[^a-z0-9\u0980-\u09ff]+", " ", (s or "").lower()).strip()
+
+
+def discover_apps() -> list[dict]:
+    """Installed applications from the Start Menu and the App Paths registry
+    (STONIC's `app.discover`, minus shell-namespace entries). Windows only;
+    anywhere else this is simply empty and the static allow-list stands alone.
+
+    Security stays intact: this resolves a NAME the user asked for to a real exe
+    path — the user's text never becomes a path, and launches still run with no
+    arguments and no shell."""
+    import os
+    import time as _t
+    if _t.time() - _DISCOVERY_CACHE["t"] < _DISCOVERY_TTL_S and _DISCOVERY_CACHE["apps"]:
+        return _DISCOVERY_CACHE["apps"]
+    import pathlib
+    apps: list[dict] = []
+    try:
+        roots = [pathlib.Path(os.environ.get("ProgramData", "C:/ProgramData"))
+                 / "Microsoft/Windows/Start Menu/Programs",
+                 pathlib.Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs"]
+        for root in roots:
+            if root.is_dir():
+                for lnk in root.rglob("*.lnk"):
+                    apps.append({"name": lnk.stem, "target": str(lnk), "kind": "shortcut"})
+        import winreg
+        for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            try:
+                with winreg.OpenKey(hive, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths") as k:
+                    for i in range(winreg.QueryInfoKey(k)[0]):
+                        name = winreg.EnumKey(k, i)
+                        try:
+                            with winreg.OpenKey(k, name) as sk:
+                                apps.append({"name": pathlib.Path(name).stem,
+                                             "target": winreg.QueryValueEx(sk, "")[0].strip('"'),
+                                             "kind": "exe"})
+                        except OSError:
+                            pass
+            except OSError:
+                pass
+    except Exception:                      # discovery must never break the allow-list path
+        apps = []
+    _DISCOVERY_CACHE.update(t=_t.time(), apps=apps)
+    return apps
+
+
+def _resolve_shortcut(path: str) -> str | None:
+    """A .lnk is resolved to its real exe target so the launcher still gets a pid."""
+    import os
+    if not path.lower().endswith(".lnk"):
+        return path
+    try:
+        import win32com.client
+        shell = win32com.client.Dispatch("WScript.Shell")
+        target = str(shell.CreateShortCut(path).TargetPath or "")
+        return target or None
+    except Exception:
+        return os.path.expandvars(path) if os.path.exists(path) else None
+
+
+def discover_match(exe_id: str) -> dict | None:
+    """Rank installed apps against the asked name (STONIC's `_rank`, trimmed):
+    exact normalized match first, then substring — one honest winner or None."""
+    want = _norm_name(exe_id)
+    if not want:
+        return None
+    hits = []
+    for app in discover_apps():
+        name = _norm_name(app["name"])
+        if not name:
+            continue
+        if name == want:
+            hits.append((0, app))
+        elif want in name or name in want:
+            hits.append((1, app))
+    if not hits:
+        return None
+    hits.sort(key=lambda t: (t[0], len(t[1]["name"])))
+    best = hits[0][1]
+    target = _resolve_shortcut(best["target"])
+    if not target:
+        return None
+    return {"path": target, "title": best["name"], "candidates": [target],
+            "discovered": best["kind"]}
+
+
 def resolve_app(exe_id: str) -> dict:
     spec = ALLOW.get(exe_id.lower())
-    if spec is None:
-        raise AuraError(f"app {exe_id!r} is not on the allow-list — available: {', '.join(sorted(ALLOW))}",
-                        code=Code.E_SCOPE_DENIED)
-    return spec
+    if spec is not None:
+        return spec
+    found = discover_match(exe_id)
+    if found is not None:
+        return found
+    raise AuraError(f"app {exe_id!r} is not installed here (checked the allow-list and "
+                    f"installed programs) — available: {', '.join(sorted(ALLOW))}",
+                    code=Code.E_SCOPE_DENIED)
 
 
 def candidates(spec: dict) -> list[str]:

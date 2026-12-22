@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 import sqlite3
 import time
 import secrets
@@ -23,7 +24,7 @@ try:
 except ImportError:  # pragma: no cover
     _HAVE_FERNET = False
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 MIGRATIONS: list[str] = [
     # v1 — the tables the contract names, plus the FTS index
@@ -62,6 +63,8 @@ MIGRATIONS: list[str] = [
     # v3 — record how a memory entered the vault and when the user consented to a write/delete.
     "ALTER TABLE memories ADD COLUMN provenance TEXT NOT NULL DEFAULT 'legacy'; "
     "ALTER TABLE memories ADD COLUMN consent_at REAL;",
+    # v9 (STONIC port) — confidence: 1.0 for explicit saves, lower for learned hints.
+    "ALTER TABLE memories ADD COLUMN confidence REAL NOT NULL DEFAULT 1.0;",
 ]
 
 
@@ -208,14 +211,42 @@ class Store:
         return [dict(r) for r in rows]
 
     # ── memories ───────────────────────────────────────────────────────────
+    @staticmethod
+    def _norm_memory(text: str) -> str:
+        return re.sub(r"\s+", " ", (text or "").strip().casefold())
+
     def add_memory(self, text: str, kind: str = "fact", source_turn: int | None = None, *,
-                   provenance: str = "legacy", consent_at: float | None = None) -> str:
+                   provenance: str = "legacy", consent_at: float | None = None,
+                   confidence: float = 1.0) -> str:
+        # v9 (STONIC port) — dedupe: the same fact saved twice is ONE memory whose
+        # confidence only goes up; the id the user already knows stays stable.
+        norm = self._norm_memory(text)
+        for row in self.conn.execute(
+                "SELECT id,text,confidence FROM memories WHERE deleted_at IS NULL").fetchall():
+            if self._norm_memory(self._decode_memory_row(row)["text"]) == norm:
+                self.conn.execute(
+                    "UPDATE memories SET confidence=MAX(COALESCE(confidence,1.0),?), "
+                    "provenance=?, consent_at=? WHERE id=?",
+                    (float(confidence), provenance, consent_at, row["id"]))
+                return row["id"]
         mid = f"m_{int(time.time()*1000):x}_{secrets.token_hex(3)}"
         self.conn.execute(
-            "INSERT INTO memories(id,kind,text,source_turn,created_at,provenance,consent_at) "
-            "VALUES(?,?,?,?,?,?,?)",
-            (mid, kind, self.vault.seal(text), source_turn, time.time(), provenance, consent_at))
+            "INSERT INTO memories(id,kind,text,source_turn,created_at,provenance,consent_at,confidence) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            (mid, kind, self.vault.seal(text), source_turn, time.time(), provenance, consent_at,
+             float(confidence)))
         return mid
+
+    def prune_memories(self, days: int) -> int:
+        """Soft-delete memories older than `days` (0 = keep everything)."""
+        if days <= 0:
+            return 0
+        cut = time.time() - days * 86400
+        rows = self.conn.execute(
+            "SELECT id FROM memories WHERE deleted_at IS NULL AND created_at<?", (cut,)).fetchall()
+        for row in rows:
+            self.conn.execute("UPDATE memories SET deleted_at=? WHERE id=?", (time.time(), row["id"]))
+        return len(rows)
 
     def _decode_memory_row(self, row) -> dict:
         out = dict(row)
@@ -228,32 +259,46 @@ class Store:
 
     def get_memory(self, memory_id: str) -> dict | None:
         row = self.conn.execute(
-            "SELECT id,kind,text,source_turn,created_at,deleted_at,provenance,consent_at FROM memories "
-            "WHERE id=? AND deleted_at IS NULL", (memory_id,)).fetchone()
+            "SELECT id,kind,text,source_turn,created_at,deleted_at,provenance,consent_at,confidence "
+            "FROM memories WHERE id=? AND deleted_at IS NULL", (memory_id,)).fetchone()
         return self._decode_memory_row(row) if row else None
 
     def list_memories(self, *, limit: int = 50) -> list[dict]:
         lim = max(1, min(int(limit), 100))
         rows = self.conn.execute(
-            "SELECT id,kind,text,source_turn,created_at,provenance,consent_at FROM memories "
-            "WHERE deleted_at IS NULL ORDER BY created_at DESC,id DESC LIMIT ?", (lim,)).fetchall()
+            "SELECT id,kind,text,source_turn,created_at,provenance,consent_at,confidence "
+            "FROM memories WHERE deleted_at IS NULL ORDER BY created_at DESC,id DESC LIMIT ?", (lim,)).fetchall()
         return [self._decode_memory_row(r) for r in rows]
 
     def search_memories(self, query: str, *, limit: int = 10) -> list[dict]:
-        """Literal, case-insensitive substring search over a bounded encrypted-record scan."""
-        needle = (query or "").casefold()
+        """Ranked word-overlap search over the bounded decrypted scan (v9, STONIC port).
+
+        A plaintext FTS index cannot exist next to vault-sealed text — so ranking
+        happens while the rows are open: shared words score 2, exact substring 1,
+        newest wins ties. Works for Bangla and Latin alike."""
+        needle = (query or "").casefold().strip()
         if not needle:
             return []
+        words = [w for w in needle.split() if len(w) > 1]
         lim = max(1, min(int(limit), 50))
         rows = self.conn.execute(
-            "SELECT id,kind,text,source_turn,created_at,provenance,consent_at FROM memories "
-            "WHERE deleted_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 1000").fetchall()
-        found = []
+            "SELECT id,kind,text,source_turn,created_at,provenance,consent_at,confidence "
+            "FROM memories WHERE deleted_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 1000").fetchall()
+        scored = []
         for row in rows:
             item = self._decode_memory_row(row)
-            if needle in item["text"].casefold():
-                found.append(item)
-                if len(found) >= lim:
+            body = item["text"].casefold()
+            score = 0
+            if needle and needle in body:
+                score += 2
+            score += sum(1 for w in words if w in body)
+            if score > 0:
+                scored.append((-score, -float(item.get("created_at") or 0), item))
+        scored.sort(key=lambda t: (t[0], t[1]))
+        found = []
+        for _s, _c, item in scored:
+            found.append(item)
+            if len(found) >= lim:
                     break
         return found
 

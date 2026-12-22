@@ -150,6 +150,11 @@ export function composeReply(result: CommandResult): { text: string; action?: Ch
         if (r.verb === 'take_screenshot') {
           lines.push(`স্ক্রিনশট সেভ হয়েছে: ${data.path}`)
           image = data.path
+          // v9 (STONIC port): the scan carries the screen's text — instant, no AI key
+          if (typeof data.text === 'string' && data.text.trim()) {
+            lines.push('📝 স্ক্রিনের লেখা:')
+            lines.push(data.text.slice(0, 600) + (data.text.length > 600 ? '…' : ''))
+          }
         } else {
           const video = data.mime === 'video/mp4' ? 'ভিডিও' : 'রেকর্ডিং'
           lines.push(

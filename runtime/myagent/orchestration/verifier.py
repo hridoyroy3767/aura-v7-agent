@@ -240,6 +240,8 @@ def _valid(result: Mapping, verb: str, data: Mapping) -> bool:
     if verb == "explain_screenshot":
         return (_nonempty_string(data, "description") and _nonempty_string(data, "path")
                 and _nonempty_string(data, "label"))
+    if verb == "take_screenshot" and "text" in data and not isinstance(data["text"], str):
+        return False
     return True
 
 

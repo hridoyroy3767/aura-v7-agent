@@ -3,7 +3,7 @@
  "specVersion": "1.5",
  "version": 1,
  "metadata": {
-  "timestamp": "2026-12-20T03:13:41+00:00",
+  "timestamp": "2026-12-22T09:46:31+00:00",
   "component": {
    "type": "application",
    "name": "AURA",
@@ -139,6 +139,18 @@
   },
   {
    "type": "library",
+   "name": "win32com",
+   "group": "python",
+   "version": "unpinned",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/tools/apps.py"
+    }
+   ]
+  },
+  {
+   "type": "library",
    "name": "winsdk",
    "group": "python",
    "version": "1.0.0b10",
@@ -186,12 +198,14 @@
    "pycaw",
    "pygetwindow",
    "pywinauto",
+   "win32com",
    "winsdk"
   ],
   "unpinned": [
    "PIL",
    "imageio_ffmpeg",
-   "playwright"
+   "playwright",
+   "win32com"
   ],
   "generated_from": [
    "source Python imports (excluding tests/build caches)",

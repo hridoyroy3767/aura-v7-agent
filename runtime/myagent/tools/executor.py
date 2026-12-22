@@ -73,6 +73,7 @@ class Executor:
     research: Any = None       # WebResearcher (research/) — None → env-seamed provider
     weather: Any = None        # WeatherProbe (weather.py) — None → loud failure at use
     screen: Any = None         # ScreenCapture (screen.py) — None → loud failure at use
+    ocr: Any = None            # OcrBackend.read(png)->str (perception/ocr) — scan text
     tabview: Any = None        # TabView (tabview.py) — Aura's own readable browser tabs
     router: Any = None         # Router (providers/router.py) — screenshot explanation (R2)
 
@@ -393,10 +394,33 @@ def _connect_wifi(ex: Executor, a: dict) -> dict:
     return ex.radio.connect(a["ssid"])
 
 
+def _default_ocr() -> Any:
+    """The real Windows OCR behind the same protocol, or None (degrade, never fake)."""
+    try:
+        from ..perception.ocr import WindowsOcrBackend
+        return WindowsOcrBackend()
+    except Exception:                       # pragma: no cover - import availability
+        return None
+
+
 def _take_screenshot(ex: Executor, a: dict) -> dict:
     from .screen import ScreenCapture
     cap = ex.screen if ex.screen is not None else ScreenCapture()
-    return cap.take_screenshot()
+    out = cap.take_screenshot()
+    # v9 (STONIC `screen.ocr` port): the scan itself carries the text — instant,
+    # no AI provider, always labelled untrusted. Best effort: a machine without
+    # an OCR backend simply returns the PNG as before.
+    reader = ex.ocr if ex.ocr is not None else _default_ocr()
+    if reader is not None:
+        try:
+            import pathlib as _pl
+            text = (reader.read(_pl.Path(out["path"]).read_bytes()) or "").strip()
+        except Exception:
+            text = ""
+        if text:
+            out["text"] = text[:8000]
+            out["text_trust"] = "untrusted"
+    return out
 
 
 def _record_screen(ex: Executor, a: dict) -> dict:

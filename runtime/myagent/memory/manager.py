@@ -6,6 +6,7 @@ soft-delete in the store, so a deleted item never appears in list/search results
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 import time
 from typing import Any
 
@@ -13,6 +14,19 @@ from ..errors import Code, AuraError
 
 MEMORY_KINDS = frozenset({"fact", "preference", "project", "other"})
 MAX_MEMORY_CHARS = 2000
+
+#: v9 (STONIC port) — a memory that looks like a credential is refused loudly.
+#: STONIC's rule, kept intact: secrets never reach the store, encrypted or not.
+_SECRET_PATTERNS = (
+    re.compile(r"(?i)\b(password|passcode|api key|api[_-]?key|token|cookie|secret)\b\s*(is|=|:)"),
+    re.compile(r"(?i)\bsk-[A-Za-z0-9_\-]{12,}\b"),
+    re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-]{8,}"),
+    re.compile(r"\b[a-f0-9]{48,}\b"),
+)
+
+
+def looks_like_secret(text: str) -> bool:
+    return any(p.search(text or "") for p in _SECRET_PATTERNS)
 
 
 @dataclass
@@ -38,11 +52,17 @@ class MemoryManager:
         return time.time()
 
     def remember(self, text: str, *, kind: str = "fact", source_turn: int | None = None,
-                 consent: bool = False) -> str:
+                 consent: bool = False, confidence: float = 1.0) -> str:
         consent_at = self._require_consent(consent)
         body, category = self._validate(text, kind)
+        if looks_like_secret(body):
+            raise AuraError("this looks like a password/key/token — secrets are never stored in memory",
+                            code=Code.E_SCHEMA_INVALID)
+        conf = float(confidence) if isinstance(confidence, (int, float)) else 1.0
+        conf = min(1.0, max(0.1, conf))
         return self.store.add_memory(body, kind=category, source_turn=source_turn,
-                                     provenance="user_explicit", consent_at=consent_at)
+                                     provenance="user_explicit", consent_at=consent_at,
+                                     confidence=conf)
 
     def edit(self, memory_id: str, text: str, *, kind: str | None = None,
              consent: bool = False) -> bool:
@@ -57,6 +77,10 @@ class MemoryManager:
     def forget(self, memory_id: str, *, consent: bool = False) -> bool:
         consent_at = self._require_consent(consent)
         return self.store.forget(memory_id, consent_at=consent_at)
+
+    def prune(self, days: int) -> int:
+        """Forget memories older than `days` (STONIC port); 0 keeps everything."""
+        return self.store.prune_memories(int(days))
 
     def list(self, *, limit: int = 50) -> list[dict]:
         return self.store.list_memories(limit=max(1, min(int(limit), 100)))

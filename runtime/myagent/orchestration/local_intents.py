@@ -205,6 +205,29 @@ def _app_intent(tokens: list[str]) -> Plan | None:
     return None
 
 
+_BROWSER_MARKERS = {"ব্রাউজারে", "ব্রাউজার", "browser", "ডিফল্ট", "default"}
+_DOMAIN_IN_TEXT_RE = re.compile(
+    r"(?<![\w@/:])((?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?:/[^\s]*)?)", re.I)
+
+
+def _browser_open_intent(goal: str, tokens: list[str]) -> Plan | None:
+    """"ডিফল্ট ব্রাউজারে খোলো youtube.com" — a bare domain asked for the browser opens
+    in the OS default browser (STONIC's web.open behaviour). The address is read from
+    the raw text (tokens split on dots); the scheme is added here so the shared
+    http/https validator sees a complete url."""
+    if not (set(tokens) & _BROWSER_MARKERS) or not (set(tokens) & _OPEN_VERBS):
+        return None
+    full = re.search(r"https?://[^\s]+", goal, re.I)
+    if full:
+        return _plan("open_url", {"url": full.group(0).rstrip(".,!?;:")},
+                     "local intent: open this address in the default browser")
+    bare = _DOMAIN_IN_TEXT_RE.search(goal)
+    if bare:
+        return _plan("open_url", {"url": "https://" + bare.group(1)},
+                     "local intent: open this address in the default browser")
+    return None
+
+
 def _chatter_intent(goal: str) -> Plan | None:
     tokens = set(_tokens(goal))
     if not tokens or not tokens <= _CHATTER_OK:
@@ -302,7 +325,14 @@ def _weather_intent(tokens: list[str]) -> Plan | None:
     return _plan("get_weather", args, "local intent: live weather")
 
 
+_SCAN_WORDS = {"স্ক্যান", "scan"}
+
+
 def _screenshot_intent(tokens: list[str]) -> Plan | None:
+    # v9 (STONIC port): "স্ক্রিন স্ক্যান করো" / "স্ক্রিনের লেখা পড়ো" scan the screen and
+    # return the text instantly — the verb IS the request, no action word needed.
+    if set(tokens) & _SCAN_WORDS or ("লেখা" in tokens and any(t.startswith("স্ক্রিন") for t in tokens)):
+        return _plan("take_screenshot", {}, "local intent: scan the screen text")
     if not any(t in {"স্ক্রিনশট", "screenshot"} for t in tokens):
         return None
     if not any(t in _SHOT_ACTIONS for t in tokens):
@@ -528,6 +558,10 @@ def local_plan(goal: str) -> Plan | None:
         if not _reduce(_tokens(surroundings)):
             return _plan("open_url", {"url": url},
                          "local intent: open the link the user pasted")
+
+    browser = _browser_open_intent(goal, tokens)
+    if browser is not None:
+        return browser
 
     # v7.9: greetings answer instantly offline; diagnostics too
     chatter = _chatter_intent(goal)
