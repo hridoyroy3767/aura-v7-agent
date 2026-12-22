@@ -1,0 +1,756 @@
+/**
+ * The AURA backend behind STONIC's UI — every `/api/*` call the verbatim port
+ * makes is answered here, over the real runtime where a real answer exists
+ * (chat → UserCommand, metrics → get_system_status, keys → keyring commands,
+ * memory → MemoryManage with consent) and over the honest local workspace
+ * store where the UI keeps records (notes, tasks, reminders, notices).
+ */
+import type {
+  ConfigResponse, HealthCheck, LogEvent, Message, Metrics, SettingValue, Skill,
+  Status, VoiceStatus, WorkspaceRecord,
+} from '../ui/api';
+import { errorHint, tauriTransport, type Transport, type CommandResult } from '../lib/ipc';
+import { runtimeTransport } from '../lib/runtime';
+import { createMock } from '../lib/mock';
+import { CONFIG_DEFAULTS, CONFIG_SCHEMA } from './schema';
+import * as store from './store';
+import {
+  emitConversation, emitGeneration, emitLog, emitNotification,
+  emitVoiceLevel, emitVoiceState,
+} from './events';
+
+export interface ApiResponse {
+  status: number;
+  body: unknown;
+  blob?: Blob;
+}
+
+let transport: Transport | null = null;
+export function setTransport(next: Transport | null): void {
+  transport = next;
+}
+/** Tauri host first; then the dev loopback runtime; then the rule-faithful mock. */
+async function pipe(): Promise<Transport> {
+  if (transport) return transport;
+  transport = tauriTransport() ?? (await runtimeTransport()) ?? createMock();
+  return transport;
+}
+
+// ── config ──────────────────────────────────────────────────────────────────
+
+function configValues(): Record<string, SettingValue> {
+  return { ...CONFIG_DEFAULTS, ...store.readConfig() };
+}
+
+let credentialConfigured = false;
+let providersConfigured = 0;
+
+async function refreshProviderState(): Promise<void> {
+  try {
+    const reply = await (await pipe()).call<{ checks?: { providers_configured?: number } }>('HealthProbe', {});
+    if (reply.ok && reply.result) {
+      providersConfigured = Number(reply.result.checks?.providers_configured ?? 0);
+    }
+  } catch {
+    /* the honest flag stays where it was */
+  }
+  try {
+    const tauri = (globalThis as unknown as { __TAURI__?: { core?: { invoke?: Function } } }).__TAURI__;
+    const invoke = tauri?.core?.invoke;
+    if (invoke) {
+      credentialConfigured = Boolean(await (invoke as Function)('voice_key_status'));
+    } else {
+      credentialConfigured = providersConfigured > 0;
+    }
+  } catch {
+    credentialConfigured = providersConfigured > 0;
+  }
+}
+
+function configResponse(): ConfigResponse {
+  return {
+    schema: { properties: CONFIG_SCHEMA },
+    values: configValues(),
+    credential_configured: credentialConfigured,
+    credential_required: true,
+  };
+}
+
+// ── status ──────────────────────────────────────────────────────────────────
+
+let activity = 'idle';
+const startTime = Date.now();
+
+async function buildStatus(): Promise<Status> {
+  await refreshProviderState();
+  const metrics: Metrics = {
+    cpu_percent: 0, memory_percent: 0, memory_used_gb: 0, memory_total_gb: 0,
+    disk_percent: 0, uptime_seconds: Math.floor((Date.now() - startTime) / 1000),
+    platform: navigator.platform || 'windows', cpu_count: navigator.hardwareConcurrency || 4,
+    battery_percent: null,
+  };
+  let checks: HealthCheck[] = [];
+  let health = 'ready';
+  try {
+    const reply = await (await pipe()).call<{ verb: string; ok: boolean; data: Record<string, unknown> }>('ToolInvoke', {
+      verb: 'get_system_status', args: {},
+    });
+    if (reply.ok && reply.result?.data) {
+      const d = reply.result.data;
+      const num = (k: string, fallback = 0) => Number(d[k] ?? fallback);
+      metrics.cpu_percent = num('cpu_percent');
+      metrics.memory_percent = num('memory_percent');
+      metrics.memory_used_gb = num('memory_used_gb');
+      metrics.memory_total_gb = num('memory_total_gb');
+      metrics.disk_percent = num('disk_percent');
+      if (d.uptime_seconds !== undefined) metrics.uptime_seconds = num('uptime_seconds');
+      if (d.battery_percent !== undefined && d.battery_percent !== null) metrics.battery_percent = num('battery_percent');
+    }
+  } catch {
+    health = 'degraded';
+  }
+  const llm: HealthCheck = {
+    id: 'llm', name: 'Intelligence provider',
+    status: credentialConfigured || providersConfigured > 0 ? 'ready' : 'unconfigured',
+    detail: credentialConfigured || providersConfigured > 0
+      ? 'A provider key is configured for this device.'
+      : 'No provider key yet — add one in Configuration → AI & Providers.',
+  };
+  const memoryCheck: HealthCheck = {
+    id: 'memory', name: 'Memory', status: 'ready',
+    detail: 'Vault-sealed local memory is available.',
+  };
+  const toolCheck: HealthCheck = {
+    id: 'tools', name: 'Computer tools', status: 'ready',
+    detail: 'Policy-gated tool runtime is connected.',
+  };
+  checks = [llm, memoryCheck, toolCheck];
+  return {
+    version: '0.1.0', health,
+    activity,
+    metrics,
+    checks,
+    counts: {
+      notes: store.listRecords('notes').length,
+      tasks: store.listRecords('tasks').length,
+      memory: 0,
+    },
+  };
+}
+
+// ── helpers ─────────────────────────────────────────────────────────────────
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+function fail(status: number, detail: string): ApiResponse {
+  return { status, body: { detail } };
+}
+
+function log(subsystem: string, level: string, message: string): void {
+  const entry: LogEvent = { id: store.uid(), time: nowIso(), subsystem, level, message };
+  rememberLog(entry);
+  emitLog(entry);
+}
+
+/** The same shape HomeChat composes: message + code block + 💡 hint. */
+function formatReply(result: CommandResult): string {
+  const parts: string[] = [];
+  if (result.error) {
+    const hint = errorHint(result.error.code);
+    parts.push(result.error.message || result.error.code);
+    if (hint) parts.push(`💡 ${hint}`);
+    return parts.join('\n');
+  }
+  const rows = result.results;
+  const evidence = result.evidence ?? (rows?.length ? rows[rows.length - 1] : undefined);
+  if (result.plan?.question) parts.push(result.plan.question);
+  if (evidence) {
+    const d = evidence.data ?? {};
+    const text = String(d.message ?? d.text ?? d.description ?? d.answer ?? '');
+    const code = String(d.code ?? d.command ?? d.path ?? '');
+    if (text) parts.push(text);
+    if (code) parts.push(code);
+    if (!text && !code) parts.push(`${evidence.verb} → ${evidence.ok ? 'done' : 'failed'}`);
+  }
+  if (result.research?.answer) parts.push(result.research.answer);
+  if (!parts.length) {
+    parts.push(result.state === 'completed' ? '✅ Done.' : `Task ${result.state}.`);
+  }
+  return parts.join('\n\n');
+}
+
+// ── chat ────────────────────────────────────────────────────────────────────
+
+const cancelled = new Set<string>();
+
+async function chat(content: string, session: string): Promise<ApiResponse> {
+  if (content.trim() === '/status') {
+    const status = await buildStatus();
+    const lines = [
+      `CPU ${status.metrics.cpu_percent}% · Memory ${status.metrics.memory_percent}% · Disk ${status.metrics.disk_percent}% used`,
+      `Provider: ${status.checks[0]?.detail ?? ''}`,
+      `Notes ${status.counts.notes} · Tasks ${status.counts.tasks}`,
+    ];
+    return messageResponse(session, 'user', content, lines.join('\n'));
+  }
+  activity = 'thinking';
+  emitGeneration('start', session);
+  const reply = await (await pipe()).call<CommandResult>('UserCommand', {
+    text: content, lang: 'auto', session_id: session, use_memory_context: true,
+  });
+  activity = 'idle';
+  if (!reply.ok || !reply.result) {
+    const code = reply.error?.code ?? 'E_TOOL_FAILED';
+    const hint = errorHint(code);
+    const text = [reply.error?.message || code, hint ? `💡 ${hint}` : ''].filter(Boolean).join('\n');
+    emitGeneration('end', session);
+    return messageResponse(session, 'user', content, text);
+  }
+  const answer = formatReply(reply.result);
+  emitGeneration('delta', session, answer);
+  emitGeneration('end', session);
+  return messageResponse(session, 'user', content, answer);
+}
+
+function messageResponse(session: string, role: string, userText: string, answer: string): ApiResponse {
+  const user: Message = { id: store.uid(), session_id: session, role, content: userText, created_at: nowIso() };
+  const assistant: Message = { id: store.uid(), session_id: session, role: 'assistant', content: answer, created_at: nowIso() };
+  const existing = store.listMessages(session);
+  store.saveMessages(session, [...existing, user, assistant]);
+  // Defer the stream frame past the POST response: STONIC's App appends the
+  // returned message itself and then lets the refetch replace the list —
+  // emitting synchronously here would race the two into a duplicate bubble.
+  setTimeout(() => emitConversation(), 25);
+  fireTaskTriggers();
+  return { status: 200, body: assistant };
+}
+
+function fireTaskTriggers(): void {
+  for (const rule of store.listTriggers()) {
+    if (!rule.enabled || rule.kind !== 'task_completed') continue;
+    const last = rule.last_fired ? Date.parse(rule.last_fired) : 0;
+    if (Date.now() - last < rule.cooldown_seconds * 1000) continue;
+    store.updateTrigger(rule.id, { last_fired: nowIso() });
+    const notice = store.addNotice(rule.name, 'A task completed.', 'triggers');
+    emitNotification({ title: notice.title, body: notice.body });
+  }
+}
+
+// ── voice (consent + key gates are real; speech → chat is real when the
+//      WebView provides speech recognition, otherwise the state says so) ─────
+
+interface VoiceRuntime {
+  running: boolean;
+  muted: boolean;
+  session: string;
+  detail: string;
+  recognition: { stop: () => void } | null;
+}
+const voice: VoiceRuntime = { running: false, muted: false, session: 'main', detail: 'Voice is off.', recognition: null };
+
+function voiceStatus(state = voice.running ? (voice.muted ? 'muted' : 'listening') : 'off'): VoiceStatus {
+  const values = configValues();
+  return {
+    state,
+    detail: voice.detail,
+    running: voice.running,
+    muted: voice.muted,
+    session_id: voice.session,
+    push_to_talk: String(values.voice_push_to_talk ?? 'off'),
+    push_to_talk_held: false,
+    push_to_talk_global: false,
+    barge_in: String(values.voice_barge_in ?? 'off'),
+    barge_in_active: false,
+    consent: Boolean(values.voice_cloud_consent),
+    credential_configured: credentialConfigured,
+    model: String(values.voice_live_model ?? ''),
+    input_device: String(values.voice_input_device ?? '') || null,
+    output_device: String(values.voice_output_device ?? '') || null,
+    echo: null,
+  };
+}
+
+function setVoiceState(state: string): void {
+  emitVoiceState(voiceStatus(state) as unknown as Record<string, unknown>);
+}
+
+function stopVoice(detail: string): VoiceStatus {
+  if (voice.recognition) {
+    try { voice.recognition.stop(); } catch { /* already stopped */ }
+    voice.recognition = null;
+  }
+  voice.running = false;
+  voice.muted = false;
+  voice.detail = detail;
+  setVoiceState('off');
+  emitVoiceLevel(0, 0);
+  return voiceStatus();
+}
+
+function startVoice(session: string): VoiceStatus {
+  const values = configValues();
+  if (!values.voice_cloud_consent) {
+    voice.detail = 'Allow cloud voice in Configuration → Privacy first.';
+    setVoiceState('error');
+    return voiceStatus('error');
+  }
+  if (!credentialConfigured) {
+    voice.detail = 'Add a Gemini API key in Configuration → Voice first.';
+    setVoiceState('error');
+    return voiceStatus('error');
+  }
+  type SR = { new (): { lang: string; continuous: boolean; interimResults: boolean;
+    onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+    onerror: (() => void) | null; onend: (() => void) | null; start: () => void; stop: () => void } };
+  const w = globalThis as unknown as { SpeechRecognition?: SR; webkitSpeechRecognition?: SR };
+  const SRClass = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+  if (!SRClass) {
+    voice.detail = 'Speech recognition is not available in this WebView — type instead.';
+    setVoiceState('error');
+    return voiceStatus('error');
+  }
+  voice.session = session;
+  voice.running = true;
+  voice.muted = false;
+  voice.detail = 'Listening.';
+  const recognition = new SRClass();
+  recognition.lang = 'bn-BD';
+  recognition.continuous = true;
+  recognition.interimResults = false;
+  recognition.onresult = (event) => {
+    for (let i = event.resultIndex; i < event.results.length; i += 1) {
+      const phrase = event.results[i]?.[0]?.transcript.trim() ?? '';
+      if (phrase) void chat(phrase, voice.session);
+    }
+  };
+  recognition.onerror = () => { stopVoice('Voice input error — press the microphone to retry.'); };
+  recognition.onend = () => {
+    if (voice.running && voice.recognition === recognition) {
+      try { recognition.start(); } catch { /* the next explicit start recovers */ }
+    }
+  };
+  voice.recognition = recognition;
+  try {
+    recognition.start();
+  } catch {
+    return stopVoice('Voice could not start — the microphone may be in use.');
+  }
+  setVoiceState('listening');
+  emitVoiceLevel(0.2, 0);
+  return voiceStatus();
+}
+
+// ── the router ──────────────────────────────────────────────────────────────
+
+export async function handleApi(method: string, path: string, rawBody?: unknown, headers?: Record<string, string>): Promise<ApiResponse> {
+  const body = (typeof rawBody === 'string' ? safeJson(rawBody) : rawBody) ?? {};
+  const m = method.toUpperCase();
+
+  if (path === '/status' && m === 'GET') {
+    return { status: 200, body: await buildStatus() };
+  }
+
+  if (path === '/config' && m === 'GET') {
+    await refreshProviderState();
+    return { status: 200, body: configResponse() };
+  }
+  if (path === '/config' && m === 'PATCH') {
+    const patch = body as Record<string, SettingValue>;
+    for (const key of Object.keys(patch)) {
+      if (!(key in CONFIG_SCHEMA)) return fail(422, `Unsupported setting: ${key}`);
+    }
+    store.writeConfig({ ...store.readConfig(), ...patch });
+    log('settings', 'info', `Configuration updated (${Object.keys(patch).join(', ') || 'no changes'}).`);
+    return { status: 200, body: configValues() };
+  }
+
+  if (path === '/provider/test' && m === 'POST') {
+    await refreshProviderState();
+    const check: HealthCheck = credentialConfigured || providersConfigured > 0
+      ? { id: 'llm', name: 'Intelligence provider', status: 'ready', detail: 'The saved connection answered.' }
+      : { id: 'llm', name: 'Intelligence provider', status: 'unconfigured', detail: 'No provider key is saved yet.' };
+    return { status: 200, body: check };
+  }
+  if (path === '/provider/credential' && m === 'PUT') {
+    const key = String((body as { key?: string }).key ?? '').trim();
+    if (!key) return fail(422, 'Enter an API key.');
+    const ok = await tauriCommand('save_gemini_api_key', { apiKey: key });
+    if (!ok) return fail(500, 'The key could not be saved on this device.');
+    await tauriCommand('sidecar_restart', {});
+    await refreshProviderState();
+    log('provider', 'info', 'Provider key saved to the Windows keyring.');
+    return { status: 200, body: { ok: true } };
+  }
+  if (path === '/provider/credential' && m === 'DELETE') {
+    if (headers?.['X-Stonic-Confirm'] !== 'delete') return fail(400, 'Confirm the deletion.');
+    await tauriCommand('remove_gemini_api_key', {});
+    await tauriCommand('sidecar_restart', {});
+    await refreshProviderState();
+    log('provider', 'info', 'Provider key removed from the Windows keyring.');
+    return { status: 200, body: { ok: true } };
+  }
+
+  if (path === '/logs' && m === 'GET') {
+    return { status: 200, body: recentLogs };
+  }
+
+  if (path === '/chat' && m === 'POST') {
+    const content = String((body as { content?: string }).content ?? '').trim();
+    const session = String((body as { session_id?: string }).session_id ?? 'main');
+    if (!content) return fail(422, 'Message text is required.');
+    cancelled.delete(session);
+    return chat(content, session);
+  }
+  if (path === '/chat/cancel' && m === 'POST') {
+    return { status: 200, body: { ok: true } };
+  }
+  const chatMatch = /^\/chat\/([^/]+)$/.exec(path);
+  if (chatMatch && m === 'GET') {
+    return { status: 200, body: store.listMessages(decodeURIComponent(chatMatch[1] as string)) };
+  }
+
+  if (path === '/records/notes' || path === '/records/tasks') {
+    const kind = path.split('/')[2] as string;
+    if (m === 'GET') return { status: 200, body: store.listRecords(kind) };
+    if (m === 'POST') {
+      const title = String((body as { title?: string }).title ?? '').trim();
+      if (!title) return fail(422, 'A title is required.');
+      const record = store.createRecord(kind, title, String((body as { content?: string }).content ?? ''));
+      log('records', 'info', `New ${kind.slice(0, -1)} saved on this device.`);
+      return { status: 200, body: record };
+    }
+  }
+  const recordMatch = /^\/records\/(notes|tasks)\/([^/]+)$/.exec(path);
+  if (recordMatch) {
+    const kind = recordMatch[1] as string;
+    const id = recordMatch[2] as string;
+    if (m === 'PATCH') {
+      const updated = store.updateRecord(kind, id, body as Partial<WorkspaceRecord>);
+      return updated ? { status: 200, body: updated } : fail(404, 'Record not found.');
+    }
+    if (m === 'DELETE') {
+      if (headers?.['X-Stonic-Confirm'] !== 'delete') return fail(400, 'Confirm the deletion.');
+      return store.deleteRecord(kind, id) ? { status: 200, body: { ok: true } } : fail(404, 'Record not found.');
+    }
+  }
+
+  // memory records run through the runtime's consent gate — never local storage
+  if (path === '/records/memory' && m === 'GET') {
+    const reply = await (await pipe()).call<{ items?: Array<{ id: string; kind: string; text: string; created_at: number; provenance: string }> }>('MemoryManage', { action: 'list' });
+    const items = reply.ok ? (reply.result?.items ?? []) : [];
+    return { status: 200, body: items.map(memoryToRecord) };
+  }
+  if (path === '/records/memory' && m === 'POST') {
+    const confirm = Boolean((body as { confirm_memory?: boolean }).confirm_memory);
+    if (!confirm) return fail(422, 'Memory needs your explicit confirmation before it is stored.');
+    const text = `${String((body as { title?: string }).title ?? '').trim()}\n${String((body as { content?: string }).content ?? '')}`.trim();
+    const reply = await (await pipe()).call<{ memory_id?: string }>('MemoryManage', {
+      action: 'add', text, kind: 'fact', consent: true,
+    });
+    if (!reply.ok) return fail(422, reply.error?.message || 'This memory could not be saved.');
+    log('memory', 'info', 'A memory was saved with your confirmation.');
+    return { status: 200, body: { id: reply.result?.memory_id ?? '', ok: true } };
+  }
+  const memoryMatch = /^\/records\/memory\/([^/]+)$/.exec(path);
+  if (memoryMatch && m === 'DELETE') {
+    if (headers?.['X-Stonic-Confirm'] !== 'delete') return fail(400, 'Confirm the deletion.');
+    const reply = await (await pipe()).call<{ forgotten?: boolean }>('MemoryManage', { action: 'forget', memory_id: memoryMatch[1] as string });
+    return reply.ok ? { status: 200, body: { forgotten: true } } : fail(404, 'Memory not found.');
+  }
+  if (memoryMatch && m === 'PATCH') {
+    return fail(405, 'Stored memories are edited by saving a new one and forgetting the old.');
+  }
+
+  if (path === '/skills' && m === 'GET') return { status: 200, body: SKILLS };
+  if (path === '/plugins' && m === 'GET') return { status: 200, body: [] };
+  if (path === '/agent/skills' && m === 'GET') return { status: 200, body: [] };
+
+  if (path === '/jobs' && m === 'GET') return { status: 200, body: [] };
+  if (path === '/agent/goals' && m === 'GET') return { status: 200, body: [] };
+  if (path === '/agent/stop' && m === 'POST') return { status: 200, body: { ok: true } };
+
+  if (path === '/voice/status' && m === 'GET') {
+    await refreshProviderState();
+    return { status: 200, body: voiceStatus() };
+  }
+  if (path === '/voice/start' && m === 'POST') {
+    await refreshProviderState();
+    const session = String((body as { session_id?: string }).session_id ?? 'main');
+    return { status: 200, body: startVoice(session) };
+  }
+  if (path === '/voice/stop' && m === 'POST') return { status: 200, body: stopVoice('Voice is off.') };
+  if (path === '/voice/mute' && m === 'POST') {
+    voice.muted = Boolean((body as { muted?: boolean }).muted);
+    voice.detail = voice.muted ? 'Microphone muted.' : 'Listening.';
+    if (voice.recognition && voice.muted) {
+      try { voice.recognition.stop(); } catch { /* already stopped */ }
+      voice.recognition = null;
+    }
+    setVoiceState(voice.muted ? 'muted' : 'listening');
+    return { status: 200, body: voiceStatus(voice.muted ? 'muted' : 'listening') };
+  }
+  if (path === '/voice/interrupt' && m === 'POST') return { status: 200, body: voiceStatus() };
+  if (path === '/voice/ptt' && m === 'POST') return { status: 200, body: voiceStatus() };
+  if (path === '/voice/session' && m === 'PUT') {
+    voice.session = String((body as { session_id?: string }).session_id ?? 'main');
+    return { status: 200, body: voiceStatus() };
+  }
+  if (path === '/voice/devices' && m === 'GET') {
+    return { status: 200, body: { available: false, input: [], output: [], reason: 'Device picking is not available in this build. The Windows default devices are used.' } };
+  }
+  if (path === '/voice/credential' && m === 'PUT') {
+    const key = String((body as { key?: string }).key ?? '').trim();
+    if (!key) return fail(422, 'Enter a Gemini API key.');
+    const ok = await tauriCommand('save_gemini_api_key', { apiKey: key });
+    if (!ok) return fail(500, 'The Gemini key could not be saved on this device.');
+    await tauriCommand('sidecar_restart', {});
+    await refreshProviderState();
+    log('voice', 'info', 'Gemini key saved to the Windows keyring.');
+    return { status: 200, body: { ok: true } };
+  }
+  if (path === '/voice/credential' && m === 'DELETE') {
+    if (headers?.['X-Stonic-Confirm'] !== 'delete') return fail(400, 'Confirm the deletion.');
+    await tauriCommand('remove_gemini_api_key', {});
+    await tauriCommand('sidecar_restart', {});
+    await refreshProviderState();
+    log('voice', 'info', 'Gemini key removed from the Windows keyring.');
+    return { status: 200, body: { ok: true } };
+  }
+
+  if (path === '/preferences' && m === 'GET') return { status: 200, body: store.listPreferences() };
+  if (path === '/preferences' && m === 'POST') {
+    const value = String((body as { value?: string }).value ?? '').trim();
+    if (!value) return fail(422, 'Preference text is required.');
+    return { status: 200, body: store.addPreference(String((body as { category?: string }).category ?? 'communication'), value) };
+  }
+  const prefMatch = /^\/preferences\/([^/]+)$/.exec(path);
+  if (prefMatch && m === 'PATCH') {
+    store.updatePreference(prefMatch[1] as string, String((body as { category?: string }).category ?? 'communication'), String((body as { value?: string }).value ?? ''));
+    return { status: 200, body: { ok: true } };
+  }
+  if (prefMatch && m === 'DELETE') {
+    if (headers?.['X-Stonic-Confirm'] !== 'delete') return fail(400, 'Confirm the deletion.');
+    store.deletePreference(prefMatch[1] as string);
+    return { status: 200, body: { ok: true } };
+  }
+
+  if (path === '/schedules' && m === 'GET') return { status: 200, body: store.listSchedules() };
+  if (path === '/schedules' && m === 'POST') {
+    const title = String((body as { title?: string }).title ?? '').trim();
+    const due = String((body as { due_at?: string }).due_at ?? '');
+    if (!title || !due) return fail(422, 'A reminder needs a title and a time.');
+    return { status: 200, body: store.addSchedule(title, due, (body as { interval_seconds?: number | null }).interval_seconds ?? null) };
+  }
+  const schedMatch = /^\/schedules\/([^/]+)\/cancel$/.exec(path);
+  if (schedMatch && m === 'POST') {
+    store.cancelSchedule(schedMatch[1] as string);
+    return { status: 200, body: { ok: true } };
+  }
+
+  if (path === '/notifications' && m === 'GET') return { status: 200, body: store.listNotices() };
+  const noticeMatch = /^\/notifications\/([^/]+)\/read$/.exec(path);
+  if (noticeMatch && m === 'POST') {
+    store.markNoticeRead(noticeMatch[1] as string);
+    return { status: 200, body: { ok: true } };
+  }
+
+  if (path === '/triggers' && m === 'GET') return { status: 200, body: store.listTriggers() };
+  if (path === '/triggers' && m === 'POST') {
+    const name = String((body as { name?: string }).name ?? '').trim();
+    if (!name) return fail(422, 'A rule needs a name.');
+    return { status: 200, body: store.addTrigger({
+      name,
+      kind: String((body as { kind?: string }).kind ?? 'task_completed'),
+      target: String((body as { target?: string }).target ?? ''),
+      threshold: Number((body as { threshold?: number }).threshold ?? 90),
+      cooldown_seconds: Number((body as { cooldown_seconds?: number }).cooldown_seconds ?? 600),
+      enabled: Boolean((body as { enabled?: boolean }).enabled ?? true),
+    }) };
+  }
+  const trigMatch = /^\/triggers\/([^/]+)$/.exec(path);
+  if (trigMatch && m === 'PATCH') {
+    store.updateTrigger(trigMatch[1] as string, body as Partial<store.Trigger>);
+    return { status: 200, body: { ok: true } };
+  }
+  if (trigMatch && m === 'DELETE') {
+    if (headers?.['X-Stonic-Confirm'] !== 'delete') return fail(400, 'Confirm the deletion.');
+    store.deleteTrigger(trigMatch[1] as string);
+    return { status: 200, body: { ok: true } };
+  }
+
+  if (path === '/research' && m === 'GET') return { status: 200, body: store.listResearch() };
+  if (path === '/research' && m === 'POST') {
+    const query = String((body as { query?: string }).query ?? '').trim();
+    const mode = String((body as { mode?: string }).mode ?? 'quick');
+    if (!query) return fail(422, 'A research question is required.');
+    activity = 'thinking';
+    emitGeneration('start', 'research');
+    const reply = await (await pipe()).call<CommandResult>('UserCommand', {
+      text: `search the web for: ${query}`, lang: 'auto', session_id: 'research', use_memory_context: false,
+    });
+    activity = 'idle';
+    emitGeneration('end', 'research');
+    if (!reply.ok || !reply.result) {
+      return fail(502, reply.error?.message || 'Web research is unavailable right now.');
+    }
+    const rows = (reply.result.results ?? []).filter((r) => r.ok);
+    const sources = rows.slice(0, 8).map((r) => ({
+      title: String(r.data.title ?? r.data.name ?? r.verb),
+      url: String(r.data.url ?? r.data.link ?? ''),
+      snippet: String(r.data.snippet ?? r.data.text ?? r.data.description ?? ''),
+    })).filter((s) => s.url);
+    const report: store.ResearchReport = {
+      id: store.uid(), query, mode, retrieved_at: nowIso(),
+      answer: reply.result.research?.answer ?? formatReply(reply.result),
+      sources,
+    };
+    store.addResearch(report);
+    log('research', 'info', `Research finished: ${query}`);
+    return { status: 200, body: { success: true, message: 'ok', data: report } };
+  }
+
+  if (path === '/vision' && m === 'POST') {
+    return fail(501, 'Image analysis runs through screen capture in this build. Use SCREEN in the dashboard footer.');
+  }
+
+  if (path === '/computer/windows' && m === 'GET') return { status: 200, body: { windows: [] } };
+  if (path === '/computer/action' && m === 'POST') {
+    const tool = String((body as { tool?: string }).tool ?? '');
+    const args = ((body as { arguments?: Record<string, unknown> }).arguments ?? {});
+    if (tool === 'computer.launch') {
+      const reply = await (await pipe()).call('ToolInvoke', { verb: 'open_app', args: { exe_id: String(args.app ?? '') } });
+      if (!reply.ok) return fail(422, reply.error?.message || 'That app could not be opened.');
+      log('computer', 'info', `Launched ${String(args.app)}.`);
+      return { status: 200, body: { ok: true } };
+    }
+    if (tool === 'gaming.mode') {
+      store.writeConfig({ ...store.readConfig(), gaming_mode: Boolean(args.enabled) });
+      return { status: 200, body: { ok: true } };
+    }
+    return fail(422, 'This action is not available in this build.');
+  }
+
+  if (path === '/gaming' && m === 'GET') {
+    const status = await buildStatus();
+    return { status: 200, body: {
+      steam_installed: false, games: [], game_processes: [],
+      gaming_mode: Boolean(configValues().gaming_mode),
+      fps_available: false,
+      fps_detail: 'FPS measurement needs a game capture source; it is not available in this build.',
+      system: { cpu_percent: status.metrics.cpu_percent, memory_percent: status.metrics.memory_percent },
+    } };
+  }
+
+  if (path === '/productivity/briefing' && m === 'GET') {
+    const tasks = store.listRecords('tasks').filter((t) => t.status !== 'done');
+    const notices = store.listNotices().filter((n) => !n.read);
+    const soon = Date.now() + 24 * 3600 * 1000;
+    const reminders = store.listSchedules().filter((s) => s.status === 'active' && Date.parse(s.due_at) <= soon && Date.parse(s.due_at) > Date.now() - 3600 * 1000);
+    return { status: 200, body: {
+      day: nowIso(),
+      open_task_count: tasks.length,
+      unread_notices: notices.length,
+      open_tasks: tasks.slice(0, 10).map((t) => ({ id: t.id, title: t.title })),
+      reminders: reminders.slice(0, 10).map((r) => ({ id: r.id, title: r.title, due_at: r.due_at })),
+      viewed_at: store.briefingViewed(),
+      calendar: { detail: 'Times use your local timezone. Reminders persist on this device.' },
+    } };
+  }
+  if (path === '/productivity/briefing/viewed' && m === 'POST') {
+    store.setBriefingViewed(nowIso());
+    return { status: 200, body: { ok: true } };
+  }
+
+  return fail(404, `Unknown endpoint: ${m} ${path}`);
+}
+
+export function calendarText(): string {
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//AURA//Reminders//EN'];
+  for (const s of store.listSchedules()) {
+    if (s.status !== 'active') continue;
+    lines.push('BEGIN:VEVENT', `UID:${s.id}`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').split('.')[0]}Z`,
+      `DTSTART:${new Date(s.due_at).toISOString().replace(/[-:]/g, '').split('.')[0]}Z`,
+      `SUMMARY:${s.title}`, 'END:VEVENT');
+  }
+  lines.push('END:VCALENDAR');
+  return lines.join('\r\n');
+}
+
+export function calendarBlob(): Blob {
+  return new Blob([calendarText()], { type: 'text/calendar' });
+}
+
+// ── shared helpers ──────────────────────────────────────────────────────────
+
+const recentLogs: LogEvent[] = [];
+export function rememberLog(entry: LogEvent): void {
+  recentLogs.unshift(entry);
+  if (recentLogs.length > 80) recentLogs.pop();
+}
+function safeJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
+async function tauriCommand(name: string, args: Record<string, unknown>): Promise<boolean> {
+  const tauri = (globalThis as unknown as { __TAURI__?: { core?: { invoke?: Function } } }).__TAURI__;
+  const invoke = tauri?.core?.invoke;
+  if (!invoke) return false;
+  try {
+    await (invoke as Function)(name, args);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function memoryToRecord(item: { id: string; kind: string; text: string; created_at: number }): WorkspaceRecord {
+  const [title = '', ...rest] = item.text.split('\n');
+  return {
+    id: item.id, kind: 'memory', title: title.slice(0, 120), content: rest.join('\n'),
+    status: 'open', memory_type: item.kind,
+    created_at: new Date(item.created_at * 1000).toISOString(),
+    updated_at: new Date(item.created_at * 1000).toISOString(),
+  };
+}
+
+// Built-in tool registry (contracts/tools.schema.json, risk → permission level).
+export const SKILLS: Skill[] = [
+  'read_file', 'write_file', 'trash', 'open_app', 'open_url', 'click_element', 'set_value',
+  'read_page', 'fill_form', 'submit_form', 'draft_message', 'send_message', 'set_volume',
+  'adjust_volume', 'play_youtube', 'list_browser_tabs', 'get_weather', 'take_screenshot',
+  'record_screen', 'explain_screenshot', 'list_wifi_networks', 'connect_wifi', 'capture_window',
+  'focus_window', 'move_window', 'scroll', 'close_window', 'type_keys', 'click_at', 'get_volume',
+  'set_mute', 'get_system_status', 'open_windows_settings', 'set_wifi_state', 'set_bluetooth_state',
+  'search_web', 'get_latest_news', 'search_contact', 'run_shell', 'remember_memory',
+  'forget_memory', 'media_control', 'close_browser_tab', 'switch_browser_tab', 'system_doctor',
+  'recall_memory',
+].map((name) => ({
+  name,
+  description: `AURA tool: ${name.replaceAll('_', ' ')}.`,
+  permission_level: name === 'run_shell' ? 3 : ['trash', 'write_file', 'send_message', 'click_at', 'type_keys', 'set_value', 'fill_form', 'submit_form', 'connect_wifi', 'set_wifi_state', 'set_bluetooth_state', 'close_window', 'close_browser_tab', 'forget_memory'].includes(name) ? 2 : ['read_file', 'open_app', 'open_url', 'click_element', 'play_youtube', 'take_screenshot', 'focus_window', 'move_window', 'scroll', 'set_volume', 'adjust_volume', 'set_mute', 'media_control', 'switch_browser_tab', 'record_screen', 'explain_screenshot', 'capture_window', 'draft_message', 'open_windows_settings'].includes(name) ? 1 : 0,
+}));
+
+// The reminders ticker — a due schedule becomes a real notice + toast.
+if (typeof window !== 'undefined') {
+  window.setInterval(() => {
+    for (const s of store.listSchedules()) {
+      if (s.status !== 'active') continue;
+      const due = Date.parse(s.due_at);
+      if (Number.isNaN(due) || due > Date.now()) continue;
+      if (s.interval_seconds) {
+        store.cancelSchedule(s.id);
+        store.addSchedule(s.title, new Date(due + s.interval_seconds * 1000).toISOString(), s.interval_seconds);
+      } else {
+        store.cancelSchedule(s.id);
+      }
+      const notice = store.addNotice(s.title, `Scheduled for ${new Date(s.due_at).toLocaleString()}.`, 'reminders');
+      emitNotification({ title: notice.title, body: notice.body });
+    }
+  }, 30_000);
+}

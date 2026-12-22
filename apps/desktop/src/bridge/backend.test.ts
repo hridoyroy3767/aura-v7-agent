@@ -1,0 +1,124 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { handleApi, setTransport, calendarText } from './backend';
+import type { Transport } from '../lib/ipc';
+
+const calls: Array<{ op: string; payload: Record<string, unknown> }> = [];
+
+const stub: Transport = {
+  kind: 'tauri',
+  async call(op: string, payload: Record<string, unknown>) {
+    calls.push({ op, payload });
+    if (op === 'HealthProbe') {
+      return { v: 7, id: 'h', op, ok: true, result: {
+        alive: true, checks: { store: true, policy: true, providers_configured: 1 }, mode: 'test',
+      } } as never;
+    }
+    if (op === 'ToolInvoke') {
+      return { v: 7, id: 't', op, ok: true, result: {
+        verb: payload.verb, ok: true, data: { cpu_percent: 12, memory_percent: 34, memory_used_gb: 4,
+          memory_total_gb: 16, disk_percent: 50 }, ms: 1, verified: true,
+      } } as never;
+    }
+    if (op === 'UserCommand') {
+      return { v: 7, id: 'u', op, ok: true, result: {
+        task_id: 't', state: 'completed',
+        evidence: { verb: 'answer', ok: true, data: { message: 'ঠিক আছে' }, ms: 1, verified: true },
+      } } as never;
+    }
+    if (op === 'MemoryManage') {
+      if (payload.action === 'add') return { v: 7, id: 'm', op, ok: true, result: { memory_id: 'mem-9' } } as never;
+      return { v: 7, id: 'm', op, ok: true, result: { items: [] } } as never;
+    }
+    return { v: 7, id: 'x', op, ok: true, result: { verb: String(payload.verb ?? ''), ok: true, data: {} } } as never;
+  },
+};
+
+beforeEach(() => {
+  window.localStorage.clear();
+  calls.length = 0;
+  setTransport(stub);
+});
+
+describe('bridge backend', () => {
+  it('serves the complete STONIC settings schema (11 categories)', async () => {
+    const res = await handleApi('GET', '/config');
+    const body = res.body as { schema: { properties: Record<string, { category?: string }> }; values: Record<string, unknown>; credential_required: boolean };
+    const categories = new Set(Object.values(body.schema.properties).map((f) => f.category).filter(Boolean));
+    expect(categories.size).toBe(11);
+    expect(categories.has('AI & Providers')).toBe(true);
+    expect(categories.has('Voice')).toBe(true);
+    expect(body.values.reduced_motion).toBe(false);
+    expect(body.values.interface_density).toBe('comfortable');
+    expect(body.credential_required).toBe(true);
+  });
+
+  it('persists PATCHed config values and rejects unknown keys', async () => {
+    await handleApi('PATCH', '/config', JSON.stringify({ reduced_motion: true }));
+    const res = await handleApi('GET', '/config');
+    expect((res.body as { values: Record<string, unknown> }).values.reduced_motion).toBe(true);
+    const bad = await handleApi('PATCH', '/config', JSON.stringify({ nope: 1 }));
+    expect(bad.status).toBe(422);
+  });
+
+  it('refuses memory without explicit confirmation, stores it with consent', async () => {
+    const refused = await handleApi('POST', '/records/memory', JSON.stringify({ title: 'hi', content: 'x', confirm_memory: false }));
+    expect(refused.status).toBe(422);
+    expect(calls.filter((c) => c.op === 'MemoryManage')).toHaveLength(0);
+    const accepted = await handleApi('POST', '/records/memory', JSON.stringify({ title: 'আমার নাম', content: 'হৃদয়', confirm_memory: true }));
+    expect(accepted.status).toBe(200);
+    const add = calls.find((c) => c.op === 'MemoryManage' && c.payload.action === 'add');
+    expect(add?.payload.consent ?? false).toBe(true);
+  });
+
+  it('lists memory records through the runtime', async () => {
+    const res = await handleApi('GET', '/records/memory');
+    expect(res.status).toBe(200);
+    expect(Array.isArray(res.body)).toBe(true);
+  });
+
+  it('answers /status with metrics and provider health', async () => {
+    const res = await handleApi('GET', '/status');
+    const body = res.body as { metrics: { cpu_percent: number }; checks: Array<{ id: string }>; counts: { notes: number } };
+    expect(body.metrics.cpu_percent).toBe(12);
+    expect((body.checks[0] as { id: string }).id).toBe('llm');
+    expect(body.counts.notes).toBe(0);
+  });
+
+  it('turns the /status chat suggestion into a real summary', async () => {
+    const res = await handleApi('POST', '/chat', JSON.stringify({ content: '/status', session_id: 's1' }));
+    const message = res.body as { role: string; content: string };
+    expect(message.role).toBe('assistant');
+    expect(message.content).toContain('CPU 12%');
+  });
+
+  it('runs a chat turn through the runtime and stores both messages', async () => {
+    const res = await handleApi('POST', '/chat', JSON.stringify({ content: 'হ্যালো', session_id: 's1' }));
+    expect((res.body as { content: string }).content).toContain('ঠিক আছে');
+    const history = await handleApi('GET', '/chat/s1');
+    expect((history.body as unknown[]).length).toBe(2);
+  });
+
+  it('creates notes and tasks locally, with delete confirmation required', async () => {
+    await handleApi('POST', '/records/notes', JSON.stringify({ title: 'note-1', content: 'body' }));
+    await handleApi('POST', '/records/tasks', JSON.stringify({ title: 'task-1', content: '' }));
+    const notes = await handleApi('GET', '/records/notes');
+    expect((notes.body as unknown[]).length).toBe(1);
+    const tasks = await handleApi('GET', '/records/tasks');
+    const task = (tasks.body as Array<{ id: string }>)[0] as { id: string };
+    const unconfirmed = await handleApi('DELETE', `/records/tasks/${task.id}`);
+    expect(unconfirmed.status).toBe(400);
+    const confirmed = await handleApi('DELETE', `/records/tasks/${task.id}`, undefined, { 'X-Stonic-Confirm': 'delete' });
+    expect(confirmed.status).toBe(200);
+  });
+
+  it('exports active reminders as a calendar blob', async () => {
+    await handleApi('POST', '/schedules', JSON.stringify({ title: 'মিটিং', due_at: new Date(Date.now() + 3600_000).toISOString(), interval_seconds: null }));
+    expect(calendarText()).toContain('SUMMARY:মিটিং');
+  });
+
+  it('404s unknown endpoints with a readable message', async () => {
+    const res = await handleApi('GET', '/nope');
+    expect(res.status).toBe(404);
+    expect(String((res.body as { detail: string }).detail)).toContain('/nope');
+  });
+});
