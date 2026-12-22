@@ -17,8 +17,8 @@
         "title": "AURA",
         "width": 1280,
         "height": 860,
-        "minWidth": 980,
-        "minHeight": 680
+        "minWidth": 1060,
+        "minHeight": 700
       },
       {
         "label": "companion-overlay",

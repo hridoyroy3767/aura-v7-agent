@@ -30,7 +30,7 @@ export function Orb({ reduced, active }: {reduced: boolean; active: boolean}) {
       pulse += (heard - pulse) * .25;
       const radius = size * .39 * (1 + pulse * .07), centerX = width / 2, centerY = height / 2;
       const glow = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius * 1.3);
-      glow.addColorStop(0, 'rgba(72,205,197,.04)'); glow.addColorStop(1, 'rgba(72,205,197,0)');
+      glow.addColorStop(0, 'rgba(95,182,175,.04)'); glow.addColorStop(1, 'rgba(95,182,175,0)');
       ctx.fillStyle = glow; ctx.fillRect(0, 0, width, height);
       const projected = points.map(p => {
         const x = p.x * Math.cos(angle) - p.z * Math.sin(angle);
@@ -44,7 +44,7 @@ export function Orb({ reduced, active }: {reduced: boolean; active: boolean}) {
         if (i % 7 === 0 && p.z > .2) {
           const q = projected[i + 2];
           if (q && Math.hypot(q.x-p.x,q.y-p.y) < 25) {
-            ctx.strokeStyle = 'rgba(96,202,198,.12)'; ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke();
+            ctx.strokeStyle = 'rgba(114,184,179,.12)'; ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke();
           }
         }
       });
