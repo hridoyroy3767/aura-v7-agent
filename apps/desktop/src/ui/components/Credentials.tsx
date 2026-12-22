@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { api } from '../api';
 
 export function Credentials({ configured, onSaved, endpoint }: { configured: boolean; onSaved: () => void; endpoint: string }) {
-  const isXkiro = (() => { try { return new URL(endpoint).hostname === 'api.gemini.com'; } catch { return false; } })();
-  const providerName = isXkiro ? 'Gemini' : 'provider';
+  const providerName = 'Gemini';
   const [key, setKey] = useState(''), [busy, setBusy] = useState(false), [message, setMessage] = useState('');
   async function save() {
     setBusy(true); setMessage('');
@@ -20,7 +19,7 @@ export function Credentials({ configured, onSaved, endpoint }: { configured: boo
     catch (error) { setMessage((error as Error).message); }
     finally { setBusy(false); }
   }
-  return <div className="credential-field"><label htmlFor="provider-key">{isXkiro ? "Gemini API key" : "Provider API key"}</label>
+  return <div className="credential-field"><label htmlFor="provider-key">Gemini API key</label>
     <p>{configured ? 'A key is configured.' : 'Enter a key if this endpoint requires authentication.'} It is encrypted for your Windows account and excluded from settings exports.</p>
     <input id="provider-key" type="password" autoComplete="off" spellCheck={false} value={key} onChange={e => setKey(e.target.value)} placeholder="API key"/>
     <div className="action-row"><button className="secondary-button" disabled={busy || !key.trim()} onClick={() => void save()}>Save provider key</button><button className="text-button" disabled={busy || !configured} onClick={() => void remove()}>Remove saved key</button></div>

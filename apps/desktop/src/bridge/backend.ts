@@ -198,7 +198,8 @@ async function chat(content: string, session: string): Promise<ApiResponse> {
   activity = 'thinking';
   emitGeneration('start', session);
   const reply = await (await pipe()).call<CommandResult>('UserCommand', {
-    text: content, lang: 'auto', session_id: session, use_memory_context: true,
+    text: content, lang: 'auto', session_id: session,
+    use_memory_context: configValues().memory_enabled !== false,
   });
   activity = 'idle';
   if (!reply.ok || !reply.result) {
@@ -227,7 +228,19 @@ function messageResponse(session: string, role: string, userText: string, answer
   return { status: 200, body: assistant };
 }
 
+function quietNow(): boolean {
+  // The UI copy promises: notices respect Proactive setting, quiet hours and
+  // gaming mode. Reminders bypass this (they are user-scheduled).
+  const values = configValues();
+  if (values.proactive_enabled !== true || values.gaming_mode === true) return true;
+  const hour = new Date().getHours();
+  const start = Number(values.quiet_start ?? 22);
+  const end = Number(values.quiet_end ?? 8);
+  return start === end ? false : (start > end ? hour >= start || hour < end : hour >= start && hour < end);
+}
+
 function fireTaskTriggers(): void {
+  if (quietNow()) return;
   for (const rule of store.listTriggers()) {
     if (!rule.enabled || rule.kind !== 'task_completed') continue;
     const last = rule.last_fired ? Date.parse(rule.last_fired) : 0;

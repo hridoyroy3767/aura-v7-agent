@@ -116,6 +116,25 @@ describe('bridge backend', () => {
     expect(calendarText()).toContain('SUMMARY:মিটিং');
   });
 
+  it('respects the Memory switch when running a chat turn', async () => {
+    await handleApi('PATCH', '/config', JSON.stringify({ memory_enabled: false }));
+    await handleApi('POST', '/chat', JSON.stringify({ content: 'হ্যালো', session_id: 's2' }));
+    const turn = calls.find((c) => c.op === 'UserCommand');
+    expect(turn?.payload.use_memory_context ?? true).toBe(false);
+  });
+
+  it('respects proactive, quiet-hours and gaming switches for notices', async () => {
+    await handleApi('POST', '/triggers', JSON.stringify({ name: 'টাস্ক শেষ', kind: 'task_completed' }));
+    await handleApi('PATCH', '/config', JSON.stringify({ proactive_enabled: false }));
+    await handleApi('POST', '/chat', JSON.stringify({ content: 'হ্যালো', session_id: 's3' }));
+    let notices = (await handleApi('GET', '/notifications')).body as unknown[];
+    expect(notices.length).toBe(0);
+    await handleApi('PATCH', '/config', JSON.stringify({ proactive_enabled: true, quiet_start: 0, quiet_end: 0 }));
+    await handleApi('POST', '/chat', JSON.stringify({ content: 'আবার', session_id: 's3' }));
+    notices = (await handleApi('GET', '/notifications')).body as unknown[];
+    expect(notices.length).toBe(1);
+  });
+
   it('404s unknown endpoints with a readable message', async () => {
     const res = await handleApi('GET', '/nope');
     expect(res.status).toBe(404);
