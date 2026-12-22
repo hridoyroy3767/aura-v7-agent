@@ -42,6 +42,11 @@ export function emitNotification(notice: { title: string; body: string; quiet?: 
   emit('events:notification', notice);
 }
 
+/** Bridge → engine control channel (VoiceEngine.tsx drives the real Live socket). */
+export function emitVoiceCommand(action: 'start' | 'stop' | 'mute' | 'interrupt' | 'ptt', payload: Record<string, unknown>): void {
+  emit('voice:cmd', { action, ...payload });
+}
+
 export function emitVoiceState(state: Record<string, unknown>): void {
   emit('voice', { type: 'state', ...state });
 }

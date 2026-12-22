@@ -9,14 +9,14 @@ import type {
   ConfigResponse, HealthCheck, LogEvent, Message, Metrics, SettingValue, Skill,
   Status, VoiceStatus, WorkspaceRecord,
 } from '../ui/api';
-import { errorHint, tauriTransport, type Transport, type CommandResult } from '../lib/ipc';
+import { errorHint, tauriTransport, validate, type Transport, type CommandResult } from '../lib/ipc';
 import { runtimeTransport } from '../lib/runtime';
 import { createMock } from '../lib/mock';
 import { CONFIG_DEFAULTS, CONFIG_SCHEMA } from './schema';
 import * as store from './store';
 import {
   emitConversation, emitGeneration, emitLog, emitNotification,
-  emitVoiceLevel, emitVoiceState,
+  emitVoiceCommand, emitVoiceLevel, emitVoiceState,
 } from './events';
 
 export interface ApiResponse {
@@ -197,10 +197,33 @@ async function chat(content: string, session: string): Promise<ApiResponse> {
   }
   activity = 'thinking';
   emitGeneration('start', session);
-  const reply = await (await pipe()).call<CommandResult>('UserCommand', {
-    text: content, lang: 'auto', session_id: session,
-    use_memory_context: configValues().memory_enabled !== false,
-  });
+  // The contract (ipc.ts validate) pairs memory_ids with use_memory_context:
+  // only explicitly saved memories may ride along, as an explicit 1–3-ID list.
+  // Never send the flag alone — that is exactly the 'explicit per-request
+  // consent' error the first build shipped with.
+  const payload: Record<string, unknown> = { text: content, lang: 'auto', session_id: session };
+  if (configValues().memory_enabled === false) {
+    payload.use_memory_context = false;
+  } else {
+    try {
+      const found = await (await pipe()).call<{ items?: Array<{ id: string }> }>('MemoryManage', {
+        action: 'search', query: content.slice(0, 200),
+      });
+      const ids = (found.ok ? (found.result?.items ?? []) : [])
+        .map((item) => item.id).filter((id) => typeof id === 'string' && id).slice(0, 3);
+      if (ids.length) {
+        payload.use_memory_context = true;
+        payload.memory_ids = ids;
+      }
+    } catch {
+      /* memory search is best-effort; the turn must still run */
+    }
+  }
+  if (validate('UserCommand', payload)) {
+    delete payload.use_memory_context;
+    delete payload.memory_ids;
+  }
+  const reply = await (await pipe()).call<CommandResult>('UserCommand', payload);
   activity = 'idle';
   if (!reply.ok || !reply.result) {
     const code = reply.error?.code ?? 'E_TOOL_FAILED';
@@ -251,17 +274,17 @@ function fireTaskTriggers(): void {
   }
 }
 
-// ── voice (consent + key gates are real; speech → chat is real when the
-//      WebView provides speech recognition, otherwise the state says so) ─────
+// ── voice: AURA's real Gemini Live engine (bridge/VoiceEngine.tsx drives the
+//      socket). This side owns the honest gates — cloud-voice consent and the
+//      keyring key — plus the status stream the STONIC VoiceControl renders. ──
 
 interface VoiceRuntime {
   running: boolean;
   muted: boolean;
   session: string;
   detail: string;
-  recognition: { stop: () => void } | null;
 }
-const voice: VoiceRuntime = { running: false, muted: false, session: 'main', detail: 'Voice is off.', recognition: null };
+const voice: VoiceRuntime = { running: false, muted: false, session: 'main', detail: 'Voice is off.' };
 
 function voiceStatus(state = voice.running ? (voice.muted ? 'muted' : 'listening') : 'off'): VoiceStatus {
   const values = configValues();
@@ -289,70 +312,13 @@ function setVoiceState(state: string): void {
   emitVoiceState(voiceStatus(state) as unknown as Record<string, unknown>);
 }
 
-function stopVoice(detail: string): VoiceStatus {
-  if (voice.recognition) {
-    try { voice.recognition.stop(); } catch { /* already stopped */ }
-    voice.recognition = null;
-  }
-  voice.running = false;
-  voice.muted = false;
-  voice.detail = detail;
-  setVoiceState('off');
-  emitVoiceLevel(0, 0);
-  return voiceStatus();
-}
-
-function startVoice(session: string): VoiceStatus {
-  const values = configValues();
-  if (!values.voice_cloud_consent) {
-    voice.detail = 'Allow cloud voice in Configuration → Privacy first.';
-    setVoiceState('error');
-    return voiceStatus('error');
-  }
-  if (!credentialConfigured) {
-    voice.detail = 'Add a Gemini API key in Configuration → Voice first.';
-    setVoiceState('error');
-    return voiceStatus('error');
-  }
-  type SR = { new (): { lang: string; continuous: boolean; interimResults: boolean;
-    onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-    onerror: (() => void) | null; onend: (() => void) | null; start: () => void; stop: () => void } };
-  const w = globalThis as unknown as { SpeechRecognition?: SR; webkitSpeechRecognition?: SR };
-  const SRClass = w.SpeechRecognition ?? w.webkitSpeechRecognition;
-  if (!SRClass) {
-    voice.detail = 'Speech recognition is not available in this WebView — type instead.';
-    setVoiceState('error');
-    return voiceStatus('error');
-  }
-  voice.session = session;
-  voice.running = true;
-  voice.muted = false;
-  voice.detail = 'Listening.';
-  const recognition = new SRClass();
-  recognition.lang = 'bn-BD';
-  recognition.continuous = true;
-  recognition.interimResults = false;
-  recognition.onresult = (event) => {
-    for (let i = event.resultIndex; i < event.results.length; i += 1) {
-      const phrase = event.results[i]?.[0]?.transcript.trim() ?? '';
-      if (phrase) void chat(phrase, voice.session);
-    }
-  };
-  recognition.onerror = () => { stopVoice('Voice input error — press the microphone to retry.'); };
-  recognition.onend = () => {
-    if (voice.running && voice.recognition === recognition) {
-      try { recognition.start(); } catch { /* the next explicit start recovers */ }
-    }
-  };
-  voice.recognition = recognition;
-  try {
-    recognition.start();
-  } catch {
-    return stopVoice('Voice could not start — the microphone may be in use.');
-  }
-  setVoiceState('listening');
-  emitVoiceLevel(0.2, 0);
-  return voiceStatus();
+/** The engine reports live-session facts back here; the stream feeds VoiceControl. */
+export function reportVoiceState(patch: Partial<VoiceRuntime> & { state?: string }): void {
+  if (patch.running !== undefined) voice.running = patch.running;
+  if (patch.muted !== undefined) voice.muted = patch.muted;
+  if (patch.detail !== undefined) voice.detail = patch.detail;
+  if (patch.session !== undefined) voice.session = patch.session;
+  setVoiceState(patch.state ?? (voice.running ? (voice.muted ? 'muted' : 'listening') : 'off'));
 }
 
 // ── the router ──────────────────────────────────────────────────────────────
@@ -460,7 +426,7 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
     if (!confirm) return fail(422, 'Memory needs your explicit confirmation before it is stored.');
     const text = `${String((body as { title?: string }).title ?? '').trim()}\n${String((body as { content?: string }).content ?? '')}`.trim();
     const reply = await (await pipe()).call<{ memory_id?: string }>('MemoryManage', {
-      action: 'add', text, kind: 'fact', consent: true,
+      action: 'remember', text, kind: 'fact', consent: true,
     });
     if (!reply.ok) return fail(422, reply.error?.message || 'This memory could not be saved.');
     log('memory', 'info', 'A memory was saved with your confirmation.');
@@ -469,11 +435,19 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
   const memoryMatch = /^\/records\/memory\/([^/]+)$/.exec(path);
   if (memoryMatch && m === 'DELETE') {
     if (headers?.['X-Stonic-Confirm'] !== 'delete') return fail(400, 'Confirm the deletion.');
-    const reply = await (await pipe()).call<{ forgotten?: boolean }>('MemoryManage', { action: 'forget', memory_id: memoryMatch[1] as string });
+    const reply = await (await pipe()).call<{ forgotten?: boolean }>('MemoryManage', { action: 'forget', memory_id: memoryMatch[1] as string, consent: true });
     return reply.ok ? { status: 200, body: { forgotten: true } } : fail(404, 'Memory not found.');
   }
   if (memoryMatch && m === 'PATCH') {
-    return fail(405, 'Stored memories are edited by saving a new one and forgetting the old.');
+    const confirm = Boolean((body as { confirm_memory?: boolean }).confirm_memory);
+    if (!confirm) return fail(422, 'Memory changes need your explicit confirmation.');
+    const text = `${String((body as { title?: string }).title ?? '').trim()}\n${String((body as { content?: string }).content ?? '')}`.trim();
+    const reply = await (await pipe()).call<{ updated?: boolean }>('MemoryManage', {
+      action: 'edit', memory_id: memoryMatch[1] as string, text, consent: true,
+    });
+    return reply.ok && reply.result?.updated
+      ? { status: 200, body: { updated: true } }
+      : fail(404, reply.error?.message || 'Memory not found.');
   }
 
   if (path === '/skills' && m === 'GET') return { status: 200, body: SKILLS };
@@ -490,22 +464,54 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
   }
   if (path === '/voice/start' && m === 'POST') {
     await refreshProviderState();
-    const session = String((body as { session_id?: string }).session_id ?? 'main');
-    return { status: 200, body: startVoice(session) };
+    const values = configValues();
+    if (values.voice_cloud_consent !== true) {
+      voice.detail = 'Allow cloud voice in Configuration → Privacy first.';
+      setVoiceState('error');
+      return { status: 200, body: voiceStatus('error') };
+    }
+    if (!credentialConfigured) {
+      voice.detail = 'Add a Gemini API key in Configuration → Voice first.';
+      setVoiceState('error');
+      return { status: 200, body: voiceStatus('error') };
+    }
+    voice.session = String((body as { session_id?: string }).session_id ?? 'main');
+    voice.running = true;
+    voice.muted = false;
+    voice.detail = 'Connecting to Gemini Live…';
+    emitVoiceCommand('start', { session: voice.session });
+    setVoiceState('connecting');
+    return { status: 200, body: voiceStatus('connecting') };
   }
-  if (path === '/voice/stop' && m === 'POST') return { status: 200, body: stopVoice('Voice is off.') };
+  if (path === '/voice/stop' && m === 'POST') {
+    emitVoiceCommand('stop', {});
+    voice.running = false;
+    voice.muted = false;
+    voice.detail = 'Voice is off.';
+    setVoiceState('off');
+    emitVoiceLevel(0, 0);
+    return { status: 200, body: voiceStatus('off') };
+  }
   if (path === '/voice/mute' && m === 'POST') {
     voice.muted = Boolean((body as { muted?: boolean }).muted);
     voice.detail = voice.muted ? 'Microphone muted.' : 'Listening.';
-    if (voice.recognition && voice.muted) {
-      try { voice.recognition.stop(); } catch { /* already stopped */ }
-      voice.recognition = null;
-    }
+    emitVoiceCommand('mute', { muted: voice.muted });
     setVoiceState(voice.muted ? 'muted' : 'listening');
     return { status: 200, body: voiceStatus(voice.muted ? 'muted' : 'listening') };
   }
-  if (path === '/voice/interrupt' && m === 'POST') return { status: 200, body: voiceStatus() };
-  if (path === '/voice/ptt' && m === 'POST') return { status: 200, body: voiceStatus() };
+  if (path === '/voice/interrupt' && m === 'POST') {
+    emitVoiceCommand('interrupt', {});
+    return { status: 200, body: voiceStatus() };
+  }
+  if (path === '/voice/ptt' && m === 'POST') {
+    const held = Boolean((body as { held?: boolean }).held);
+    emitVoiceCommand('ptt', { held });
+    if (voice.running) {
+      voice.muted = !held;
+      setVoiceState(held ? 'listening' : 'muted');
+    }
+    return { status: 200, body: voiceStatus(held ? 'listening' : 'muted') };
+  }
   if (path === '/voice/session' && m === 'PUT') {
     voice.session = String((body as { session_id?: string }).session_id ?? 'main');
     return { status: 200, body: voiceStatus() };

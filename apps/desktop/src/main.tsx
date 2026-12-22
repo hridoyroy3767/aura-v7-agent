@@ -1,6 +1,7 @@
 import { Component, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './ui/App';
+import { VoiceEngine } from './bridge/VoiceEngine';
 import { installBridge } from './bridge/shims';
 import './ui/styles.css';
 
@@ -24,4 +25,4 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: boolean 
   }
 }
 
-createRoot(document.getElementById('root')!).render(<ErrorBoundary><App /></ErrorBoundary>);
+createRoot(document.getElementById('root')!).render(<ErrorBoundary><VoiceEngine /><App /></ErrorBoundary>);

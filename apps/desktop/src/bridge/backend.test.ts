@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { handleApi, setTransport, calendarText } from './backend';
-import type { Transport } from '../lib/ipc';
+import { validate, type Transport } from '../lib/ipc';
 
 const calls: Array<{ op: string; payload: Record<string, unknown> }> = [];
+let stubProvidersConfigured = 1;
 
 const stub: Transport = {
   kind: 'tauri',
@@ -10,7 +11,7 @@ const stub: Transport = {
     calls.push({ op, payload });
     if (op === 'HealthProbe') {
       return { v: 7, id: 'h', op, ok: true, result: {
-        alive: true, checks: { store: true, policy: true, providers_configured: 1 }, mode: 'test',
+        alive: true, checks: { store: true, policy: true, providers_configured: stubProvidersConfigured }, mode: 'test',
       } } as never;
     }
     if (op === 'ToolInvoke') {
@@ -26,7 +27,13 @@ const stub: Transport = {
       } } as never;
     }
     if (op === 'MemoryManage') {
-      if (payload.action === 'add') return { v: 7, id: 'm', op, ok: true, result: { memory_id: 'mem-9' } } as never;
+      if (payload.action === 'remember') return { v: 7, id: 'm', op, ok: true, result: { memory_id: 'mem-9' } } as never;
+      if (payload.action === 'search') {
+        return { v: 7, id: 'm', op, ok: true, result: { items: [
+          { id: 'm-1', text: 'নাম: হৃদয়', confidence: 0.92 },
+          { id: 'm-2', text: 'পছন্দ: বাংলা', confidence: 0.81 },
+        ] } } as never;
+      }
       return { v: 7, id: 'm', op, ok: true, result: { items: [] } } as never;
     }
     return { v: 7, id: 'x', op, ok: true, result: { verb: String(payload.verb ?? ''), ok: true, data: {} } } as never;
@@ -36,6 +43,7 @@ const stub: Transport = {
 beforeEach(() => {
   window.localStorage.clear();
   calls.length = 0;
+  stubProvidersConfigured = 1;
   setTransport(stub);
 });
 
@@ -66,7 +74,7 @@ describe('bridge backend', () => {
     expect(calls.filter((c) => c.op === 'MemoryManage')).toHaveLength(0);
     const accepted = await handleApi('POST', '/records/memory', JSON.stringify({ title: 'আমার নাম', content: 'হৃদয়', confirm_memory: true }));
     expect(accepted.status).toBe(200);
-    const add = calls.find((c) => c.op === 'MemoryManage' && c.payload.action === 'add');
+    const add = calls.find((c) => c.op === 'MemoryManage' && c.payload.action === 'remember');
     expect(add?.payload.consent ?? false).toBe(true);
   });
 
@@ -116,11 +124,41 @@ describe('bridge backend', () => {
     expect(calendarText()).toContain('SUMMARY:মিটিং');
   });
 
+  it('never sends the memory flag alone — the contract pairs it with explicit ids', async () => {
+    const res = await handleApi('POST', '/chat', JSON.stringify({ content: 'আমার নাম কী?', session_id: 's-mem' }));
+    expect((res.body as { content: string }).content).toContain('ঠিক আছে');
+    const turn = calls.find((c) => c.op === 'UserCommand');
+    // memory is on → the saved-memory search rides along as explicit 1–3 ids
+    expect(turn?.payload.use_memory_context).toBe(true);
+    expect(turn?.payload.memory_ids).toEqual(['m-1', 'm-2']);
+    expect(validate('UserCommand', turn?.payload ?? {})).toBeNull();
+    expect(calls.some((c) => c.op === 'MemoryManage' && c.payload.action === 'search')).toBe(true);
+  });
+
   it('respects the Memory switch when running a chat turn', async () => {
     await handleApi('PATCH', '/config', JSON.stringify({ memory_enabled: false }));
     await handleApi('POST', '/chat', JSON.stringify({ content: 'হ্যালো', session_id: 's2' }));
     const turn = calls.find((c) => c.op === 'UserCommand');
-    expect(turn?.payload.use_memory_context ?? true).toBe(false);
+    expect(turn?.payload.use_memory_context).toBe(false);
+    expect(turn?.payload.memory_ids).toBeUndefined();
+    expect(validate('UserCommand', turn?.payload ?? {})).toBeNull();
+    expect(calls.some((c) => c.op === 'MemoryManage' && c.payload.action === 'search')).toBe(false);
+  });
+
+  it('voice start tells the truth about its gates (consent first, then the key)', async () => {
+    let res = await handleApi('POST', '/voice/start', JSON.stringify({}));
+    let body = res.body as { state: string; detail: string };
+    expect(body.state).toBe('error');
+    expect(body.detail).toContain('Allow cloud voice');
+    await handleApi('PATCH', '/config', JSON.stringify({ voice_cloud_consent: true }));
+    stubProvidersConfigured = 0; // runtime says: no key in the keyring
+    res = await handleApi('POST', '/voice/start', JSON.stringify({}));
+    body = res.body as { state: string; detail: string };
+    expect(body.state).toBe('error');
+    expect(body.detail).toContain('Gemini API key');
+    stubProvidersConfigured = 1; // key present → the start command may proceed
+    res = await handleApi('POST', '/voice/start', JSON.stringify({}));
+    expect((res.body as { state: string }).state).toBe('connecting');
   });
 
   it('respects proactive, quiet-hours and gaming switches for notices', async () => {
