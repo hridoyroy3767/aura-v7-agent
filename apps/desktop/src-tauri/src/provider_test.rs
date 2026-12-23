@@ -290,6 +290,76 @@ async fn tavily_test() -> Result<Value, String> {
     }
 }
 
+/// v11.0 — internet research runs through OpenRouter now (the user's call:
+/// "Tavily recharch er jaygay openrouter er API boasate cai mane internet
+/// recharch ta openrouter samlabe"). This proves the exact path the runtime
+/// uses: a real web search with the saved OpenRouter key — server tool first,
+/// the documented web-plugin fallback second.
+async fn research_test() -> Result<Value, String> {
+    let t0 = Instant::now();
+    let ms = |t: Instant| t.elapsed().as_millis();
+    let key = match stored_key("openrouter").await? {
+        Some(k) if !k.trim().is_empty() => k,
+        _ => return Ok(reply(false, ms(t0), None,
+                             Some("OpenRouter key is not set — Settings → Providers → OpenRouter card-এ key দিন।".into()),
+                             None, None)),
+    };
+    let client = http_client(45)?;
+    let auth = format!("Bearer {}", key.trim());
+    let prompt = "Search the web and answer with one cited source: AURA connection test";
+    let shapes = [
+        json!({
+            "model": "openrouter/auto",
+            "messages": [{"role": "user", "content": prompt}],
+            "tools": [{"type": "openrouter:web_search", "parameters": {"max_results": 1}}],
+            "max_tokens": 300,
+        }),
+        json!({
+            "model": "openrouter/auto",
+            "messages": [{"role": "user", "content": prompt}],
+            "plugins": [{"id": "web", "max_results": 1}],
+            "max_tokens": 300,
+        }),
+    ];
+    let mut last_error: Option<String> = None;
+    for body in shapes {
+        match client.post("https://openrouter.ai/api/v1/chat/completions")
+            .header("Authorization", auth.as_str())
+            .json(&body)
+            .send().await
+        {
+            Ok(r) if r.status().is_success() => {
+                let parsed: Value = r.json().await.unwrap_or(Value::Null);
+                let message = &parsed["choices"][0]["message"];
+                let sources = message["annotations"].as_array().map(Vec::len).unwrap_or(0);
+                let answered = message["content"].as_str().map(|t| !t.trim().is_empty()).unwrap_or(false);
+                let detail = if sources > 0 {
+                    format!("Web search returned {sources} source(s).")
+                } else if answered {
+                    "Web search answered (no cited sources returned).".to_string()
+                } else {
+                    "OpenRouter answered without content.".to_string()
+                };
+                return Ok(reply(true, ms(t0), Some(detail), None, None, None));
+            }
+            Ok(r) if matches!(r.status().as_u16(), 401 | 403) => {
+                return Ok(reply(false, ms(t0), None,
+                                Some(format!("OpenRouter rejected the API key (HTTP {}).", r.status().as_u16())),
+                                None, None));
+            }
+            Ok(r) => {
+                last_error = Some(format!("OpenRouter returned HTTP {}.", r.status().as_u16()));
+            }
+            Err(e) => {
+                last_error = Some(network_error(e));
+            }
+        }
+    }
+    Ok(reply(false, ms(t0), None,
+             Some(last_error.unwrap_or_else(|| "OpenRouter web search failed.".to_string())),
+             None, None))
+}
+
 /// One door for the Settings → Providers "Test connection" button.
 ///
 /// `endpoint` and `model_id` come straight from the fields on screen (unsaved
@@ -313,6 +383,7 @@ pub async fn provider_connection_test(
                                            DEFAULT_OPENROUTER_BASE, true).await,
         "geminiLive" => gemini_live_models_test(model_id).await,
         "tavily" => tavily_test().await,
+        "research" => research_test().await,
         _ => Ok(reply(false, 0, None, Some("Unknown provider.".into()), None, None)),
     }
 }

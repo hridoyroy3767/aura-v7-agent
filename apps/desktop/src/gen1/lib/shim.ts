@@ -96,6 +96,10 @@ export const DEFAULT_SETTINGS = {
     openrouter: { endpoint: 'https://openrouter.ai/api/v1', modelId: '' },
     geminiLive: { modelId: 'gemini-3.8-live', voice: 'Kore', inputDeviceId: null, outputDeviceId: null, vadSensitivity: 'medium', allowInterruption: true },
     tavily: { searchDepth: 'basic', maxResults: 5, includeDomains: [] as string[] },
+    // v11.0 — internet research runs through OpenRouter now (the user's call:
+    // "Tavily recharch er jaygay openrouter er API boasate cai"). The key lives in
+    // the OpenRouter provider card above; no separate search key is needed.
+    research: { maxResults: 8 },
   },
   voice: { enabled: true },
   memory: { automatic: true, retentionDays: null as number | null, categories: ['semantic', 'preference', 'episodic', 'task_outcome'] },
@@ -348,6 +352,8 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
         voice: String(live?.voice ?? ''),
         groq: { endpoint: String(groq?.endpoint ?? ''), modelId: String(groq?.modelId ?? '') },
         openrouter: { endpoint: String(openrouter?.endpoint ?? ''), modelId: String(openrouter?.modelId ?? '') },
+        // v11.0 — the internet-research knob (OpenRouter-powered).
+        research: { maxResults: Number((providers?.research as Rec | undefined)?.maxResults ?? 8) },
       } }).catch(() => { /* older host or web preview: local settings are still saved */ });
     }
     eventCh.emit({ type: 'settings.changed', timestamp: nowIso() });
@@ -462,7 +468,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
           return { status: 200, data: remember(id, { ...list, ok: false, error: `Live session test failed: ${e instanceof Error ? e.message : String(e)}` }) };
         }
       }
-      if (id === 'nemotron' || id === 'gemini' || id === 'groq' || id === 'openrouter' || id === 'tavily') {
+      if (id === 'nemotron' || id === 'gemini' || id === 'groq' || id === 'openrouter' || id === 'tavily' || id === 'research') {
         const provider = id === 'gemini' ? 'nemotron' : id;
         const section = (s.providers as Rec)[provider] as Rec | undefined;
         const r = (await invoke('provider_connection_test', {
@@ -487,8 +493,9 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     const secrets = load<Rec>('secrets', {});
     const providers: Rec = {};
     const lastTests = load<Rec>('providerTests', {});
-    for (const id of ['nemotron', 'geminiLive', 'tavily', 'groq', 'openrouter']) {
-      const configured = Boolean(secrets[id]);
+    for (const id of ['nemotron', 'geminiLive', 'research', 'groq', 'openrouter']) {
+      // v11.0 — internet research is configured when the OpenRouter key is set.
+      const configured = id === 'research' ? Boolean(secrets.openrouter) : Boolean(secrets[id]);
       const last = (lastTests[id] ?? null) as Rec | null;
       providers[id] = {
         configured,
@@ -644,10 +651,10 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
   if (p === '/v1/skills' && m === 'POST') return { status: 422, data: { error: { code: 'E_NOT_WIRED', message: 'Skill registration lands with the runtime skills wiring (next step).' } } };
   if (p.startsWith('/v1/skills/')) return { status: 404, data: { error: { code: 'E_NOT_WIRED', message: 'Skill wiring lands next.' } } };
 
-  /* headlines — honest empty state until Tavily is wired (matches Gen 1) */
+  /* headlines — honest empty state (v11.0: internet research is OpenRouter now) */
   if (p === '/v1/headlines' && m === 'GET') {
     const secrets = load<Rec>('secrets', {});
-    return secrets.tavily
+    return secrets.openrouter
       ? { status: 200, data: { configured: true, items: [] } }
       : { status: 200, data: { configured: false } };
   }

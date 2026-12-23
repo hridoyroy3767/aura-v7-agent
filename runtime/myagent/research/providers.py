@@ -13,9 +13,11 @@ into `E_TOOL_FAILED` with the same message — never into an empty "no results".
 from __future__ import annotations
 
 import html as html_mod
+import json
 import os
 import re
 import time
+import urllib.error
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
@@ -212,6 +214,169 @@ class BingNewsProvider:
         return parse_bing_news_rss(_fetch_resilient(url))[:max_results]
 
 
+# ── OpenRouter web research (v11.0) ──────────────────────────────────────────
+# The user's direction (2026-12-24): "Tavily recharch er jaygay openrouter er API
+# boasate cai mane internet recharch ta openrouter samlabe" — internet research
+# must run through OpenRouter's API. Their key already reaches this process as
+# the OPENROUTER_API_KEY env (sidecar.rs → keyring), so no new plumbing is
+# needed: this provider asks OpenRouter to run a REAL web search and turns the
+# standardized `url_citation` annotations into contract-shaped rows. Nothing is
+# invented: url, title and content all come from OpenRouter's own reply, and
+# the model's answer rides along as the summary.
+#
+# Request shapes (OpenRouter docs, fetched 2026-12-24):
+#   1. current  — tools: [{"type": "openrouter:web_search", "parameters": {...}}]
+#   2. fallback — plugins: [{"id": "web", "max_results": N}]  (deprecated but
+#      still documented and working; deterministic — exactly one search)
+# A model without tool calling answers 400/404/422 to (1), so we retry (2) —
+# and if the user's configured model cannot do either, "openrouter/auto" can.
+
+_OPENROUTER_BASE = "https://openrouter.ai/api/v1"
+_OPENROUTER_DEFAULT_MODEL = "openrouter/auto"
+_MAX_SUMMARY_CHARS = 1200
+_MD_LINK = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+)\)")
+
+
+class _Retryable(Exception):
+    """This request shape was refused by this model — try the next shape/model."""
+
+
+class OpenRouterProvider:
+    """Internet research through the user's OpenRouter key."""
+
+    name = "openrouter"
+
+    def __init__(self, api_key: str | None = None, *, endpoint: str | None = None,
+                 model: str | None = None, timeout: float | None = None):
+        from ..providers.router import provider_config, config_timeout
+        cfg = provider_config()
+        section = cfg.get("openrouter") if isinstance(cfg.get("openrouter"), dict) else {}
+        self.api_key = (api_key if api_key is not None
+                        else os.environ.get("OPENROUTER_API_KEY") or "").strip()
+        self.endpoint = (endpoint if endpoint is not None
+                         else str(section.get("endpoint") or _OPENROUTER_BASE)).strip().rstrip("/")
+        configured = (model if model is not None else str(section.get("modelId") or "")).strip()
+        self.configured_model = configured
+        self.timeout = timeout if timeout is not None else config_timeout(120.0)
+        self.last_summary: str | None = None
+
+    # one HTTP round trip; parses choices[0].message
+    def _request(self, model: str, prompt: str, max_results: int, *, use_tool: bool) -> dict:
+        from ..net import https_post_json
+        body: dict = {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": 800,
+        }
+        if use_tool:
+            body["tools"] = [{"type": "openrouter:web_search",
+                              "parameters": {"max_results": max_results}}]
+        else:
+            body["plugins"] = [{"id": "web", "max_results": max_results}]
+        headers = {"authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        try:
+            data = https_post_json(f"{self.endpoint}/chat/completions", headers, body, self.timeout)
+        except urllib.error.HTTPError as exc:
+            code = getattr(exc, "code", 0)
+            if code in (400, 404, 422):
+                raise _Retryable(f"model refused the request shape (HTTP {code})") from exc
+            if code in (401, 403):
+                raise SearchError(f"OpenRouter rejected the API key (HTTP {code})") from exc
+            raise SearchError(f"OpenRouter returned HTTP {code}") from exc
+        except Exception as exc:  # noqa: BLE001 — named honestly, never swallowed
+            from ..net import classify_network_error
+            raise SearchError(f"OpenRouter request failed: {classify_network_error(exc)}") from exc
+        choices = data.get("choices") or []
+        message = (choices[0] or {}).get("message") or {} if choices else {}
+        if not isinstance(message, dict):
+            raise SearchError("OpenRouter returned an unreadable answer")
+        return message
+
+    @staticmethod
+    def _rows_from_message(message: dict, max_results: int) -> list[SearchResult]:
+        rows: list[SearchResult] = []
+        for ann in message.get("annotations") or []:
+            if not isinstance(ann, dict) or ann.get("type") != "url_citation":
+                continue
+            cite = ann.get("url_citation") or {}
+            url = str(cite.get("url") or "").strip()
+            title = str(cite.get("title") or "").strip()
+            snippet = str(cite.get("content") or "").strip()
+            if not url.startswith(("http://", "https://")) or not title:
+                continue
+            rows.append(SearchResult(url=url, title=title, snippet=snippet[:500], published=None))
+        if not rows:
+            # no structured citations — the answer may still cite inline markdown
+            text = str(message.get("content") or "")
+            for title, url in _MD_LINK.findall(text):
+                if len(rows) >= max_results:
+                    break
+                rows.append(SearchResult(url=url, title=title.strip(), snippet="", published=None))
+        return rows[:max_results]
+
+    def search(self, query: str, *, news: bool, max_results: int) -> list[SearchResult]:
+        if not self.api_key:
+            raise SearchError("OpenRouter API key is not set (Settings → Providers → OpenRouter)")
+        self.last_summary = None
+        if news:
+            prompt = (f"সাম্প্রতিক সংবাদ খুঁজে এই বিষয়ে জানাও এবং সূত্রসহ উদ্ধৃত করো: {query}")
+        else:
+            prompt = (f"ইন্টারনেটে খুঁজে এই প্রশ্নের উত্তর দাও এবং সূত্রসহ উদ্ধৃত করো: {query}")
+        models: list[str] = []
+        if self.configured_model:
+            models.append(self.configured_model)
+        if _OPENROUTER_DEFAULT_MODEL not in models:
+            models.append(_OPENROUTER_DEFAULT_MODEL)
+        for model in models:
+            for use_tool in (True, False):
+                try:
+                    message = self._request(model, prompt, max_results, use_tool=use_tool)
+                except _Retryable:
+                    continue
+                rows = self._rows_from_message(message, max_results)
+                text = str(message.get("content") or "").strip()
+                if text:
+                    self.last_summary = text[:_MAX_SUMMARY_CHARS]
+                if rows or text:
+                    return rows
+        raise SearchError("OpenRouter web search produced no usable answer")
+
+
+class _OpenRouterThenDefault:
+    """OpenRouter first (the user's explicit choice, v11.0), the keyless DDG/Bing
+    pair as the honest safety net — a bad key or a network blip must never take
+    away the search that already worked (zero capability loss). The provider
+    name always says who actually answered."""
+
+    name = "openrouter"
+
+    def __init__(self, primary: OpenRouterProvider, fallback: "_Default"):
+        self.primary = primary
+        self.fallback = fallback
+        self.last_summary: str | None = None
+
+    def search(self, query: str, *, news: bool, max_results: int) -> list[SearchResult]:
+        self.last_summary = None
+        try:
+            rows = self.primary.search(query, news=news, max_results=max_results)
+            self.last_summary = self.primary.last_summary
+            if rows:
+                self.name = "openrouter"
+                return rows
+            # a valid OpenRouter call that cited nothing — give the keyless
+            # index one honest chance before reporting "no results"
+            fb_rows = self.fallback.search(query, news=news, max_results=max_results)
+            if fb_rows:
+                self.name = f"{self.fallback.name} (openrouter cited no results)"
+                return fb_rows
+            self.name = "openrouter"
+            return rows
+        except SearchError:
+            rows = self.fallback.search(query, news=news, max_results=max_results)
+            self.name = f"{self.fallback.name} (openrouter unavailable)"
+            return rows
+
+
 # ── the seam ────────────────────────────────────────────────────────────────
 class FixtureProvider:
     """Recorded page from `AURA_RESEARCH_FIXTURE` — for tests and offline demos."""
@@ -239,6 +404,11 @@ def provider_from_env() -> SearchProvider:
     news_key = os.environ.get("AURA_NEWS_RSS_URL")
     if news_key:
         return _FixedUrlProvider(news_key)
+    # v11.0 — the user's direction: internet research runs through OpenRouter
+    # when its key is configured ("internet research ta openrouter samlabe");
+    # the keyless DDG+Bing pair stays as the fallback so nothing is ever lost.
+    if os.environ.get("OPENROUTER_API_KEY"):
+        return _OpenRouterThenDefault(OpenRouterProvider(), _Default())
     return _Default()
 
 

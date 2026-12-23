@@ -8,6 +8,7 @@ made-up one never is.
 """
 from .providers import (  # noqa: F401 — re-exported vocabulary
     DuckDuckGoProvider,
+    OpenRouterProvider,
     SearchError,
     SearchProvider,
     SearchResult,

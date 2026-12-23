@@ -75,7 +75,7 @@ describe('Gen-1 shim', () => {
     expect(get2.data.settings.providers.geminiLive.modelId).toBe('gemini-3.8-live');
   });
 
-  it('keeps honest empty states: headlines need Tavily, tools come from the AURA registry', async () => {
+  it('keeps honest empty states: headlines need an OpenRouter key, tools come from the AURA registry', async () => {
     const h = await bridge().api('GET', '/v1/headlines');
     expect(h.data.configured).toBe(false);
     const tools = await bridge().api('GET', '/v1/tools');

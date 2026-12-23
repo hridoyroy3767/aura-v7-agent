@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react"; import { Page, Toggle } fr
 import { bridge, del, get, post, put } from "../lib/api"; import { errText, go, saveSettings, toast, useStore } from "../lib/store";
 
 const SECTIONS = [
-  { id: "providers", label: "Providers", kw: "nemotron sub-agent model gemini groq openrouter live tavily api key model endpoint credential test connection" },
+  { id: "providers", label: "Providers", kw: "nemotron sub-agent model gemini groq openrouter live tavily research internet search api key model endpoint credential test connection" },
   { id: "voice", label: "Voice", kw: "voice enable microphone input output device vad sensitivity interruption barge-in audio" },
   { id: "memory", label: "Memory", kw: "memory retention automatic sensitive export reindex delete categories" },
   { id: "pc-control", label: "PC control", kw: "computer use screen observation overlay outline cursor pill monitor emergency stop shortcut" },
@@ -57,10 +57,10 @@ function Providers() {
     <div className="card" style={{ marginBottom: 18 }}><h4>Gemini Live — voice</h4>
       <Field label="Live model ID" hint="Default: models/gemini-3.8-live. Click Test connection — STONIC asks Google which Live models your key can use and lets you pick one."><input className="smallin" value={d.geminiLive.modelId} onChange={(e) => up("geminiLive", "modelId", e.target.value)} /></Field>
       <Secret provider="geminiLive" label="API key" /><Field label="Voice" hint="Prebuilt Gemini Live voice. Default: Kore (warm; good for Bangla). Applies the next time you press START AI."><input className="smallin" value={d.geminiLive.voice} onChange={(e) => up("geminiLive", "voice", e.target.value)} /></Field><TestBtn id="geminiLive" before={saveQuiet} onPick={pickLive} /></div>
-    <div className="card" style={{ marginBottom: 18 }}><h4>Tavily — internet research</h4><Secret provider="tavily" label="API key" />
-      <Field label="Search depth"><select className="smallin" value={d.tavily.searchDepth} onChange={(e) => up("tavily", "searchDepth", e.target.value)}><option>basic</option><option>advanced</option></select></Field>
-      <Field label="Max results"><input className="smallin" type="number" min={1} max={20} value={d.tavily.maxResults} onChange={(e) => up("tavily", "maxResults", +e.target.value)} /></Field>
-      <Field label="Include domains" hint="Comma-separated; empty = any."><input className="smallin" value={d.tavily.includeDomains.join(", ")} onChange={(e) => up("tavily", "includeDomains", e.target.value.split(",").map((x) => x.trim()).filter(Boolean))} /></Field><TestBtn id="tavily" before={saveQuiet} /></div>
+    <div className="card" style={{ marginBottom: 18 }}><h4>Internet research — OpenRouter</h4>
+      <div className="hint" style={{ marginBottom: 12 }}>ইন্টারনেট রিসার্চ এখন OpenRouter-এর API দিয়ে হয় — উপরের OpenRouter কার্ডে দেওয়া key-টাই এখানেও ব্যবহৃত হয়। আলাদা Tavily key আর লাগবে না।</div>
+      <Field label="Max results" hint="প্রতি সার্চে সর্বোচ্চ কয়টি ফল (১–২০)। ধীর নেটওয়ার্কেও আপনার সেট করা Timeout (৬০–১৮০ সেকেন্ড) ব্যবহার হবে।"><input className="smallin" type="number" min={1} max={20} value={d.research?.maxResults ?? 8} onChange={(e) => up("research", "maxResults", +e.target.value)} /></Field>
+      <TestBtn id="research" before={saveQuiet} /></div>
     <button className="mini" style={{ height: 34, padding: "0 22px" }} onClick={save}>Save provider settings</button></>;
 }
 function Voice() {

@@ -48,7 +48,9 @@ describe('v10.0 — STONIC-faithful Providers page', () => {
     expect(screen.getByText('Groq — fast reasoning')).toBeTruthy();
     expect(screen.getByText('OpenRouter — free & many models')).toBeTruthy();
     expect(screen.getByText('Gemini Live — voice')).toBeTruthy();
-    expect(screen.getByText('Tavily — internet research')).toBeTruthy();
+    // v11.0 — Tavily's card was replaced by the OpenRouter research card
+    // (the user's call); the heading to find is the new one.
+    expect(screen.getByText('Internet research — OpenRouter')).toBeTruthy();
     // STONIC verbatim hints (their screenshots, word for word)
     expect(screen.getByText(/Default: models\/gemini-3\.8-live\. Click Test connection/)).toBeTruthy();
     expect(screen.getByText(/Default: Kore \(warm; good for Bangla\)/)).toBeTruthy();
@@ -76,7 +78,7 @@ describe('v10.0 — Test connection lists the key\'s models (STONIC parity)', ()
     render(<SettingsPage />);
     const buttons = screen.getAllByRole('button', { name: 'Test connection' });
     expect(buttons.length).toBeGreaterThan(1);
-    fireEvent.click(buttons[1] as HTMLElement); // card order: nemotron, groq, openrouter, geminiLive, tavily
+    fireEvent.click(buttons[1] as HTMLElement); // card order: nemotron, groq, openrouter, geminiLive, research
     expect(await screen.findByText(/OK · 42 ms · Model 'llama-3\.3-70b-versatile' is available\./)).toBeTruthy();
     expect(screen.getByText(/Models your key can use — click to select:/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'mixtral-8x7b' })).toBeTruthy();

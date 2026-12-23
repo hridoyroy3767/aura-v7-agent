@@ -47,7 +47,7 @@ describe('Gen-1 dashboard', () => {
     expect(screen.getByText('SAT-LINK FEED')).toBeTruthy();
     expect(screen.getByText('GLOBAL DATA STREAM')).toBeTruthy();
     expect(screen.getByText('TODAY HEADLINES')).toBeTruthy();
-    expect(await screen.findByText(/Headlines need a Tavily API key/, {}, { timeout: 3000 })).toBeTruthy();
+    expect(await screen.findByText(/Headlines need an OpenRouter API key/, {}, { timeout: 3000 })).toBeTruthy();
     // node graph cards
     for (const label of ['Memory', 'Soul', 'Skills', 'Settings']) {
       expect(screen.getByText(label)).toBeTruthy();
@@ -108,11 +108,16 @@ describe('Gen-1 dashboard', () => {
     // configer korbe"). The v9.8 "no headings" pin was wrong and is inverted.
     expect(screen.getAllByText(/Endpoint \(OpenAI-compatible base URL\)/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Live model ID/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Search depth/).length).toBeGreaterThan(0);
+    // v11.0 — Tavily's card (Search depth / Include domains) was replaced by
+    // the OpenRouter research card (the user's call); Max results is the knob now.
+    expect(screen.getAllByText(/Max results/).length).toBeGreaterThan(0);
     expect(screen.getByText('Nemotron — reasoning brain')).toBeTruthy();
     expect(screen.getByText('Groq — fast reasoning')).toBeTruthy();
     expect(screen.getByText('OpenRouter — free & many models')).toBeTruthy();
     expect(screen.getByText('Gemini Live — voice')).toBeTruthy();
-    expect(screen.getByText('Tavily — internet research')).toBeTruthy();
+    expect(screen.getByText('Internet research — OpenRouter')).toBeTruthy();
+    // v11.0 — the user replaced Tavily with OpenRouter for internet research:
+    // "Tavily recharch er jaygay openrouter er API boasate cai".
+    expect(screen.queryByText('Tavily — internet research')).toBeNull();
   });
 });

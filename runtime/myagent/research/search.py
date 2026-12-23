@@ -61,8 +61,14 @@ class WebResearcher:
         except SearchError as exc:
             raise ToolFailed(f"live search unavailable: {exc}") from exc
         rows = _shape(raw)
-        return {"query": q, "provider": prov.name, "checked_at": time.time(),
-                "live": prov.name != "fixture", "results": rows}
+        result = {"query": q, "provider": prov.name, "checked_at": time.time(),
+                  "live": prov.name != "fixture", "results": rows}
+        # v11.0 — the OpenRouter provider's own answer (bounded), when it gave one.
+        # Additive only: the contract's pinned keys are all still present.
+        summary = getattr(prov, "last_summary", None)
+        if isinstance(summary, str) and summary.strip():
+            result["summary"] = summary
+        return result
 
     def search_web(self, query: str, *, max_results: int = 8) -> dict:
         return self._run(query, news=False, max_results=max_results)
