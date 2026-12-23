@@ -1,0 +1,495 @@
+[
+  {
+    "verb": "get_latest_news",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Internet & research",
+    "description": "articles[] (title,url,published?,source)",
+    "args": "topic: str (2..120)"
+  },
+  {
+    "verb": "get_system_status",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "System",
+    "description": "battery/disk/ram/cpu/network snapshot",
+    "args": "—"
+  },
+  {
+    "verb": "get_volume",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Sound & display",
+    "description": "level + muted",
+    "args": "—"
+  },
+  {
+    "verb": "get_weather",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Internet & research",
+    "description": "live temperature, feels-like, description, humidity, wind, observed time",
+    "args": "location?: 1..80 chars (omit = auto by IP)"
+  },
+  {
+    "verb": "list_browser_tabs",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Browser & media",
+    "description": "per-window tab titles + count",
+    "args": "window?: title substring (omit = all known browsers)"
+  },
+  {
+    "verb": "list_wifi_networks",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Network",
+    "description": "networks (ssid, signal, security) + current connection",
+    "args": "none"
+  },
+  {
+    "verb": "read_file",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Files & shell",
+    "description": "bytes + sha256",
+    "args": "path: AbsPath (allow-listed)"
+  },
+  {
+    "verb": "read_page",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Browser & media",
+    "description": "text (untrusted) — from the page or the AURA tab",
+    "args": "url or tab ref (\"current\", tab id, title fragment)"
+  },
+  {
+    "verb": "recall_memory",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Memory",
+    "description": "dict",
+    "args": {
+      "query": "string",
+      "limit?": "int"
+    }
+  },
+  {
+    "verb": "search_contact",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Messaging & forms",
+    "description": "matches[] (exact/ambiguous)",
+    "args": "name: str, platform?: whatsapp|messenger|telegram|sms|mail"
+  },
+  {
+    "verb": "search_web",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Internet & research",
+    "description": "results[] (title,url,snippet,date?)",
+    "args": "query: str (2..200)"
+  },
+  {
+    "verb": "system_doctor",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "System",
+    "description": "dict",
+    "args": {}
+  },
+  {
+    "verb": "adjust_volume",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Sound & display",
+    "description": "level before/after + applied delta",
+    "args": "delta: int -100..100 (nonzero)"
+  },
+  {
+    "verb": "capture_window",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Screen & vision",
+    "description": "frame + dpi",
+    "args": "window, session_token"
+  },
+  {
+    "verb": "draft_message",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Messaging & forms",
+    "description": "draft_id",
+    "args": "channel, target, body"
+  },
+  {
+    "verb": "focus_window",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Windows control",
+    "description": "window + focused",
+    "args": "window"
+  },
+  {
+    "verb": "media_control",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Sound & display",
+    "description": "the media key sent",
+    "args": "action (play_pause|next|previous|stop)"
+  },
+  {
+    "verb": "move_window",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Windows control",
+    "description": "window + left/top/width/height",
+    "args": "window, x, y, width, height"
+  },
+  {
+    "verb": "open_app",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Windows control",
+    "description": "pid + window_title",
+    "args": "exe_id (allow-list key); profile?: browser profile name as the user sees it (chrome/edge/firefox)"
+  },
+  {
+    "verb": "open_url",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Browser & media",
+    "description": "url + shell_accepted",
+    "args": "url: http|https (10..2048); managed?: true = open in AURA's browser (its tab text can be read later)"
+  },
+  {
+    "verb": "open_windows_settings",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Windows control",
+    "description": "section + uri + shell_accepted",
+    "args": "section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — empty = Settings home)"
+  },
+  {
+    "verb": "play_youtube",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Browser & media",
+    "description": "opened url + the numbered candidate list + how it was chosen",
+    "args": "query: 2..120 chars, optional index: 1..8 (pick from the numbered result list)"
+  },
+  {
+    "verb": "remember_memory",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Memory",
+    "description": "memory_id + the saved text",
+    "args": "text (1..400), kind? (fact|preference|goal|constraint)"
+  },
+  {
+    "verb": "scroll",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Windows control",
+    "description": "window + amount + scrolled",
+    "args": "window, x, y, amount"
+  },
+  {
+    "verb": "set_brightness",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Sound & display",
+    "description": "level before/after + applied change",
+    "args": "level: 0..100 | delta: int -100..100 (nonzero)"
+  },
+  {
+    "verb": "set_mute",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Sound & display",
+    "description": "muted (read back)",
+    "args": "muted: bool"
+  },
+  {
+    "verb": "set_volume",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Sound & display",
+    "description": "level",
+    "args": "level: 0..100"
+  },
+  {
+    "verb": "switch_browser_tab",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Browser & media",
+    "description": "window + direction + keys sent",
+    "args": "window (browser window name), direction? (next|previous)"
+  },
+  {
+    "verb": "take_screenshot",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Screen & vision",
+    "description": "saved PNG path + size",
+    "args": "none"
+  },
+  {
+    "verb": "click_at",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Windows control",
+    "description": "window + x + y + clicked",
+    "args": "window, x, y"
+  },
+  {
+    "verb": "click_element",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Windows control",
+    "description": "element_snapshot",
+    "args": "window, name, control_type"
+  },
+  {
+    "verb": "close_browser_tab",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Browser & media",
+    "description": "the closed tab's id/title/url",
+    "args": "tab (id, title substring, or 'current')"
+  },
+  {
+    "verb": "close_window",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Windows control",
+    "description": "window + closed",
+    "args": "window"
+  },
+  {
+    "verb": "connect_wifi",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Network",
+    "description": "ssid + Windows' own connected read-back",
+    "args": "ssid: 1..32 chars (saved profile only)"
+  },
+  {
+    "verb": "explain_screenshot",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Screen & vision",
+    "description": "AI description in the user's language + file path (labelled AI-generated)",
+    "args": "path?: .png under AURA_HOME (omit = take a screenshot now and explain it)"
+  },
+  {
+    "verb": "fill_form",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Messaging & forms",
+    "description": "field_map",
+    "args": "selector, values"
+  },
+  {
+    "verb": "forget_memory",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Memory",
+    "description": "forgotten memory id + text",
+    "args": "query (1..200)"
+  },
+  {
+    "verb": "record_screen",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Screen & vision",
+    "description": "saved video path (mp4; GIF if unavailable) + frames",
+    "args": "seconds: 2..120"
+  },
+  {
+    "verb": "screen_click",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Screen & vision",
+    "description": "clicked: x/y + the label the vision model found",
+    "args": "target: what to click, in the user's own words (1..200 chars)"
+  },
+  {
+    "verb": "screen_type",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Screen & vision",
+    "description": "typed: character count + whether the target was clicked first",
+    "args": "text: what to type (1..500); target?: where to type (clicked first)"
+  },
+  {
+    "verb": "set_bluetooth_state",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Network",
+    "description": "radio + state_after",
+    "args": "enabled: bool"
+  },
+  {
+    "verb": "set_value",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Windows control",
+    "description": "before/after value",
+    "args": "window, name, text"
+  },
+  {
+    "verb": "set_wifi_state",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Network",
+    "description": "radio + state_after",
+    "args": "enabled: bool"
+  },
+  {
+    "verb": "type_keys",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Windows control",
+    "description": "window + keys + sent + characters",
+    "args": "window, keys"
+  },
+  {
+    "verb": "write_file",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "path + new sha256 + diff",
+    "args": "path, content, expect_sha256?"
+  },
+  {
+    "verb": "trash",
+    "risk_class": "R3",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-destructive",
+    "category": "Files & shell",
+    "description": "trash_id (restorable)",
+    "args": "path"
+  },
+  {
+    "verb": "send_message",
+    "risk_class": "R4",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "external",
+    "category": "Messaging & forms",
+    "description": "message_id",
+    "args": "draft_id, approval_token"
+  },
+  {
+    "verb": "submit_form",
+    "risk_class": "R4",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "external",
+    "category": "Messaging & forms",
+    "description": "confirmation_id",
+    "args": "form_id, approval_token"
+  },
+  {
+    "verb": "run_shell",
+    "risk_class": "R5",
+    "requires_approval": false,
+    "verdict": "DENY",
+    "scope": "none",
+    "category": "Files & shell",
+    "description": "—",
+    "args": "—"
+  }
+]
