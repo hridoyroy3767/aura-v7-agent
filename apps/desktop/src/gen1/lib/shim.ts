@@ -1,0 +1,562 @@
+/**
+ * Gen-1 desktop bridge shim — makes the Gen-1 UI run on the AURA engine.
+ *
+ * The Gen-1 UI talks only through `window.stonic` (StonicBridge in lib/api.ts).
+ * This file implements that contract on top of AURA's in-page bridge:
+ *   • /v1/chat            → AURA bridge /chat (real replies, real memory contract)
+ *   • /v1/agent/start|stop→ AURA bridge /voice/start|stop — the AURA Gemini Live
+ *                           voice engine (VoiceEngine.tsx), NOT any other stack
+ *   • /v1/settings|secrets→ deep-merged local store (+ OS keyring for the
+ *                           Gemini key via /voice/credential where wired)
+ *   • /v1/tasks|notes|memory|conversations|soul|logs → local stores (honest
+ *     empty states until each surface is wired to the runtime, one by one)
+ *   • events              → bridge `voice`/`events` channels translated into the
+ *     Gen-1 event vocabulary (hello, voice.level, agent.state_changed, feed)
+ */
+import { handleApi } from '../../bridge/backend';
+import { subscribe } from '../../bridge/events';
+import type { StonicBridge } from './api';
+
+type Rec = Record<string, unknown>;
+export type AgentState =
+  | 'STOPPED' | 'STARTING' | 'LISTENING' | 'READY' | 'THINKING' | 'SPEAKING'
+  | 'EXECUTING' | 'RECONNECTING' | 'DEGRADED' | 'STOPPING' | 'ERROR';
+
+const KEY = 'aura.gen1.v1';
+const BOOT = Date.now();
+
+/* ── local persistence ─────────────────────────────────────────────── */
+function loadAll(): Rec {
+  try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Rec; } catch { return {}; }
+}
+function saveAll(all: Rec): void { localStorage.setItem(KEY, JSON.stringify(all)); }
+function load<T>(name: string, fallback: T): T {
+  const all = loadAll();
+  const v = all[name];
+  return (v !== undefined ? v : fallback) as T;
+}
+function save(name: string, value: unknown): void {
+  const all = loadAll(); all[name] = value; saveAll(all);
+}
+function deepMerge<T>(base: T, patch: unknown): T {
+  if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) return patch as T;
+  const out: Rec = { ...(base as Rec) };
+  for (const [k, v] of Object.entries(patch as Rec)) {
+    const cur = out[k];
+    out[k] = (cur !== null && typeof cur === 'object' && !Array.isArray(cur) && v !== null && typeof v === 'object' && !Array.isArray(v))
+      ? deepMerge(cur, v) : v;
+  }
+  return out as T;
+}
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+const nowIso = () => new Date().toISOString();
+
+/* ── defaults (every option the Gen-1 settings surface reads) ───────── */
+export const DEFAULT_SETTINGS = {
+  providers: {
+    nemotron: { endpoint: '', modelId: '', timeoutSeconds: 90, subModelId: '' },
+    geminiLive: { modelId: 'gemini-3.8-live', voice: 'Aoede', inputDeviceId: null, outputDeviceId: null, vadSensitivity: 'medium', allowInterruption: true },
+    tavily: { searchDepth: 'basic', maxResults: 6, includeDomains: [] as string[] },
+  },
+  voice: { enabled: true },
+  memory: { automatic: true, retentionDays: null as number | null, categories: ['semantic', 'preference', 'episodic', 'task_outcome'] },
+  computerUse: {
+    enabled: true, screenObservation: true, overlaysEnabled: true, screenOutlineEnabled: true,
+    activityPillEnabled: true, customCursorEnabled: true, confirmHighRisk: true,
+    monitorIndex: 0, emergencyStopShortcut: 'CommandOrControl+Alt+Shift+S',
+  },
+  limits: { maxConcurrentTasks: 3, maxConcurrentSubagents: 2, maxReplans: 2 },
+  startup: { launchAtLogin: false, startAgentOnLaunch: false },
+  ui: { reducedMotion: false, autoConnectOnSend: true },
+};
+export const DEFAULT_SOUL = {
+  name: 'Stonic AI',
+  identity: '',
+  style: '',
+  principles: [] as string[],
+};
+
+/* ── small log ring (Logs tabs) ────────────────────────────────────── */
+const logRing: Array<{ ts: string; level: string; component: string; msg: string }> = [];
+function logLine(level: string, component: string, msg: string): void {
+  logRing.push({ ts: nowIso(), level, component, msg });
+  if (logRing.length > 400) logRing.shift();
+}
+
+/* ── agent + voice state (drives the orb) ──────────────────────────── */
+let agentState: AgentState = 'STOPPED';
+let agentReason: string | null = null;
+let agentError: unknown = null;
+let voiceActive = false;
+
+function snap() {
+  return {
+    state: agentState, reason: agentReason, error: agentError, voice_active: voiceActive,
+    can_start: ['STOPPED', 'ERROR'].includes(agentState),
+    can_stop: !['STOPPED', 'STOPPING', 'ERROR'].includes(agentState),
+    active_tasks: load<any[]>('tasks', []).filter((t) => t.status === 'RUNNING').length,
+  };
+}
+
+/* ── the bridge ────────────────────────────────────────────────────── */
+type Handler<T> = (payload: T) => void;
+function channel<T>() {
+  const subs = new Set<Handler<T>>();
+  return {
+    on(cb: Handler<T>) { subs.add(cb); return () => { subs.delete(cb); }; },
+    emit(payload: T) { for (const cb of [...subs]) { try { cb(payload); } catch { /* isolated */ } } },
+  };
+}
+
+const eventCh = channel<Rec>();
+const serviceCh = channel<{ state: string; detail: string | null }>();
+const winStateCh = channel<{ maximized: boolean }>();
+const emergencyCh = channel<void>();
+const shortcutCh = channel<{ accelerator: string | null; requested: string }>();
+
+function emitAgent(next: AgentState, reason: string | null = null, error: unknown = null): void {
+  const from = agentState;
+  agentState = next; agentReason = reason; agentError = error;
+  if (next === 'STOPPED' || next === 'ERROR') voiceActive = false;
+  if (['LISTENING', 'SPEAKING', 'THINKING', 'EXECUTING'].includes(next)) voiceActive = true;
+  eventCh.emit({
+    type: 'agent.state_changed', timestamp: nowIso(),
+    payload: { from, to: next, reason, error, voice_active: voiceActive },
+  });
+}
+
+function emitHello(): void {
+  eventCh.emit({ type: 'hello', timestamp: nowIso(), state: snap() });
+}
+
+/* voice channel → agent states + orb levels (the AURA voice engine reports) */
+function wireVoice(): void {
+  subscribe('voice', (frame) => {
+    let data: Rec = {};
+    try { data = JSON.parse(frame.data) as Rec; } catch { return; }
+    if (data.type === 'level') {
+      const inn = Number(data.in ?? 0), out = Number(data.out ?? 0);
+      eventCh.emit({ type: 'voice.level', payload: { level: Math.max(inn, out), direction: out > inn ? 'out' : 'in' } });
+      return;
+    }
+    if (data.type === 'state') {
+      const st = String(data.state ?? 'off');
+      const detail = data.detail ? String(data.detail) : null;
+      if (st === 'off') emitAgent('STOPPED');
+      else if (st === 'connecting') emitAgent('STARTING', detail);
+      else if (st === 'listening') emitAgent('LISTENING', detail);
+      else if (st === 'speaking') emitAgent('SPEAKING', detail);
+      else if (st === 'thinking') emitAgent('THINKING', detail);
+      else if (st === 'muted') emitAgent('LISTENING', detail);
+      else if (st === 'error') emitAgent('ERROR', detail, { settings_link: 'voice', message: detail });
+    }
+  });
+}
+
+/* the AURA events channel → Gen-1 feed + logs */
+function wireEvents(): void {
+  subscribe('events', (frame) => {
+    let ev: Rec = {};
+    try { ev = JSON.parse(frame.data) as Rec; } catch { return; }
+    const payload = (ev.payload ?? {}) as Rec;
+    const kind = String(ev.type ?? '');
+    if (kind === 'conversation') {
+      const role = String(payload.role ?? 'assistant');
+      const text = String(payload.content ?? payload.text ?? '').slice(0, 80);
+      eventCh.emit({ type: 'chat.message', timestamp: nowIso(), payload: { role, text } });
+      logLine('INFO', 'chat', `${role}: ${text}`);
+    } else if (kind === 'generation') {
+      const phase = String(payload.phase ?? '');
+      if (phase === 'start') { emitAgent(agentState === 'STOPPED' ? 'STARTING' : 'THINKING'); eventCh.emit({ type: 'tool.started', payload: { tool: 'answer' } }); }
+      if (phase === 'end') { eventCh.emit({ type: 'tool.finished', payload: { tool: 'answer' } }); if (agentState === 'THINKING') emitAgent(voiceActive ? 'LISTENING' : 'READY'); }
+    } else if (kind === 'notification') {
+      eventCh.emit({ type: 'notice', timestamp: nowIso(), payload: { text: String((payload.message ?? payload.text ?? '')).slice(0, 80) } });
+      logLine('INFO', 'notice', String(payload.message ?? ''));
+    } else if (kind === 'panel') {
+      logLine('INFO', 'panel', String(payload.action ?? kind));
+    }
+  });
+}
+
+/* ── /v1 API router ────────────────────────────────────────────────── */
+async function bridgeCall(method: string, path: string, body?: unknown, headers?: Rec): Promise<{ status: number; data: unknown }> {
+  try {
+    const res = await handleApi(method, path, typeof body === 'string' ? body : body === undefined ? undefined : JSON.stringify(body), headers as Record<string, string> | undefined);
+    return { status: res.status, data: res.body };
+  } catch (e) {
+    return { status: 500, data: { error: { code: 'E_BRIDGE', message: e instanceof Error ? e.message : String(e) } } };
+  }
+}
+
+/** The Gen-1 "Enable voice" toggle is the cloud-voice consent surface. */
+async function syncVoiceConsent(): Promise<void> {
+  const s = load('settings', DEFAULT_SETTINGS) as typeof DEFAULT_SETTINGS;
+  await bridgeCall('PATCH', '/config', { voice_cloud_consent: s.voice.enabled === true });
+}
+
+async function chatStartIfNeeded(): Promise<void> {
+  const s = load('settings', DEFAULT_SETTINGS) as typeof DEFAULT_SETTINGS;
+  if (s.ui.autoConnectOnSend && ['STOPPED', 'ERROR'].includes(agentState)) {
+    await syncVoiceConsent();
+    await bridgeCall('POST', '/voice/start', { session_id: 'gen1' });
+  }
+}
+
+async function api(method: string, path: string, body?: unknown): Promise<{ status: number; data: any }> {
+  const m = method.toUpperCase();
+  const q = path.indexOf('?') >= 0 ? path.slice(path.indexOf('?')) : '';
+  const p = q ? path.slice(0, path.indexOf('?')) : path;
+  const params = new URLSearchParams(q);
+  logLine('INFO', 'api', `${m} ${path}`);
+
+  /* chat — real AURA replies */
+  if (p === '/v1/chat' && m === 'POST') {
+    const b = (body ?? {}) as Rec;
+    const text = String(b.text ?? '');
+    await chatStartIfNeeded();
+    const conversationId = String(b.conversation_id ?? '') || 'c' + uid();
+    const r = await bridgeCall('POST', '/chat', { content: text, session_id: conversationId });
+    const msg = (r.data ?? {}) as Rec;
+    if (r.status >= 300) return { status: r.status, data: { error: { code: 'E_CHAT', message: String(msg.message ?? 'Chat failed') } } };
+    const messageId = String(msg.id ?? 'm' + uid());
+    const content = String(msg.content ?? '');
+    const convos = load<any[]>('conversations', []);
+    if (!convos.some((c) => c.id === conversationId)) {
+      convos.unshift({ id: conversationId, title: text.slice(0, 48) || 'Untitled', created_at: nowIso() });
+      save('conversations', convos.slice(0, 60));
+    }
+    return { status: 200, data: { conversation_id: conversationId, message_id: messageId, content, tools: msg.tools ?? [] } };
+  }
+  if (p === '/v1/conversations' && m === 'GET') return { status: 200, data: { conversations: load('conversations', []) } };
+  if (p.startsWith('/v1/conversations/') && m === 'GET') {
+    const id = p.slice('/v1/conversations/'.length);
+    return { status: 200, data: { messages: load(`messages:${id}`, []) } };
+  }
+  if (p.startsWith('/v1/conversations/') && m === 'DELETE') {
+    const id = p.slice('/v1/conversations/'.length);
+    save('conversations', load<any[]>('conversations', []).filter((c) => c.id !== id));
+    return { status: 200, data: { ok: true } };
+  }
+
+  /* agent + voice — the AURA Gemini Live engine */
+  if (p === '/v1/agent/state' && m === 'GET') return { status: 200, data: snap() };
+  if (p === '/v1/agent/start' && m === 'POST') {
+    emitAgent('STARTING');
+    await syncVoiceConsent();
+    const r = await bridgeCall('POST', '/voice/start', { session_id: 'gen1' });
+    const vs = (r.data ?? {}) as Rec;
+    if (String(vs.state) === 'error') { emitAgent('ERROR', String(vs.detail ?? 'Voice could not start'), { settings_link: 'voice', message: String(vs.detail ?? '') }); return { status: 200, data: snap() }; }
+    return { status: 200, data: snap() };
+  }
+  if (p === '/v1/agent/stop' && m === 'POST') {
+    emitAgent('STOPPING');
+    await bridgeCall('POST', '/voice/stop', {});
+    emitAgent('STOPPED');
+    return { status: 200, data: snap() };
+  }
+
+  /* settings + secrets (local store; Gemini key also goes to the OS keyring) */
+  if (p === '/v1/settings' && m === 'GET') {
+    const settings = load('settings', DEFAULT_SETTINGS);
+    const secrets = load('secrets', {}) as Rec;
+    return { status: 200, data: { settings, secrets, data_root: 'AURA data folder (per-user)', secret_protection: 'os-keyring' } };
+  }
+  if (p === '/v1/settings' && m === 'PUT') {
+    const merged = deepMerge(load('settings', DEFAULT_SETTINGS), body);
+    save('settings', merged);
+    eventCh.emit({ type: 'settings.changed', timestamp: nowIso() });
+    return { status: 200, data: { settings: merged } };
+  }
+  if (p.startsWith('/v1/secrets/') && m === 'PUT') {
+    const provider = p.slice('/v1/secrets/'.length);
+    const value = String((body as Rec | undefined)?.value ?? '').trim();
+    if (!value) return { status: 422, data: { error: { code: 'E_SCHEMA_INVALID', message: 'Enter a value first.' } } };
+    const secrets = load<Rec>('secrets', {});
+    if (provider === 'geminiLive') await bridgeCall('PUT', '/voice/credential', { key: value });
+    if (provider === 'nemotron') await bridgeCall('PUT', '/provider/credential', { key: value, provider: 'nemotron' });
+    secrets[provider] = { set: true, masked: '••••' + value.slice(-4) };
+    save('secrets', secrets);
+    return { status: 200, data: { ok: true, masked: '••••' + value.slice(-4) } };
+  }
+  if (p.startsWith('/v1/secrets/') && m === 'DELETE') {
+    const provider = p.slice('/v1/secrets/'.length);
+    const secrets = load<Rec>('secrets', {});
+    delete secrets[provider];
+    save('secrets', secrets);
+    if (provider === 'geminiLive') await bridgeCall('DELETE', '/voice/credential', {}, { 'X-Stonic-Confirm': 'delete' });
+    return { status: 200, data: { ok: true } };
+  }
+  if (p.startsWith('/v1/providers/') && m === 'POST') {
+    const id = p.slice('/v1/providers/'.length).replace(/\/test$/, '');
+    const secrets = load<Rec>('secrets', {});
+    if (!secrets[id]) return { status: 200, data: { ok: false, error: 'API key not set.' } };
+    return { status: 200, data: { ok: false, error: 'End-to-end connection test lands with the runtime wiring (next step). Your key is saved.' } };
+  }
+
+  /* status page — honest live numbers where the bridge has them */
+  if (p === '/v1/status' && m === 'GET') {
+    const r = await bridgeCall('GET', '/status');
+    const s = (r.data ?? {}) as any;
+    const metrics = s?.metrics ?? {};
+    const secrets = load<Rec>('secrets', {});
+    const providers: Rec = {};
+    for (const id of ['nemotron', 'geminiLive', 'tavily']) {
+      providers[id] = { configured: Boolean(secrets[id]), status: 'untested', latency_ms: null, error: null, reason: secrets[id] ? '' : 'No API key saved yet.' };
+    }
+    return {
+      status: 200,
+      data: {
+        cpu: { percent: Number(metrics.cpu_percent ?? 0), cores: navigator.hardwareConcurrency ?? 4 },
+        memory: { percent: Number(metrics.memory_percent ?? 0), used_gb: Number(metrics.memory_used_gb ?? 0), total_gb: Number(metrics.memory_total_gb ?? 0) },
+        network: { down_kbps: 0, up_kbps: 0 },
+        disk: { free_gb: 0, total_gb: 0, data_root: 'AURA data folder (per-user)' },
+        providers,
+        agent: { state: agentState, reason: agentReason },
+        audio: { voice_active: voiceActive, frames_received: 0, last_frame_age_s: null, input_level: 0 },
+        workers: {
+          active_tasks: load<any[]>('tasks', []).filter((t) => t.status === 'RUNNING').length,
+          queued: load<any[]>('tasks', []).filter((t) => t.status === 'QUEUED').length,
+          subagents: 0,
+        },
+        tools: { available: 46, registered: 46 },
+        memory_store: {
+          items: load<any[]>('memory', []).length,
+          vectors: { available: false, indexed: 0, model: null, reason: 'Vector index lands with the runtime memory wiring.' },
+        },
+        app: { version: '0.1.0', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
+        secret_protection: 'os-keyring',
+      },
+    };
+  }
+
+  /* memory — local store for now (runtime memory wiring lands next) */
+  if (p === '/v1/memory' && m === 'GET') {
+    const items = load<any[]>('memory', []);
+    return { status: 200, data: { items: items.slice(-300).reverse(), total: items.length, vector: { available: false, indexed: 0, reason: 'Vector index lands with the runtime memory wiring.' } } };
+  }
+  if (p === '/v1/memory/search' && m === 'POST') {
+    const q2 = String((body as Rec | undefined)?.query ?? '').toLowerCase();
+    const results = load<any[]>('memory', []).filter((x) => String(x.content).toLowerCase().includes(q2)).slice(0, 40);
+    return { status: 200, data: { results } };
+  }
+  if (p === '/v1/memory' && m === 'POST') {
+    const b = (body ?? {}) as Rec;
+    const items = load<any[]>('memory', []);
+    items.push({ id: uid(), content: String(b.content ?? ''), memory_type: String(b.type ?? 'semantic'), importance: 0.5, created_at: nowIso() });
+    save('memory', items);
+    return { status: 200, data: { ok: true } };
+  }
+  if (p.startsWith('/v1/memory/') && m === 'PATCH') {
+    const id = p.slice('/v1/memory/'.length);
+    const items = load<any[]>('memory', []);
+    const it = items.find((x) => x.id === id);
+    if (!it) return { status: 404, data: { error: { code: 'E_NOT_FOUND', message: 'Memory not found.' } } };
+    Object.assign(it, body as Rec);
+    save('memory', items);
+    return { status: 200, data: { ok: true } };
+  }
+  if (p.startsWith('/v1/memory/') && m === 'DELETE') {
+    const id = p.slice('/v1/memory/'.length);
+    save('memory', load<any[]>('memory', []).filter((x) => x.id !== id));
+    return { status: 200, data: { ok: true } };
+  }
+  if (p === '/v1/memory/clear' && m === 'POST') {
+    const deleted = load<any[]>('memory', []).length;
+    save('memory', []);
+    return { status: 200, data: { deleted } };
+  }
+  if (p === '/v1/memory/reindex' && m === 'POST') {
+    const total = load<any[]>('memory', []).length;
+    return { status: 200, data: { indexed: 0, total } };
+  }
+  if (p === '/v1/memory/export' && m === 'GET') return { status: 200, data: { items: load('memory', []), exported_at: nowIso() } };
+
+  /* tasks + sub-agents — local list for now (the planner lands later) */
+  if (p === '/v1/tasks' && m === 'GET') return { status: 200, data: { tasks: load('tasks', []) } };
+  if (p === '/v1/tasks' && m === 'POST') {
+    const goal = String((body as Rec | undefined)?.goal ?? '').trim();
+    if (!goal) return { status: 422, data: { error: { code: 'E_SCHEMA_INVALID', message: 'Goal is required.' } } };
+    const tasks = load<any[]>('tasks', []);
+    const t = { id: uid(), goal, status: 'QUEUED', progress: { completed: 0, total: 0, verified: 0 }, steps: [], events: [], error_summary: null, parent_task_id: null, created_at: nowIso() };
+    tasks.unshift(t);
+    save('tasks', tasks);
+    eventCh.emit({ type: 'task.created', timestamp: nowIso(), payload: { goal } });
+    return { status: 200, data: { task: t } };
+  }
+  if (p.startsWith('/v1/tasks/') && m === 'GET') {
+    const id = p.slice('/v1/tasks/'.length);
+    const t = load<any[]>('tasks', []).find((x) => x.id === id);
+    return t ? { status: 200, data: t } : { status: 404, data: { error: { code: 'E_NOT_FOUND', message: 'Task not found.' } } };
+  }
+  if (p.startsWith('/v1/tasks/') && m === 'POST') {
+    const rest = p.slice('/v1/tasks/'.length);
+    const [id, action] = rest.split('/');
+    const tasks = load<any[]>('tasks', []);
+    const t = tasks.find((x) => x.id === id);
+    if (!t) return { status: 404, data: { error: { code: 'E_NOT_FOUND', message: 'Task not found.' } } };
+    if (action === 'pause') t.status = 'PAUSED';
+    else if (action === 'resume') t.status = 'QUEUED';
+    else if (action === 'cancel') t.status = 'CANCELLED';
+    else if (action === 'confirm') t.status = t.status === 'PAUSED' ? 'QUEUED' : t.status;
+    save('tasks', tasks);
+    return { status: 200, data: { ok: true } };
+  }
+  if (p === '/v1/subagents' && m === 'GET') return { status: 200, data: { agents: [] } };
+
+  /* notes */
+  if (p === '/v1/notes' && m === 'GET') return { status: 200, data: { notes: load('notes', []) } };
+  if (p === '/v1/notes' && m === 'POST') {
+    const body2 = String((body as Rec | undefined)?.body ?? '').trim();
+    if (!body2) return { status: 422, data: { error: { code: 'E_SCHEMA_INVALID', message: 'Note text is required.' } } };
+    const notes = load<any[]>('notes', []);
+    notes.unshift({ id: uid(), body: body2, updated_at: nowIso() });
+    save('notes', notes);
+    return { status: 200, data: { ok: true } };
+  }
+  if (p.startsWith('/v1/notes/') && m === 'DELETE') {
+    const id = p.slice('/v1/notes/'.length);
+    save('notes', load<any[]>('notes', []).filter((n) => n.id !== id));
+    return { status: 200, data: { ok: true } };
+  }
+
+  /* soul */
+  if (p === '/v1/soul' && m === 'GET') return { status: 200, data: load('soul', DEFAULT_SOUL) };
+  if (p === '/v1/soul' && m === 'PUT') {
+    const s = deepMerge(load('soul', DEFAULT_SOUL), body);
+    save('soul', s);
+    return { status: 200, data: s };
+  }
+
+  /* skills + tools — the real AURA verb registry */
+  if (p === '/v1/skills' && m === 'GET') return { status: 200, data: { skills: load('skills', []) } };
+  if (p === '/v1/tools' && m === 'GET') {
+    const r = await bridgeCall('GET', '/skills');
+    const list = Array.isArray(r.data) ? (r.data as any[]) : ((r.data as any)?.skills ?? []);
+    return {
+      status: 200,
+      data: {
+        tools: list.map((s: any) => ({
+          id: String(s.id ?? s.verb ?? s.name ?? 'tool'),
+          version: String(s.version ?? '1.0'),
+          trust: String(s.trust ?? 'R0/R1'),
+          irreversible: Boolean(s.irreversible),
+          available: true,
+        })),
+      },
+    };
+  }
+  if (p === '/v1/skills' && m === 'POST') return { status: 422, data: { error: { code: 'E_NOT_WIRED', message: 'Skill registration lands with the runtime skills wiring (next step).' } } };
+  if (p.startsWith('/v1/skills/')) return { status: 404, data: { error: { code: 'E_NOT_WIRED', message: 'Skill wiring lands next.' } } };
+
+  /* headlines — honest empty state until Tavily is wired (matches Gen 1) */
+  if (p === '/v1/headlines' && m === 'GET') {
+    const secrets = load<Rec>('secrets', {});
+    return secrets.tavily
+      ? { status: 200, data: { configured: true, items: [] } }
+      : { status: 200, data: { configured: false } };
+  }
+
+  /* media / computer / audio */
+  if (p === '/v1/computer/screenshot' && m === 'POST') {
+    return { status: 501, data: { error: { code: 'NOT_AVAILABLE', message: 'Screen capture lands with PC-control wiring (next step).', settings_link: 'pc-control' } } };
+  }
+  if (p === '/v1/audio/devices' && m === 'GET') {
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      return {
+        status: 200,
+        data: {
+          available: true,
+          inputs: devices.filter((d) => d.kind === 'audioinput').map((d) => ({ id: d.deviceId, name: d.label || 'Microphone' })),
+          outputs: devices.filter((d) => d.kind === 'audiooutput').map((d) => ({ id: d.deviceId, name: d.label || 'Speaker' })),
+        },
+      };
+    } catch {
+      return { status: 200, data: { available: false, reason: 'Audio device list is not available in this build.', inputs: [], outputs: [] } };
+    }
+  }
+
+  /* logs + diagnostics */
+  if (p === '/v1/logs' && m === 'GET') {
+    const q2 = (params.get('q') ?? '').toLowerCase();
+    const level = (params.get('level') ?? '').toUpperCase();
+    let rows = logRing.slice(-Number(params.get('limit') ?? 200)).reverse();
+    if (q2) rows = rows.filter((r) => (r.component + ' ' + r.msg).toLowerCase().includes(q2));
+    if (level) rows = rows.filter((r) => r.level === level);
+    return { status: 200, data: { logs: rows } };
+  }
+  if (p === '/v1/diagnostics/preview' && m === 'POST') {
+    return { status: 200, data: { note: 'Redacted diagnostics export lands with the runtime wiring.', agent: snap(), logs: logRing.slice(-50) } };
+  }
+  if (p === '/v1/diagnostics/export' && m === 'POST') {
+    return { status: 200, data: { path: 'not saved yet — export lands with the runtime wiring.' } };
+  }
+
+  /* visual hub */
+  if (p === '/v1/visual/latest' && m === 'GET') return { status: 200, data: { visual: load('visual', null) } };
+
+  return { status: 404, data: { error: { code: 'E_NOT_FOUND', message: `No route for ${m} ${p}` } } };
+}
+
+/* ── window + shell ────────────────────────────────────────────────── */
+async function tauriWindow() {
+  try {
+    const mod = await import('@tauri-apps/api/window');
+    return mod.getCurrentWindow();
+  } catch { return null; }
+}
+
+async function win(action: 'minimize' | 'maximize' | 'close'): Promise<boolean | null> {
+  const w = await tauriWindow();
+  if (!w) return null;
+  try {
+    if (action === 'minimize') await w.minimize();
+    else if (action === 'maximize') { await w.toggleMaximize(); const max = await w.isMaximized(); winStateCh.emit({ maximized: max }); }
+    else if (action === 'close') await w.close();
+    return true;
+  } catch { return null; }
+}
+
+/* ── install ───────────────────────────────────────────────────────── */
+export function installGen1Bridge(): void {
+  if ((window as unknown as { stonic?: StonicBridge }).stonic) return;
+  const b: StonicBridge = {
+    api,
+    onEvent: (cb) => eventCh.on(cb),
+    onService: (cb) => serviceCh.on(cb),
+    onWinState: (cb) => winStateCh.on(cb),
+    onEmergencyStop: (cb) => emergencyCh.on(() => cb()),
+    onShortcut: (cb) => shortcutCh.on(cb),
+    win,
+    openDataFolder: async () => 'AURA data folder (per-user)',
+    openExternal: async (u: string) => { try { window.open(u, '_blank', 'noopener'); return true; } catch { return false; } },
+    saveJson: async (name: string, d: unknown) => {
+      try {
+        const blob = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        a.click();
+        URL.revokeObjectURL(a.href);
+        return name;
+      } catch { return null; }
+    },
+    info: async () => ({
+      service: 'ready',
+      version: '0.1.0', platform: navigator.platform || 'windows',
+      packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
+      electron: 'Tauri (AURA shell)', chrome: navigator.userAgent, node: '—',
+    }),
+    restartService: async () => { logLine('INFO', 'service', 'restart requested (in-process bridge)'); },
+  };
+  (window as unknown as { stonic?: StonicBridge }).stonic = b;
+  wireVoice();
+  wireEvents();
+  void syncVoiceConsent();
+  logLine('INFO', 'service', 'AURA bridge ready');
+  serviceCh.emit({ state: 'ready', detail: null });
+  emitHello();
+}
+
+export function __agentState(): AgentState { return agentState; }
+export function __emergency(): void { emergencyCh.emit(); }

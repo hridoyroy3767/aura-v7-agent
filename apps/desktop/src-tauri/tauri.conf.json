@@ -14,11 +14,12 @@
     "windows": [
       {
         "label": "main",
-        "title": "AURA",
-        "width": 1280,
-        "height": 860,
+        "title": "Stonic AI",
+        "width": 1584,
+        "height": 846,
         "minWidth": 1060,
-        "minHeight": 700
+        "minHeight": 700,
+        "decorations": false
       },
       {
         "label": "companion-overlay",
@@ -47,7 +48,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["msi"],
+    "targets": [
+      "msi"
+    ],
     "windows": {
       "allowDowngrades": false
     },

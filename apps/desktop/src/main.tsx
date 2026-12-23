@@ -1,28 +1,35 @@
 import { Component, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './ui/App';
+import { App as Gen1App } from './gen1/App';
+import { installGen1Bridge } from './gen1/lib/shim';
 import { VoiceEngine } from './bridge/VoiceEngine';
 import { installBridge } from './bridge/shims';
-import './ui/styles.css';
+import './gen1/styles.css';
 
+// AURA transport (Tauri IPC in the app, mock in the web preview), then the
+// Gen-1 bridge that routes the UI onto the AURA runtime + voice engine.
 installBridge();
+installGen1Bridge();
 
 // Desktop behaviour: mouse wheel and shortcuts never zoom the workspace.
 window.addEventListener('wheel', (event) => {
   if (event.ctrlKey || event.metaKey) event.preventDefault();
 }, { passive: false });
 window.addEventListener('keydown', (event) => {
-  if ((event.ctrlKey || event.metaKey) && ['+', '-', '=', '0', '_'].includes(event.key)) event.preventDefault();
+  if ((event.ctrlKey || event.metaKey) && ['=', '+', '-', '0'].includes(event.key)) event.preventDefault();
 });
 
-class ErrorBoundary extends Component<{ children: ReactNode }, { error: boolean }> {
-  state = { error: false };
-  static getDerivedStateFromError() { return { error: true }; }
+class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
   render() {
-    return this.state.error
-      ? <div className="fatal-error"><h1>The workspace needs to reload.</h1><p>Your saved notes, tasks, and settings remain on this device.</p><button onClick={() => location.reload()}>Reload workspace</button></div>
-      : this.props.children;
+    if (this.state.error) {
+      return <div style={{ padding: 24, font: '500 13px system-ui', color: '#e2a2aa', background: '#08090d', minHeight: '100vh' }}>
+        The interface hit an unexpected error: {this.state.error.message}
+      </div>;
+    }
+    return this.props.children;
   }
 }
 
-createRoot(document.getElementById('root')!).render(<ErrorBoundary><VoiceEngine /><App /></ErrorBoundary>);
+createRoot(document.getElementById('root')!).render(<ErrorBoundary><VoiceEngine /><Gen1App /></ErrorBoundary>);

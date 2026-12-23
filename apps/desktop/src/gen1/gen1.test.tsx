@@ -1,0 +1,110 @@
+/**
+ * Gen-1 interface smoke tests — the dashboard must show every element the
+ * reference build shows (left feed column, node graph, core orb + START AI,
+ * visual hub, sub agents, right chat panel with its tabs and composer).
+ */
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { App } from './App';
+import { installGen1Bridge } from './lib/shim';
+import { store } from './lib/store';
+import { setTransport } from '../bridge/backend';
+import type { Transport } from '../lib/ipc';
+
+const calls: Array<{ op: string; payload: Record<string, unknown> }> = [];
+const stub: Transport = {
+  kind: 'tauri',
+  async call(op: string, payload: Record<string, unknown>) {
+    calls.push({ op, payload });
+    if (op === 'UserCommand') {
+      return { v: 7, id: 'u', op, ok: true, result: { task_id: 't', state: 'completed', evidence: { verb: 'answer', ok: true, data: { message: 'ঠিক আছে' }, ms: 1, verified: true } } } as never;
+    }
+    if (op === 'HealthProbe') {
+      return { v: 7, id: 'h', op, ok: true, result: { alive: true, checks: { store: true, policy: true, providers_configured: 0 }, mode: 'test' } } as never;
+    }
+    return { v: 7, id: 'x', op, ok: true, result: { ok: true, configured: false, data: {} } } as never;
+  },
+};
+
+beforeAll(() => {
+  setTransport(stub);
+  installGen1Bridge();
+});
+
+beforeEach(() => {
+  calls.length = 0;
+  store.set({ route: 'home', routeArg: null, messages: [], conversationId: null, sending: false, tab: 'CHATS' });
+});
+
+describe('Gen-1 dashboard', () => {
+  it('shows the full hub layout: left column, nodes, core, dock, chat panel', async () => {
+    render(<App />);
+    // title bar
+    expect(screen.getByText('Stonic AI')).toBeTruthy();
+    // left column
+    expect(screen.getByText('MEDIA LINK')).toBeTruthy();
+    expect(screen.getByText('SYSTEM OFFLINE')).toBeTruthy();
+    expect(screen.getByText('SAT-LINK FEED')).toBeTruthy();
+    expect(screen.getByText('GLOBAL DATA STREAM')).toBeTruthy();
+    expect(screen.getByText('TODAY HEADLINES')).toBeTruthy();
+    expect(await screen.findByText(/Headlines need a Tavily API key/, {}, { timeout: 3000 })).toBeTruthy();
+    // node graph cards
+    for (const label of ['Memory', 'Soul', 'Skills', 'Settings']) {
+      expect(screen.getByText(label)).toBeTruthy();
+    }
+    // core: orb + standby + START AI
+    expect(screen.getByText(/SYSTEM STANDBY/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Start AI' })).toBeTruthy();
+    // dock
+    expect(screen.getByText('VISUAL HUB')).toBeTruthy();
+    expect(screen.getByText('Visual Intelligence Hub')).toBeTruthy();
+    expect(screen.getByText('FLOWCHART')).toBeTruthy();
+    expect(screen.getByText('PIE')).toBeTruthy();
+    expect(screen.getByText('SYSTEM READY — AWAITING DATA INPUT')).toBeTruthy();
+    expect(screen.getByText('SUB AGENTS')).toBeTruthy();
+    expect(screen.getByText('STANDBY')).toBeTruthy();
+    expect(screen.getByText('No agents deployed')).toBeTruthy();
+    // right panel: tabs + composer + foot
+    expect(screen.getByText('CHATS')).toBeTruthy();
+    expect(screen.getByText('LOGS')).toBeTruthy();
+    expect(screen.getByText('NOTES')).toBeTruthy();
+    expect(screen.getByText('TASKS')).toBeTruthy();
+    expect(screen.getByPlaceholderText('Type instruction...')).toBeTruthy();
+    expect(screen.getByText('Auto-connect on send')).toBeTruthy();
+    expect(screen.getByText('Main Assistant')).toBeTruthy();
+  });
+
+  it('sends a chat instruction through the AURA bridge and shows the reply', async () => {
+    render(<App />);
+    const input = screen.getByPlaceholderText('Type instruction...');
+    fireEvent.change(input, { target: { value: 'hi' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => {
+      expect(calls.some((c) => c.op === 'UserCommand' && c.payload.text === 'hi')).toBe(true);
+    }, { timeout: 3000 });
+    await waitFor(() => {
+      expect(screen.getAllByText('ঠিক আছে').length).toBeGreaterThan(0);
+    }, { timeout: 3000 });
+  });
+
+  it('navigates to the Memory page and back', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open Memory' }));
+    expect(await screen.findByPlaceholderText('Add a memory manually…', {}, { timeout: 3000 })).toBeTruthy();
+    const back = screen.getByRole('button', { name: /Back/ });
+    fireEvent.click(back);
+    expect(screen.getByText('MEDIA LINK')).toBeTruthy();
+  });
+
+  it('opens Settings with every Gen-1 section', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open Settings' }));
+    for (const label of ['Providers', 'Voice', 'Memory', 'PC control', 'Agent limits', 'Startup', 'Interface', 'Storage & privacy', 'Diagnostics', 'About & updates']) {
+      expect(within(document.body).getAllByText(label).length).toBeGreaterThan(0);
+    }
+    // provider option cards exist
+    expect(screen.getAllByText(/Nemotron — reasoning brain/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Gemini Live — voice/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Tavily — internet research/).length).toBeGreaterThan(0);
+  });
+});
