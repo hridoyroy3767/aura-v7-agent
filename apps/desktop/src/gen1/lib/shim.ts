@@ -100,17 +100,27 @@ function snap() {
 
 /* ── the bridge ────────────────────────────────────────────────────── */
 type Handler<T> = (payload: T) => void;
-function channel<T>() {
+function channel<T>(replay = false) {
   const subs = new Set<Handler<T>>();
+  let last: { v: T } | null = null;
   return {
-    on(cb: Handler<T>) { subs.add(cb); return () => { subs.delete(cb); }; },
-    emit(payload: T) { for (const cb of [...subs]) { try { cb(payload); } catch { /* isolated */ } } },
+    // replay channels hand the last value to every NEW subscriber: the
+    // service 'ready' event is emitted at install time (before React mounts)
+    // and must not be lost — v9.4 (START AI was disabled forever without it).
+    on(cb: Handler<T>) {
+      if (replay && last) { try { cb(last.v); } catch { /* isolated */ } }
+      subs.add(cb); return () => { subs.delete(cb); };
+    },
+    emit(payload: T) {
+      if (replay) last = { v: payload };
+      for (const cb of [...subs]) { try { cb(payload); } catch { /* isolated */ } }
+    },
   };
 }
 
 const eventCh = channel<Rec>();
-const serviceCh = channel<{ state: string; detail: string | null }>();
-const winStateCh = channel<{ maximized: boolean }>();
+const serviceCh = channel<{ state: string; detail: string | null }>(true);
+const winStateCh = channel<{ maximized: boolean }>(true);
 const emergencyCh = channel<void>();
 const shortcutCh = channel<{ accelerator: string | null; requested: string }>();
 
@@ -217,7 +227,16 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     const conversationId = String(b.conversation_id ?? '') || 'c' + uid();
     const r = await bridgeCall('POST', '/chat', { content: text, session_id: conversationId });
     const msg = (r.data ?? {}) as Rec;
-    if (r.status >= 300) return { status: r.status, data: { error: { code: 'E_CHAT', message: String(msg.message ?? 'Chat failed') } } };
+    if (r.status >= 300) {
+      const err = (msg.error ?? {}) as Rec;
+      const raw = String(err.message ?? msg.message ?? msg.detail ?? 'Chat failed');
+      const mapped = mapErr(raw);
+      return { status: r.status, data: { error: {
+        code: String(err.code ?? 'E_CHAT'), message: mapped.message,
+        hint: raw !== mapped.message ? raw : undefined,
+        settings_link: (err.settings_link as string | undefined) ?? mapped.settings_link,
+      } } };
+    }
     const messageId = String(msg.id ?? 'm' + uid());
     const content = String(msg.content ?? '');
     const convos = load<any[]>('conversations', []);
@@ -245,7 +264,11 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     await syncVoiceConsent();
     const r = await bridgeCall('POST', '/voice/start', { session_id: 'gen1' });
     const vs = (r.data ?? {}) as Rec;
-    if (String(vs.state) === 'error') { emitAgent('ERROR', String(vs.detail ?? 'Voice could not start'), { settings_link: 'voice', message: String(vs.detail ?? '') }); return { status: 200, data: snap() }; }
+    if (String(vs.state) === 'error') {
+      const mapped = mapErr(String(vs.detail ?? 'Voice could not start'));
+      emitAgent('ERROR', mapped.message, { settings_link: mapped.settings_link ?? 'voice', message: mapped.message });
+      return { status: 200, data: snap() };
+    }
     return { status: 200, data: snap() };
   }
   if (p === '/v1/agent/stop' && m === 'POST') {
@@ -289,8 +312,24 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
   if (p.startsWith('/v1/providers/') && m === 'POST') {
     const id = p.slice('/v1/providers/'.length).replace(/\/test$/, '');
     const secrets = load<Rec>('secrets', {});
-    if (!secrets[id]) return { status: 200, data: { ok: false, error: 'API key not set.' } };
-    return { status: 200, data: { ok: false, error: 'End-to-end connection test lands with the runtime wiring (next step). Your key is saved.' } };
+    if (!secrets[id]) return { status: 200, data: { ok: false, error: '⚠️ এখনো API key দেওয়া হয়নি।' } };
+    // v9.4 — a REAL end-to-end test: ask the host to mint a Gemini Live token
+    // with the saved key (this is exactly what START AI does). Success proves
+    // the key + network; failure names the fix in Bangla.
+    const invoke = tauriInvoke();
+    if (!invoke) return { status: 200, data: { ok: false, error: '⚠️ ডেস্কটপ শেল পাওয়া যাচ্ছে না — অ্যাপটা বন্ধ করে আবার খুলুন।' } };
+    try {
+      if (id === 'geminiLive' || id === 'gemini') {
+        const tok = await invoke('create_gemini_live_token');
+        const name = String((tok as Rec | undefined)?.token ?? '');
+        return { status: 200, data: { ok: Boolean(name), error: name ? '' : '⚠️ Token পাওয়া যায়নি।' } };
+      }
+      const ok = await invoke('provider_key_status', { provider: id === 'grok' ? 'grok' : 'gemini' });
+      return { status: 200, data: { ok: Boolean(ok), error: ok ? '' : '⚠️ key পাওয়া যায়নি।' } };
+    } catch (e) {
+      const mapped = mapErr(String(e));
+      return { status: 200, data: { ok: false, error: mapped.message } };
+    }
   }
 
   /* status page — honest live numbers where the bridge has them */
@@ -499,22 +538,52 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
 }
 
 /* ── window + shell ────────────────────────────────────────────────── */
-async function tauriWindow() {
+/** Map raw engine errors to short Bangla guidance the user can act on (v9.4). */
+function mapErr(raw: string): { message: string; settings_link?: string } {
+  const s = String(raw ?? '');
+  const low = s.toLowerCase();
+  if (low.includes('allow cloud voice') || low.includes('cloud voice') || low.includes('consent'))
+    return { message: '⚠️ আগে Settings → Privacy-তে "Enable voice" চালু করুন — তারপর START AI চাপুন।', settings_link: 'voice' };
+  if (low.includes('add a gemini') || low.includes('e_config_missing') || low.includes('key not set') || low.includes('api key'))
+    return { message: '⚠️ Gemini API key যোগ করা হয়নি — Settings → Voice-এ key বসান, তারপর START AI চাপুন।', settings_link: 'voice' };
+  if (low.includes('e_live_token') || low.includes('token'))
+    return { message: '⚠️ Gemini key-টা দিয়ে token নেওয়া গেল না — Settings-এ key ঠিক করে বসান।', settings_link: 'voice' };
+  if (low.includes('e_provider') || low.includes('provider'))
+    return { message: '⚠️ AI provider এখনো যুক্ত হয়নি — Settings → Providers-এ Gemini key দিন।', settings_link: 'providers' };
+  if (low.includes('e_runtime_down') || low.includes('runtime'))
+    return { message: '⚠️ AURA-র ইঞ্জিন এখন চালু হচ্ছে/বন্ধ — ১০ সেকেন্ড পর আবার চেষ্টা করুন, না হলেঅ্যাপ বন্ধ করে আবার খুলুন।', settings_link: undefined };
+  return { message: s };
+}
+
+function tauriInvoke(): ((cmd: string, args?: Rec) => Promise<unknown>) | null {
+  const g = globalThis as { __TAURI__?: { core?: { invoke?: Function } } };
+  return (g.__TAURI__?.core?.invoke as ((c: string, a?: Rec) => Promise<unknown>) | undefined) ?? null;
+}
+
+function tauriWindow(): unknown | null {
+  const g = globalThis as { __TAURI__?: { window?: { getCurrentWindow?: Function } } };
   try {
-    const mod = await import('@tauri-apps/api/window');
-    return mod.getCurrentWindow();
-  } catch { return null; }
+    const fn = g.__TAURI__?.window?.getCurrentWindow;
+    if (fn) return fn();
+  } catch { /* fall through */ }
+  return null;
 }
 
 async function win(action: 'minimize' | 'maximize' | 'close'): Promise<boolean | null> {
-  const w = await tauriWindow();
-  if (!w) return null;
+  let w = tauriWindow() as null | { minimize(): Promise<void>; toggleMaximize(): Promise<void>; isMaximized(): Promise<boolean>; close(): Promise<void> };
+  if (!w) {
+    try { const mod = await import('@tauri-apps/api/window'); w = mod.getCurrentWindow(); } catch { w = null; }
+  }
+  if (!w) { logLine('WARN', 'window', `win(${action}) failed: no Tauri window api`); return null; }
   try {
     if (action === 'minimize') await w.minimize();
     else if (action === 'maximize') { await w.toggleMaximize(); const max = await w.isMaximized(); winStateCh.emit({ maximized: max }); }
     else if (action === 'close') await w.close();
     return true;
-  } catch { return null; }
+  } catch (e) {
+    logLine('WARN', 'window', `win(${action}) failed: ${String(e)}`);
+    return null;
+  }
 }
 
 /* ── install ───────────────────────────────────────────────────────── */
@@ -547,7 +616,17 @@ export function installGen1Bridge(): void {
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       electron: 'Tauri (AURA shell)', chrome: navigator.userAgent, node: '—',
     }),
-    restartService: async () => { logLine('INFO', 'service', 'restart requested (in-process bridge)'); },
+    restartService: async () => {
+      const invoke = tauriInvoke();
+      try {
+        if (invoke) await invoke('sidecar_restart');
+        logLine('INFO', 'service', 'runtime restarted');
+        serviceCh.emit({ state: 'ready', detail: null });
+      } catch (e) {
+        logLine('WARN', 'service', `restart failed: ${String(e)}`);
+        serviceCh.emit({ state: 'crashed', detail: 'AURA-র ইঞ্জিন রিস্টার্ট করা গেল না — অ্যাপ বন্ধ করে আবার খুলুন।' });
+      }
+    },
   };
   (window as unknown as { stonic?: StonicBridge }).stonic = b;
   wireVoice();

@@ -15,8 +15,9 @@
       {
         "label": "main",
         "title": "Stonic AI",
-        "width": 1584,
-        "height": 846,
+        "width": 1440,
+        "height": 810,
+        "center": true,
         "minWidth": 1060,
         "minHeight": 700,
         "decorations": false

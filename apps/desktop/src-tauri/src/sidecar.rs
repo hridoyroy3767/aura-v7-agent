@@ -141,6 +141,17 @@ impl Supervisor {
             .open(home.join("runtime.log"))?;
         cmd.stdout(Stdio::from(log.try_clone()?))
             .stderr(Stdio::from(log));
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // v9.4 — the black "terminal" the user saw was this child's
+            // auto-allocated console (its output already goes to runtime.log,
+            // so the window carried zero information — and because the
+            // supervisor revives the runtime, closing it felt impossible).
+            // CREATE_NO_WINDOW keeps the process headless but fully
+            // supervised.
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
         self.child = Some(cmd.spawn()?);
         #[cfg(windows)]
         {
