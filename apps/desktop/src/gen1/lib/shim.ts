@@ -425,10 +425,15 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
         try {
           const tok = (await invoke('create_gemini_live_token', { voice: gen1VoiceName() })) as Rec;
           const token = String(tok?.token ?? '');
-          const wsUrl = String(tok?.websocket_url ?? '');
+          // v10.1 field fix: the Rust VoiceToken is serialized camelCase
+          // (websocketUrl — see #[serde(rename_all = "camelCase")] in
+          // voice.rs). The installed v10.0 build read `websocket_url`, got an
+          // empty string every time and showed "Live token পাওয়া যায়নি" even
+          // though the token had arrived — exactly the user's screenshot.
+          const wsUrl = String(tok?.websocketUrl ?? tok?.websocket_url ?? '');
           const setup = tok?.setup;
           if (!token || !wsUrl || !setup) {
-            return { status: 200, data: { ...list, ok: false, error: '⚠️ Live token পাওয়া যায়নি।' } };
+            return { status: 200, data: { ...list, ok: false, error: '⚠️ Live token-এর উত্তর অসম্পূর্ণ (token/URL/setup) — আবার চেষ্টা করুন।' } };
           }
           const opened = await new Promise<boolean>((resolve) => {
             let settled = false;

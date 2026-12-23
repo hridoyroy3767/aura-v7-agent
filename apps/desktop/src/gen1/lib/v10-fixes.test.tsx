@@ -115,14 +115,56 @@ describe('v10.0 — Test connection lists the key\'s models (STONIC parity)', ()
       if (cmd === 'provider_connection_test') {
         return { ok: true, latency_ms: 300, detail: "Model 'gemini-3.8-live' is available.", error: null, live_models: ['gemini-3.8-live'], models_error: null };
       }
-      if (cmd === 'create_gemini_live_token') return { token: 't'.repeat(24), websocket_url: 'wss://example.invalid/ws', setup: {} };
+      if (cmd === 'create_gemini_live_token') {
+        // The REAL Rust shape is camelCase (#[serde(rename_all = "camelCase")]
+        // on VoiceToken) — this fake must mirror it. The installed v10.0 build
+        // read `websocket_url` and failed with "Live token পাওয়া যায়নি" even
+        // though the token had arrived (the user's screenshot, 2026-12-24).
+        return { token: 't'.repeat(24), model: 'gemini-3.8-live', websocketUrl: 'wss://example.invalid/ws', setup: { model: 'models/gemini-3.8-live' } };
+      }
       return { ok: true };
     });
     const r = await api('POST', '/v1/providers/geminiLive/test');
-    // jsdom has no WebSocket — the honest failure path: list preserved, error named
+    // jsdom cannot open the real socket — the honest failure path is the
+    // SESSION failure, which also proves the camelCase URL was found:
     expect(r.data.ok).toBe(false);
     expect(String(r.data.error)).toContain('Live session could not be opened');
+    expect(String(r.data.error)).not.toContain('token-এর উত্তর অসম্পূর্ণ');
     expect(r.data.live_models).toEqual(['gemini-3.8-live']);
+  });
+
+  it('geminiLive: the camelCase websocketUrl is what reaches the socket', async () => {
+    const seen: string[] = [];
+    class FakeWS {
+      static latest: FakeWS | null = null;
+      onopen: ((e: Event) => void) | null = null;
+      onmessage: ((e: MessageEvent) => void) | null = null;
+      onerror: ((e: Event) => void) | null = null;
+      constructor(public url: string) { FakeWS.latest = this; seen.push(url); }
+      send() {}
+      close() {}
+    }
+    (globalThis as Record<string, unknown>).WebSocket = FakeWS;
+    withTauri(async (cmd) => {
+      invoked.push({ cmd });
+      if (cmd === 'provider_connection_test') {
+        return { ok: true, latency_ms: 5, detail: "Model 'gemini-3.8-live' is available.", error: null, live_models: ['gemini-3.8-live'], models_error: null };
+      }
+      if (cmd === 'create_gemini_live_token') {
+        return { token: 'tok-abc123', model: 'gemini-3.8-live', websocketUrl: 'wss://real.example/ws', setup: { model: 'models/gemini-3.8-live' } };
+      }
+      return { ok: true };
+    });
+    const pending = api('POST', '/v1/providers/geminiLive/test');
+    // let the handler reach the WebSocket constructor
+    await new Promise((res) => setTimeout(res, 0));
+    expect(seen[0]).toContain('wss://real.example/ws?access_token=tok-abc123');
+    // answer with setupComplete → the STONIC success line
+    FakeWS.latest?.onmessage?.({ data: JSON.stringify({ setupComplete: {} }) } as MessageEvent);
+    const r = await pending;
+    expect(r.data.ok).toBe(true);
+    expect(r.data.detail).toBe('Live session opened and closed.');
+    delete (globalThis as Record<string, unknown>).WebSocket;
   });
 });
 
