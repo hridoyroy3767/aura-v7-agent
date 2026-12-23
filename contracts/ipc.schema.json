@@ -29,6 +29,7 @@
         "IntakeFrame",
         "MemoryManage",
         "PlanStep",
+        "TaskList",
         "ToolInvoke",
         "UpdateOffer",
         "UserCommand"
@@ -243,6 +244,26 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 80
+        }
+      }
+    },
+    "TaskList": {
+      "direction": "ui→runtime",
+      "kind": "query",
+      "description": "v13.0 — the runtime's own task records: recent tasks, or one task with its executed actions and trace events. Read-only.",
+      "required": [],
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 20
+        },
+        "task_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "when set, the detail view of that one task"
         }
       }
     },

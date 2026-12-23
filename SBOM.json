@@ -3,7 +3,7 @@
  "specVersion": "1.5",
  "version": 1,
  "metadata": {
-  "timestamp": "2026-12-23T16:01:47+00:00",
+  "timestamp": "2026-12-23T20:17:56+00:00",
   "component": {
    "type": "application",
    "name": "AURA",
@@ -145,7 +145,7 @@
    "properties": [
     {
      "name": "used_by",
-     "value": "runtime/myagent/tools/windows_input.py, runtime/myagent/tools/windows_uia.py"
+     "value": "runtime/myagent/tools/vision_control.py, runtime/myagent/tools/windows_input.py, runtime/myagent/tools/windows_uia.py"
     }
    ]
   },

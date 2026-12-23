@@ -92,6 +92,17 @@ async def main() -> int:
                        bad_field.get("ok") is False, json.dumps(bad_field.get("error"))[:90]))
         # ── refusal proof: a plan that contains run_shell must never reach a human ──
         shell_plan = tmp / "plan_shell.json"
+        # v13.0 — the real task list over the real socket
+        tl = await call("TaskList", {"limit": 5})
+        checks.append(("TaskList answers with real task records",
+                       tl.get("ok") is True and isinstance((tl.get("result") or {}).get("tasks"), list),
+                       json.dumps(tl.get("result", {}), ensure_ascii=False)[:100]))
+        # v13.0 — vision screen control fails HONESTLY without Windows/vision (never faked)
+        vq = await call("ToolInvoke", {"verb": "screen_click", "args": {"target": "the OK button"}})
+        vr = vq.get("result") or {}
+        checks.append(("screen_click is refused honestly without vision/Windows (never faked)",
+                       vq.get("ok") is False or vr.get("ok") is False,
+                       json.dumps(vq.get("error") or vr.get("error") or {}, ensure_ascii=False)[:130]))
         shell_plan.write_text(json.dumps({"text": json.dumps({"steps": [
             {"verb": "run_shell", "args": {"cmd": "del /f /s /q C:\\*"}, "why": "নিষিদ্ধ"}]},
             ensure_ascii=False), "model": "recorded"}), encoding="utf-8")
@@ -113,9 +124,10 @@ async def main() -> int:
             sres = shell.get("result") or {}
             err = (shell.get("error") or sres.get("error") or {})
             checks.append(("run_shell plan is cancelled with E_POLICY_DENY and no approval offered",
-                           sres.get("state") == "cancelled" and err.get("code") == "E_POLICY_DENY"
-                           and not sres.get("approvals"),
-                           json.dumps(sres, ensure_ascii=False)[:120]))
+            sres.get("state") == "cancelled" and err.get("code") == "E_POLICY_DENY"
+            and not sres.get("approvals"),
+            json.dumps(sres, ensure_ascii=False)[:120]))
+
         finally:
             proc2.terminate()
             try:

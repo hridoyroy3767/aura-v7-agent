@@ -37,6 +37,23 @@ PROSE_EN = {
     'open_windows_settings': {'args': 'section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — empty = Settings home)'},
 }
 
+# ── v13.0 verbs added on top of the v7 model export ──────────────────────────
+# The export in review_assets is the user's own reference input and is never
+# edited; new capabilities are appended here, in English, same shape as a model
+# tool entry. Screen control by vision: look at the screen, find what the user
+# described, act on it (R2 — the human approves exactly what will run).
+EXTRA_VERBS = [
+    {"verb": "screen_click", "cls": "R2",
+     "args": "target: what to click, in the user's own words (1..200 chars)",
+     "returns": "clicked: x/y + the label the vision model found",
+     "why": "see the screen and click what is actually there — found=false fails loudly"},
+    {"verb": "screen_type", "cls": "R2",
+     "args": "text: what to type (1..500); target?: where to type (clicked first)",
+     "returns": "typed: character count + whether the target was clicked first",
+     "why": "type into the focused control, or into a vision-located target"},
+]
+
+
 def prose(verb, field, value):
     override = PROSE_EN.get(verb, {}).get(field)
     return override if override is not None else value
@@ -97,6 +114,15 @@ ARGS = {
         'managed': {'type': 'boolean',
                     'description': 'default true = open in AURA\'s own visible '
                                    'browser window; false = the system browser'}}),
+    # v13.0 — vision-based screen control (R2, the gate shows the exact target).
+    'screen_click': dict(required=['target'], properties={
+        'target': {'type': 'string', 'minLength': 1, 'maxLength': 200,
+                    'description': "what to click, in the user's own words"}}),
+    'screen_type': dict(required=['text'], properties={
+        'text': {'type': 'string', 'minLength': 1, 'maxLength': 500,
+                  'description': 'the text to type'},
+        'target': {'type': 'string', 'minLength': 1, 'maxLength': 200,
+                    'description': 'optional: where to type (clicked first, found by vision)'}}),
     'click_element': dict(required=['window', 'name'], properties={'window': WIN, 'name': {**WIN, 'description': 'accessible name of the element'}, 'control_type': CTRL}),
     'set_value': dict(required=['window', 'name', 'text'], properties={
         'window': WIN, 'name': WIN, 'text': {'type': 'string', 'maxLength': 4000}}),
@@ -337,9 +363,14 @@ def load():
         sys.exit(f'model version is {m.get("version")}, expected 7.0 — re-export from the HTML')
     return m
 
+def all_tools(m):
+    """The v7 model's verbs plus every appended (v13.0+) verb, one list."""
+    return list(m['tools']) + list(EXTRA_VERBS)
+
+
 def tools_schema(m):
     verbs = {}
-    for t in m['tools']:
+    for t in all_tools(m):
         p = POLICY[t['cls']]
         verbs[t['verb']] = {
             'verb': t['verb'],
@@ -375,15 +406,15 @@ def tools_schema(m):
 def permission_matrix(m):
     rows = ['| verb | class | verdict | approval | timeout | idempotent | scope |',
             '|---|---|---|---|---|---|---|']
-    for t in sorted(m['tools'], key=lambda x: (x['cls'], x['verb'])):
+    for t in sorted(all_tools(m), key=lambda x: (x['cls'], x['verb'])):
         p = POLICY[t['cls']]
         rows.append(f"| `{t['verb']}` | {t['cls']} | {p['verdict']} | {'yes' if p['approval'] else 'no'} | "
                     f"{p['timeout_s']}s | {'yes' if p['idempotent'] else 'no'} | {p['scope']} |")
     head = ['# AURA — permission matrix (generated)', '',
             'Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.', '',
-            f'- verbs: **{len(m["tools"])}**',
-            f'- approval-required: **{sum(1 for t in m["tools"] if POLICY[t["cls"]]["approval"])}**',
-            f'- denied: **{sum(1 for t in m["tools"] if POLICY[t["cls"]]["verdict"] == "DENY")}**', '']
+            f'- verbs: **{len(all_tools(m))}**',
+            f'- approval-required: **{sum(1 for t in all_tools(m) if POLICY[t["cls"]]["approval"])}**',
+            f'- denied: **{sum(1 for t in all_tools(m) if POLICY[t["cls"]]["verdict"] == "DENY")}**', '']
     return '\n'.join(head + rows) + '\n'
 
 # ── IPC ops: the contract's prose lines, split into callable operations ─────
@@ -446,6 +477,15 @@ IPC_OPS = {
         "required": ["task_id"], "properties": {
             "task_id": {"type": "string", "minLength": 1, "maxLength": 80}},
     },
+    "TaskList": {
+        "direction": "ui→runtime", "kind": "query",
+        "description": "v13.0 — the runtime's own task records: recent tasks, or one "
+                       "task with its executed actions and trace events. Read-only.",
+        "required": [], "properties": {
+            "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20},
+            "task_id": {"type": "string", "minLength": 1, "maxLength": 80,
+                        "description": "when set, the detail view of that one task"}},
+    },
     "ToolInvoke": {
         "direction": "voice-relay→runtime", "kind": "request",
         "description": "structured tool call from the live voice session — untrusted by "
@@ -498,6 +538,56 @@ def ipc_schema(m):
                        for c in m['ipc']],
     }
 
+# ── the real capability registry for the desktop Skills page (v13.0) ────────
+# Same source of truth as the policy engine: what the contract says, in English,
+# grouped for humans. The UI never invents a capability this file does not list.
+def _category(verb: str, cls: str) -> str:
+    v = verb
+    if v in ("screen_click", "screen_type", "explain_screenshot", "take_screenshot",
+             "record_screen", "capture_window"):
+        return "Screen & vision"
+    if v in ("get_volume", "set_volume", "adjust_volume", "set_mute", "set_brightness",
+             "media_control"):
+        return "Sound & display"
+    if v in ("open_url", "read_page", "list_browser_tabs", "close_browser_tab",
+             "switch_browser_tab", "play_youtube"):
+        return "Browser & media"
+    if v in ("open_app", "open_windows_settings", "focus_window", "move_window",
+             "close_window", "click_at", "click_element", "set_value", "type_keys",
+             "scroll"):
+        return "Windows control"
+    if v in ("get_system_status", "system_doctor"):
+        return "System"
+    if v in ("list_wifi_networks", "connect_wifi", "set_wifi_state", "set_bluetooth_state"):
+        return "Network"
+    if v in ("get_weather", "search_web", "get_latest_news"):
+        return "Internet & research"
+    if v in ("remember_memory", "forget_memory", "recall_memory"):
+        return "Memory"
+    if v in ("draft_message", "send_message", "search_contact", "fill_form", "submit_form"):
+        return "Messaging & forms"
+    if v in ("read_file", "write_file", "trash", "run_shell"):
+        return "Files & shell"
+    return "Other"
+
+
+def tool_registry(m):
+    rows = []
+    for t in sorted(all_tools(m), key=lambda x: (x['cls'], x['verb'])):
+        p = POLICY[t['cls']]
+        rows.append({
+            'verb': t['verb'],
+            'risk_class': t['cls'],
+            'requires_approval': bool(p['approval']),
+            'verdict': p['verdict'],
+            'scope': p['scope'],
+            'category': _category(t['verb'], t['cls']),
+            'description': prose(t['verb'], 'returns', t['returns']),
+            'args': prose(t['verb'], 'args', t['args']),
+        })
+    return rows
+
+
 def main():
     m = load()
     OUT.mkdir(parents=True, exist_ok=True)
@@ -508,7 +598,12 @@ def main():
     (OUT / 'voice_tools.json').write_text(json.dumps(vt, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
     ui = ROOT.parent / 'apps' / 'desktop' / 'src' / 'lib' / 'voice-tools.json'
     ui.write_text(json.dumps(vt, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
-    print(f"tools.schema.json     {len(m['tools'])} verbs")
+    # v13.0 — the Skills page renders the real registry, never a hardcoded list.
+    reg = tool_registry(m)
+    (OUT / 'tool_registry.json').write_text(json.dumps(reg, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    ui_reg = ROOT.parent / 'apps' / 'desktop' / 'src' / 'lib' / 'tool-registry.json'
+    ui_reg.write_text(json.dumps(reg, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    print(f"tools.schema.json     {len(all_tools(m))} verbs")
     print(f"ipc.schema.json       {len(IPC_OPS)} ops on {len(m['ipc'])} channels")
     print(f"permission_matrix.md  {sum(1 for t in m['tools'] if POLICY[t['cls']]['approval'])} need approval")
     print(f"voice_tools.json      {len(vt)} curated R0/R1 tools (locked into the live token)")

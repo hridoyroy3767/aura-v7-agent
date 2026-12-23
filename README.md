@@ -11,6 +11,9 @@ wait for an explicit approval card.
   playback ("play the first/second/third song"), volume, brightness, mute, settings, wifi /
   bluetooth, weather, screenshots, screen recording, tab listing, diagnostics — run locally,
   instantly, with no API key. Everything else goes to the AI provider you configure.
+- **Vision-based screen control (v13.0).** "Click the Settings gear" / "type hello" — spoken or
+  typed, in Bangla or English: AURA looks at the screen through the configured vision-capable
+  AI, finds the target, and acts — after the approval card shows exactly what will run.
 - **Three AI providers** — Google Gemini (reasoning + Gemini Live voice), Groq, OpenRouter —
   with real "Test connection" that lists the models your key can use as clickable chips.
 - **Voice** — Gemini Live conversation with push-to-talk, transcript editing, and voice-driven

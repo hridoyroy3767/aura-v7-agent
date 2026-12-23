@@ -33,7 +33,11 @@ expected = {item['verb'] for item in model['tools']}
 actual = set(verbs)
 missing, extra = sorted(expected - actual), sorted(actual - expected)
 print(f"  model_verbs={len(expected)} missing={missing} extra={extra}")
-sys.exit(0 if actual == expected and len(typed) == len(verbs) and len(rows) == 0 else 1)
+# v13.0 — the contract may exceed the v7 model export ONLY by the documented
+# EXTRA_VERBS list in agent/gen_contracts.py (screen control by vision). Any
+# other difference in either direction is still drift.
+allowed_extra = ['screen_click', 'screen_type']
+sys.exit(0 if not missing and extra == allowed_extra and len(typed) == len(verbs) and len(rows) == 0 else 1)
 PY
 [ $? -eq 0 ] && ok "model and generated contract match; all verbs typed; no unapproved side effect" || no "contract drift"
 
@@ -61,6 +65,26 @@ else ok "no secret value printed to stdout/logs"; fi
 grep -q 'def decide(' runtime/myagent/policy/policy.py && ok "single policy decision function" || no "policy decide() missing"
 grep -q 'compare_digest' runtime/myagent/policy/policy.py && ok "constant-time token comparison" || no "token comparison not constant-time"
 grep -q 'E_APPROVAL_EXPIRED' runtime/myagent/policy/policy.py && ok "expiry is fail-closed" || no "no expiry handling"
+# v13.0 — vision-based screen control is contract-registered, R2-gated, and
+# refuses to run untrusted; the Tasks page reads the runtime's own records.
+python3 - <<'PYV13'
+import json, pathlib, sys
+spec = json.loads(pathlib.Path('contracts/tools.schema.json').read_text(encoding='utf-8'))
+for verb in ('screen_click', 'screen_type'):
+    entry = spec['x-verbs'].get(verb)
+    if not (entry and entry['riskClass'] == 'R2' and entry['requiresApproval'] is True):
+        sys.exit(1)
+reg = json.loads(pathlib.Path('apps/desktop/src/lib/tool-registry.json').read_text(encoding='utf-8'))
+if len(reg) != len(spec['properties']['verb']['enum']):
+    sys.exit(1)
+ipc = json.loads(pathlib.Path('contracts/ipc.schema.json').read_text(encoding='utf-8'))
+if 'TaskList' not in ipc['properties']['op']['enum']:
+    sys.exit(1)
+db = pathlib.Path('runtime/myagent/storage/db.py').read_text(encoding='utf-8')
+if 'ALTER TABLE tasks ADD COLUMN goal TEXT' not in db:
+    sys.exit(1)
+PYV13
+[ $? -eq 0 ] && ok "v13 vision control is R2-gated and the task list is real (contract + migration)" || no "v13 vision/task surface drifted"
 grep -q 'def path_allowed' runtime/myagent/policy/policy.py && ok "file verbs are allow-listed" || no "no path allow-list"
 grep -q '_redact' runtime/myagent/storage/db.py && ok "traces redact secrets" || no "trace redaction missing"
 if grep -qE "^\s*['\"]run_shell['\"]\s*:" runtime/myagent/tools/*.py; then

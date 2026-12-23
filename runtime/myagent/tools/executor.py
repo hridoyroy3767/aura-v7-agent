@@ -77,6 +77,7 @@ class Executor:
     ocr: Any = None            # OcrBackend.read(png)->str (perception/ocr) — scan text
     tabview: Any = None        # TabView (tabview.py) — Aura's own readable browser tabs
     router: Any = None         # Router (providers/router.py) — screenshot explanation (R2)
+    vision_control: Any = None  # v13.0 VisionControl (vision_control.py) — see the screen, then click/type (R2)
 
     # ── the single entry point ─────────────────────────────────────────────
     def execute(self, verb: str, args: dict, *, approval: Approval | None = None,
@@ -329,9 +330,37 @@ def _play_youtube(ex: Executor, a: dict) -> dict:
         def start_uri(self, url: str) -> dict:
             return _open_url(self.ex, {"url": url})
 
-    return MediaLauncher(researcher=ex.research,
-                         launcher=_OwnedFirstLauncher(ex)).play_youtube(
-                             a["query"], index=a.get("index"))
+    out = MediaLauncher(researcher=ex.research,
+                        launcher=_OwnedFirstLauncher(ex)).play_youtube(
+                            a["query"], index=a.get("index"))
+    # v13.0 — confirm the playback from AURA's own browser tabs when possible:
+    # the started video's title (or its watch URL) showing up in a real managed
+    # tab is evidence the player opened on the right song; otherwise the reply
+    # says plainly that playback is unconfirmed (it may still be loading).
+    confirmed = False
+    tab_title = ""
+    try:
+        tabs = ex.tabview.list() if ex.tabview is not None else []
+        want_title = str(out.get("title") or "")
+        want_url = str(out.get("url") or "")
+        tokens = [w.casefold() for w in want_title.split() if len(w) >= 4]
+        for tab in tabs:
+            title = str(tab.get("title", ""))
+            url = str(tab.get("url", ""))
+            low = title.casefold()
+            if (want_url and want_url in url) or (tokens and any(w in low for w in tokens)):
+                confirmed = True
+                tab_title = title
+                break
+    except Exception:            # noqa: BLE001 — confirmation is best-effort, the play already ran
+        confirmed = False
+    out["playing_confirmed"] = confirmed
+    if confirmed:
+        out["playing_tab_title"] = tab_title
+    else:
+        out["playback_note"] = ("the player was started; playback could not be confirmed "
+                                "from the browser tabs yet (the page may still be loading)")
+    return out
 
 
 def _list_browser_tabs(ex: Executor, a: dict) -> dict:
@@ -561,6 +590,27 @@ def _submit_form(ex: Executor, a: dict) -> dict:
     return ex.browser.submit_form(a["form_id"])
 
 
+def _require_vision_control(ex: Executor):
+    if ex.vision_control is None:
+        raise ToolFailed(
+            "vision-based screen control is not installed here — it needs Windows "
+            "(capture + mouse/keyboard) and a vision-capable AI provider")
+    return ex.vision_control
+
+
+def _screen_click(ex: Executor, a: dict) -> dict:
+    """R2: look at the screen with the configured AI, find what the user described,
+    click its center. The pixels leave the machine only for this one vision call,
+    only after the user's approval card. Not found = a loud failure, never a guess."""
+    return _require_vision_control(ex).click_target(a["target"])
+
+
+def _screen_type(ex: Executor, a: dict) -> dict:
+    """R2: type text into the focused control — or click the described target first,
+    then type. Same approval + vision rules as screen_click."""
+    return _require_vision_control(ex).type_text(a["text"], a.get("target"))
+
+
 TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "read_file": _read_file,
     "write_file": _write_file,
@@ -587,6 +637,9 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "take_screenshot": _take_screenshot,
     "record_screen": _record_screen,
     "explain_screenshot": _explain_screenshot,
+    # v13.0 — vision-based screen control: locate by looking, then act (R2).
+    "screen_click": _screen_click,
+    "screen_type": _screen_type,
     "media_control": _media_control,
     "close_browser_tab": _close_browser_tab,
     "switch_browser_tab": _switch_browser_tab,

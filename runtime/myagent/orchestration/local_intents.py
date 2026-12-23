@@ -400,6 +400,53 @@ def _record_intent(tokens: list[str]) -> Plan | None:
     return _plan("record_screen", {"seconds": 6}, "local intent: short screen recording")
 
 
+# ── v13.0 — vision-based screen control intents ──────────────────────────────
+# "click on the Settings gear" / "সেটিংস আইকনে ক্লিক করো" → screen_click (R2 card
+# follows; the gate shows exactly what will be clicked). Deliberately strict: the
+# utterance must carry the explicit keyword AND a non-empty target — "click" alone
+# ("do you click?") stays with the model, and negation already disarms everything.
+_CLICK_WORDS = {"ক্লিক", "ক্লিকটা", "ক্লিক করো", "click", "tap", "চাপ", "চাপো", "প্রেস"}
+_CLICK_NOISE = {"করো", "কর", "করে", "করেন", "করবেন", "দাও", "দে", "দেন", "একটু",
+                "ক্লিক", "ক্লিকটা", "click", "tap", "চাপ", "চাপো", "প্রেস", "on", "the",
+                "এ", "তে", "এতে", "টায়", "টার", "টা", "টি", "ওই", "ঐ", "সেই", "সেইটা",
+                "ওটা", "ওইটা", "please", "just", "now"}
+
+
+def _click_intent(tokens: list[str]) -> Plan | None:
+    if not any(t in _CLICK_WORDS or t.startswith("ক্লিক") for t in tokens):
+        return None
+    target = [t for t in tokens if t not in _CLICK_NOISE and t not in _FILLER and t not in _DRESS]
+    if not target:
+        return None                      # "click" without a target → the model asks what
+    text = " ".join(target)[:200]
+    return _plan("screen_click", {"target": text},
+                 "local intent: find this on the screen by vision and click it (the gate still asks)")
+
+
+# "type hello world" / "টাইপ করো hello world" → screen_type (R2 card follows).
+# Strict on purpose: English "type" must OPEN the utterance ("type of music" is not a
+# command); the native-script keyword may appear anywhere. The text is kept verbatim.
+_TYPE_WORDS = {"টাইপ", "টাইপটা", "type", "write", "লিখে"}
+_TYPE_LEAD_NOISE = {"টাইপ", "টাইপটা", "করো", "কর", "করে", "দাও", "দে", "please", "the", "এ", "তে"}
+
+
+def _type_intent(tokens: list[str]) -> Plan | None:
+    if not tokens:
+        return None
+    native = any(t.startswith("টাইপ") for t in tokens)
+    english = tokens[0] in ("type", "write") and len(tokens) >= 2
+    if not (native or english):
+        return None
+    rest = [t for t in tokens if t not in _TYPE_LEAD_NOISE]
+    if english:
+        rest = tokens[1:]
+    if not rest:
+        return None                      # "type" alone → the model asks what to type
+    text = " ".join(rest)[:500]
+    return _plan("screen_type", {"text": text},
+                 "local intent: type this text (the gate still asks)")
+
+
 _MEDIA_TOGGLE = {"থামাও", "থামা", "পজকরো", "পজ", "চালাও", "চালো", "play", "pause", "resume"}
 _MEDIA_NEXT = (("পরের", "গান"), ("পরের", "ট্র্যাক"), ("পরের", "টা"), ("next",))
 _MEDIA_PREV = (("আগের", "গান"), ("আগের", "ট্র্যাক"), ("আগের", "টা"), ("previous",))
@@ -618,7 +665,7 @@ def local_plan(goal: str) -> Plan | None:
     # Google first: an explicit "search" request wins over the weather/song reading of
     # the same words ("google search weather dhaka" is a search, not a forecast).
     for intent in (_remember_intent, _forget_intent, _recall_intent, _song_intent, _media_intent, _volume_intent,
-                   _brightness_intent, _tabs_intent,
+                   _brightness_intent, _tabs_intent, _click_intent, _type_intent,
                    _google_intent, _weather_intent, _screenshot_intent, _explain_intent,
                    _record_intent, _wifi_connect_intent, _radio_intent, _wifi_list_intent):
         plan = intent(tokens)

@@ -24,7 +24,7 @@ try:
 except ImportError:  # pragma: no cover
     _HAVE_FERNET = False
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 MIGRATIONS: list[str] = [
     # v1 — the tables the contract names, plus the FTS index
@@ -65,6 +65,9 @@ MIGRATIONS: list[str] = [
     "ALTER TABLE memories ADD COLUMN consent_at REAL;",
     # v9 (reference port) — confidence: 1.0 for explicit saves, lower for learned hints.
     "ALTER TABLE memories ADD COLUMN confidence REAL NOT NULL DEFAULT 1.0;",
+    # v13.0 — the user's own goal text travels with each task record (Tasks page).
+    # Appended last on purpose: migration order is the list order.
+    "ALTER TABLE tasks ADD COLUMN goal TEXT;",
 ]
 
 
@@ -319,6 +322,61 @@ class Store:
                 "WHERE id=? AND deleted_at IS NULL",
                 (time.time(), consent_at, memory_id))
         return cur.rowcount == 1
+
+    # ── task records (v13.0) ─────────────────────────────────────────────────
+    def save_task(self, task_id: str, *, session_id: str, goal: str, state: str,
+                  error_code: str | None = None, ended: bool = False) -> None:
+        """Insert-or-update one task record. The goal is the user's own words."""
+        now = time.time()
+        row = self.conn.execute("SELECT id FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if row is None:
+            self.conn.execute(
+                "INSERT INTO tasks(id,session_id,state,started_at,ended_at,error_code,goal)"
+                " VALUES(?,?,?,?,?,?,?)",
+                (task_id, session_id, state, now, now if ended else None, error_code, goal[:500]))
+        else:
+            self.conn.execute(
+                "UPDATE tasks SET state=?, error_code=?, ended_at=COALESCE(ended_at, ?) WHERE id=?",
+                (state, error_code, now if ended else None, task_id))
+
+    def list_tasks(self, limit: int = 20) -> list[dict]:
+        """The most recent task records, newest first, with their executed-action counts."""
+        rows = self.conn.execute(
+            "SELECT id, session_id, state, started_at, ended_at, error_code, goal FROM tasks "
+            "ORDER BY started_at DESC LIMIT ?", (int(limit),)).fetchall()
+        out = []
+        for r in rows:
+            counts = self.conn.execute(
+                "SELECT COUNT(*) AS n, SUM(CASE WHEN verdict='ALLOW' THEN 1 ELSE 0 END) AS ok_n "
+                "FROM actions WHERE task_id=?", (r["id"],)).fetchone()
+            out.append({"id": r["id"], "session_id": r["session_id"], "state": r["state"],
+                        "goal": r["goal"] or "", "started_at": r["started_at"],
+                        "ended_at": r["ended_at"], "error_code": r["error_code"],
+                        "actions": int(counts["n"] or 0), "actions_ok": int(counts["ok_n"] or 0)})
+        return out
+
+    def task_detail(self, task_id: str) -> dict | None:
+        """One task: the record, its executed actions, and its trace events."""
+        r = self.conn.execute(
+            "SELECT id, session_id, state, started_at, ended_at, error_code, goal FROM tasks "
+            "WHERE id=?", (task_id,)).fetchone()
+        if r is None:
+            return None
+        acts = self.conn.execute(
+            "SELECT id, verb, risk_class, verdict, approval_id, result, ms, created_at "
+            "FROM actions WHERE task_id=? ORDER BY id", (task_id,)).fetchall()
+        steps = [{"id": f"a{a['id']}", "title": a["verb"], "status": "COMPLETED" if a["verdict"] == "ALLOW"
+                  else "FAILED", "tool_id": a["verb"], "risk_class": a["risk_class"],
+                  "output_summary": str(a["result"] or "")[:300], "ms": a["ms"]}
+                 for a in acts]
+        events = [{"id": f"t{t['seq']}", "event_type": t["stage"], "seq": t["seq"],
+                   "created_at": t["ts"], "data": json.loads(t["data_json"] or "{}")}
+                  for t in self.conn.execute(
+                      "SELECT seq, stage, data_json, ts FROM traces WHERE task_id=? ORDER BY seq",
+                      (task_id,)).fetchall()]
+        return {"id": r["id"], "session_id": r["session_id"], "state": r["state"],
+                "goal": r["goal"] or "", "started_at": r["started_at"], "ended_at": r["ended_at"],
+                "error_code": r["error_code"], "steps": steps, "events": events}
 
     # ── traces ─────────────────────────────────────────────────────────────
     def trace(self, task_id: str, seq: int, stage: str, data: dict) -> None:

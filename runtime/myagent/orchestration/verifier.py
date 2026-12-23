@@ -70,7 +70,7 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "forget_memory": ("forgotten", "memory_id", "text"),
     "recall_memory": ("query", "count", "rows"),
     "adjust_volume": ("level", "previous", "requested_delta", "applied_delta"),
-    "play_youtube": ("url", "query", "found_video", "shell_accepted"),
+    "play_youtube": ("url", "query", "found_video", "shell_accepted", "playing_confirmed"),
     "list_browser_tabs": ("windows", "count"),
     "get_weather": ("location", "country", "temp_c", "feels_like_c", "desc"),
     "media_control": ("action", "sent"),
@@ -82,6 +82,9 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "take_screenshot": ("path", "width", "height", "bytes"),
     "record_screen": ("path", "frames", "seconds", "mime"),
     "explain_screenshot": ("description", "path", "label"),
+    # v13.0 — a vision click/type must carry where it acted and what it found.
+    "screen_click": ("clicked", "target", "x", "y", "label"),
+    "screen_type": ("typed", "chars", "clicked_first"),
 }
 
 
@@ -95,7 +98,7 @@ def _valid(result: Mapping, verb: str, data: Mapping) -> bool:
         return False
     for k in ("path", "trash_id", "restorable_from", "original", "window", "field", "snapshot",
               "confirmation_id", "form_id", "selector", "url", "title", "window_title",
-              "message_id", "channel", "target", "to", "draft_id"):
+              "message_id", "channel", "target", "to", "draft_id", "label"):
         if k in required and not _nonempty_string(data, k):
             return False
     for k in ("sha256",):

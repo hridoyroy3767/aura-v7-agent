@@ -87,6 +87,6 @@ def test_legacy_turns_without_trust_metadata_migrate_as_untrusted(tmp_path):
                ("s_legacy", "user", vault.seal("old untrusted-capable text"), "en", time.time()))
     db.commit(); db.close()
     store = Store(path, vault=vault)
-    assert store.version() == SCHEMA_VERSION == 4
+    assert store.version() == SCHEMA_VERSION == 5
     assert store.recent_turns("s_legacy")[0]["trusted"] is False
     store.close()

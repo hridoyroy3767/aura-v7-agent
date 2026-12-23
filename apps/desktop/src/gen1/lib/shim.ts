@@ -245,6 +245,26 @@ function wireEvents(): void {
 }
 
 /* ── /v1 API router ────────────────────────────────────────────────── */
+/** v13.0 — runtime task record → the shape the Gen-1 Tasks view renders. */
+function tsIso(v: unknown): string {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return nowIso();
+  try { return new Date(n * 1000).toISOString(); } catch { return nowIso(); }
+}
+function mapRuntimeTask(t: Rec): Rec {
+  const actions = Number(t.actions ?? 0);
+  const ok = Number(t.actions_ok ?? 0);
+  return {
+    id: String(t.id ?? ''), goal: String(t.goal ?? ''),
+    status: String(t.state ?? 'unknown').toUpperCase(),
+    progress: { completed: ok, total: Math.max(actions, ok), verified: ok },
+    steps: [], events: [],
+    error_summary: t.error_code ? String(t.error_code) : null,
+    parent_task_id: null,
+    created_at: tsIso(t.started_at),
+  };
+}
+
 async function bridgeCall(method: string, path: string, body?: unknown, headers?: Rec): Promise<{ status: number; data: unknown }> {
   try {
     const res = await handleApi(method, path, typeof body === 'string' ? body : body === undefined ? undefined : JSON.stringify(body), headers as Record<string, string> | undefined);
@@ -587,21 +607,47 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
   if (p === '/v1/memory/export' && m === 'GET') return { status: 200, data: { items: load('memory', []), exported_at: nowIso() } };
 
   /* tasks + sub-agents — local list */
-  if (p === '/v1/tasks' && m === 'GET') return { status: 200, data: { tasks: load('tasks', []) } };
+  if (p === '/v1/tasks' && m === 'GET') {
+    // v13.0 — the Tasks page shows the runtime's OWN task records.
+    const r = await bridgeCall('GET', '/records/tasks');
+    const raw = (r.data ?? {}) as Rec;
+    if (r.status >= 300) {
+      return { status: r.status, data: { error: (raw.error as Rec) ?? { code: 'E_BRIDGE', message: 'The task list could not be read.' } } };
+    }
+    const list = Array.isArray(raw.tasks) ? (raw.tasks as Rec[]) : [];
+    return { status: 200, data: { tasks: list.map(mapRuntimeTask), error: raw.error } };
+  }
   if (p === '/v1/tasks' && m === 'POST') {
+    // v13.0 — a new task goal is a REAL command through the same planner + gate.
     const goal = String((body as Rec | undefined)?.goal ?? '').trim();
     if (!goal) return { status: 422, data: { error: { code: 'E_SCHEMA_INVALID', message: 'Goal is required.' } } };
-    const tasks = load<any[]>('tasks', []);
-    const t = { id: uid(), goal, status: 'QUEUED', progress: { completed: 0, total: 0, verified: 0 }, steps: [], events: [], error_summary: null, parent_task_id: null, created_at: nowIso() };
-    tasks.unshift(t);
-    save('tasks', tasks);
+    const r = await bridgeCall('POST', '/chat', { content: goal, session_id: 'tasks' });
+    const msg = (r.data ?? {}) as Rec;
+    if (r.status >= 300) {
+      const err = (msg.error ?? {}) as Rec;
+      return { status: r.status, data: { error: { code: String(err.code ?? 'E_CHAT'), message: String(err.message ?? 'The task could not be run.') } } };
+    }
+    const listed = await bridgeCall('GET', '/records/tasks');
+    const tasks = ((listed.data ?? {}) as Rec).tasks as Rec[] | undefined;
+    const newest = Array.isArray(tasks) ? tasks[0] : undefined;
     eventCh.emit({ type: 'task.created', timestamp: nowIso(), payload: { goal } });
-    return { status: 200, data: { task: t } };
+    return { status: 200, data: { task: newest ? mapRuntimeTask(newest) : { id: 'new', goal, status: 'COMPLETED', progress: { completed: 0, total: 0, verified: 0 }, steps: [], events: [], error_summary: null, parent_task_id: null, created_at: nowIso() } } };
   }
   if (p.startsWith('/v1/tasks/') && m === 'GET') {
     const id = p.slice('/v1/tasks/'.length);
-    const t = load<any[]>('tasks', []).find((x) => x.id === id);
-    return t ? { status: 200, data: t } : { status: 404, data: { error: { code: 'E_NOT_FOUND', message: 'Task not found.' } } };
+    const r = await bridgeCall('GET', `/records/tasks/${encodeURIComponent(id)}`);
+    const raw = (r.data ?? {}) as Rec;
+    if (r.status >= 300 || !raw.task) {
+      return { status: 404, data: { error: (raw.error as Rec) ?? { code: 'E_NOT_FOUND', message: 'Task not found.' } } };
+    }
+    const task = raw.task as Rec;
+    const steps = Array.isArray(task.steps) ? (task.steps as Rec[]) : [];
+    const events = Array.isArray(task.events) ? (task.events as Rec[]) : [];
+    return { status: 200, data: {
+      id: String(task.id ?? id), goal: String(task.goal ?? ''), status: String(task.state ?? '').toUpperCase(),
+      steps: steps.map((s) => ({ id: s.id, status: s.status, title: s.title, tool_id: s.tool_id, output_summary: s.output_summary })),
+      events: events.map((e) => ({ id: e.id, event_type: e.event_type, created_at: tsIso(e.created_at) })),
+    } };
   }
   if (p.startsWith('/v1/tasks/') && m === 'POST') {
     const rest = p.slice('/v1/tasks/'.length);
@@ -613,15 +659,14 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
       pendingApprovalIds.delete(String(id));
       return { status: r.status, data: r.data };
     }
-    const tasks = load<any[]>('tasks', []);
-    const t = tasks.find((x) => x.id === id);
-    if (!t) return { status: 404, data: { error: { code: 'E_NOT_FOUND', message: 'Task not found.' } } };
-    if (action === 'pause') t.status = 'PAUSED';
-    else if (action === 'resume') t.status = 'QUEUED';
-    else if (action === 'cancel') t.status = 'CANCELLED';
-    else if (action === 'confirm') t.status = t.status === 'PAUSED' ? 'QUEUED' : t.status;
-    save('tasks', tasks);
-    return { status: 200, data: { ok: true } };
+    if (action === 'cancel') {
+      const r = await bridgeCall('POST', `/tasks/${encodeURIComponent(String(id))}/cancel`, {});
+      return { status: r.status, data: r.status >= 300 ? r.data : { ok: true } };
+    }
+    if (action === 'pause' || action === 'resume') {
+      return { status: 422, data: { error: { code: 'E_NOT_WIRED', message: 'Pausing and resuming a running task is not available in this version.' } } };
+    }
+    return { status: 404, data: { error: { code: 'E_NOT_FOUND', message: 'Unknown task action.' } } };
   }
   if (p === '/v1/subagents' && m === 'GET') return { status: 200, data: { agents: [] } };
 
@@ -652,23 +697,39 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
   /* skills + tools — the real AURA verb registry */
   if (p === '/v1/skills' && m === 'GET') return { status: 200, data: { skills: load('skills', []) } };
   if (p === '/v1/tools' && m === 'GET') {
-    const r = await bridgeCall('GET', '/skills');
-    const list = Array.isArray(r.data) ? (r.data as any[]) : ((r.data as any)?.skills ?? []);
+    const r = await bridgeCall('GET', '/registry');
+    const body2 = (r.data ?? {}) as Rec;
+    const list = Array.isArray(body2.tools) ? (body2.tools as Rec[]) : [];
+    const voice = Array.isArray(body2.voice) ? (body2.voice as string[]) : [];
     return {
       status: 200,
       data: {
-        tools: list.map((s: any) => ({
-          id: String(s.id ?? s.verb ?? s.name ?? 'tool'),
-          version: String(s.version ?? '1.0'),
-          trust: String(s.trust ?? 'R0/R1'),
-          irreversible: Boolean(s.irreversible),
+        tools: list.map((s: Rec) => ({
+          id: String(s.verb ?? ''),
+          verb: String(s.verb ?? ''),
+          version: '1.0',
+          risk_class: String(s.risk_class ?? ''),
+          requires_approval: Boolean(s.requires_approval),
+          verdict: String(s.verdict ?? ''),
+          scope: String(s.scope ?? ''),
+          category: String(s.category ?? 'Other'),
+          description: String(s.description ?? ''),
+          args: String(s.args ?? ''),
+          voice: voice.includes(String(s.verb ?? '')),
           available: true,
         })),
+        voice,
       },
     };
   }
   if (p === '/v1/skills' && m === 'POST') return { status: 422, data: { error: { code: 'E_NOT_WIRED', message: 'Skill registration is not available in this version.' } } };
   if (p.startsWith('/v1/skills/')) return { status: 404, data: { error: { code: 'E_NOT_WIRED', message: 'Skill management is not available in this version.' } } };
+
+  /* v13.0 — device self-test: real read-only checks on THIS device */
+  if (p === '/v1/diagnostics/selftest' && m === 'POST') {
+    const r = await bridgeCall('POST', '/selftest', {});
+    return { status: r.status, data: r.data };
+  }
 
   /* headlines — honest empty state (v11.0: internet research is OpenRouter now) */
   if (p === '/v1/headlines' && m === 'GET') {

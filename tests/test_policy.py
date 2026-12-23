@@ -31,6 +31,8 @@ VALID_ARGS = {
     'send_message': {'draft_id': 'd1', 'approval_token': 'x' * 40},
     'set_volume': {'level': 30},
     'focus_window': {'window': 'Notepad'},
+    'screen_click': {'target': 'the Settings gear'},
+    'screen_type': {'text': 'hello'},
     'close_window': {'window': 'Notepad'},
     'move_window': {'window': 'Notepad', 'x': 10, 'y': 20, 'width': 800, 'height': 600},
     'type_keys': {'window': 'Notepad', 'keys': 'hello{ENTER}'},

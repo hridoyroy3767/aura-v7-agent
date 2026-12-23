@@ -89,6 +89,10 @@ class Runtime:
         async def confirm_result(payload: dict) -> dict:
             return self.handle_confirm(payload["approval_id"], payload["decision"])
 
+        @bridge.op("TaskList")
+        async def task_list(payload: dict) -> dict:
+            return self.handle_task_list(payload)
+
         @bridge.op("CancelTask")
         async def cancel_task(payload: dict) -> dict:
             t = self.tasks.get(payload["task_id"])
@@ -216,6 +220,8 @@ class Runtime:
         task = Task(uuid.uuid4().hex[:12])
         self.tasks[task.id] = task
         sid = session_id or self.store.create_session(title=text[:60])
+        # v13.0 — the task record is real from the first moment: goal = the user's words.
+        self.store.save_task(task.id, session_id=sid, goal=text, state=task.state.value)
         history = self.sessions.context(sid) if self.sessions else None
         self.store.add_turn(sid, "user", text, lang=lang, trace_id=task.id, trusted=not untrusted)
         self.store.trace(task.id, 1, "received", {"text": text, "lang": lang, "untrusted": untrusted})
@@ -271,10 +277,14 @@ class Runtime:
         except StepBudgetExceeded as exc:
             task.to(State.FAILED); task.error_code = exc.code.value
             self.store.trace(task.id, 2, "failed", {"code": exc.code.value})
+            self.store.save_task(task.id, session_id=sid, goal=text, state=task.state.value,
+                                 error_code=task.error_code, ended=True)
             return {"task_id": task.id, "session_id": sid, "state": task.state.value, "error": exc.to_dict()}
         except AuraError as exc:
             task.to(State.FAILED); task.error_code = exc.code.value
             self.store.trace(task.id, 2, "failed", {"code": exc.code.value, "msg": str(exc)})
+            self.store.save_task(task.id, session_id=sid, goal=text, state=task.state.value,
+                                 error_code=task.error_code, ended=True)
             return {"task_id": task.id, "session_id": sid, "state": task.state.value, "error": exc.to_dict()}
 
         task.to(State.PLANNING)
@@ -285,6 +295,8 @@ class Runtime:
             task.to(State.POLICY_CHECK)
             task.to(State.CANCELLED)
             self.store.trace(task.id, 3, "denied", {"steps": [s.verb for s in plan.steps if s.decision.verdict is Verdict.DENY]})
+            self.store.save_task(task.id, session_id=sid, goal=text, state=task.state.value,
+                                 error_code=Code.E_POLICY_DENY.value, ended=True)
             return {"task_id": task.id, "session_id": sid, "state": task.state.value, "plan": plan.to_dict(),
                     **({"screen": screen_info} if screen_info else {}),
                     **({"memory": {"auto": [m["text"] for m in auto_memories]}} if auto_memories else {}),
@@ -309,6 +321,7 @@ class Runtime:
                         (aid, ap.action_hash, ap.nonce, ap.expires_at))
             task.approval_id = approvals[0]["approval_id"] if approvals else None
             self.store.trace(task.id, 3, "awaiting_approval", {"count": len(approvals)})
+            self.store.save_task(task.id, session_id=sid, goal=text, state=task.state.value)
             return {"task_id": task.id, "session_id": sid, "state": task.state.value, "plan": plan.to_dict(),
                     **({"screen": screen_info} if screen_info else {}),
                     **({"memory": {"auto": [m["text"] for m in auto_memories]}} if auto_memories else {}),
@@ -330,6 +343,10 @@ class Runtime:
         research = await self._summarize_search(plan, result)
         if research is not None:
             result["research"] = research
+        self.store.save_task(task.id, session_id=sid, goal=text,
+                             state=str(result.get("state", task.state.value)),
+                             error_code=(result.get("error") or {}).get("code"),
+                             ended=task.terminal)
         return result
 
     async def handle_tool_invoke(self, payload: dict) -> dict:
@@ -482,6 +499,16 @@ class Runtime:
         self.store.trace(task.id, 5, "completed", {"steps": len(results)})
         return {"task_id": task.id, "state": task.state.value, "results": results}
 
+    def _confirm_persist(self, task, decision_result: dict) -> None:
+        """Keep the task record honest after a human decision (v13.0)."""
+        row = self.store.conn.execute("SELECT goal, session_id FROM tasks WHERE id=?", (task.id,)).fetchone()
+        goal = (row["goal"] if row else "") or ""
+        sid = (row["session_id"] if row else "") or ""
+        state = str(decision_result.get("state", task.state.value))
+        self.store.save_task(task.id, session_id=sid, goal=goal, state=state,
+                             error_code=(decision_result.get("error") or {}).get("code"),
+                             ended=task.terminal)
+
     def handle_confirm(self, approval_id: str, decision: str) -> dict:
         entry = self.pending.get(approval_id)
         if entry is None:
@@ -493,7 +520,9 @@ class Runtime:
             self.pending.pop(approval_id, None)
             if task.state is State.AWAITING_APPROVAL:
                 task.to(State.CANCELLED)
-            return {"task_id": task.id, "state": task.state.value, "decision": decision}
+            out = {"task_id": task.id, "state": task.state.value, "decision": decision}
+            self._confirm_persist(task, out)
+            return out
 
         # The human said yes to exactly this payload. One approval runs one action: the
         # remaining steps of a multi-step plan each get their own decision, which is what
@@ -516,8 +545,9 @@ class Runtime:
             if perr is not None:
                 task.to(State.FAILED); task.error_code = perr["code"]
                 self.store.trace(task.id, 4, "tool_failed", {"verb": st.verb, **perr})
-                return {"task_id": task.id, "state": task.state.value, "error": perr,
-                        "results": pre}
+                out = {"task_id": task.id, "state": task.state.value, "error": perr, "results": pre}
+                self._confirm_persist(task, out)
+                return out
             pre_item, pre_verdict = self._verified_evidence(pev)
             pre.append(pre_item)
             if not pre_verdict.ok:
@@ -539,15 +569,19 @@ class Runtime:
             task.to(State.FAILED); task.error_code = aerr["code"]
             self.store.trace(task.id, 4, "tool_failed",
                              {"verb": entry["verb"], "id": approval_id, **aerr})
-            return {"task_id": task.id, "state": task.state.value, "error": aerr}
+            out = {"task_id": task.id, "state": task.state.value, "error": aerr}
+            self._confirm_persist(task, out)
+            return out
         verified, verdict = self._verified_evidence(ev)
         if not verdict.ok:
             task.to(State.FAILED); task.error_code = Code.E_VERIFY_FAILED.value
             self.store.trace(task.id, 4, "verification_uncertain",
                              {"verb": entry["verb"], "id": approval_id, "reason": verdict.reason})
-            return {"task_id": task.id, "state": task.state.value, "evidence": verified,
-                    "results": pre, "error": {"code": Code.E_VERIFY_FAILED.value,
-                                                "message": verdict.reason}}
+            out = {"task_id": task.id, "state": task.state.value, "evidence": verified,
+                   "results": pre, "error": {"code": Code.E_VERIFY_FAILED.value,
+                                               "message": verdict.reason}}
+            self._confirm_persist(task, out)
+            return out
         # The approved action gets its own ledger row, carrying the approval it ran under —
         # the one entry an auditor cares about most was previously missing from `actions`.
         self.audit.record(task_id=task.id, verb=entry["verb"], args=entry["args"],
@@ -566,15 +600,40 @@ class Runtime:
             self.store.trace(task.id, 4, "approved_action", {"verb": entry["verb"],
                                                              "id": approval_id,
                                                              "remaining": len(remaining)})
-            return {"task_id": task.id, "state": task.state.value, "evidence": verified,
-                    "results": pre, "remaining_approvals": remaining}
+            out = {"task_id": task.id, "state": task.state.value, "evidence": verified,
+                   "results": pre, "remaining_approvals": remaining}
+            self._confirm_persist(task, out)
+            return out
         task.to(State.VERIFYING)
         task.to(State.COMPLETED)
         self.store.trace(task.id, 4, "approved_action", {"verb": entry["verb"], "id": approval_id})
-        return {"task_id": task.id, "state": task.state.value, "evidence": verified,
-                "results": pre}
+        out = {"task_id": task.id, "state": task.state.value, "evidence": verified,
+               "results": pre}
+        self._confirm_persist(task, out)
+        return out
 
     # ── user-owned memory ops ──────────────────────────────────────────────
+    def handle_task_list(self, payload: dict) -> dict:
+        """v13.0 — the runtime's own task records, read-only.
+
+        No task_id: the most recent tasks (goal, state, executed-action counts).
+        With task_id: that task's executed actions and trace events. An unknown id
+        is an honest E_NOT_FOUND — never an empty pretend-success."""
+        task_id = payload.get("task_id")
+        if task_id is not None:
+            if not isinstance(task_id, str) or not task_id.strip():
+                raise AuraError("task_id must be a non-empty string", code=Code.E_SCHEMA_INVALID)
+            detail = self.store.task_detail(task_id.strip())
+            if detail is None:
+                raise AuraError(f"no task record with id {task_id!r}",
+                                code=Code.E_SCHEMA_INVALID)
+            return {"task": detail}
+        limit = payload.get("limit", 20)
+        if not isinstance(limit, int) or isinstance(limit, bool) or not (1 <= limit <= 50):
+            raise AuraError("limit must be an integer between 1 and 50",
+                            code=Code.E_SCHEMA_INVALID)
+        return {"tasks": self.store.list_tasks(limit)}
+
     def handle_memory_manage(self, payload: dict) -> dict:
         """Expose explicit memory CRUD, never implicit extraction or plan-context injection."""
         action = payload.get("action")

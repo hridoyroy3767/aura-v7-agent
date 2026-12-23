@@ -66,11 +66,13 @@ class WiringReport:
     radio: bool = False
     whatsapp: bool = False
     brightness: bool = False   # v9.9 — screen brightness (WMI)
+    vision_control: bool = False  # v13.0 — see the screen, then click/type
     degraded: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
         on = [n for n in ("uia", "foreground", "capture", "ocr", "browser", "inputs",
-                          "launcher", "audio", "status", "radio", "whatsapp", "brightness")
+                          "launcher", "audio", "status", "radio", "whatsapp", "brightness",
+                          "vision_control")
               if getattr(self, n)]
         return f"wired={','.join(on) or 'none'}; degraded={'; '.join(self.degraded) or 'none'}"
 
@@ -140,6 +142,22 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
         report.inputs = True
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"input: {exc}")
+    try:
+        # v13.0 — vision-based screen control. Capture + pointer need Windows;
+        # the looking itself rides the same router as explain_screenshot, and a
+        # missing provider still fails honestly at use time (ConfigMissing).
+        from .tools.vision_control import VisionControl, WindowsPointerBackend
+
+        def _vision_call(png: bytes, prompt: str) -> str:
+            if ex.router is None:
+                raise RuntimeError("no AI provider is configured")
+            return ex.router.describe_image(png, prompt)
+
+        ex.vision_control = VisionControl(frames=ex.screen, vision=_vision_call,
+                                          pointer=WindowsPointerBackend())
+        report.vision_control = True
+    except Exception as exc:  # noqa: BLE001
+        report.degraded.append(f"vision control: {exc}")
     # ── v7.1 gap backends: launcher / audio / status / radios (ADR-011 pattern) ──
     try:
         ex.launcher = AppLauncher(backend=WindowsLauncher())

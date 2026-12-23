@@ -106,17 +106,18 @@ describe('bridge backend', () => {
     expect((history.body as unknown[]).length).toBe(2);
   });
 
-  it('creates notes and tasks locally, with delete confirmation required', async () => {
+  it('creates notes locally with delete confirmation, while tasks come from the runtime (v13.0)', async () => {
     await handleApi('POST', '/records/notes', JSON.stringify({ title: 'note-1', content: 'body' }));
-    await handleApi('POST', '/records/tasks', JSON.stringify({ title: 'task-1', content: '' }));
     const notes = await handleApi('GET', '/records/notes');
-    expect((notes.body as unknown[]).length).toBe(1);
-    const tasks = await handleApi('GET', '/records/tasks');
-    const task = (tasks.body as Array<{ id: string }>)[0] as { id: string };
-    const unconfirmed = await handleApi('DELETE', `/records/tasks/${task.id}`);
+    const note = (notes.body as Array<{ id: string }>)[0] as { id: string };
+    const unconfirmed = await handleApi('DELETE', `/records/notes/${note.id}`);
     expect(unconfirmed.status).toBe(400);
-    const confirmed = await handleApi('DELETE', `/records/tasks/${task.id}`, undefined, { 'X-Aura-Confirm': 'delete' });
+    const confirmed = await handleApi('DELETE', `/records/notes/${note.id}`, undefined, { 'X-Aura-Confirm': 'delete' });
     expect(confirmed.status).toBe(200);
+    // tasks are the runtime's own records — the bridge asks TaskList, never the local store
+    const tasks = await handleApi('GET', '/records/tasks');
+    expect(tasks.status).toBe(200);
+    expect(calls.some((c) => c.op === 'TaskList')).toBe(true);
   });
 
   it('exports active reminders as a calendar blob', async () => {

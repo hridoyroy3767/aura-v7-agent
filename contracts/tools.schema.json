@@ -52,6 +52,8 @@
         "record_screen",
         "remember_memory",
         "run_shell",
+        "screen_click",
+        "screen_type",
         "scroll",
         "search_contact",
         "search_web",
@@ -1445,6 +1447,64 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 10
+          }
+        }
+      }
+    },
+    "screen_click": {
+      "verb": "screen_click",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "clicked: x/y + the label the vision model found",
+      "argsSpec": "target: what to click, in the user's own words (1..200 chars)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target"
+        ],
+        "properties": {
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "what to click, in the user's own words"
+          }
+        }
+      }
+    },
+    "screen_type": {
+      "verb": "screen_type",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "typed: character count + whether the target was clicked first",
+      "argsSpec": "text: what to type (1..500); target?: where to type (clicked first)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "the text to type"
+          },
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "optional: where to type (clicked first, found by vision)"
           }
         }
       }

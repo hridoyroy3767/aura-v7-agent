@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"; import { Page } from "./shell"; import { TasksView } from "../components/dashboard";
-import { del, get, post, put, patch as apiPatch, bridge } from "../lib/api"; import { errText, go, toast, useStore } from "../lib/store"; import { Toggle } from "./shell";
+import { del, get, post, put, patch as apiPatch, bridge } from "../lib/api"; import { errText, go, toast, useStore } from "../lib/store";
 
 /* ---------------- MEMORY ---------------- */
 export function MemoryPage() {
@@ -19,14 +19,47 @@ export function MemoryPage() {
 }
 
 /* ---------------- SKILLS ---------------- */
+/* v13.0 — the Skills page renders AURA's REAL capability registry (generated
+ * from the contract, enforced by the policy engine). Every row is a verb that
+ * actually exists at runtime; the risk badge says whether it runs on its own,
+ * asks for your approval, or is denied. */
 export function SkillsPage() {
-  const [skills, setSkills] = useState<any[]>([]); const [tools, setTools] = useState<any[]>([]);
-  const load = async () => { try { const [s, t] = await Promise.all([get("/v1/skills"), get("/v1/tools")]); setSkills(s.skills); setTools(t.tools); } catch (e) { toast(errText(e), true); } }; useEffect(() => { load(); }, []);
-  return <Page title="Skills" right={<><span className="chip dim">{skills.length} skills</span><span className="chip dim">{tools.filter((t) => t.available).length}/{tools.length} tools available</span></>}>
-    <div className="grid g2"><div>
-      <div className="card" style={{ marginBottom: 16 }}><h4>Installed &amp; generated skills</h4>{skills.map((s) => <div key={s.id} className="row-item"><b style={{ color: "#c1c9cd" }}>{s.name}</b> <span style={{ color: "#566067" }}>v{s.version}</span><div style={{ color: "#6d787e" }}>{s.description}</div><div className="meta"><span className={"st " + (s.validation_state === "passed" ? "COMPLETED" : "FAILED")}>{s.validation_state}</span><span>{s.source_type}</span><span>runs {s.runs}</span><span style={{ flex: 1 }} /><Toggle on={s.enabled} label={`Enable ${s.name}`} set={async (v) => { try { await post(`/v1/skills/${s.id}/enable?enabled=${v}`); load(); } catch (e) { toast(errText(e), true); } }} /><button className="mini danger" onClick={async () => { if (confirm(`Remove ${s.name}?`)) { await del(`/v1/skills/${s.id}`); load(); } }}>Remove</button></div>{s.last_test_result && s.validation_state !== "passed" && <div style={{ color: "#c9858d", font: "500 11px var(--mono)", marginTop: 6 }}>{(s.last_test_result.errors || []).join(" · ")}</div>}</div>)}{!skills.length && <div className="hl-note">AURA has no add-on skills in this version — every capability comes from the built-in tool registry.</div>}</div>
-      <div className="card"><h4>Tool registry</h4>{tools.map((t) => <div key={t.id} className="logline"><span style={{ color: t.available ? "#6fd1a0" : "#8a949a" }}>●</span> <b style={{ color: "#aab2b7" }}>{t.id}</b> <span style={{ color: "#4d5a61" }}>v{t.version} · {t.trust}{t.irreversible ? " · irreversible" : ""}</span>{!t.available && <div style={{ color: "#6d787e", paddingLeft: 14 }}>unavailable: {t.unavailable_reason}</div>}</div>)}</div></div>
-    </div></Page>;
+  const [tools, setTools] = useState<any[]>([]); const [q, setQ] = useState(""); const [filter, setFilter] = useState("all");
+  const load = async () => { try { const r = await get("/v1/tools"); setTools(r.tools ?? []); } catch (e) { toast(errText(e), true); } };
+  useEffect(() => { load(); }, []);
+  const shown = tools.filter((t) => {
+    if (filter === "auto" && (t.requires_approval || t.verdict === "DENY")) return false;
+    if (filter === "approval" && !t.requires_approval) return false;
+    if (filter === "voice" && !t.voice) return false;
+    if (q.trim()) { const hay = `${t.verb} ${t.description} ${t.category}`.toLowerCase(); if (!hay.includes(q.trim().toLowerCase())) return false; }
+    return true;
+  });
+  const categories = [...new Set(shown.map((t) => t.category))];
+  const autoCount = tools.filter((t) => !t.requires_approval && t.verdict !== "DENY").length;
+  const approvalCount = tools.filter((t) => t.requires_approval).length;
+  const voiceCount = tools.filter((t) => t.voice).length;
+  const badge = (t: any) => t.verdict === "DENY"
+    ? <span className="st FAILED">denied</span>
+    : t.requires_approval
+      ? <span className="st PAUSED">needs your approval</span>
+      : <span className="st COMPLETED">automatic</span>;
+  return <Page title="Skills" right={<><span className="chip dim">{tools.length} capabilities</span><span className="chip dim">{autoCount} automatic · {approvalCount} need approval · {voiceCount} voice</span></>}>
+    <div className="hl-note" style={{ marginBottom: 12 }}>This is AURA's real capability registry — generated from the same contract the policy engine enforces. "Needs your approval" verbs show an Allow / Deny card with the exact arguments before anything runs.</div>
+    <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap", alignItems: "center" }}>
+      <input className="smallin" style={{ maxWidth: 260 }} placeholder="Search capabilities…" value={q} onChange={(e) => setQ(e.target.value)} />
+      {([["all", "All"], ["auto", "Automatic"], ["approval", "Needs approval"], ["voice", "Voice-enabled"]] as const).map(([id, label]) =>
+        <button key={id} className={"mini" + (filter === id ? "" : " dim")} onClick={() => setFilter(id)}>{label}</button>)}
+    </div>
+    {categories.map((cat) => <div key={cat} className="card" style={{ marginBottom: 14 }}>
+      <h4>{cat}</h4>
+      {shown.filter((t) => t.category === cat).map((t) => <div key={t.verb} className="row-item">
+        <b style={{ color: "#c1c9cd", fontFamily: "var(--mono)", fontSize: 12 }}>{t.verb}</b> {t.voice && <span className="chip dim" style={{ marginLeft: 6 }}>voice</span>}
+        <div style={{ color: "#6d787e", marginTop: 2 }}>{t.description}</div>
+        <div className="meta">{badge(t)}<span>{t.risk_class}</span><span>{t.scope}</span></div>
+      </div>)}
+    </div>)}
+    {!shown.length && <div className="hl-note">No capabilities match this search.</div>}
+  </Page>;
 }
 
 /* ---------------- SOUL ---------------- */
@@ -46,6 +79,8 @@ export function SoulPage() {
 const Meter = ({ v }: { v: number }) => <div className="bar"><i style={{ width: `${Math.min(100, Math.max(0, v))}%` }} /></div>;
 export function StatusPage() {
   const [d, setD] = useState<any>(null); const [err, setErr] = useState<string | null>(null);
+  const [selftest, setSelftest] = useState<any>(null); const [testing, setTesting] = useState(false);
+  const runSelftest = async () => { setTesting(true); try { setSelftest(await post("/v1/diagnostics/selftest", {})); } catch (e) { toast(errText(e), true); } finally { setTesting(false); } };
   useEffect(() => { let on = true; const f = async () => { try { const r = await get("/v1/status"); if (on) { setD(r); setErr(null); } } catch (e) { if (on) setErr(errText(e)); } }; f(); const t = setInterval(f, 2000); return () => { on = false; clearInterval(t); }; }, []);
   const prov = d ? (Object.entries(d.providers) as [string, any][]) : [];
   return <Page title="System Status" right={<span className="chip dim">live · 2 s</span>}>{err && <div className="hl-note" style={{ color: "#d9808a" }}>{err}</div>}{d && <>
@@ -53,7 +88,19 @@ export function StatusPage() {
     <div className="grid g2" style={{ marginTop: 16 }}><div className="card"><h4>Providers</h4>{prov.map(([k, p]: [string, any]) => <div key={k} className="logline" style={{ display: "flex", gap: 10 }}><b style={{ width: 110, color: "#aab2b7" }}>{k}</b><span className={p.status === "healthy" ? "badge-ok" : p.status === "failing" ? "badge-bad" : "badge-dim"}>{p.configured ? p.status : "not configured"}</span><span style={{ flex: 1, color: "#566067" }}>{p.latency_ms ? `${p.latency_ms} ms` : ""} {p.error || (!p.configured ? p.reason : "")}</span>{!p.configured && <button className="mini" onClick={() => go("settings", "providers")}>Settings</button>}</div>)}<div className="sub" style={{ marginTop: 10 }}>"healthy/failing" reflects the last real Test connection; "untested" means it has not been tried.</div></div>
       <div className="card"><h4>Agent &amp; audio</h4><div className="logline">state: <b>{d.agent.state}</b>{d.agent.reason ? ` — ${d.agent.reason}` : ""}</div><div className="logline">voice session: {d.audio.voice_active ? "active" : "inactive"}</div><div className="logline">audio frames received: {d.audio.frames_received}{d.audio.last_frame_age_s != null ? ` (last ${d.audio.last_frame_age_s}s ago)` : ""}</div><div className="logline">input level: {d.audio.input_level}</div><Meter v={d.audio.input_level * 100} /><div className="logline" style={{ marginTop: 10 }}>workers: {d.workers.active_tasks} running · {d.workers.queued} queued · {d.workers.subagents} sub-agents</div><div className="logline">tools: {d.tools.available}/{d.tools.registered} available</div></div></div>
     <div className="grid g2" style={{ marginTop: 16 }}><div className="card"><h4>Memory store</h4><div className="logline">{d.memory_store.items} items</div><div className="logline">vector index: {d.memory_store.vectors.available ? `${d.memory_store.vectors.indexed} vectors (${d.memory_store.vectors.model || "none"})` : `off — ${d.memory_store.vectors.reason}`}</div></div>
-      <div className="card"><h4>Service</h4><div className="logline">version {d.app.version} · python {d.app.python}</div><div className="logline">uptime {d.app.uptime_s}s · agent RSS {d.app.agent_rss_mb} MB</div><div className="logline">secret protection: {d.secret_protection}</div><div className="logline">data root: {d.disk.data_root}</div></div></div></>}</Page>;
+      <div className="card"><h4>Service</h4><div className="logline">version {d.app.version} · python {d.app.python}</div><div className="logline">uptime {d.app.uptime_s}s · agent RSS {d.app.agent_rss_mb} MB</div><div className="logline">secret protection: {d.secret_protection}</div><div className="logline">data root: {d.disk.data_root}</div></div></div>
+    <div className="card" style={{ marginTop: 16 }}><h4>Device self-test</h4>
+      <div className="hl-note" style={{ marginBottom: 10 }}>Runs real read-only checks on THIS device through the same runtime the assistant uses. Unavailable capabilities are reported honestly, never hidden.</div>
+      <button className="mini" disabled={testing} onClick={runSelftest}>{testing ? "Running…" : "Run device self-test"}</button>
+      {selftest && <div style={{ marginTop: 10 }}>
+        <div className="logline">ran {String(selftest.ran_at).slice(11, 19)} · {selftest.ok_count} ok · {selftest.unavailable_count} unavailable</div>
+        {(selftest.results ?? []).map((r: any) => <div key={r.verb} className="logline" style={{ display: "flex", gap: 10 }}>
+          <span className={r.ok ? "badge-ok" : "badge-bad"}>{r.ok ? "ok" : "unavailable"}</span>
+          <b style={{ width: 170, color: "#aab2b7", fontFamily: "var(--mono)", fontSize: 11 }}>{r.verb}</b>
+          <span style={{ color: "#566067", flex: 1 }}>{r.ms} ms · {r.detail}</span>
+        </div>)}
+      </div>}
+    </div></>}</Page>;
 }
 export const TasksPage = () => <Page title="Tasks"><TasksView big /></Page>;
 export function LogsPage() {

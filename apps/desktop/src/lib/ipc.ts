@@ -6,13 +6,13 @@
  *  2. `mock()`   — outside the desktop host there is no agent engine; this transport says so
  *                  honestly on every call instead of pretending.
  *
- * Contract: contracts/ipc.schema.json — 10 ops, unknown fields rejected, `v` must be 7.
+ * Contract: contracts/ipc.schema.json — 11 ops, unknown fields rejected, `v` must be 7.
  */
 export const PERSONA_IDS = ['friendly_clear', 'concise', 'detailed'] as const
 export type PersonaId = typeof PERSONA_IDS[number]
 
 export type Op =
-  | 'UserCommand' | 'ConfirmResult' | 'CancelTask' | 'HealthProbe'
+  | 'UserCommand' | 'ConfirmResult' | 'CancelTask' | 'HealthProbe' | 'TaskList'
   | 'IntakeFrame' | 'PlanStep' | 'ActionResult' | 'UpdateOffer' | 'MemoryManage'
   | 'ToolInvoke'
 
@@ -99,6 +99,7 @@ const OP_SCHEMA: Record<Op, { required: string[]; allowed: string[] }> = {
   UserCommand: { required: ['text'], allowed: ['text', 'lang', 'session_id', 'untrusted_source', 'persona_id', 'use_memory_context', 'memory_ids', 'use_screen_context', 'screen_window'] },
   ConfirmResult: { required: ['approval_id', 'decision'], allowed: ['approval_id', 'decision', 'note'] },
   CancelTask: { required: ['task_id'], allowed: ['task_id'] },
+  TaskList: { required: [], allowed: ['limit', 'task_id'] },
   HealthProbe: { required: [], allowed: ['deep'] },
   IntakeFrame: { required: ['source', 'bytes_b64'], allowed: ['source', 'bytes_b64', 'meta'] },
   PlanStep: { required: ['task_id', 'verb', 'args'], allowed: ['task_id', 'verb', 'args'] },

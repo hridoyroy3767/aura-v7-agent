@@ -2,8 +2,8 @@
 
 Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.
 
-- verbs: **47**
-- approval-required: **17**
+- verbs: **49**
+- approval-required: **19**
 - denied: **1**
 
 | verb | class | verdict | approval | timeout | idempotent | scope |
@@ -46,6 +46,8 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `fill_form` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `forget_memory` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `record_screen` | R2 | CONFIRM | yes | 15s | no | local-modify |
+| `screen_click` | R2 | CONFIRM | yes | 15s | no | local-modify |
+| `screen_type` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `set_bluetooth_state` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `set_value` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `set_wifi_state` | R2 | CONFIRM | yes | 15s | no | local-modify |

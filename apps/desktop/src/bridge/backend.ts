@@ -14,6 +14,8 @@ import { detectCommandLanguage } from '../lib/language';
 import { runtimeTransport } from '../lib/runtime';
 import { createMock } from '../lib/mock';
 import { CONFIG_DEFAULTS, CONFIG_SCHEMA } from './schema';
+import toolRegistryJson from '../lib/tool-registry.json';
+import voiceToolsJson from '../lib/voice-tools.json';
 import * as store from './store';
 import {
   emit, emitConversation, emitGeneration, emitLog, emitNotification,
@@ -412,8 +414,8 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
     return { status: 200, body: store.listMessages(decodeURIComponent(chatMatch[1] as string)) };
   }
 
-  if (path === '/records/notes' || path === '/records/tasks') {
-    const kind = path.split('/')[2] as string;
+  if (path === '/records/notes') {
+    const kind = 'notes';
     if (m === 'GET') return { status: 200, body: store.listRecords(kind) };
     if (m === 'POST') {
       const title = String((body as { title?: string }).title ?? '').trim();
@@ -423,7 +425,7 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
       return { status: 200, body: record };
     }
   }
-  const recordMatch = /^\/records\/(notes|tasks)\/([^/]+)$/.exec(path);
+  const recordMatch = /^\/records\/(notes)\/([^/]+)$/.exec(path);   // task records live in the runtime now
   if (recordMatch) {
     const kind = recordMatch[1] as string;
     const id = recordMatch[2] as string;
@@ -472,6 +474,63 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
       : fail(404, reply.error?.message || 'Memory not found.');
   }
 
+  // v13.0 — the Tasks page reads the runtime's OWN task records, not local notes.
+  if (path === '/records/tasks' && m === 'GET') {
+    const reply = await (await pipe()).call<{ tasks?: unknown[] }>('TaskList', { limit: 20 });
+    if (!reply.ok || !reply.result) {
+      return { status: 200, body: { tasks: [], error: reply.error?.message || reply.error?.code || 'The task list could not be read.' } };
+    }
+    return { status: 200, body: { tasks: reply.result.tasks ?? [] } };
+  }
+  const taskDetailMatch = /^\/records\/tasks\/([^/]+)$/.exec(path);
+  if (taskDetailMatch && m === 'GET') {
+    const id = decodeURIComponent(taskDetailMatch[1] as string);
+    const reply = await (await pipe()).call<{ task?: unknown }>('TaskList', { task_id: id });
+    if (!reply.ok || !reply.result?.task) {
+      return { status: 404, body: { error: { code: reply.error?.code || 'E_NOT_FOUND', message: reply.error?.message || 'No task record with that id.' } } };
+    }
+    return { status: 200, body: { task: reply.result.task } };
+  }
+  const cancelTaskMatch = /^\/tasks\/([^/]+)\/cancel$/.exec(path);
+  if (cancelTaskMatch && m === 'POST') {
+    const id = decodeURIComponent(cancelTaskMatch[1] as string);
+    const reply = await (await pipe()).call('CancelTask', { task_id: id });
+    if (!reply.ok) {
+      return { status: 400, body: { error: { code: reply.error?.code || 'E_TOOL_FAILED', message: reply.error?.message || 'The task could not be cancelled.' } } };
+    }
+    log('tasks', 'warn', `Task ${id} cancelled by the user.`);
+    return { status: 200, body: { ok: true } };
+  }
+  if (path === '/selftest' && m === 'POST') {
+    // v13.0 — the device self-test: real read-only (R0) checks, run on THIS device.
+    // Every line reports what actually happened; nothing is simulated.
+    const checks: Array<{ verb: string; args: Record<string, unknown> }> = [
+      { verb: 'get_system_status', args: {} },
+      { verb: 'get_volume', args: {} },
+      { verb: 'list_wifi_networks', args: {} },
+      { verb: 'list_browser_tabs', args: {} },
+      { verb: 'system_doctor', args: {} },
+    ];
+    const results: Array<{ verb: string; ok: boolean; ms: number; detail: string }> = [];
+    for (const check of checks) {
+      const started = Date.now();
+      try {
+        const reply = await (await pipe()).call<{ ok?: boolean; data?: Record<string, unknown>; error?: { message?: string; code?: string } }>('ToolInvoke', { verb: check.verb, args: check.args });
+        const ms = Date.now() - started;
+        if (reply.ok && reply.result?.ok) {
+          results.push({ verb: check.verb, ok: true, ms, detail: JSON.stringify(reply.result.data ?? {}).slice(0, 160) });
+        } else {
+          const err = reply.result?.error ?? reply.error;
+          results.push({ verb: check.verb, ok: false, ms, detail: String(err?.message || err?.code || 'unavailable on this device').slice(0, 200) });
+        }
+      } catch (e) {
+        results.push({ verb: check.verb, ok: false, ms: Date.now() - started, detail: (e as Error).message.slice(0, 200) });
+      }
+    }
+    const okCount = results.filter((r) => r.ok).length;
+    log('diagnostics', 'info', `Device self-test: ${okCount}/${results.length} checks passed.`);
+    return { status: 200, body: { ran_at: new Date().toISOString(), results, ok_count: okCount, unavailable_count: results.length - okCount } };
+  }
   const confirmMatch = /^\/tasks\/([^/]+)\/confirm$/.exec(path);
   if (confirmMatch && m === 'POST') {
     const approvalId = decodeURIComponent(confirmMatch[1] as string);
@@ -504,6 +563,9 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
     return { status: 200, body: note.body };
   }
   if (path === '/skills' && m === 'GET') return { status: 200, body: SKILLS };
+  if (path === '/registry' && m === 'GET') {
+    return { status: 200, body: { tools: toolRegistry, voice: voiceToolNames } };
+  }
   if (path === '/plugins' && m === 'GET') return { status: 200, body: [] };
   if (path === '/agent/skills' && m === 'GET') return { status: 200, body: [] };
 
@@ -792,20 +854,20 @@ function memoryToRecord(item: { id: string; kind: string; text: string; created_
 }
 
 // Built-in tool registry (contracts/tools.schema.json, risk → permission level).
-export const SKILLS: Skill[] = [
-  'read_file', 'write_file', 'trash', 'open_app', 'open_url', 'click_element', 'set_value',
-  'read_page', 'fill_form', 'submit_form', 'draft_message', 'send_message', 'set_volume',
-  'adjust_volume', 'play_youtube', 'list_browser_tabs', 'get_weather', 'take_screenshot',
-  'record_screen', 'explain_screenshot', 'list_wifi_networks', 'connect_wifi', 'capture_window',
-  'focus_window', 'move_window', 'scroll', 'close_window', 'type_keys', 'click_at', 'get_volume',
-  'set_mute', 'get_system_status', 'open_windows_settings', 'set_wifi_state', 'set_bluetooth_state',
-  'search_web', 'get_latest_news', 'search_contact', 'run_shell', 'remember_memory',
-  'forget_memory', 'media_control', 'close_browser_tab', 'switch_browser_tab', 'system_doctor',
-  'recall_memory',
-].map((name) => ({
-  name,
-  description: `AURA tool: ${name.replaceAll('_', ' ')}.`,
-  permission_level: name === 'run_shell' ? 3 : ['trash', 'write_file', 'send_message', 'click_at', 'type_keys', 'set_value', 'fill_form', 'submit_form', 'connect_wifi', 'set_wifi_state', 'set_bluetooth_state', 'close_window', 'close_browser_tab', 'forget_memory'].includes(name) ? 2 : ['read_file', 'open_app', 'open_url', 'click_element', 'play_youtube', 'take_screenshot', 'focus_window', 'move_window', 'scroll', 'set_volume', 'adjust_volume', 'set_mute', 'media_control', 'switch_browser_tab', 'record_screen', 'explain_screenshot', 'capture_window', 'draft_message', 'open_windows_settings'].includes(name) ? 1 : 0,
+/** v13.0 — the real capability registry, generated from the contract by
+ *  `agent/gen_contracts.py`. The Skills page renders this; the policy engine
+ *  enforces the same list. Nothing here is invented by the UI. */
+export interface ToolRegistryRow {
+  verb: string; risk_class: string; requires_approval: boolean; verdict: string;
+  scope: string; category: string; description: string; args: string;
+}
+export const toolRegistry = toolRegistryJson as ToolRegistryRow[];
+export const voiceToolNames = (voiceToolsJson as Array<{ name: string }>).map((t) => t.name);
+
+export const SKILLS: Skill[] = toolRegistry.map((t) => ({
+  name: t.verb,
+  description: `${t.description} (${t.category})`,
+  permission_level: t.verdict === 'DENY' ? 3 : t.requires_approval ? 2 : t.risk_class === 'R1' ? 1 : 0,
 }));
 
 // The reminders ticker — a due schedule becomes a real notice + toast.
