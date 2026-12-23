@@ -2,7 +2,7 @@ export interface StonicBridge {
   api(method: string, path: string, body?: unknown): Promise<{ status: number; data: any }>;
   onEvent(cb: (e: any) => void): () => void; onService(cb: (s: any) => void): () => void; onWinState(cb: (s: any) => void): () => void;
   onEmergencyStop(cb: () => void): () => void; onShortcut(cb: (s: any) => void): () => void;
-  win(a: "minimize" | "maximize" | "close"): Promise<boolean | null>; openDataFolder(): Promise<string>; openExternal(u: string): Promise<boolean>; saveJson(n: string, d: unknown): Promise<string | null>;
+  win(a: "minimize" | "maximize" | "close" | "drag"): Promise<boolean | null>; openDataFolder(): Promise<string>; openExternal(u: string): Promise<boolean>; saveJson(n: string, d: unknown): Promise<string | null>;
   info(): Promise<any>; restartService(): Promise<void>;
 }
 declare global { interface Window { stonic?: StonicBridge } }

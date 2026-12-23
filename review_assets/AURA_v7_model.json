@@ -1817,9 +1817,9 @@
     {
       "verb": "play_youtube",
       "cls": "R1",
-      "args": "query: 2..120 chars",
-      "returns": "opened url + how it was chosen",
-      "why": "গান বললেই ইউটিউবে চালাও — নাম খুঁজে ভিডিও লিংক, না মিললে সার্চ পেজ"
+      "args": "query: 2..120 chars, optional index: 1..8 (pick from the numbered result list)",
+      "returns": "opened url + the numbered candidate list + how it was chosen",
+      "why": "গান বললেই ইউটিউবে চালাও — নাম খুঁজে টপ ম্যাচ নিজেই শুরু হয়; না মিললে ইউটিউবের সার্চ-প্লেয়ার (নিজেই চলে)। সার্চ পেজে ছেড়ে দিয়ে 'তুমি বেছে নাও' বলা চলবে না; লিস্টের নির্দিষ্ট গানের জন্য index"
     },
     {
       "verb": "list_browser_tabs",

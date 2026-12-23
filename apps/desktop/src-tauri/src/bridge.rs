@@ -214,6 +214,44 @@ pub fn mark_recording_stop() -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({ "ok": true, "path": path.to_string_lossy() }))
 }
 
+/// App-level window controls — always allowed, unlike the `plugin:window|*`
+/// surface (the field build had no capabilities file, so every window command
+/// was denied and the min/max/close buttons looked dead). Tauri injects the
+/// CALLING window here, so no label guessing is involved.
+#[tauri::command]
+pub fn window_control(window: tauri::WebviewWindow, action: String) -> Result<bool, String> {
+    match action.as_str() {
+        "minimize" => {
+            window.minimize().map_err(|e| e.to_string())?;
+        }
+        "maximize" => {
+            if window.is_maximized().map_err(|e| e.to_string())? {
+                window.unmaximize().map_err(|e| e.to_string())?;
+            } else {
+                window.maximize().map_err(|e| e.to_string())?;
+            }
+        }
+        "close" => {
+            window.close().map_err(|e| e.to_string())?;
+        }
+        other => {
+            return Err(format!(
+                "unknown window action {other:?} — use minimize/maximize/close"
+            ))
+        }
+    }
+    Ok(true)
+}
+
+/// Frameless-titlebar drag start. Same reasoning as `window_control`: an app
+/// command instead of `plugin:window|start_dragging`, so dragging works even
+/// when the window plugin permissions are missing or renamed.
+#[tauri::command]
+pub fn begin_window_drag(window: tauri::WebviewWindow) -> Result<bool, String> {
+    window.start_dragging().map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{deadline_ms_for, stop_marker_path_in};

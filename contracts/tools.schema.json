@@ -544,8 +544,8 @@
       "timeoutMs": 10000,
       "idempotent": false,
       "scope": "local-reversible",
-      "returns": "opened url + how it was chosen",
-      "argsSpec": "query: 2..120 chars",
+      "returns": "opened url + the numbered candidate list + how it was chosen",
+      "argsSpec": "query: 2..120 chars, optional index: 1..8 (pick from the numbered result list)",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -557,7 +557,13 @@
             "type": "string",
             "minLength": 2,
             "maxLength": 120,
-            "description": "song/video name; the runtime opens the matching video, or the YouTube search page when nothing matches"
+            "description": "song/video name; the runtime STARTS the top matching video automatically and returns a numbered result list"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8,
+            "description": "optional 1-based pick from the result list — e.g. 2 when the user says \"the second one\" (দ্বিতীয় গানটা চালাও)"
           }
         }
       }

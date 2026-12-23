@@ -57,12 +57,21 @@ describe('win() never ends in a silent dead end', () => {
     hoisted.getCurrentWindow.mockImplementation(() => { throw new Error('no module window'); });
     const invoked: Array<[string, unknown]> = [];
     (globalThis as Record<string, unknown>).__TAURI__ = {
-      core: { invoke: async (cmd: string, args?: unknown) => { invoked.push([cmd, args]); return null; } },
+      core: {
+        invoke: async (cmd: string, args?: unknown) => {
+          invoked.push([cmd, args]);
+          if (cmd === 'window_control' || cmd === 'begin_window_drag') {
+            throw new Error(`Command ${cmd} not found`);
+          }
+          return null;
+        },
+      },
     };
     await installWin();
     expect(await winRef!('minimize')).toBe(true);
-    expect(invoked[0]?.[0]).toBe('plugin:window|minimize');
-    expect(invoked[0]?.[1]).toEqual({ label: 'main' });
+    // the app-level command is tried first, then the plugin fallback lands
+    expect(invoked[0]?.[0]).toBe('window_control');
+    expect(invoked.some(([c]) => c === 'plugin:window|minimize')).toBe(true);
   });
 
   it('uses the bundled static import when the global module is absent', async () => {

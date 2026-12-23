@@ -209,7 +209,12 @@ class PlaywrightTabBackend:
             # headless mode, so the ~110MB headless-shell never needs to ship
             # (capability identical: same engine, same rendering).
             ctx = pw.chromium.launch_persistent_context(
-                str(profile), headless=headless, args=["--window-size=1280,860"],
+                str(profile), headless=headless,
+                # v9.7 — videos must START themselves when AURA opens a song page:
+                # without this flag Chromium's autoplay policy blocks playback until
+                # a click, which is exactly the "play it yourself" experience the
+                # user rejected.
+                args=["--window-size=1280,860", "--autoplay-policy=no-user-gesture-required"],
                 **({"channel": "chromium"} if headless else {}))
             pages = {}      # tab_id -> page
             seq = 0

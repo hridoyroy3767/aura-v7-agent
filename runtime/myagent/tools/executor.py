@@ -313,7 +313,8 @@ def _play_youtube(ex: Executor, a: dict) -> dict:
             return _open_url(self.ex, {"url": url})
 
     return MediaLauncher(researcher=ex.research,
-                         launcher=_OwnedFirstLauncher(ex)).play_youtube(a["query"])
+                         launcher=_OwnedFirstLauncher(ex)).play_youtube(
+                             a["query"], index=a.get("index"))
 
 
 def _list_browser_tabs(ex: Executor, a: dict) -> dict:

@@ -598,20 +598,34 @@ async function rawWindowCommand(action: 'minimize' | 'maximize' | 'close'): Prom
   return true;
 }
 
-async function win(action: 'minimize' | 'maximize' | 'close'): Promise<boolean | null> {
+async function win(action: 'minimize' | 'maximize' | 'close' | 'drag'): Promise<boolean | null> {
+  // Path 0 — our own app commands. App commands are always allowed (they are
+  // not ACL-gated) and Tauri injects the CALLING window: no label guessing,
+  // no plugin-permission names. This is the path that must work in a field build.
+  const invoke = tauriInvoke();
+  if (invoke) {
+    try {
+      if (action === 'drag') { await invoke('begin_window_drag', {}); return true; }
+      await invoke('window_control', { action });
+      return true;
+    } catch (e) {
+      logLine('WARN', 'window', `window_control(${action}) failed: ${String(e)} — trying fallbacks`);
+    }
+  }
   try {
     const w = tauriWindowApi();
     if (w) {
       if (action === 'minimize') await w.minimize();
       else if (action === 'maximize') { await w.toggleMaximize(); const max = await w.isMaximized(); winStateCh.emit({ maximized: max }); }
       else if (action === 'close') await w.close();
+      else if (action === 'drag') { await (w as unknown as { startDragging(): Promise<void> }).startDragging(); }
       return true;
     }
-    if (await rawWindowCommand(action)) return true;
+    if (action !== 'drag' && await rawWindowCommand(action)) return true;
     throw new Error('no Tauri window api');
   } catch (e) {
     logLine('WARN', 'window', `win(${action}) failed: ${String(e)}`);
-    toast(`উইন্ডো কন্ট্রোল ব্যর্থ (${action}): ${String(e)}`, true); // visible — never silent again
+    if (action !== 'drag') toast(`উইন্ডো কন্ট্রোল ব্যর্থ (${action}): ${String(e)}`, true); // visible — never silent again
     return null;
   }
 }

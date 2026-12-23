@@ -105,8 +105,11 @@ ARGS = {
         'description': 'relative change: negative = quieter, positive = louder'}}),
     'play_youtube': dict(required=['query'], properties={
         'query': {'type': 'string', 'minLength': 2, 'maxLength': 120,
-                  'description': 'song/video name; the runtime opens the matching video, '
-                                 'or the YouTube search page when nothing matches'}}),
+                  'description': 'song/video name; the runtime STARTS the top matching video '
+                                 'automatically and returns a numbered result list'},
+        'index': {'type': 'integer', 'minimum': 1, 'maximum': 8,
+                  'description': 'optional 1-based pick from the result list — e.g. 2 when '
+                                 'the user says "the second one" (দ্বিতীয় গানটা চালাও)'}}),
     'list_browser_tabs': dict(required=[], properties={'window': {
         **WIN, 'description': 'browser window title substring; omit to scan every known browser'}}),
     # v7.3 — live weather, screenshots, short screen recordings (ADR-029).
@@ -202,8 +205,29 @@ VOICE_TOOLS = [
          description="Raise or lower the system volume by a relative step, e.g. 'ভলিউম কম করো' → -20.",
          parameters=dict(type="object", properties=dict(delta=dict(type="integer", minimum=-100, maximum=100, description="negative = quieter, positive = louder")), required=["delta"])),
     dict(name="play_youtube",
-         description="Play a named song/video on YouTube in AURA's own visible browser window: opens the matching video page, or the YouTube search page when nothing matches.",
-         parameters=dict(type="object", properties=dict(query=dict(type="string", description="song or video name, e.g. 'রূপসাগর'")), required=["query"])),
+         description=("Play a named song/video on YouTube in AURA's own visible browser: it searches "
+                      "and STARTS the top match itself, then returns a numbered result list. "
+                      "NEVER open youtube.com or a search page for a song, and NEVER tell the user "
+                      "to pick/play it themselves — just call this and confirm what started. "
+                      "For follow-ups like 'the second one' (দ্বিতীয় গানটা), call again with the SAME "
+                      "query and index: 2 (the 1-based position in the list you already showed)."),
+         parameters=dict(type="object", properties=dict(
+             query=dict(type="string", description="song or video name, e.g. 'রূপসাগর'"),
+             index=dict(type="integer", minimum=1, maximum=8,
+                        description="optional 1-based pick from the previous result list")),
+             required=["query"])),
+    dict(name="scroll",
+         description=("Scroll a visible window with the mouse wheel — e.g. 'নিচে স্ক্রল করো' "
+                      "→ amount -6. Negative amount scrolls down, positive scrolls up "
+                      "(never send 0). x/y are pixels from the window's top-left corner; "
+                      "use about 600,400 to scroll the middle of the window."),
+         parameters=dict(type="object", properties={
+             "window": {"type": "string", "description": "window title substring, e.g. 'chrome' or 'AURA'"},
+             "x": {"type": "integer", "minimum": 0, "maximum": 32767, "description": "pixels from the window's left edge"},
+             "y": {"type": "integer", "minimum": 0, "maximum": 32767, "description": "pixels from the window's top edge"},
+             "amount": {"type": "integer", "minimum": -20, "maximum": 20,
+                        "description": "scroll lines; negative = down, never 0"}},
+             required=["window", "x", "y", "amount"])),
     dict(name="media_control",
          description="Media keys: play/pause, next, previous, stop — e.g. 'গান থামাও' → play_pause.",
          parameters=dict(type="object", properties=dict(action=dict(
@@ -229,7 +253,7 @@ VOICE_TOOLS = [
          description="Read battery, disk, RAM, CPU and network status.",
          parameters=dict(type="object", properties={})),
     dict(name="open_url",
-         description="Open a website in AURA's own visible browser window (http/https only) — e.g. YouTube, Facebook. The user sees the window open on their screen.",
+         description="Open a website in AURA's own visible browser window (http/https only) — e.g. YouTube, Facebook. The user sees the window open on their screen. For songs or videos use play_youtube instead — it starts playback itself.",
          parameters=dict(type="object", properties=dict(
              url=dict(type="string", description="https://… link"),
              managed=dict(type="boolean", description="default true = AURA's own browser; false = the user's system browser")), required=["url"])),

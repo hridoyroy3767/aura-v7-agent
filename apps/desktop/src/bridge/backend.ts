@@ -10,6 +10,7 @@ import type {
   Status, VoiceStatus, WorkspaceRecord,
 } from '../ui/api';
 import { errorHint, tauriTransport, validate, type Transport, type CommandResult } from '../lib/ipc';
+import { detectCommandLanguage } from '../lib/language';
 import { runtimeTransport } from '../lib/runtime';
 import { createMock } from '../lib/mock';
 import { CONFIG_DEFAULTS, CONFIG_SCHEMA } from './schema';
@@ -201,7 +202,10 @@ async function chat(content: string, session: string): Promise<ApiResponse> {
   // only explicitly saved memories may ride along, as an explicit 1–3-ID list.
   // Never send the flag alone — that is exactly the 'explicit per-request
   // consent' error the first build shipped with.
-  const payload: Record<string, unknown> = { text: content, lang: 'auto', session_id: session };
+  // `lang` must be exactly 'bn' or 'en' (contracts/ipc.schema.json enum) — the
+  // old literal 'auto' made the runtime reject EVERY chat turn with
+  // E_SCHEMA_INVALID ("not one of"), which is the field bug "chat never answers".
+  const payload: Record<string, unknown> = { text: content, lang: detectCommandLanguage(content), session_id: session };
   if (configValues().memory_enabled === false) {
     payload.use_memory_context = false;
   } else {
@@ -607,7 +611,7 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
     activity = 'thinking';
     emitGeneration('start', 'research');
     const reply = await (await pipe()).call<CommandResult>('UserCommand', {
-      text: `search the web for: ${query}`, lang: 'auto', session_id: 'research', use_memory_context: false,
+      text: `search the web for: ${query}`, lang: detectCommandLanguage(query), session_id: 'research', use_memory_context: false,
     });
     activity = 'idle';
     emitGeneration('end', 'research');
