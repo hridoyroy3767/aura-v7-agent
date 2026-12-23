@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react"; import { Page, Toggle } fr
 import { bridge, del, get, post, put } from "../lib/api"; import { errText, go, saveSettings, toast, useStore } from "../lib/store";
 
 const SECTIONS = [
-  { id: "providers", label: "Providers", kw: "nemotron sub-agent model gemini live tavily api key model endpoint credential test connection" },
+  { id: "providers", label: "Providers", kw: "nemotron sub-agent model gemini groq openrouter live tavily api key model endpoint credential test connection" },
   { id: "voice", label: "Voice", kw: "voice enable microphone input output device vad sensitivity interruption barge-in audio" },
   { id: "memory", label: "Memory", kw: "memory retention automatic sensitive export reindex delete categories" },
   { id: "pc-control", label: "PC control", kw: "computer use screen observation overlay outline cursor pill monitor emergency stop shortcut" },
@@ -30,22 +30,34 @@ function TestBtn({ id, before, onPick }: { id: string; before?: () => Promise<bo
 }
 function Providers() {
   const s = useSet(); const [d, setD] = useState<any>(null); useEffect(() => { if (s) setD(JSON.parse(JSON.stringify(s.providers))); }, [s]);
-  if (!d) return null; const up = (k: string, f: string, v: any) => setD({ ...d, [k]: { ...d[k], [f]: v } });
+  if (!d) return null; if (!d.groq) d.groq = { endpoint: "https://api.groq.com/openai/v1", modelId: "" }; if (!d.openrouter) d.openrouter = { endpoint: "https://openrouter.ai/api/v1", modelId: "" }; const up = (k: string, f: string, v: any) => setD({ ...d, [k]: { ...d[k], [f]: v } });
   const save = async () => { if (await saveSettings({ providers: d })) toast("Provider settings saved."); };
   const saveQuiet = () => saveSettings({ providers: d });
   const pickNem = async (m: string) => { up("nemotron", "modelId", m); if (await saveSettings({ providers: { nemotron: { modelId: m } } })) toast(`Model set to ${m}. Click Test connection again.`); };
   const pickLive = async (m: string) => { up("geminiLive", "modelId", m); if (await saveSettings({ providers: { geminiLive: { modelId: m } } })) toast(`Live model set to ${m}. Click Test connection again.`); };
-  return <><div className="card" style={{ marginBottom: 18 }}>
+  const pickGroq = async (m: string) => { up("groq", "modelId", m); if (await saveSettings({ providers: { groq: { modelId: m } } })) toast(`Model set to ${m}. Click Test connection again.`); };
+  const pickOpen = async (m: string) => { up("openrouter", "modelId", m); if (await saveSettings({ providers: { openrouter: { modelId: m } } })) toast(`Model set to ${m}. Click Test connection again.`); };
+  return <><div className="card" style={{ marginBottom: 18 }}><h4>Nemotron — reasoning brain</h4>
     <Field label="Endpoint (OpenAI-compatible base URL)"><input className="smallin" value={d.nemotron.endpoint} onChange={(e) => up("nemotron", "endpoint", e.target.value)} /></Field>
     <Field label="Model ID" hint="Enter the exact identifier of the Nemotron 3 Ultra deployment you have access to. STONIC does not guess it — use Test connection to verify."><input className="smallin" value={d.nemotron.modelId} placeholder="e.g. the model id shown in your provider console" onChange={(e) => up("nemotron", "modelId", e.target.value)} /></Field>
     <Secret provider="nemotron" label="API key" />
     <Field label="Timeout (s)" hint="মডেলের উত্তরের জন্য অপেক্ষার সময়। ধীর নেটওয়ার্কে কমপক্ষে ৬০ রাখুন — এর কম দিলেও AURA নিরাপদে ৬০-ই ব্যবহার করবে (সর্বোচ্চ ১৮০)।"><input className="smallin" type="number" min={1} max={180} value={d.nemotron.timeoutSeconds} onChange={(e) => up("nemotron", "timeoutSeconds", +e.target.value)} /></Field>
     <div style={{ color: "#465157", font: "500 11px var(--sans)", marginTop: -6, marginBottom: 14 }}>এখন কার্যকর: {Math.min(180, Math.max(60, Number(d.nemotron.timeoutSeconds) || 60))} সেকেন্ড</div>
     <Field label="Sub-agent model ID (optional)" hint="Used for delegated sub-agents. Leave empty to work without sub-agents. Test connection lists the models your key can use."><input className="smallin" value={d.nemotron.subModelId} onChange={(e) => up("nemotron", "subModelId", e.target.value)} /></Field><TestBtn id="nemotron" before={saveQuiet} onPick={pickNem} /></div>
-    <div className="card" style={{ marginBottom: 18 }}>
-      <Field label="Live model ID" hint="Click Test connection — STONIC asks Google which Live models your key can use and lets you pick one."><input className="smallin" value={d.geminiLive.modelId} onChange={(e) => up("geminiLive", "modelId", e.target.value)} /></Field>
-      <Secret provider="geminiLive" label="API key" /><Field label="Voice"><input className="smallin" value={d.geminiLive.voice} onChange={(e) => up("geminiLive", "voice", e.target.value)} /></Field><TestBtn id="geminiLive" before={saveQuiet} onPick={pickLive} /></div>
-    <div className="card" style={{ marginBottom: 18 }}><Secret provider="tavily" label="API key" />
+    <div className="card" style={{ marginBottom: 18 }}><h4>Groq — fast reasoning</h4>
+      <Field label="Endpoint (OpenAI-compatible base URL)"><input className="smallin" value={d.groq.endpoint} onChange={(e) => up("groq", "endpoint", e.target.value)} /></Field>
+      <Field label="Model ID" hint="Click Test connection — Groq lists the models your key can use and lets you pick one. Free key: console.groq.com → API Keys."><input className="smallin" value={d.groq.modelId} placeholder="e.g. llama-3.3-70b-versatile" onChange={(e) => up("groq", "modelId", e.target.value)} /></Field>
+      <Secret provider="groq" label="API key" />
+      <TestBtn id="groq" before={saveQuiet} onPick={pickGroq} /></div>
+    <div className="card" style={{ marginBottom: 18 }}><h4>OpenRouter — free &amp; many models</h4>
+      <Field label="Endpoint (OpenAI-compatible base URL)"><input className="smallin" value={d.openrouter.endpoint} onChange={(e) => up("openrouter", "endpoint", e.target.value)} /></Field>
+      <Field label="Model ID" hint="Click Test connection — OpenRouter lists the models your key can use, free ones first. Key: openrouter.ai/settings/keys."><input className="smallin" value={d.openrouter.modelId} placeholder="e.g. a free model ending in :free" onChange={(e) => up("openrouter", "modelId", e.target.value)} /></Field>
+      <Secret provider="openrouter" label="API key" />
+      <TestBtn id="openrouter" before={saveQuiet} onPick={pickOpen} /></div>
+    <div className="card" style={{ marginBottom: 18 }}><h4>Gemini Live — voice</h4>
+      <Field label="Live model ID" hint="Default: models/gemini-3.8-live. Click Test connection — STONIC asks Google which Live models your key can use and lets you pick one."><input className="smallin" value={d.geminiLive.modelId} onChange={(e) => up("geminiLive", "modelId", e.target.value)} /></Field>
+      <Secret provider="geminiLive" label="API key" /><Field label="Voice" hint="Prebuilt Gemini Live voice. Default: Kore (warm; good for Bangla). Applies the next time you press START AI."><input className="smallin" value={d.geminiLive.voice} onChange={(e) => up("geminiLive", "voice", e.target.value)} /></Field><TestBtn id="geminiLive" before={saveQuiet} onPick={pickLive} /></div>
+    <div className="card" style={{ marginBottom: 18 }}><h4>Tavily — internet research</h4><Secret provider="tavily" label="API key" />
       <Field label="Search depth"><select className="smallin" value={d.tavily.searchDepth} onChange={(e) => up("tavily", "searchDepth", e.target.value)}><option>basic</option><option>advanced</option></select></Field>
       <Field label="Max results"><input className="smallin" type="number" min={1} max={20} value={d.tavily.maxResults} onChange={(e) => up("tavily", "maxResults", +e.target.value)} /></Field>
       <Field label="Include domains" hint="Comma-separated; empty = any."><input className="smallin" value={d.tavily.includeDomains.join(", ")} onChange={(e) => up("tavily", "includeDomains", e.target.value.split(",").map((x) => x.trim()).filter(Boolean))} /></Field><TestBtn id="tavily" before={saveQuiet} /></div>

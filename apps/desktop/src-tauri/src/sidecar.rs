@@ -155,6 +155,15 @@ impl Supervisor {
         if let Some(api_key) = provider_credentials::stored_api_key("grok") {
             cmd.env("XAI_API_KEY", api_key.trim());
         }
+        // v10.0 — Groq + OpenRouter join the reasoning chain. Their keys ride
+        // the same keyring → env path, so a key saved in Settings works after
+        // the sidecar restart that save already triggers.
+        if let Some(api_key) = provider_credentials::stored_api_key("groq") {
+            cmd.env("GROQ_API_KEY", api_key.trim());
+        }
+        if let Some(api_key) = provider_credentials::stored_api_key("openrouter") {
+            cmd.env("OPENROUTER_API_KEY", api_key.trim());
+        }
         let log = std::fs::OpenOptions::new()
             .create(true)
             .append(true)

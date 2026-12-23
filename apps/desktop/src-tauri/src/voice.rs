@@ -44,7 +44,15 @@ fn validate_key(api_key: &str) -> Result<(), String> {
 }
 
 fn live_setup() -> Value {
-    json!({
+    live_setup_with_voice(None)
+}
+
+/// v10.0 — the Settings → Providers "Voice" field now actually drives the live
+/// session (STONIC's hint: "Prebuilt Gemini Live voice. Default: Kore (warm;
+/// good for Bangla). Applies the next time you press START AI."). A missing or
+/// blank name keeps the model default, so older callers behave identically.
+fn live_setup_with_voice(voice: Option<&str>) -> Value {
+    let mut setup = json!({
         "model": format!("models/{LIVE_MODEL}"),
         "generationConfig": { "responseModalities": ["AUDIO"] },
         "inputAudioTranscription": {},
@@ -53,7 +61,13 @@ fn live_setup() -> Value {
             "parts": [{"text": VOICE_SYSTEM_PROMPT}]
         },
         "tools": [{ "functionDeclarations": voice_declarations() }]
-    })
+    });
+    if let Some(name) = voice.map(str::trim).filter(|v| !v.is_empty() && v.len() <= 64) {
+        setup["generationConfig"]["speechConfig"] = json!({
+            "voiceConfig": { "prebuiltVoiceConfig": { "voiceName": name } }
+        });
+    }
+    setup
 }
 
 fn live_token_request(setup: Value) -> Value {
@@ -105,11 +119,11 @@ pub async fn remove_gemini_api_key() -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn create_gemini_live_token() -> Result<VoiceToken, String> {
+pub async fn create_gemini_live_token(voice: Option<String>) -> Result<VoiceToken, String> {
     let api_key = tauri::async_runtime::spawn_blocking(read_key)
         .await
         .map_err(|_| "E_CREDENTIAL_STORE".to_string())??;
-    let setup = live_setup();
+    let setup = live_setup_with_voice(voice.as_deref());
     let body = live_token_request(setup.clone());
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())

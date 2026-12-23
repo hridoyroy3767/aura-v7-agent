@@ -74,13 +74,24 @@ describe('failures speak Bangla and point at the fix', () => {
   });
 
   it('provider test mints a real token instead of the old "next step" stub', async () => {
+    // v10.0 — the test now asks the provider for its model list FIRST (the
+    // STONIC behaviour the user demanded) and then still mints the real token;
+    // both must happen and the old "next step" stub must stay dead.
+    const seen: string[] = [];
     (globalThis as any).__TAURI__ = {
-      core: { invoke: async (cmd: string) => cmd === 'create_gemini_live_token' ? { token: 'tok-1234567890abcdef', model: 'gemini-3.8-live' } : true },
+      core: { invoke: async (cmd: string) => {
+        seen.push(cmd);
+        if (cmd === 'provider_connection_test') return { ok: true, latency_ms: 5, detail: "Model 'gemini-3.8-live' is available.", error: null, live_models: ['gemini-3.8-live'], models_error: null };
+        if (cmd === 'create_gemini_live_token') return { token: 'tok-1234567890abcdef', model: 'gemini-3.8-live', websocket_url: 'wss://example.invalid/ws', setup: {} };
+        return true;
+      } },
     };
     window.localStorage.setItem('aura.gen1.v1', JSON.stringify({ secrets: { geminiLive: { set: true, masked: '••••key' } } }));
     const r = await bridge()!.api('POST', '/v1/providers/geminiLive/test', {});
-    expect(r.data.ok).toBe(true);
-    expect(String(r.data.error)).not.toContain('next step');
+    expect(seen).toContain('provider_connection_test');   // models listed first
+    expect(seen).toContain('create_gemini_live_token');   // real token still minted
+    expect(r.data.live_models).toEqual(['gemini-3.8-live']);
+    expect(String(r.data.error ?? '')).not.toContain('next step');
     delete (globalThis as any).__TAURI__;
   });
 

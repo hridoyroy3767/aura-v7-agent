@@ -500,14 +500,29 @@ class OpenAiCompatProvider:
     OpenAI chat/completions protocol on that base, with the configured model,
     the configured timeout (clamped 10..120) and one retry on timeout.
     """
-    name = "openai-compat"
-
-    def __init__(self, api_key: str | None = None, client: Any = None):
+    def __init__(self, api_key: str | None = None, client: Any = None, *,
+                 name: str = "openai-compat", endpoint: str | None = None,
+                 model: str | None = None, env_key: str | None = None):
+        # v10.0 — one class now serves EVERY OpenAI-compatible reasoning API the
+        # user configured (their ask: "Gemini, Groq, and open router"). The
+        # no-argument constructor keeps the exact v9.8/v9.9 behaviour: the
+        # nemotron slot from provider_config.json + the GEMINI_API_KEY env key.
         cfg = provider_config()
-        self.endpoint = str(cfg.get("endpoint", "")).strip().rstrip("/")
-        self.model = configured_model_id()          # 'models/x' → 'x' (v9.9)
+        self.name = name
+        if endpoint is not None:
+            self.endpoint = str(endpoint).strip().rstrip("/")
+        else:
+            self.endpoint = str(cfg.get("endpoint", "")).strip().rstrip("/")
+        if model is not None:
+            m = str(model).strip()
+            self.model = m[len("models/"):] if m.startswith("models/") else m
+        else:
+            self.model = configured_model_id()          # 'models/x' → 'x' (v9.9)
         self.timeout = config_timeout(120.0)
-        self.api_key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("AURA_PROVIDER_KEY")
+        if env_key is not None:
+            self.api_key = api_key or os.environ.get(env_key)
+        else:
+            self.api_key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("AURA_PROVIDER_KEY")
         self._client = client
 
     def configured(self) -> bool:
@@ -554,11 +569,29 @@ class OpenAiCompatProvider:
 
 
 def build_providers() -> list[Provider]:
-    """The user-configured endpoint first (v9.8), then the built-in adapters."""
+    """The user-configured endpoints first (v9.8/v10.0), then the built-in adapters.
+
+    v10.0 — the user runs three reasoning APIs (their words: "Gemini, Groq, and
+    open router"). The chain falls back across them in settings order: the
+    nemotron slot (Gemini on its OpenAI-compatible endpoint), Groq, OpenRouter,
+    then the native Gemini and Grok adapters. A candidate only joins the chain
+    when its endpoint + model + key are all present — nothing is guessed, and
+    with nothing configured the chain is exactly the v9.x ["gemini", "grok"]."""
     providers: list[Provider] = []
     compat = OpenAiCompatProvider()
     if compat.configured():
         providers.append(compat)
+    cfg = provider_config()
+    for name, section_key, env_key in (("groq-compat", "groq", "GROQ_API_KEY"),
+                                       ("openrouter-compat", "openrouter", "OPENROUTER_API_KEY")):
+        section = cfg.get(section_key)
+        if isinstance(section, dict):
+            extra = OpenAiCompatProvider(name=name,
+                                         endpoint=str(section.get("endpoint", "") or ""),
+                                         model=str(section.get("modelId", "") or ""),
+                                         env_key=env_key)
+            if extra.configured():
+                providers.append(extra)
     providers.extend([GeminiProvider(), GrokProvider()])
     return providers
 

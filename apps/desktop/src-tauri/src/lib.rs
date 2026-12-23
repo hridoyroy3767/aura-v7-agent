@@ -1,6 +1,7 @@
 // The Tauri library entrypoint is used by desktop/mobile targets; keep host setup here.
 mod bridge;
 mod provider_credentials;
+mod provider_test;
 mod preferences;
 mod ptt;
 mod sidecar;
@@ -70,6 +71,7 @@ pub fn run() {
             voice::remove_gemini_api_key,
             voice::create_gemini_live_token,
             provider_credentials::provider_key_status,
+            provider_test::provider_connection_test,
             provider_credentials::save_provider_api_key,
             provider_credentials::remove_provider_api_key,
             preferences::get_default_location,

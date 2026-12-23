@@ -102,11 +102,17 @@ describe('Gen-1 dashboard', () => {
     for (const label of ['Providers', 'Voice', 'Memory', 'PC control', 'Agent limits', 'Startup', 'Interface', 'Storage & privacy', 'Diagnostics', 'About & updates']) {
       expect(within(document.body).getAllByText(label).length).toBeGreaterThan(0);
     }
-    // provider option cards exist (v9.8 — no card headings, exactly like the
-    // user's settings screenshot: the fields themselves are the card content)
+    // provider option cards exist WITH their headings — the v10.0 field lesson:
+    // image-11 was the STONIC reference app, and images 3 & 4 re-sent by the
+    // user show the h4 headings as the design to match ("stonic er moto amr ta
+    // configer korbe"). The v9.8 "no headings" pin was wrong and is inverted.
     expect(screen.getAllByText(/Endpoint \(OpenAI-compatible base URL\)/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Live model ID/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Search depth/).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/Nemotron — reasoning brain/)).toBeNull();
+    expect(screen.getByText('Nemotron — reasoning brain')).toBeTruthy();
+    expect(screen.getByText('Groq — fast reasoning')).toBeTruthy();
+    expect(screen.getByText('OpenRouter — free & many models')).toBeTruthy();
+    expect(screen.getByText('Gemini Live — voice')).toBeTruthy();
+    expect(screen.getByText('Tavily — internet research')).toBeTruthy();
   });
 });

@@ -293,7 +293,17 @@ export default function VoicePanel({
     if (inTauri && !devRelay) {
       setLaunching(true)
       try {
-        const session = await invoke<NativeVoiceToken>('create_gemini_live_token')
+        // v10.0 — the voice picked in Settings → Providers drives the live
+        // session (read from the Gen-1 settings store; never shadows `voice`).
+        let voiceName: string | undefined
+        try {
+          const raw = JSON.parse(localStorage.getItem('aura.gen1.v1') ?? '{}')
+          const v = raw?.settings?.providers?.geminiLive?.voice
+          if (typeof v === 'string' && v.trim()) voiceName = v.trim()
+        } catch { /* default voice */ }
+        const session = voiceName
+          ? await invoke<NativeVoiceToken>('create_gemini_live_token', { voice: voiceName })
+          : await invoke<NativeVoiceToken>('create_gemini_live_token')
         const endpoint = new URL(session.websocketUrl)
         endpoint.searchParams.set('access_token', session.token)
         voice.start({ url: endpoint.href, direct: true, setup: session.setup, muted: pttEnabled })

@@ -53,12 +53,49 @@ function deepMerge<T>(base: T, patch: unknown): T {
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 const nowIso = () => new Date().toISOString();
 
+/** v10.0 — "configure mine like STONIC's": fill EMPTY provider fields with the
+ * prefilled defaults (the user's own working STONIC configuration: Google's
+ * OpenAI-compatible endpoint + models/gemini-3.5-flash-lite, Groq/OpenRouter
+ * endpoints). Existing values are never replaced — only blanks are filled, so a
+ * fresh install or an old profile lands configured instead of empty. */
+function normalizeSettings(input: unknown): typeof DEFAULT_SETTINGS {
+  const s = deepMerge(DEFAULT_SETTINGS, input ?? {}) as typeof DEFAULT_SETTINGS;
+  const providers = s.providers as unknown as Record<string, Record<string, unknown>>;
+  for (const id of ['nemotron', 'groq', 'openrouter']) {
+    const section = providers[id] ?? (providers[id] = {});
+    const defaults = ((DEFAULT_SETTINGS.providers as unknown as Record<string, Record<string, unknown>>)[id] ?? {});
+    for (const field of ['endpoint', 'modelId']) {
+      if (!String(section[field] ?? '').trim() && String(defaults[field] ?? '').trim()) {
+        section[field] = defaults[field];
+      }
+    }
+  }
+  return s;
+}
+
+/** v10.0 — the Gemini Live voice picked in Settings actually drives the live
+ * session now (STONIC's hint: "Applies the next time you press START AI"). */
+export function gen1VoiceName(): string {
+  try {
+    const s = normalizeSettings(load('settings', DEFAULT_SETTINGS));
+    const voice = String((s.providers.geminiLive as Rec).voice ?? '').trim();
+    return voice || 'Kore';
+  } catch { return 'Kore'; }
+}
+
 /* ── defaults (every option the Gen-1 settings surface reads) ───────── */
 export const DEFAULT_SETTINGS = {
   providers: {
-    nemotron: { endpoint: '', modelId: '', timeoutSeconds: 120, subModelId: '' },
-    geminiLive: { modelId: 'gemini-3.8-live', voice: 'Aoede', inputDeviceId: null, outputDeviceId: null, vadSensitivity: 'medium', allowInterruption: true },
-    tavily: { searchDepth: 'basic', maxResults: 6, includeDomains: [] as string[] },
+    // v10.0 — prefilled with the user's own working STONIC configuration
+    // (their screenshot: Google's OpenAI-compatible endpoint + gemini-3.5-flash-lite).
+    nemotron: { endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai', modelId: 'models/gemini-3.5-flash-lite', timeoutSeconds: 120, subModelId: '' },
+    // v10.0 — the user runs three reasoning APIs: Gemini (the slot above), Groq,
+    // OpenRouter. Endpoints prefilled so pasting a key is enough; Test connection
+    // lists the models each key can use, exactly like the STONIC reference app.
+    groq: { endpoint: 'https://api.groq.com/openai/v1', modelId: '' },
+    openrouter: { endpoint: 'https://openrouter.ai/api/v1', modelId: '' },
+    geminiLive: { modelId: 'gemini-3.8-live', voice: 'Kore', inputDeviceId: null, outputDeviceId: null, vadSensitivity: 'medium', allowInterruption: true },
+    tavily: { searchDepth: 'basic', maxResults: 5, includeDomains: [] as string[] },
   },
   voice: { enabled: true },
   memory: { automatic: true, retentionDays: null as number | null, categories: ['semantic', 'preference', 'episodic', 'task_outcome'] },
@@ -281,22 +318,25 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     return { status: 200, data: snap() };
   }
 
-  /* settings + secrets (local store; Gemini key also goes to the OS keyring) */
+  /* settings + secrets (local store; every provider key also goes to the OS keyring) */
   if (p === '/v1/settings' && m === 'GET') {
-    const settings = load('settings', DEFAULT_SETTINGS);
+    const settings = normalizeSettings(load('settings', DEFAULT_SETTINGS));
     const secrets = load('secrets', {}) as Rec;
     return { status: 200, data: { settings, secrets, data_root: 'AURA data folder (per-user)', secret_protection: 'os-keyring' } };
   }
   if (p === '/v1/settings' && m === 'PUT') {
-    const merged = deepMerge(load('settings', DEFAULT_SETTINGS), body);
+    const merged = normalizeSettings(deepMerge(normalizeSettings(load('settings', DEFAULT_SETTINGS)), body));
     save('settings', merged);
-    // v9.8 — the provider options must reach the runtime, not just this local
-    // store: endpoint/model/timeout are written to AURA_HOME/provider_config.json
-    // (save_provider_config) and the runtime reads them at call time. The field
-    // bug was options that looked configured but never drove anything.
+    // v9.8/v10.0 — the provider options must reach the runtime, not just this
+    // local store: endpoint/model/timeout are written to AURA_HOME/provider_config.json
+    // (save_provider_config) and the runtime reads them at call time. v10.0 adds
+    // the Groq + OpenRouter sections — the reasoning chain falls back across all
+    // three, so every field must land there.
     const providers = (merged as Rec).providers as Rec | undefined;
     const nemo = providers?.nemotron as Rec | undefined;
     const live = providers?.geminiLive as Rec | undefined;
+    const groq = providers?.groq as Rec | undefined;
+    const openrouter = providers?.openrouter as Rec | undefined;
     const inv = tauriInvoke();
     if (inv && nemo) {
       void inv('save_provider_config', { config: {
@@ -306,6 +346,8 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
         subModelId: String(nemo.subModelId ?? ''),
         liveModelId: String(live?.modelId ?? ''),
         voice: String(live?.voice ?? ''),
+        groq: { endpoint: String(groq?.endpoint ?? ''), modelId: String(groq?.modelId ?? '') },
+        openrouter: { endpoint: String(openrouter?.endpoint ?? ''), modelId: String(openrouter?.modelId ?? '') },
       } }).catch(() => { /* older host or web preview: local settings are still saved */ });
     }
     eventCh.emit({ type: 'settings.changed', timestamp: nowIso() });
@@ -316,8 +358,20 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     const value = String((body as Rec | undefined)?.value ?? '').trim();
     if (!value) return { status: 422, data: { error: { code: 'E_SCHEMA_INVALID', message: 'Enter a value first.' } } };
     const secrets = load<Rec>('secrets', {});
+    const inv = tauriInvoke();
     if (provider === 'geminiLive') await bridgeCall('PUT', '/voice/credential', { key: value });
     if (provider === 'nemotron') await bridgeCall('PUT', '/provider/credential', { key: value, provider: 'nemotron' });
+    // v10.0 — Groq / OpenRouter / Tavily each get their own OS-keyring entry so
+    // the connection test and the runtime can use the key without it ever sitting
+    // in the webview. The local copy below is only the masked "set" flag.
+    if ((provider === 'groq' || provider === 'openrouter' || provider === 'tavily') && inv) {
+      try {
+        await inv('save_provider_api_key', { provider, apiKey: value });
+        await inv('sidecar_restart'); // the runtime re-reads its env keys
+      } catch {
+        return { status: 500, data: { error: { code: 'E_CREDENTIAL_STORE', message: 'The key could not be saved on this device.' } } };
+      }
+    }
     secrets[provider] = { set: true, masked: '••••' + value.slice(-4) };
     save('secrets', secrets);
     return { status: 200, data: { ok: true, masked: '••••' + value.slice(-4) } };
@@ -328,25 +382,92 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     delete secrets[provider];
     save('secrets', secrets);
     if (provider === 'geminiLive') await bridgeCall('DELETE', '/voice/credential', {}, { 'X-Stonic-Confirm': 'delete' });
+    if (provider === 'nemotron') await bridgeCall('DELETE', '/provider/credential', {}, { 'X-Stonic-Confirm': 'delete' });
+    const inv = tauriInvoke();
+    if ((provider === 'groq' || provider === 'openrouter' || provider === 'tavily') && inv) {
+      try { await inv('remove_provider_api_key', { provider }); } catch { /* already gone */ }
+    }
     return { status: 200, data: { ok: true } };
   }
   if (p.startsWith('/v1/providers/') && m === 'POST') {
     const id = p.slice('/v1/providers/'.length).replace(/\/test$/, '');
-    const secrets = load<Rec>('secrets', {});
-    if (!secrets[id]) return { status: 200, data: { ok: false, error: '⚠️ এখনো API key দেওয়া হয়নি।' } };
-    // v9.4 — a REAL end-to-end test: ask the host to mint a Gemini Live token
-    // with the saved key (this is exactly what START AI does). Success proves
-    // the key + network; failure names the fix in Bangla.
     const invoke = tauriInvoke();
+    // v10.0 — remember each test's outcome so System Status can show
+    // healthy/failing + latency like STONIC (their provider_state).
+    const remember = (pid: string, r: Rec): Rec => {
+      const last = load<Rec>('providerTests', {});
+      last[pid] = { ok: Boolean(r.ok), latency_ms: r.latency_ms ?? null, error: r.error ?? null, at: nowIso() };
+      save('providerTests', last);
+      return r;
+    };
     if (!invoke) return { status: 200, data: { ok: false, error: '⚠️ ডেস্কটপ শেল পাওয়া যাচ্ছে না — অ্যাপটা বন্ধ করে আবার খুলুন।' } };
+    const s = normalizeSettings(load('settings', DEFAULT_SETTINGS));
+    // v10.0 — REAL connection tests, ported from the STONIC reference app. The
+    // host (Rust) asks each provider which models the saved key can use and
+    // answers in the exact shape the settings Test button renders:
+    // { ok, latency_ms, detail, error, live_models, models_error }. The key is
+    // read from the OS keyring and never enters the webview. Field bug this
+    // fixes: AURA's test only checked that a key existed and never listed a
+    // single model — the user asked for the STONIC behaviour in all three
+    // (Gemini, Groq, OpenRouter): "stonic a jemon API key dear por test korle
+    // model gulo cole ase amr tay o asbe 3 tay e".
     try {
-      if (id === 'geminiLive' || id === 'gemini') {
-        const tok = await invoke('create_gemini_live_token');
-        const name = String((tok as Rec | undefined)?.token ?? '');
-        return { status: 200, data: { ok: Boolean(name), error: name ? '' : '⚠️ Token পাওয়া যায়নি।' } };
+      if (id === 'geminiLive') {
+        const modelId = String(((s.providers as Rec).geminiLive as Rec | undefined)?.modelId ?? '');
+        // 1) key + the Live models this key may use + the chosen model among them.
+        const list = (await invoke('provider_connection_test', { provider: 'geminiLive', endpoint: '', modelId })) as Rec;
+        if (!list.ok || !Array.isArray(list.live_models) || (list.live_models as unknown[]).length === 0) {
+          return { status: 200, data: remember(id, list) };
+        }
+        // 2) STONIC parity: open a REAL Live session with the minted one-use
+        // token, wait for setupComplete, close it again.
+        const t0 = Date.now();
+        try {
+          const tok = (await invoke('create_gemini_live_token', { voice: gen1VoiceName() })) as Rec;
+          const token = String(tok?.token ?? '');
+          const wsUrl = String(tok?.websocket_url ?? '');
+          const setup = tok?.setup;
+          if (!token || !wsUrl || !setup) {
+            return { status: 200, data: { ...list, ok: false, error: '⚠️ Live token পাওয়া যায়নি।' } };
+          }
+          const opened = await new Promise<boolean>((resolve) => {
+            let settled = false;
+            let ws: WebSocket | null = null;
+            const finish = (v: boolean) => {
+              if (settled) return;
+              settled = true;
+              try { ws?.close(); } catch { /* already closed */ }
+              resolve(v);
+            };
+            const timer = setTimeout(() => finish(false), 15000);
+            try {
+              ws = new WebSocket(`${wsUrl}?access_token=${encodeURIComponent(token)}`);
+            } catch { clearTimeout(timer); resolve(false); return; }
+            ws.onopen = () => { try { ws?.send(JSON.stringify({ setup })); } catch { clearTimeout(timer); finish(false); } };
+            ws.onmessage = (ev: MessageEvent) => {
+              if (typeof ev.data === 'string' && ev.data.includes('setupComplete')) { clearTimeout(timer); finish(true); }
+            };
+            ws.onerror = () => { clearTimeout(timer); finish(false); };
+          });
+          if (!opened) {
+            return { status: 200, data: remember(id, { ...list, ok: false, error: 'Live session could not be opened (15s timeout). The model list above is valid — try again.' }) };
+          }
+          return { status: 200, data: remember(id, { ...list, ok: true, latency_ms: Date.now() - t0, detail: 'Live session opened and closed.' }) };
+        } catch (e) {
+          return { status: 200, data: remember(id, { ...list, ok: false, error: `Live session test failed: ${e instanceof Error ? e.message : String(e)}` }) };
+        }
       }
-      const ok = await invoke('provider_key_status', { provider: id === 'grok' ? 'grok' : 'gemini' });
-      return { status: 200, data: { ok: Boolean(ok), error: ok ? '' : '⚠️ key পাওয়া যায়নি।' } };
+      if (id === 'nemotron' || id === 'gemini' || id === 'groq' || id === 'openrouter' || id === 'tavily') {
+        const provider = id === 'gemini' ? 'nemotron' : id;
+        const section = (s.providers as Rec)[provider] as Rec | undefined;
+        const r = (await invoke('provider_connection_test', {
+          provider,
+          endpoint: String(section?.endpoint ?? ''),
+          modelId: String(section?.modelId ?? ''),
+        })) as Rec;
+        return { status: 200, data: remember(id, r) };
+      }
+      return { status: 200, data: { ok: false, error: 'Unknown provider.' } };
     } catch (e) {
       const mapped = mapErr(String(e));
       return { status: 200, data: { ok: false, error: mapped.message } };
@@ -360,8 +481,18 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     const metrics = s?.metrics ?? {};
     const secrets = load<Rec>('secrets', {});
     const providers: Rec = {};
-    for (const id of ['nemotron', 'geminiLive', 'tavily']) {
-      providers[id] = { configured: Boolean(secrets[id]), status: 'untested', latency_ms: null, error: null, reason: secrets[id] ? '' : 'No API key saved yet.' };
+    const lastTests = load<Rec>('providerTests', {});
+    for (const id of ['nemotron', 'geminiLive', 'tavily', 'groq', 'openrouter']) {
+      const configured = Boolean(secrets[id]);
+      const last = (lastTests[id] ?? null) as Rec | null;
+      providers[id] = {
+        configured,
+        status: configured ? (last ? (last.ok ? 'healthy' : 'failing') : 'untested') : 'unconfigured',
+        latency_ms: last ? last.latency_ms : null,
+        error: last ? last.error : null,
+        last_checked_at: last ? last.at : null,
+        reason: configured ? '' : 'No API key saved yet.',
+      };
     }
     return {
       status: 200,
