@@ -15,6 +15,7 @@ from __future__ import annotations
 import html as html_mod
 import os
 import re
+import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
@@ -41,7 +42,7 @@ class SearchProvider(Protocol):
     def search(self, query: str, *, news: bool, max_results: int) -> list[SearchResult]: ...
 
 
-_TIMEOUT = 12.0
+_TIMEOUT = 18.0
 _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) aura-v7-research/1.0"
 
 
@@ -56,6 +57,19 @@ def _fetch(url: str) -> bytes:
         raise
     except Exception as exc:  # noqa: BLE001 — any transport failure, honestly named
         raise SearchError(f"search request failed: {exc}") from exc
+
+
+def _fetch_resilient(url: str, *, attempts: int = 2) -> bytes:
+    """One network blip must not dead-end a tool call — retry before giving up."""
+    last: SearchError | None = None
+    for attempt in range(max(1, attempts)):
+        try:
+            return _fetch(url)
+        except SearchError as exc:
+            last = exc
+            if attempt + 1 < attempts:
+                time.sleep(0.4)
+    raise last if last else SearchError("search request failed")
 
 
 def _clean_url(raw: str, base: str = "https://duckduckgo.com/") -> str | None:
@@ -104,6 +118,36 @@ def parse_duckduckgo_html(page: bytes) -> list[SearchResult]:
     return out
 
 
+_A_TAG = re.compile(r'<a\s+([^>]*?)>(.*?)</a>', re.S)
+_SNIPPET_TD = re.compile(r'class="result-snippet"[^>]*>(.*?)</td>', re.S)
+
+
+def parse_duckduckgo_lite(page: bytes) -> list[SearchResult]:
+    """The lite endpoint is a second, differently rendered copy of the same index.
+
+    It is the fallback when html.duckduckgo.com is unreachable or serves a
+    challenge page with no `result__a` markup to parse."""
+    text = page.decode("utf-8", errors="replace")
+    links: list[tuple[str, str]] = []
+    for attrs, inner in _A_TAG.findall(text):
+        if 'class="result-link"' not in attrs:
+            continue
+        m = re.search(r'href="([^"]+)"', attrs)
+        if not m:
+            continue
+        links.append((m.group(1), _strip_tags(inner)))
+    snippets = [_strip_tags(s) for s in _SNIPPET_TD.findall(text)]
+    out: list[SearchResult] = []
+    for i, (raw_url, title) in enumerate(links):
+        url = _clean_url(raw_url)
+        if url is None or not title:
+            continue
+        out.append(SearchResult(url=url, title=title,
+                                snippet=snippets[i][:500] if i < len(snippets) else "",
+                                published=None))
+    return out
+
+
 class DuckDuckGoProvider:
     """Keyless web search. HTML endpoint, parsed — no API key, no account."""
 
@@ -112,8 +156,25 @@ class DuckDuckGoProvider:
     def search(self, query: str, *, news: bool, max_results: int) -> list[SearchResult]:
         if news:
             raise SearchError("DuckDuckGoProvider does not serve news; use the RSS provider")
-        url = "https://html.duckduckgo.com/html/?" + urlparse.urlencode({"q": query})
-        return parse_duckduckgo_html(_fetch(url))[:max_results]
+        q = urlparse.urlencode({"q": query})
+        errors: list[str] = []
+        fetched_any = False
+        for endpoint, parse in (
+            ("https://html.duckduckgo.com/html/?", parse_duckduckgo_html),
+            ("https://lite.duckduckgo.com/lite/?", parse_duckduckgo_lite),
+        ):
+            try:
+                page = _fetch_resilient(endpoint + q)
+            except SearchError as exc:
+                errors.append(str(exc))
+                continue
+            fetched_any = True
+            results = parse(page)
+            if results:
+                return results[:max_results]
+        if fetched_any:  # the index answered; it genuinely had nothing parsable
+            return []
+        raise SearchError("all search endpoints failed: " + "; ".join(errors))
 
 
 # ── Bing news RSS (news) ─────────────────────────────────────────────────────
@@ -150,7 +211,7 @@ class BingNewsProvider:
     def search(self, query: str, *, news: bool, max_results: int) -> list[SearchResult]:
         url = "https://www.bing.com/news/search?" + urlparse.urlencode({"q": query,
                                                                         "format": "RSS"})
-        return parse_bing_news_rss(_fetch(url))[:max_results]
+        return parse_bing_news_rss(_fetch_resilient(url))[:max_results]
 
 
 # ── the seam ────────────────────────────────────────────────────────────────
@@ -205,4 +266,4 @@ class _FixedUrlProvider:
 
     def search(self, query: str, *, news: bool, max_results: int) -> list[SearchResult]:
         sep = "&" if "?" in self.url else "?"
-        return parse_bing_news_rss(_fetch(self.url + sep + urlparse.urlencode({"q": query})))[:max_results]
+        return parse_bing_news_rss(_fetch_resilient(self.url + sep + urlparse.urlencode({"q": query})))[:max_results]

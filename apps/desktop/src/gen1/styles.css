@@ -16,10 +16,15 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;paddin
 .stage{position:absolute;left:0;top:0;width:1920px;height:1024px;transform-origin:0 0;background:var(--bg-void)}
 .abs{position:absolute}
 /* title bar */
-.titlebar{position:absolute;left:0;top:0;width:1920px;height:42px;background:var(--bg-app);display:flex;align-items:center;justify-content:space-between;-webkit-app-region:drag;border-bottom:1px solid rgba(255,255,255,.03)}
+.titlebar{position:absolute;left:0;top:0;width:1920px;height:42px;background:var(--bg-app);display:flex;align-items:center;border-bottom:1px solid rgba(255,255,255,.03)}
 .titlebar .ttl{display:flex;align-items:center;gap:10px;padding-left:26px;color:#e6e9ec;font:700 13px var(--sans)}
 .titlebar .ttl svg{color:#c9ced3}
-.wbtns{position:absolute;right:0;top:0;display:flex;height:42px;-webkit-app-region:no-drag}.wbtns button{width:46px;height:42px;display:flex;align-items:center;justify-content:center;color:#fff}.wbtns button:hover{background:rgba(255,255,255,.08)}.wbtns button.x:hover{background:#c42b1c}
+/* Drag lives ONLY on the two data-tauri-drag-region siblings (.ttl/.dragfill).
+   The buttons must never sit inside a drag region: Tauri's drag handler resolves the
+   region from the click target, and a press on a button inside one drags the window
+   instead of clicking the control (field bug: dead min/max/close on WebView2). */
+.titlebar .dragfill{flex:1;align-self:stretch}
+.wbtns{position:absolute;right:0;top:0;display:flex;height:42px}.wbtns button{width:46px;height:42px;display:flex;align-items:center;justify-content:center;color:#fff}.wbtns button:hover{background:rgba(255,255,255,.08)}.wbtns button.x:hover{background:#c42b1c}
 /* panels */
 .panel{position:absolute;background:var(--card);border:1px solid var(--line);overflow:hidden}
 .panel.left{left:15px;top:58px;width:365px;height:952px;border-radius:38px;background:linear-gradient(170deg,var(--left-top) 0%,var(--left-bot) 42%,#0b141a 100%)}

@@ -7,9 +7,12 @@ import { MemoryPage, SkillsPage, SoulPage, StatusPage, TasksPage, LogsPage } fro
 const W = 1920, H = 1024;
 function TitleBar() {
   const [max, setMax] = useState(false); useEffect(() => bridge()?.onWinState((s) => setMax(s.maximized)), []);
-  return <div className="titlebar" data-tauri-drag-region onDoubleClick={() => bridge()?.win("maximize")}>
-    <div className="ttl" data-tauri-drag-region><Bot size={15} strokeWidth={1.75} /><span>Stonic AI</span></div>
-    <div className="wbtns" onMouseDown={(e) => e.stopPropagation()}><button aria-label="Minimize" onClick={() => bridge()?.win("minimize")}><Minus size={15} /></button><button aria-label="Maximize" onClick={() => bridge()?.win("maximize")}>{max ? <Restore size={12} /> : <Square size={12} />}</button><button className="x" aria-label="Close" onClick={() => bridge()?.win("close")}><X size={16} /></button></div></div>;
+  // Drag regions and controls are SIBLINGS: a press on a button must never resolve to a
+  // drag region (Tauri's handler starts a window drag from the click target's region).
+  return <div className="titlebar">
+    <div className="ttl" data-tauri-drag-region onDoubleClick={() => bridge()?.win("maximize")}><Bot size={15} strokeWidth={1.75} /><span>Stonic AI</span></div>
+    <div className="dragfill" data-tauri-drag-region onDoubleClick={() => bridge()?.win("maximize")} />
+    <div className="wbtns"><button aria-label="Minimize" onClick={() => bridge()?.win("minimize")}><Minus size={15} /></button><button aria-label="Maximize" onClick={() => bridge()?.win("maximize")}>{max ? <Restore size={12} /> : <Square size={12} />}</button><button className="x" aria-label="Close" onClick={() => bridge()?.win("close")}><X size={16} /></button></div></div>;
 }
 function Banner() {
   const svc = useStore((s) => s.service);

@@ -13,9 +13,11 @@
  *   • events              → bridge `voice`/`events` channels translated into the
  *     Gen-1 event vocabulary (hello, voice.level, agent.state_changed, feed)
  */
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { handleApi } from '../../bridge/backend';
 import { subscribe } from '../../bridge/events';
 import type { StonicBridge } from './api';
+import { toast } from './store';
 
 type Rec = Record<string, unknown>;
 export type AgentState =
@@ -569,19 +571,47 @@ function tauriWindow(): unknown | null {
   return null;
 }
 
-async function win(action: 'minimize' | 'maximize' | 'close'): Promise<boolean | null> {
-  let w = tauriWindow() as null | { minimize(): Promise<void>; toggleMaximize(): Promise<void>; isMaximized(): Promise<boolean>; close(): Promise<void> };
-  if (!w) {
-    try { const mod = await import('@tauri-apps/api/window'); w = mod.getCurrentWindow(); } catch { w = null; }
-  }
-  if (!w) { logLine('WARN', 'window', `win(${action}) failed: no Tauri window api`); return null; }
+type WinApi = { minimize(): Promise<void>; toggleMaximize(): Promise<void>; isMaximized(): Promise<boolean>; close(): Promise<void> };
+
+/** Three independent paths to the window API — a field bug killed the controls
+ *  when only one path was tried and the failure was swallowed silently.
+ *  1. withGlobalTauri module   2. bundled static import (the mechanism the voice
+ *  engine uses in production)   3. raw `plugin:window|*` over the proven ipc pipe. */
+function tauriWindowApi(): WinApi | null {
+  const viaGlobal = tauriWindow() as WinApi | null;
+  if (viaGlobal && typeof viaGlobal.minimize === 'function') return viaGlobal;
   try {
-    if (action === 'minimize') await w.minimize();
-    else if (action === 'maximize') { await w.toggleMaximize(); const max = await w.isMaximized(); winStateCh.emit({ maximized: max }); }
-    else if (action === 'close') await w.close();
-    return true;
+    const w = getCurrentWindow() as WinApi;
+    if (w && typeof w.minimize === 'function') return w;
+  } catch { /* path 2 unavailable in this host */ }
+  return null;
+}
+
+async function rawWindowCommand(action: 'minimize' | 'maximize' | 'close'): Promise<boolean> {
+  const invoke = tauriInvoke();
+  if (!invoke) return false;
+  const arg = { label: 'main' };
+  if (action === 'minimize') { await invoke('plugin:window|minimize', arg); return true; }
+  if (action === 'close') { await invoke('plugin:window|close', arg); return true; }
+  try { await invoke('plugin:window|toggle_maximize', arg); }
+  catch { await invoke('plugin:window|internal_toggle_maximize', arg); }
+  return true;
+}
+
+async function win(action: 'minimize' | 'maximize' | 'close'): Promise<boolean | null> {
+  try {
+    const w = tauriWindowApi();
+    if (w) {
+      if (action === 'minimize') await w.minimize();
+      else if (action === 'maximize') { await w.toggleMaximize(); const max = await w.isMaximized(); winStateCh.emit({ maximized: max }); }
+      else if (action === 'close') await w.close();
+      return true;
+    }
+    if (await rawWindowCommand(action)) return true;
+    throw new Error('no Tauri window api');
   } catch (e) {
     logLine('WARN', 'window', `win(${action}) failed: ${String(e)}`);
+    toast(`উইন্ডো কন্ট্রোল ব্যর্থ (${action}): ${String(e)}`, true); // visible — never silent again
     return null;
   }
 }
