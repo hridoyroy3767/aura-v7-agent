@@ -61,6 +61,7 @@ class Executor:
     outbox: Outbox = field(default_factory=Outbox)
     browser: Browser = field(default_factory=Browser)
     system: Any = None
+    brightness: Any = None     # v9.9 BrightnessControl (brightness.py) — same honesty rule
     # v7.7: the memory store (only the runtime attaches it) — remember/forget
     # fail loudly without it; secrets are refused inside MemoryManager.
     memory: Any = None
@@ -291,6 +292,16 @@ def _set_volume(ex: Executor, a: dict) -> dict:
     from .system import SystemControl
     ctl = ex.system if ex.system is not None else SystemControl()
     return ctl.set_volume(int(a["level"]))
+
+
+def _set_brightness(ex: Executor, a: dict) -> dict:
+    """v9.9 — screen brightness: absolute level OR relative delta, never both.
+    The field bug ("britness kamao" → E_TIMEOUT) existed because this verb did
+    not exist at all; brightness is a local change like the volume and must not
+    need the cloud model."""
+    from .brightness import BrightnessControl
+    ctl = ex.brightness if ex.brightness is not None else BrightnessControl()
+    return ctl.set_brightness(level=a.get("level"), delta=a.get("delta"))
 
 
 def _adjust_volume(ex: Executor, a: dict) -> dict:
@@ -564,6 +575,8 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "draft_message": _draft_message,
     "send_message": _send_message,
     "set_volume": _set_volume,
+    # v9.9 — screen brightness ("britness kamao" works with no network at all).
+    "set_brightness": _set_brightness,
     # v7.2 — relative volume, one-shot YouTube play, browser-tab inventory (ADR-028).
     "adjust_volume": _adjust_volume,
     "play_youtube": _play_youtube,

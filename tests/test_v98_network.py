@@ -120,16 +120,21 @@ def test_provider_config_reads_and_caches_the_settings_file(monkeypatch, tmp_pat
                                        "timeoutSeconds": 42})
     cfg = router.provider_config()
     assert cfg["endpoint"] == "https://x.example/v1"
-    assert router.config_timeout(90.0) == 42.0
+    # v9.9: 42 sits below the 60s floor — the effective value IS the floor
+    assert router.config_timeout(90.0) == 60.0
 
 
 def test_config_timeout_is_clamped_never_absurd(monkeypatch, tmp_path):
     _aura_home(monkeypatch, tmp_path, {"timeoutSeconds": 6})     # user's own value
-    assert router.config_timeout(90.0) == 10.0                   # floor, not 6
+    assert router.config_timeout(90.0) == 60.0                   # v9.9 floor: their
+    # network needs 25-35s+ per call (their own log) — v9.8's 10s floor guaranteed
+    # E_TIMEOUT; 60s keeps slow-but-working connections alive
     _aura_home(monkeypatch, tmp_path, {"timeoutSeconds": 9999})
-    assert router.config_timeout(90.0) == 120.0                  # ceiling
+    assert router.config_timeout(90.0) == 180.0                  # v9.9 ceiling
     _aura_home(monkeypatch, tmp_path, {"timeoutSeconds": "nonsense"})
     assert router.config_timeout(77.0) == 77.0                   # falls back
+    _aura_home(monkeypatch, tmp_path, None)
+    assert router.provider_config() == {}                        # missing file = normal
     _aura_home(monkeypatch, tmp_path, None)
     assert router.provider_config() == {}                        # missing file = normal
 
@@ -140,8 +145,9 @@ def test_openai_compat_provider_uses_configured_endpoint_model_timeout(monkeypat
     monkeypatch.setenv("GEMINI_API_KEY", "secret-key")
     p = router.OpenAiCompatProvider()
     assert p.configured() is True
-    assert p.model == "models/gemini-3.5-flash-lite"
-    assert p.timeout == 33.0
+    assert p.model == "gemini-3.5-flash-lite"   # v9.9: 'models/' prefix stripped —
+    # the user's own configured id, the form Google's endpoints actually accept
+    assert p.timeout == 60.0                     # v9.9: floor, from their 33
     seen = {}
 
     def fake_post(url, headers, payload, timeout):
@@ -153,8 +159,8 @@ def test_openai_compat_provider_uses_configured_endpoint_model_timeout(monkeypat
     assert out.text == "উত্তর"
     assert seen["url"] == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
     assert seen["headers"]["authorization"] == "Bearer secret-key"
-    assert seen["payload"]["model"] == "models/gemini-3.5-flash-lite"
-    assert seen["timeout"] == 33.0
+    assert seen["payload"]["model"] == "gemini-3.5-flash-lite"
+    assert seen["timeout"] == 60.0
 
 
 def test_openai_compat_provider_retries_once_then_classifies(monkeypatch, tmp_path):
@@ -214,7 +220,7 @@ def test_native_gemini_calls_go_through_certifi_and_config_timeout(monkeypatch, 
     p = router.GeminiProvider()
     text, _raw = p._one_request_sync(p.model, [router.Message(role="user", content="x")], False, 100)
     assert text == "t"
-    assert seen["timeout"] == 33.0                     # user's setting, wired
+    assert seen["timeout"] == 60.0                     # v9.9: floor, from their 33
     assert isinstance(seen["context"], ssl.SSLContext)  # certifi store, not bare urllib
 
 

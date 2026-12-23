@@ -132,4 +132,8 @@ def test_planner_request_timeout_fits_the_host_deadline(monkeypatch):
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     asyncio.run(GeminiProvider(api_key="k").complete([Message("user", "hi")]))
-    assert seen["timeout"] <= 25
+    # v9.9: the field network needs 25-35s+ per call (user's own log: ms=25246/34079),
+    # so the floor is 60s now — and the 3-model chain (3 x timeout) must still fit
+    # the host's 240s UserCommand deadline.
+    assert 60 <= seen["timeout"] <= 80
+    assert seen["timeout"] * 3 <= 240

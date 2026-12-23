@@ -33,6 +33,27 @@
     }
   },
   {
+    "name": "set_brightness",
+    "description": "Change the screen brightness: level (0-100 absolute) OR delta (relative, e.g. -20 for 'কমাও'). Works on laptop displays; external monitors may not support it — report the honest error.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "absolute percent 0-100"
+        },
+        "delta": {
+          "type": "integer",
+          "minimum": -100,
+          "maximum": 100,
+          "description": "relative change, negative = dimmer"
+        }
+      }
+    }
+  },
+  {
     "name": "get_volume",
     "description": "Read the current system volume and mute state.",
     "parameters": {

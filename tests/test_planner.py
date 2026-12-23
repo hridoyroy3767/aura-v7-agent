@@ -256,7 +256,7 @@ def test_grok_responses_api_uses_structured_plan_format_and_parses_output(monkey
     assert result.model == "grok-4.7"
     assert captured["url"] == "https://api.x.ai/v1/responses"
     assert captured["auth"] == "Bearer test-secret"
-    assert captured["timeout"] == 45
+    assert captured["timeout"] == 60   # v9.9: the user-network floor (60s), was 45
     assert captured["read_limit"] == 5 * 1024 * 1024 + 1
     body = captured["body"]
     assert body["max_output_tokens"] == 333 and body["store"] is False

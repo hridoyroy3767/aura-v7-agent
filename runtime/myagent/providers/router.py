@@ -148,7 +148,17 @@ class GeminiProvider:
     def _call_api_sync(self, messages, json_mode, max_tokens):
         # v8.2: a dead model id must not take the whole assistant down — Google's
         # 404 "model not found" walks the next verified catalog ids (bounded to 3).
-        chain = [self.model] + [m for m in self.MODEL_OPTIONS if m != self.model][:2]
+        # v9.9: the user's OWN configured Model ID leads the chain — their settings
+        # screenshot proved it is available to their key (Test connection OK), so
+        # the native path must try it first instead of an unrelated default.
+        configured = configured_model_id()
+        ordered = ([configured] if configured else []) + [self.model] + \
+                  [m for m in self.MODEL_OPTIONS if m != self.model]
+        chain: list[str] = []
+        for m in ordered:
+            if m and m not in chain:
+                chain.append(m)
+        chain = chain[:3]
         for i, model in enumerate(chain):
             try:
                 text, raw = self._one_request_sync(model, messages, json_mode, max_tokens)
@@ -455,12 +465,29 @@ _CONFIG_CACHE: dict = {}
 
 
 def config_timeout(default: float) -> float:
-    """The user's Timeout (s) setting, clamped to a safe 10..120 window."""
+    """The user's Timeout (s) setting, clamped to 60..180.
+
+    v9.9 field lesson: on this user's network a healthy model call takes
+    25-35+ seconds (their runtime.log proves it: ok=True ms=25246 and 34079).
+    v9.8 clamped their 6s setting UP to only 10s — which guaranteed the call
+    died mid-flight. A floor of 60s keeps slow-but-working networks alive;
+    STONIC's own shipped default was 120s, which is also ours now."""
     try:
         value = float(provider_config().get("timeoutSeconds", default))
     except (TypeError, ValueError):
         value = default
-    return min(max(value, 10.0), 120.0)
+    return min(max(value, 60.0), 180.0)
+
+
+def configured_model_id() -> str:
+    """The user's configured Model ID, stripped of Google's 'models/' prefix.
+
+    Their settings screenshot shows 'models/gemini-3.5-flash-lite' — the native
+    REST path and the OpenAI-compat layer both want the bare id
+    ('gemini-3.5-flash-lite'); sending the prefixed form 404s and silently
+    costs the whole fallback chain a model."""
+    raw = str(provider_config().get("modelId", "") or "").strip()
+    return raw[len("models/"):] if raw.startswith("models/") else raw
 
 
 class OpenAiCompatProvider:
@@ -478,8 +505,8 @@ class OpenAiCompatProvider:
     def __init__(self, api_key: str | None = None, client: Any = None):
         cfg = provider_config()
         self.endpoint = str(cfg.get("endpoint", "")).strip().rstrip("/")
-        self.model = str(cfg.get("modelId", "")).strip()
-        self.timeout = config_timeout(90.0)
+        self.model = configured_model_id()          # 'models/x' → 'x' (v9.9)
+        self.timeout = config_timeout(120.0)
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("AURA_PROVIDER_KEY")
         self._client = client
 

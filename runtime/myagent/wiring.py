@@ -30,6 +30,7 @@ from .tools.executor import Executor
 from .tools.radio import RadioControl, WindowsRadioBackend
 from .tools.status import StatusProbe, WindowsStatusBackend
 from .tools.system import PycawBackend, SystemControl
+from .tools.brightness import BrightnessControl, WmiBrightnessBackend
 from .tools.windows_input import WindowsInput, WindowsInputBackend
 from .tools.windows_uia import Uia, WindowsUiaBackend
 
@@ -64,11 +65,12 @@ class WiringReport:
     status: bool = False
     radio: bool = False
     whatsapp: bool = False
+    brightness: bool = False   # v9.9 — screen brightness (WMI)
     degraded: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
         on = [n for n in ("uia", "foreground", "capture", "ocr", "browser", "inputs",
-                          "launcher", "audio", "status", "radio", "whatsapp")
+                          "launcher", "audio", "status", "radio", "whatsapp", "brightness")
               if getattr(self, n)]
         return f"wired={','.join(on) or 'none'}; degraded={'; '.join(self.degraded) or 'none'}"
 
@@ -149,6 +151,13 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
         report.audio = True
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"audio: {exc}")
+    try:
+        # v9.9 — screen brightness (WMI). Construction is free; a display without
+        # software brightness fails at the verb with an honest message.
+        ex.brightness = BrightnessControl(backend=WmiBrightnessBackend())
+        report.brightness = True
+    except Exception as exc:  # noqa: BLE001
+        report.degraded.append(f"brightness: {exc}")
     try:
         ex.status = StatusProbe(backend=WindowsStatusBackend())
         report.status = True

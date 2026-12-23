@@ -2,7 +2,7 @@
 
 Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.
 
-- verbs: **46**
+- verbs: **47**
 - approval-required: **17**
 - denied: **1**
 
@@ -32,6 +32,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `play_youtube` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `remember_memory` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `scroll` | R1 | ALLOW | no | 10s | no | local-reversible |
+| `set_brightness` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `set_mute` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `set_volume` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `switch_browser_tab` | R1 | ALLOW | no | 10s | no | local-reversible |

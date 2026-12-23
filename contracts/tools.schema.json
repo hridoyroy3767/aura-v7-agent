@@ -57,6 +57,7 @@
         "search_web",
         "send_message",
         "set_bluetooth_state",
+        "set_brightness",
         "set_mute",
         "set_value",
         "set_volume",
@@ -503,6 +504,39 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 100
+          }
+        }
+      }
+    },
+    "set_brightness": {
+      "verb": "set_brightness",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "level before/after + applied change",
+      "argsSpec": "level: 0..100 | delta: int -100..100 (nonzero)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "level": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "absolute brightness percent 0..100"
+          },
+          "delta": {
+            "type": "integer",
+            "minimum": -100,
+            "maximum": 100,
+            "not": {
+              "const": 0
+            },
+            "description": "relative change; negative = dimmer, positive = brighter"
           }
         }
       }

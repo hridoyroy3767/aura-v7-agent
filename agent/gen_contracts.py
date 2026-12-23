@@ -99,6 +99,13 @@ ARGS = {
         'draft_id': {'type': 'string', 'minLength': 1, 'maxLength': 80},
         'approval_token': {'type': 'string', 'minLength': 32, 'maxLength': 128}}),
     'set_volume': dict(required=['level'], properties={'level': {'type': 'integer', 'minimum': 0, 'maximum': 100}}),
+    # v9.9 — screen brightness ("britness kamao" must never need the cloud model).
+    # Exactly one of level (absolute 0..100) or delta (relative, never 0).
+    'set_brightness': dict(required=[], properties={
+        'level': {'type': 'integer', 'minimum': 0, 'maximum': 100,
+                  'description': 'absolute brightness percent 0..100'},
+        'delta': {'type': 'integer', 'minimum': -100, 'maximum': 100, 'not': {'const': 0},
+                  'description': 'relative change; negative = dimmer, positive = brighter'}}),
     # v7.2 — relative volume ("ভলিউম কম করো") and one-shot YouTube play (ADR-028).
     'adjust_volume': dict(required=['delta'], properties={'delta': {
         'type': 'integer', 'minimum': -100, 'maximum': 100, 'not': {'const': 0},
@@ -195,6 +202,11 @@ VOICE_TOOLS = [
     dict(name="set_volume",
          description="Set the system output volume to a percentage (0-100).",
          parameters=dict(type="object", properties=dict(level=dict(type="integer", minimum=0, maximum=100)), required=["level"])),
+    dict(name="set_brightness",
+         description="Change the screen brightness: level (0-100 absolute) OR delta (relative, e.g. -20 for 'কমাও'). Works on laptop displays; external monitors may not support it — report the honest error.",
+         parameters=dict(type="object", properties=dict(
+             level=dict(type="integer", minimum=0, maximum=100, description="absolute percent 0-100"),
+             delta=dict(type="integer", minimum=-100, maximum=100, description="relative change, negative = dimmer")))),
     dict(name="get_volume",
          description="Read the current system volume and mute state.",
          parameters=dict(type="object", properties={})),

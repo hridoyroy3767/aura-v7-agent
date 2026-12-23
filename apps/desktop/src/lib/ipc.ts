@@ -180,7 +180,7 @@ export function tauriTransport(): Transport | null {
  * instead of a blank. Null means: use the caller's default copy.
  */
 export function errorHint(code: string): string | null {
-  if (code === 'E_TIMEOUT') return 'সময় শেষ হয়েছে — নেটওয়ার্ক ও API key দেখে আবার চেষ্টা করুন'
+  if (code === 'E_TIMEOUT') return 'AI মডেল সময়মতো উত্তর দেয়নি — নেটওয়ার্ক ধীর হতে পারে। সেটিংস → Providers → Timeout (s) ৬০ বা বেশি রাখুন, তারপর আবার চেষ্টা করুন। "ভলিউম কমাও", "ব্রাইটনেস কমাও", "ইউটিউব খোলো" জাতীয় কাজ নেটওয়ার্ক ছাড়াই চলে।'
   if (code === 'E_RUNTIME_DOWN') return 'রানটাইম চালু নেই — অ্যাপটা বন্ধ করে আবার খুলুন'
   if (code === 'E_TOOL_FAILED') return 'কাজটা করা যায়নি — "ডায়াগনস্টিক চালাও" বললে AURA নিজে সমস্যা খুঁজে দেখবে'
   if (code === 'E_POLICY_DENY') return 'নিরাপত্তা নীতি এই কাজটা আটকে দিয়েছে — অন্যভাবে করার উপায় জিজ্ঞেস করুন'

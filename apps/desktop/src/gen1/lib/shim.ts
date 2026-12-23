@@ -56,7 +56,7 @@ const nowIso = () => new Date().toISOString();
 /* ── defaults (every option the Gen-1 settings surface reads) ───────── */
 export const DEFAULT_SETTINGS = {
   providers: {
-    nemotron: { endpoint: '', modelId: '', timeoutSeconds: 90, subModelId: '' },
+    nemotron: { endpoint: '', modelId: '', timeoutSeconds: 120, subModelId: '' },
     geminiLive: { modelId: 'gemini-3.8-live', voice: 'Aoede', inputDeviceId: null, outputDeviceId: null, vadSensitivity: 'medium', allowInterruption: true },
     tavily: { searchDepth: 'basic', maxResults: 6, includeDomains: [] as string[] },
   },
@@ -302,7 +302,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
       void inv('save_provider_config', { config: {
         endpoint: String(nemo.endpoint ?? ''),
         modelId: String(nemo.modelId ?? ''),
-        timeoutSeconds: Number(nemo.timeoutSeconds ?? 90),
+        timeoutSeconds: Number(nemo.timeoutSeconds ?? 120),
         subModelId: String(nemo.subModelId ?? ''),
         liveModelId: String(live?.modelId ?? ''),
         voice: String(live?.voice ?? ''),

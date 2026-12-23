@@ -1808,6 +1808,13 @@
       "why": "whitelisted সিস্টেম ক্রিয়া"
     },
     {
+      "verb": "set_brightness",
+      "cls": "R1",
+      "args": "level: 0..100 | delta: int -100..100 (nonzero)",
+      "returns": "level before/after + applied change",
+      "why": "ব্রাইটনেস কমাও/বাড়াও/৫০ করো — পর্দার আলো, ভলিউমের মতোই সহজ"
+    },
+    {
       "verb": "adjust_volume",
       "cls": "R1",
       "args": "delta: int -100..100 (nonzero)",

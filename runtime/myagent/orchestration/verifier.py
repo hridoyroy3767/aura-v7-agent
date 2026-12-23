@@ -38,6 +38,8 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "draft_message": ("draft_id", "channel", "target", "body_bytes", "sha256"),
     "send_message": ("message_id", "channel", "to", "sha256", "bytes"),
     "set_volume": ("level", "requested", "changed"),
+    # v9.9 — brightness evidence: the level the OS reports AFTER the write.
+    "set_brightness": ("level", "previous", "changed"),
     # Phase 3 — window + keyboard/mouse: each verb's proof that the OS actually did it
     "focus_window": ("window", "focused"),
     "close_window": ("window", "closed"),
@@ -149,6 +151,10 @@ def _valid(result: Mapping, verb: str, data: Mapping) -> bool:
     if verb == "set_volume":
         return (isinstance(data["level"], int) and 0 <= data["level"] <= 100 and
                 isinstance(data["requested"], int) and isinstance(data["changed"], bool))
+    if verb == "set_brightness":
+        return (isinstance(data.get("level"), int) and 0 <= data["level"] <= 100 and
+                isinstance(data.get("previous"), int) and 0 <= data["previous"] <= 100 and
+                isinstance(data.get("changed"), bool))
     if verb == "write_file":
         return isinstance(data["created"], bool) and isinstance(data["changed"], bool)
     if verb == "read_file":

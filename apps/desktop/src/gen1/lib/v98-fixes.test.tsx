@@ -77,3 +77,37 @@ describe('restartService is single-flight', () => {
     expect(invoked.filter((c) => c.cmd === 'sidecar_restart').length).toBe(1);
   });
 });
+
+
+/* ── v9.9 — the E_TIMEOUT hint names the real fix, and the settings page shows
+   the timeout that is ACTUALLY in effect (floor 60) instead of a lie. */
+import { errorHint } from '../../lib/ipc';
+import { render, screen } from '@testing-library/react';
+import { SettingsPage } from '../pages/settings';
+import { store as gen1store } from './store';
+
+describe('v9.9 — honest timeout', () => {
+  it('E_TIMEOUT hint says 60+ and that local commands work offline', () => {
+    const hint = errorHint('E_TIMEOUT') ?? '';
+    expect(hint).toContain('৬০');
+    expect(hint).toContain('ব্রাইটনেস');
+    expect(hint).toContain('নেটওয়ার্ক ছাড়াই');
+  });
+
+  it('typing 6 in Timeout shows the effective 60, never a silent lie', async () => {
+    gen1store.set({
+      settings: {
+        providers: {
+          nemotron: { endpoint: '', modelId: '', timeoutSeconds: 6, subModelId: '' },
+          geminiLive: { modelId: '', voice: 'Puck' },
+          tavily: { searchDepth: 'basic', maxResults: 5, includeDomains: [] },
+        },
+      },
+    });
+    render(<SettingsPage />);
+    // navigate to the Providers section (default) — the effective line is visible
+    const lines = await screen.findAllByText(/এখন কার্যকর: 60 সেকেন্ড/);
+    expect(lines.length).toBeGreaterThan(0);
+    gen1store.set({ settings: null });
+  });
+});

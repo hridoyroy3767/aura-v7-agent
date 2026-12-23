@@ -37,7 +37,10 @@ _DRESS = {
 }
 
 #: Anywhere in the utterance → no local action at all ("ইউটিউব খোলো না" ≠ "ইউটিউব খোলো").
-_NEGATIONS = {"না", "নয়", "নেই", "don't", "dont", "do not", "not", "never"}
+# v9.9 — romanized negation is real: "brightness komao na" must never dim the
+# screen ("na" = না). Same safety tradeoff as the Bangla tokens themselves.
+_NEGATIONS = {"না", "নয়", "নেই", "don't", "dont", "do not", "not", "never",
+              "na", "nei", "noy"}
 
 #: A bare link only counts when nothing but dressing words surrounds it.
 _URL_RE = re.compile(r"https?://[^\s<>\"'।]+", re.I)
@@ -73,9 +76,20 @@ _TARGETS: dict[str, tuple[str, dict]] = {
 _BN_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
 _NUM_RE = re.compile(r"^[০-৯]{1,3}$|^\d{1,3}$")
 
-_VOL_WORDS = ("ভলিউম", "সাউন্ড", "আওয়াজ", "শব্দ", "volume", "sound")
-_DOWN_HINTS = ("ডাউন", "down")
-_UP_HINTS = ("আপ", "up")
+_VOL_WORDS = ("ভলিউম", "সাউন্ড", "আওয়াজ", "শব্দ", "volume", "sound",
+              "awaz", "awaaj", "awaj")
+# v9.9 — romanized Bangla is how real users type ("britness kamao", "volume komao").
+# Before this, "ভলিউম কমাও" matched but "volume kamao" did not — the word list was
+# Bangla-script-only, so the request fell through to a slow/absent cloud model.
+_DOWN_HINTS = ("ডাউন", "down", "কমাও", "কামাও", "কমান", "কমায়ে", "কমানো",
+               "kamao", "komao", "koma", "komaw", "kamaw")
+_UP_HINTS = ("আপ", "up", "বাড়াও", "বাড়ান", "বাড়ানো", "বাড়িয়ে",
+             "barao", "burao", "barhao", "barhan")
+# v9.9 — brightness (screen light): "britness kamao" was the field screenshot's
+# exact words — no family matched them, so the turn waited on the cloud model and
+# died in E_TIMEOUT. All spellings below come from how users actually type it.
+_BRIGHT_WORDS = ("ব্রাইটনেস", "ব্রাইটনেছ", "উজ্জ্বলতা", "আলো")
+_BRIGHT_EN = {"brightness", "britness", "brightnes", "britnesss", "bright"}
 _YT_HINTS = ("ইউটিউব", "youtube")
 _SONG_HINTS = ("গান", "সং", "song", "songs")
 _SONG_ACTIONS = ("চালাও", "চালাবে", "চালিয়ে", "চাল", "প্লে", "শোনাও", "শোনাবে", "play")
@@ -293,6 +307,32 @@ def _volume_intent(tokens: list[str]) -> Plan | None:
                      f"local intent: volume to {number}")
     if any(t in {"কত", "কিতনি", "how", "what"} for t in tokens):
         return _plan("get_volume", {}, "local intent: read the volume")
+    return None
+
+
+def _brightness_intent(tokens: list[str]) -> Plan | None:
+    """"britness kamao" / "ব্রাইটনেস কমাও" / "আলো বাড়াও" / "brightness 50" → set_brightness.
+
+    v9.9 — the field screenshot showed exactly this failing: "britness kamao" matched
+    no local family (the word list had no brightness, and "kamao" was not a known
+    down-action), so the turn went to a slow cloud model and died in E_TIMEOUT.
+    Brightness is a local reversible change like the volume: explicit keyword +
+    explicit action word, nothing else (the module's safety rule), negation handled
+    globally before any family runs.
+    """
+    if not any(t.startswith(_BRIGHT_WORDS) or t in _BRIGHT_EN for t in tokens):
+        return None
+    number = _number(tokens)
+    down = any(t.startswith("কম") or t in _DOWN_HINTS for t in tokens)
+    up = any(t.startswith("বাড়") or t in _UP_HINTS for t in tokens)
+    if down or up:
+        step = number if number is not None else 20
+        delta = step if up else -step
+        return _plan("set_brightness", {"delta": delta},
+                     f"local intent: brightness {'up' if up else 'down'} by {step}")
+    if number is not None:
+        return _plan("set_brightness", {"level": number},
+                     f"local intent: brightness to {number}")
     return None
 
 
@@ -577,7 +617,8 @@ def local_plan(goal: str) -> Plan | None:
     # 2) pattern families — each demands its own explicit keyword + action word.
     # Google first: an explicit "search" request wins over the weather/song reading of
     # the same words ("google search weather dhaka" is a search, not a forecast).
-    for intent in (_remember_intent, _forget_intent, _recall_intent, _song_intent, _media_intent, _volume_intent, _tabs_intent,
+    for intent in (_remember_intent, _forget_intent, _recall_intent, _song_intent, _media_intent, _volume_intent,
+                   _brightness_intent, _tabs_intent,
                    _google_intent, _weather_intent, _screenshot_intent, _explain_intent,
                    _record_intent, _wifi_connect_intent, _radio_intent, _wifi_list_intent):
         plan = intent(tokens)
