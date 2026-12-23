@@ -21,8 +21,30 @@ from __future__ import annotations
 import os
 import pathlib
 import re
+import sys
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+
+
+def _focus(page: Any) -> None:
+    """Put this tab and its window in front (the user must SEE the browser)."""
+    try:
+        page.bring_to_front()
+    except Exception:  # noqa: BLE001 — display focus is best-effort
+        pass
+    try:
+        import pygetwindow as gw
+        title = (page.title() or "")[:60]
+        for win in gw.getWindowsWithTitle(title) if title else []:
+            try:
+                if win.isMinimized:
+                    win.restore()
+                win.activate()
+                break
+            except Exception:  # noqa: BLE001
+                continue
+    except Exception:  # noqa: BLE001
+        pass
 
 from ..errors import Code, ToolFailed
 
@@ -121,6 +143,17 @@ class TabView:
         raise ToolFailed(f"ট্যাব পাওয়া যায়নি: {ref!r} — খোলা ট্যাবগুলো: "
                          + ", ".join(f"{t['tab_id']}({t.get('title','')[:30]})" for t in tabs))
 
+    def activate(self, ref: str) -> dict:
+        """Bring one owned tab (and its window) to the front — v9.3."""
+        back = self._require()
+        tabs = back.tabs()
+        if not tabs:
+            raise ToolFailed("কোনো Aura-ট্যাব খোলা নেই — সুইচ করার মতো কিছু নেই।")
+        chosen = self._resolve(ref, tabs)
+        out = back.activate(chosen) if hasattr(back, "activate") \
+            else {"tab_id": chosen}
+        return dict(out, activated=True, tab_id=chosen)
+
     def close(self, ref: str) -> dict:
         """Close one managed tab (v7.8). Same lookup rules as read_text; loud on no match."""
         back = self._require()
@@ -161,10 +194,19 @@ class PlaywrightTabBackend:
         with sync_playwright() as pw:
             base = self.home or pathlib.Path(
                 os.environ.get("AURA_HOME", pathlib.Path.home() / ".aura"))
+            # v9.3 — the shipped Chromium lives next to the installed app
+            # (`<install>/ms-playwright`); dev machines use playwright's own
+            # default cache. Only set the env when a bundled dir exists.
+            for cand in (pathlib.Path(sys.executable).resolve().parent.parent
+                         / "ms-playwright", base / "ms-playwright"):
+                if cand.is_dir() and os.environ.get("PLAYWRIGHT_BROWSERS_PATH") is None:
+                    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(cand)
+                    break
             profile = base / "browser-profile"
             profile.mkdir(parents=True, exist_ok=True)
+            headless = os.environ.get("AURA_BROWSER_HEADLESS", "") not in ("", "0", "false")
             ctx = pw.chromium.launch_persistent_context(
-                str(profile), headless=False, args=["--window-size=1280,860"])
+                str(profile), headless=headless, args=["--window-size=1280,860"])
             pages = {}      # tab_id -> page
             seq = 0
             while True:
@@ -183,8 +225,14 @@ class PlaywrightTabBackend:
                         page.goto(arg, wait_until="domcontentloaded", timeout=45_000)
                         tid = f"tab-{seq}"
                         pages[tid] = page
+                        _focus(page)
                         done.put(("ok", {"tab_id": tid,
                                          "title": page.title()[:120], "url": page.url}))
+                    elif fn == "activate":
+                        page = pages[arg]
+                        _focus(page)
+                        done.put(("ok", {"tab_id": arg, "title": page.title()[:120],
+                                         "url": page.url}))
                     elif fn == "tabs":
                         out = []
                         for tid, page in list(pages.items()):
@@ -209,7 +257,7 @@ class PlaywrightTabBackend:
                 except Exception as exc:  # surface as a typed failure
                     done.put(("err", ToolFailed(f"tabview job failed: {exc}")))
 
-    def _call(self, fn: str, arg: Any = None) -> Any:
+    def _call(self, fn: str, arg: Any = None, timeout: float = 60) -> Any:
         import queue
         import threading
         if self._thread is None:
@@ -218,13 +266,16 @@ class PlaywrightTabBackend:
                 target=self._worker_loop, args=(self._jobs, self._done), daemon=True)
             self._thread.start()
         self._jobs.put((fn, arg, None))
-        kind, payload = self._done.get(timeout=60)
+        kind, payload = self._done.get(timeout=timeout)
         if kind == "err":
             raise payload
         return payload
 
     def open(self, url: str) -> dict:
-        return self._call("open", url)
+        return self._call("open", url, timeout=90)
+
+    def activate(self, tab_id: str) -> dict:
+        return self._call("activate", tab_id)
 
     def tabs(self) -> list[dict]:
         return self._call("tabs")

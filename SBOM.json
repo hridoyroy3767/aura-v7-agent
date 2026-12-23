@@ -3,7 +3,7 @@
  "specVersion": "1.5",
  "version": 1,
  "metadata": {
-  "timestamp": "2026-12-23T02:02:07+00:00",
+  "timestamp": "2026-12-23T02:57:13+00:00",
   "component": {
    "type": "application",
    "name": "AURA",
@@ -93,11 +93,11 @@
    "type": "library",
    "name": "playwright",
    "group": "python",
-   "version": "unpinned",
+   "version": "1.66.1",
    "properties": [
     {
      "name": "used_by",
-     "value": "runtime/myagent/tools/browser.py, runtime/myagent/tools/tabview.py"
+     "value": "runtime/myagent/tools/browser.py, runtime/myagent/tools/tabview.py, runtime/packaged_entry.py"
     }
    ]
   },
@@ -121,7 +121,7 @@
    "properties": [
     {
      "name": "used_by",
-     "value": "runtime/myagent/perception/capture.py, runtime/myagent/tools/windows_input.py"
+     "value": "runtime/myagent/perception/capture.py, runtime/myagent/tools/tabview.py, runtime/myagent/tools/windows_input.py"
     }
    ]
   },
@@ -228,7 +228,6 @@
   "unpinned": [
    "PIL",
    "imageio_ffmpeg",
-   "playwright",
    "win32com"
   ],
   "generated_from": [

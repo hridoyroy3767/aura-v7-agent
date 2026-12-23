@@ -224,6 +224,10 @@
             "minLength": 10,
             "maxLength": 2048,
             "description": "http/https url, e.g. https://www.youtube.com"
+          },
+          "managed": {
+            "type": "boolean",
+            "description": "default true = open in AURA's own visible browser window; false = the system browser"
           }
         }
       }
@@ -1341,7 +1345,8 @@
           "window": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 120
+            "maxLength": 120,
+            "description": "an AURA owned-tab id/title substring first; else a system browser window title"
           },
           "direction": {
             "type": "string",

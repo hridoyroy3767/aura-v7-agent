@@ -6,14 +6,30 @@ file only boots the server and reports what was wired.
 import asyncio
 import logging
 import os
+import sys
 from pathlib import Path
 
 from myagent.api.server import bridge_for_host, serve
 from myagent.wiring import build_runtime
 
 
+def _browser_path_setup() -> None:
+    """Point Playwright at the Chromium shipped next to the installed app
+    (v9.3). Frozen exe lives at <install>/runtime/aura-runtime.exe and the
+    installer drops the browser at <install>/ms-playwright; dev machines keep
+    playwright's own default cache (`python -m playwright install chromium`)."""
+    if os.environ.get("PLAYWRIGHT_BROWSERS_PATH"):
+        return
+    here = Path(sys.executable).resolve().parent
+    for cand in (here.parent / "ms-playwright", here / "ms-playwright"):
+        if cand.is_dir():
+            os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(cand)
+            return
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
+    _browser_path_setup()
     runtime, report = build_runtime()
     print(f"wiring: {report.summary()}", flush=True)
     bridge = runtime.wire(bridge_for_host())
@@ -36,12 +52,25 @@ def selftest() -> int:
     import importlib
 
     failed = []
+    _browser_path_setup()
     for module in ("pywinauto", "winsdk", "mss", "PIL", "imageio_ffmpeg",
-                   "psutil", "comtypes", "pycaw", "pygetwindow", "certifi"):
+                   "psutil", "comtypes", "pycaw", "pygetwindow", "certifi",
+                   "playwright"):
         try:
             importlib.import_module(module)
         except Exception as exc:  # noqa: BLE001 — any import failure is a failure
             failed.append(f"{module}: {exc}")
+    if os.environ.get("AURA_SELFTEST_BROWSER") == "1":
+        # v9.3 — the OWNED browser must actually launch inside the frozen exe:
+        # driver + Chromium together, not merely `import playwright`.
+        try:
+            from playwright.sync_api import sync_playwright
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch(headless=True)
+                browser.close()
+            print("SELFTEST OK: owned browser launches inside the exe", flush=True)
+        except Exception as exc:  # noqa: BLE001 — a launch failure is a failure
+            failed.append(f"playwright-launch: {exc}")
     if failed:
         for line in failed:
             print(f"SELFTEST FAIL {line}", flush=True)

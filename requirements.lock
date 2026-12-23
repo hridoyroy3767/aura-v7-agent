@@ -22,3 +22,8 @@ pillow==13.0.0
 # (win_amd64 wheel exists on PyPI). Optional at runtime: screen.py falls back to
 # animated GIF when this package is absent, so the lock pin is the fast path.
 imageio-ffmpeg==0.8.2
+# v9.3: AURA's OWN browser window (tabview.PlaywrightTabBackend). The driver is
+# frozen into aura-runtime.exe (--collect-all playwright); the Chromium itself
+# ships next to the app as `ms-playwright/` (installer resource) or is installed
+# once on dev machines with `python -m playwright install chromium`.
+playwright==1.66.1

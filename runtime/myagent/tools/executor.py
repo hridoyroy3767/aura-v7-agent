@@ -167,28 +167,31 @@ def _open_app(ex: Executor, a: dict) -> dict:
 
 
 def _open_url(ex: Executor, a: dict) -> dict:
-    """Open a website. Default: the system browser (TEST 2: YouTube and friends).
-    v7.4: `managed: true` opens the link in **Aura's own browser** instead, so the
-    tab's text can be read later with read_page. Falls back to the system browser
-    with an honest note when Playwright/Chromium is unavailable.
+    """Open a website. v9.3 default: **AURA's own visible browser window**
+    (managed:true — the user asked for exactly this: "youtube open koro" must
+    open YouTube in Aura's own browser, on screen, hands-free). managed:false
+    opts back to the system browser. When the owned browser is unavailable the
+    system browser opens WITH an honest fallback note — never a fake success.
 
     The scheme check runs before any backend: only http/https ever reaches
-    ShellExecute; `file:`, `javascript:` and friends are E_SCHEMA_INVALID.
+    anything that launches; `file:`, `javascript:` and friends are E_SCHEMA_INVALID.
     """
     from .apps import AppLauncher, validate_web_url
     url = validate_web_url(a["url"])
-    if a.get("managed"):
+    if a.get("managed", True):
         try:
             from .tabview import TabView
             tv = ex.tabview if ex.tabview is not None else TabView()
             ex.tabview = tv
             out = tv.open(url)
-            return {"url": url, "managed": True, "backend": "aura-browser", **out}
+            return {"url": url, "managed": True, "backend": "aura-browser",
+                    "shell_accepted": True, **out}
         except Exception as exc:
             launcher = ex.launcher if ex.launcher is not None else AppLauncher()
             out = launcher.start_uri(url)
             return {"url": url, "managed": False, "backend": "system",
-                    "note": f"Aura-ব্রাউজার চালু করা গেল না ({exc}) — সিস্টেম ব্রাউজারে খোলা হয়েছে।",
+                    "fallback_note": f"Aura-ব্রাউজার চালু করা গেল না ({exc}) — "
+                                     f"সিস্টেম ব্রাউজারে খোলা হয়েছে।",
                     **out}
     launcher = ex.launcher if ex.launcher is not None else AppLauncher()
     out = launcher.start_uri(url)
@@ -296,8 +299,21 @@ def _system_doctor(ex: Executor, a: dict) -> dict:
 
 
 def _play_youtube(ex: Executor, a: dict) -> dict:
+    """One-shot YouTube play — v9.3: it opens in AURA's own visible browser."""
     from .media import MediaLauncher
-    return MediaLauncher(researcher=ex.research, launcher=ex.launcher).play_youtube(a["query"])
+
+    class _OwnedFirstLauncher:
+        """start_uri() adapter: owned browser first, system fallback — the same
+        routing truth as open_url (managed defaults to true there)."""
+
+        def __init__(self, ex: Executor):
+            self.ex = ex
+
+        def start_uri(self, url: str) -> dict:
+            return _open_url(self.ex, {"url": url})
+
+    return MediaLauncher(researcher=ex.research,
+                         launcher=_OwnedFirstLauncher(ex)).play_youtube(a["query"])
 
 
 def _list_browser_tabs(ex: Executor, a: dict) -> dict:
@@ -337,6 +353,19 @@ def _switch_browser_tab(ex: Executor, a: dict) -> dict:
     direction = str(a.get("direction") or "next")
     if direction not in {"next", "previous"}:
         raise ToolFailed(f"unknown direction {direction!r} — use next/previous")
+    # v9.3 — AURA's own tabs first: `window` doubles as a managed-tab ref (id,
+    # title substring, or 'current'). The keyboard path below stays for the
+    # user's own browser windows and is exactly what the tests pin.
+    try:
+        from .tabview import TabView
+        tv = ex.tabview if ex.tabview is not None else TabView()
+        ex.tabview = tv
+        if tv.list():
+            out = tv.activate(window)
+            return {"window": window, "direction": direction,
+                    "keys": "managed:activate", "switched": True, **out}
+    except ToolFailed:
+        pass
     keys = "^+{TAB}" if direction == "previous" else "^{TAB}"
     ex.inputs.focus(window)                # loud without a backend
     ex.inputs.type_keys(window, keys)

@@ -1740,7 +1740,7 @@
     {
       "verb": "open_app",
       "cls": "R1",
-      "args": "exe_id or path",
+      "args": "exe_id (allow-list key); profile?: browser profile name as the user sees it (chrome/edge/firefox)",
       "returns": "pid + window_title",
       "why": "whitelist করা exe, shell flag নেই"
     },

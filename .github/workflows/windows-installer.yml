@@ -54,9 +54,24 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --disable-pip-version-check -r requirements.lock pyinstaller
-          python -m PyInstaller --noconfirm --clean --onefile --name aura-runtime --paths runtime --collect-submodules myagent --collect-all winsdk --collect-all comtypes --collect-all pycaw --collect-all imageio_ffmpeg --collect-all certifi --hidden-import mss --hidden-import PIL --hidden-import psutil --hidden-import pywinauto --hidden-import pygetwindow --add-data "contracts/ipc.schema.json;contracts" --add-data "contracts/tools.schema.json;contracts" --distpath apps/desktop/src-tauri/runtime runtime/packaged_entry.py
+          python -m PyInstaller --noconfirm --clean --onefile --name aura-runtime --paths runtime --collect-submodules myagent --collect-all winsdk --collect-all comtypes --collect-all pycaw --collect-all imageio_ffmpeg --collect-all certifi --collect-all playwright --hidden-import mss --hidden-import PIL --hidden-import psutil --hidden-import pywinauto --hidden-import pygetwindow --add-data "contracts/ipc.schema.json;contracts" --add-data "contracts/tools.schema.json;contracts" --distpath apps/desktop/src-tauri/runtime runtime/packaged_entry.py
           if ($LASTEXITCODE -ne 0) { Write-Host "::error::PyInstaller freeze failed"; exit 1 }
           if (!(Test-Path apps/desktop/src-tauri/runtime/aura-runtime.exe)) { throw 'Frozen runtime executable was not created' }
+
+      # v9.3 — AURA's OWN browser: download Chromium once and stage it as an
+      # installer resource (<install>/ms-playwright). The frozen runtime finds it
+      # via packaged_entry._browser_path_setup; the user never installs a browser
+      # and their own Chrome/Edge is never touched.
+      - name: Stage Playwright Chromium for the installer
+        shell: pwsh
+        run: |
+          python -m playwright install chromium
+          $src = Join-Path $env:USERPROFILE "AppData\Local\ms-playwright"
+          if (!(Test-Path $src)) { throw "playwright browser cache missing at $src" }
+          $dst = "apps/desktop/src-tauri/ms-playwright"
+          Remove-Item $dst -Recurse -Force -ErrorAction SilentlyContinue
+          Copy-Item $src $dst -Recurse -Force
+          Write-Host ("staged ms-playwright: " + (Get-ChildItem $dst -Directory | Select-Object -ExpandProperty Name))
 
       # Phase B proof: the exe that ships inside the MSI must contain the
       # Windows providers — import them inside the frozen bundle itself.
@@ -64,6 +79,7 @@ jobs:
         shell: pwsh
         run: |
           $env:AURA_SELFTEST = '1'
+          $env:AURA_SELFTEST_BROWSER = '1'
           $out = & apps/desktop/src-tauri/runtime/aura-runtime.exe 2>&1 | Out-String
           $code = $LASTEXITCODE
           Write-Host $out
@@ -74,7 +90,7 @@ jobs:
 
       - name: Build Windows MSI
         working-directory: apps/desktop
-        run: npx --yes @tauri-apps/cli@^2 build --bundles msi
+        run: npx --yes @tauri-apps/cli@^2 build --bundles msi,nsis
 
       # Optional Authenticode signing (P7): runs only when the repository has
       # configured RELEASE_SIGNING_CERT (base64 PFX) + RELEASE_SIGNING_PASSWORD;
@@ -177,6 +193,8 @@ jobs:
         run: |
           $msi = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi/*.msi" | Select-Object -First 1
           if (-not $msi) { Write-Host "::error::no MSI was produced by the build"; throw "no MSI produced" }
+          $exe = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/nsis/*.exe" | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error::no EXE (NSIS) was produced by the build"; throw "no EXE produced" }
           $tag = "windows-msi-latest"
           gh release view $tag 2>$null
           if ($LASTEXITCODE -ne 0) {
@@ -185,12 +203,22 @@ jobs:
           }
           gh release upload $tag $msi.FullName --clobber
           if ($LASTEXITCODE -ne 0) { throw "release upload failed" }
-          Write-Host "MSI attached to release $tag as $($msi.Name)"
+          gh release upload $tag $exe.FullName --clobber
+          if ($LASTEXITCODE -ne 0) { throw "release exe upload failed" }
+          Write-Host "MSI + EXE attached to release $tag as $($msi.Name), $($exe.Name)"
 
       - name: Upload MSI installer
         uses: actions/upload-artifact@v4
         with:
           name: AURA-Windows-MSI
           path: apps/desktop/src-tauri/target/release/bundle/msi/*.msi
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload EXE installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: AURA-Windows-EXE
+          path: apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 14

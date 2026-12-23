@@ -40,7 +40,9 @@ ARGS = {
         'tab': {'type': 'string', 'minLength': 1, 'maxLength': 200,
                 'description': "a managed tab: id, title substring, or 'current'"}}),
     'switch_browser_tab': dict(required=['window'], properties={
-        'window': {'type': 'string', 'minLength': 1, 'maxLength': 120},
+        'window': {'type': 'string', 'minLength': 1, 'maxLength': 120,
+                   'description': "an AURA owned-tab id/title substring first; "
+                                  "else a system browser window title"},
         'direction': {'type': 'string', 'enum': ['next', 'previous']}}),
     'remember_memory': dict(required=['text'], properties={
         'text': {'type': 'string', 'minLength': 1, 'maxLength': 400,
@@ -61,12 +63,20 @@ ARGS = {
     'trash': dict(required=['path'], properties={'path': {'type': 'string', 'minLength': 1, 'maxLength': 260}}),
     'open_app': dict(required=['exe_id'], properties={
         'exe_id': {'type': 'string', 'pattern': '^[a-z0-9][a-z0-9._-]{1,60}$',
-                   'description': 'allow-list key (e.g. "notepad"), not a raw command line'}}),
-    # v7.1 TEST 2: open a website in the system default browser — http/https only,
-    # validated again in the handler before anything reaches ShellExecute.
+                   'description': 'allow-list key (e.g. "notepad"), not a raw command line'},
+        'profile': {'type': 'string', 'minLength': 1, 'maxLength': 80,
+                    'description': 'browser profile name as the user sees it (e.g. '
+                                   '"Hridoy Roy") — chrome/edge/firefox only; resolved '
+                                   "against the browser's own Local State, never guessed"}}),
+    # v7.1 TEST 2: open a website — http/https only, validated again in the
+    # handler before anything launches. v9.3: AURA's OWN visible browser is the
+    # default (managed:true); managed:false opts back to the system browser.
     'open_url': dict(required=['url'], properties={
         'url': {'type': 'string', 'minLength': 10, 'maxLength': 2048,
-                'description': 'http/https url, e.g. https://www.youtube.com'}}),
+                'description': 'http/https url, e.g. https://www.youtube.com'},
+        'managed': {'type': 'boolean',
+                    'description': 'default true = open in AURA\'s own visible '
+                                   'browser window; false = the system browser'}}),
     'click_element': dict(required=['window', 'name'], properties={'window': WIN, 'name': {**WIN, 'description': 'accessible name of the element'}, 'control_type': CTRL}),
     'set_value': dict(required=['window', 'name', 'text'], properties={
         'window': WIN, 'name': WIN, 'text': {'type': 'string', 'maxLength': 4000}}),
@@ -192,7 +202,7 @@ VOICE_TOOLS = [
          description="Raise or lower the system volume by a relative step, e.g. 'ভলিউম কম করো' → -20.",
          parameters=dict(type="object", properties=dict(delta=dict(type="integer", minimum=-100, maximum=100, description="negative = quieter, positive = louder")), required=["delta"])),
     dict(name="play_youtube",
-         description="Play a named song/video on YouTube: opens the matching video page, or the YouTube search page when nothing matches.",
+         description="Play a named song/video on YouTube in AURA's own visible browser window: opens the matching video page, or the YouTube search page when nothing matches.",
          parameters=dict(type="object", properties=dict(query=dict(type="string", description="song or video name, e.g. 'রূপসাগর'")), required=["query"])),
     dict(name="media_control",
          description="Media keys: play/pause, next, previous, stop — e.g. 'গান থামাও' → play_pause.",
@@ -219,8 +229,10 @@ VOICE_TOOLS = [
          description="Read battery, disk, RAM, CPU and network status.",
          parameters=dict(type="object", properties={})),
     dict(name="open_url",
-         description="Open a website in the system default browser (http/https only) — e.g. YouTube, Facebook.",
-         parameters=dict(type="object", properties=dict(url=dict(type="string", description="https://… link")), required=["url"])),
+         description="Open a website in AURA's own visible browser window (http/https only) — e.g. YouTube, Facebook. The user sees the window open on their screen.",
+         parameters=dict(type="object", properties=dict(
+             url=dict(type="string", description="https://… link"),
+             managed=dict(type="boolean", description="default true = AURA's own browser; false = the user's system browser")), required=["url"])),
     dict(name="open_windows_settings",
          description="Open Windows Settings at a section (bluetooth, wifi, display, sound, personalization, windows_update, network, apps, privacy).",
          parameters=dict(type="object", properties=dict(section=dict(type="string", enum=["bluetooth", "wifi", "display", "sound", "personalization", "windows_update", "network", "apps", "privacy"])), required=["section"])),

@@ -49,7 +49,8 @@
   "bundle": {
     "active": true,
     "targets": [
-      "msi"
+      "msi",
+      "nsis"
     ],
     "windows": {
       "allowDowngrades": false
@@ -61,7 +62,8 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "runtime/aura-runtime.exe": "runtime/aura-runtime.exe"
+      "runtime/aura-runtime.exe": "runtime/aura-runtime.exe",
+      "ms-playwright": "ms-playwright"
     }
   }
 }

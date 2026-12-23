@@ -75,7 +75,7 @@
   },
   {
     "name": "play_youtube",
-    "description": "Play a named song/video on YouTube: opens the matching video page, or the YouTube search page when nothing matches.",
+    "description": "Play a named song/video on YouTube in AURA's own visible browser window: opens the matching video page, or the YouTube search page when nothing matches.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -179,13 +179,17 @@
   },
   {
     "name": "open_url",
-    "description": "Open a website in the system default browser (http/https only) — e.g. YouTube, Facebook.",
+    "description": "Open a website in AURA's own visible browser window (http/https only) — e.g. YouTube, Facebook. The user sees the window open on their screen.",
     "parameters": {
       "type": "object",
       "properties": {
         "url": {
           "type": "string",
           "description": "https://… link"
+        },
+        "managed": {
+          "type": "boolean",
+          "description": "default true = AURA's own browser; false = the user's system browser"
         }
       },
       "required": [
