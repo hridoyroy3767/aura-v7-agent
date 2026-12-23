@@ -35,16 +35,16 @@ function Providers() {
   const saveQuiet = () => saveSettings({ providers: d });
   const pickNem = async (m: string) => { up("nemotron", "modelId", m); if (await saveSettings({ providers: { nemotron: { modelId: m } } })) toast(`Model set to ${m}. Click Test connection again.`); };
   const pickLive = async (m: string) => { up("geminiLive", "modelId", m); if (await saveSettings({ providers: { geminiLive: { modelId: m } } })) toast(`Live model set to ${m}. Click Test connection again.`); };
-  return <><div className="card" style={{ marginBottom: 18 }}><h4>Nemotron — reasoning brain</h4>
+  return <><div className="card" style={{ marginBottom: 18 }}>
     <Field label="Endpoint (OpenAI-compatible base URL)"><input className="smallin" value={d.nemotron.endpoint} onChange={(e) => up("nemotron", "endpoint", e.target.value)} /></Field>
     <Field label="Model ID" hint="Enter the exact identifier of the Nemotron 3 Ultra deployment you have access to. STONIC does not guess it — use Test connection to verify."><input className="smallin" value={d.nemotron.modelId} placeholder="e.g. the model id shown in your provider console" onChange={(e) => up("nemotron", "modelId", e.target.value)} /></Field>
     <Secret provider="nemotron" label="API key" />
     <Field label="Timeout (s)"><input className="smallin" type="number" value={d.nemotron.timeoutSeconds} onChange={(e) => up("nemotron", "timeoutSeconds", +e.target.value)} /></Field>
     <Field label="Sub-agent model ID (optional)" hint="Used for delegated sub-agents. Leave empty to work without sub-agents. Test connection lists the models your key can use."><input className="smallin" value={d.nemotron.subModelId} onChange={(e) => up("nemotron", "subModelId", e.target.value)} /></Field><TestBtn id="nemotron" before={saveQuiet} onPick={pickNem} /></div>
-    <div className="card" style={{ marginBottom: 18 }}><h4>Gemini Live — voice</h4>
+    <div className="card" style={{ marginBottom: 18 }}>
       <Field label="Live model ID" hint="Click Test connection — STONIC asks Google which Live models your key can use and lets you pick one."><input className="smallin" value={d.geminiLive.modelId} onChange={(e) => up("geminiLive", "modelId", e.target.value)} /></Field>
       <Secret provider="geminiLive" label="API key" /><Field label="Voice"><input className="smallin" value={d.geminiLive.voice} onChange={(e) => up("geminiLive", "voice", e.target.value)} /></Field><TestBtn id="geminiLive" before={saveQuiet} onPick={pickLive} /></div>
-    <div className="card" style={{ marginBottom: 18 }}><h4>Tavily — internet research</h4><Secret provider="tavily" label="API key" />
+    <div className="card" style={{ marginBottom: 18 }}><Secret provider="tavily" label="API key" />
       <Field label="Search depth"><select className="smallin" value={d.tavily.searchDepth} onChange={(e) => up("tavily", "searchDepth", e.target.value)}><option>basic</option><option>advanced</option></select></Field>
       <Field label="Max results"><input className="smallin" type="number" min={1} max={20} value={d.tavily.maxResults} onChange={(e) => up("tavily", "maxResults", +e.target.value)} /></Field>
       <Field label="Include domains" hint="Comma-separated; empty = any."><input className="smallin" value={d.tavily.includeDomains.join(", ")} onChange={(e) => up("tavily", "includeDomains", e.target.value.split(",").map((x) => x.trim()).filter(Boolean))} /></Field><TestBtn id="tavily" before={saveQuiet} /></div>

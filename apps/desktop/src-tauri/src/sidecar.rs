@@ -16,6 +16,23 @@ use tauri::Manager;
 #[cfg(windows)]
 mod job;
 
+/// v9.8 — kill every leftover aura-runtime.exe before a spawn. The field log
+/// showed TWO runtimes starting back-to-back and then fighting over the pipe
+/// name (the loser stormed 97k named-pipe errors). A spawn must own the name
+/// alone: stale processes from failed kills or double spawns die here first.
+fn kill_stale_runtimes() {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("taskkill")
+            .args(["/F", "/IM", "aura-runtime.exe"])
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
 pub const MAX_RESTARTS: u32 = 3;
 /// In safe mode the supervisor still tries again this often — an antivirus scan or a
 /// slow disk can outlive the rapid-restart budget, and a permanent dead end helps nobody.
@@ -94,6 +111,9 @@ impl Supervisor {
                 return Ok(());
             }
         }
+        // v9.8 — one runtime owns the pipe name. Kill leftovers (zombies from a
+        // failed kill or a double spawn) BEFORE starting a fresh one.
+        kill_stale_runtimes();
         let home = runtime_home();
         std::fs::create_dir_all(&home)?;
         let mut cmd;
@@ -214,6 +234,7 @@ impl Supervisor {
             let _ = child.kill();
             let _ = child.wait();
         }
+        kill_stale_runtimes();
         self.restarts = 0;
         self.last_safe_attempt = Instant::now();
         self.spawn()

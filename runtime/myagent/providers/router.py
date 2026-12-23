@@ -175,7 +175,8 @@ class GeminiProvider:
         try:
             # v8.2: 25s keeps a whole fallback chain inside the host's 60s
             # UserCommand deadline (the old 45s could exhaust it on retries alone).
-            with urllib.request.urlopen(req, timeout=25) as response:
+            from ..net import urlopen_ctx
+            with urlopen_ctx(req, config_timeout(25)) as response:
                 raw = response.read(MAX_PROVIDER_RESPONSE_BYTES + 1)
             if len(raw) > MAX_PROVIDER_RESPONSE_BYTES:
                 raise ProviderUnavailable("gemini response exceeded the size limit")
@@ -219,7 +220,8 @@ class GeminiProvider:
             headers={"content-type": "application/json", "x-goog-api-key": self.api_key},
         )
         try:
-            with urllib.request.urlopen(req, timeout=60) as response:
+            from ..net import urlopen_ctx
+            with urlopen_ctx(req, config_timeout(60)) as response:
                 raw = response.read(MAX_PROVIDER_RESPONSE_BYTES + 1)
             if len(raw) > MAX_PROVIDER_RESPONSE_BYTES:
                 raise ProviderUnavailable("gemini response exceeded the size limit")
@@ -272,7 +274,8 @@ class GrokProvider:
                      "authorization": f"Bearer {self.api_key}"},
         )
         try:
-            with urllib.request.urlopen(req, timeout=60) as response:
+            from ..net import urlopen_ctx
+            with urlopen_ctx(req, config_timeout(60)) as response:
                 raw = response.read(MAX_PROVIDER_RESPONSE_BYTES + 1)
             if len(raw) > MAX_PROVIDER_RESPONSE_BYTES:
                 raise ProviderUnavailable("grok response exceeded the size limit")
@@ -349,7 +352,8 @@ class GrokProvider:
                                      headers={"content-type": "application/json",
                                               "authorization": f"Bearer {self.api_key}"})
         try:
-            with urllib.request.urlopen(req, timeout=45) as response:
+            from ..net import urlopen_ctx
+            with urlopen_ctx(req, config_timeout(45)) as response:
                 raw = response.read(MAX_PROVIDER_RESPONSE_BYTES + 1)
             if len(raw) > MAX_PROVIDER_RESPONSE_BYTES:
                 raise ProviderUnavailable("grok response exceeded the size limit")
@@ -419,6 +423,117 @@ class FixtureProvider:
         data = json.loads(self.path.read_text(encoding="utf-8"))
         return Completion(text=data["text"], provider=self.name, model=data.get("model", "recorded"),
                           ms=data.get("ms", 0), raw=data)
+
+
+def provider_config() -> dict:
+    """v9.8 — the settings page's provider options, live from disk.
+
+    The webview saves them through `save_provider_config` into
+    AURA_HOME/provider_config.json; this reads that file (cached by mtime) so a
+    change takes effect on the next call with no restart. Missing/invalid → {}.
+    """
+    import pathlib as _pl
+    home = _pl.Path(os.environ.get("AURA_HOME", _pl.Path.home() / ".aura"))
+    path = home / "provider_config.json"
+    try:
+        stat = path.stat()
+        key = (str(path), stat.st_mtime_ns)
+        cached = _CONFIG_CACHE.get("key")
+        if cached == key:
+            return _CONFIG_CACHE.get("value") or {}
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            data = {}
+        _CONFIG_CACHE["key"] = key
+        _CONFIG_CACHE["value"] = data
+        return data
+    except Exception:  # noqa: BLE001 — no config file is the normal case
+        return {}
+
+
+_CONFIG_CACHE: dict = {}
+
+
+def config_timeout(default: float) -> float:
+    """The user's Timeout (s) setting, clamped to a safe 10..120 window."""
+    try:
+        value = float(provider_config().get("timeoutSeconds", default))
+    except (TypeError, ValueError):
+        value = default
+    return min(max(value, 10.0), 120.0)
+
+
+class OpenAiCompatProvider:
+    """v9.8 — the reasoning brain on the endpoint the USER configured.
+
+    The settings page asks for an "OpenAI-compatible base URL" (the user's own
+    value: https://generativelanguage.googleapis.com/v1beta/openai) and a Model
+    ID; before this class those fields were stored and displayed but never used —
+    only the API key ever reached the runtime. This provider speaks the standard
+    OpenAI chat/completions protocol on that base, with the configured model,
+    the configured timeout (clamped 10..120) and one retry on timeout.
+    """
+    name = "openai-compat"
+
+    def __init__(self, api_key: str | None = None, client: Any = None):
+        cfg = provider_config()
+        self.endpoint = str(cfg.get("endpoint", "")).strip().rstrip("/")
+        self.model = str(cfg.get("modelId", "")).strip()
+        self.timeout = config_timeout(90.0)
+        self.api_key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("AURA_PROVIDER_KEY")
+        self._client = client
+
+    def configured(self) -> bool:
+        return bool(self.endpoint and self.model and (self.api_key or self._client))
+
+    def _one_request_sync(self, messages, json_mode, max_tokens):
+        from ..net import https_post_json
+        url = f"{self.endpoint}/chat/completions"
+        body = {
+            "model": self.model,
+            "messages": [{"role": m.role if m.role != "tool" else "user", "content": m.content}
+                         for m in messages],
+            "max_tokens": max_tokens,
+        }
+        if json_mode:
+            body["response_format"] = {"type": "json_object"}
+        headers = {"authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        data = https_post_json(url, headers, body, self.timeout)
+        choices = data.get("choices") or []
+        if not choices:
+            raise ProviderUnavailable(f"{self.name} returned an empty response")
+        text = ((choices[0] or {}).get("message") or {}).get("content") or ""
+        if not text.strip():
+            raise ProviderUnavailable(f"{self.name} returned an empty response")
+        return str(text), data
+
+    async def complete(self, messages, *, json_mode=False, max_tokens=1024) -> Completion:
+        if not self.configured():
+            raise ConfigMissing("provider endpoint/model/key not configured — adapter returns 'awaiting configuration'")
+        t0 = time.perf_counter()
+        last: Exception | None = None
+        for attempt in (1, 2):                       # one retry on a slow network
+            try:
+                text, raw = self._one_request_sync(messages, json_mode, max_tokens)
+                return Completion(text=text, provider=self.name, model=self.model,
+                                  ms=int((time.perf_counter() - t0) * 1000), raw=raw)
+            except ProviderError:
+                raise
+            except Exception as exc:  # noqa: BLE001 — classified below, never echoed raw
+                last = exc
+        from ..net import classify_network_error
+        raise ProviderUnavailable(f"{self.name} request failed — {classify_network_error(last or OSError('unknown'))}",
+                                  retryable=True)
+
+
+def build_providers() -> list[Provider]:
+    """The user-configured endpoint first (v9.8), then the built-in adapters."""
+    providers: list[Provider] = []
+    compat = OpenAiCompatProvider()
+    if compat.configured():
+        providers.append(compat)
+    providers.extend([GeminiProvider(), GrokProvider()])
+    return providers
 
 
 @dataclass

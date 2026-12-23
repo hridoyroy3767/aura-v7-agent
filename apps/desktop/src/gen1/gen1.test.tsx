@@ -102,9 +102,11 @@ describe('Gen-1 dashboard', () => {
     for (const label of ['Providers', 'Voice', 'Memory', 'PC control', 'Agent limits', 'Startup', 'Interface', 'Storage & privacy', 'Diagnostics', 'About & updates']) {
       expect(within(document.body).getAllByText(label).length).toBeGreaterThan(0);
     }
-    // provider option cards exist
-    expect(screen.getAllByText(/Nemotron — reasoning brain/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Gemini Live — voice/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Tavily — internet research/).length).toBeGreaterThan(0);
+    // provider option cards exist (v9.8 — no card headings, exactly like the
+    // user's settings screenshot: the fields themselves are the card content)
+    expect(screen.getAllByText(/Endpoint \(OpenAI-compatible base URL\)/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Live model ID/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Search depth/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Nemotron — reasoning brain/)).toBeNull();
   });
 });

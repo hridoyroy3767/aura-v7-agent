@@ -94,8 +94,8 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
     # (describe_image is a separate, R2-gated call), and the managed Aura browser
     # whose tab text we can read is cross-platform config that degrades at use.
     try:
-        from .providers.router import GeminiProvider, GrokProvider, Router
-        ex.router = Router([GeminiProvider(), GrokProvider()])
+        from .providers.router import Router, build_providers
+        ex.router = Router(build_providers())
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"vision: {exc}")
     try:
@@ -179,7 +179,7 @@ def build_runtime() -> tuple["Runtime", WiringReport]:
     """The packaged entry's factory: one engine, real backends where they
     exist, fail-closed defaults where they don't, and a report of which."""
     from .policy.policy import PolicyEngine
-    from .providers.router import GeminiProvider, GrokProvider, Router
+    from .providers.router import Router, build_providers
     from .runtime import Runtime
     from .storage.db import Store
 
@@ -189,7 +189,7 @@ def build_runtime() -> tuple["Runtime", WiringReport]:
     data_dir = pathlib.Path(os.environ.get("AURA_HOME", pathlib.Path.home() / ".aura"))
     data_dir.mkdir(parents=True, exist_ok=True)
     runtime = Runtime(
-        router=Router([GeminiProvider(), GrokProvider()]),
+        router=Router(build_providers()),
         store=Store(data_dir / "aura.db"),
         engine=engine,
         executor=executor,

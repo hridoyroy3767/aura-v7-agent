@@ -122,6 +122,7 @@ function channel<T>(replay = false) {
 
 const eventCh = channel<Rec>();
 const serviceCh = channel<{ state: string; detail: string | null }>(true);
+let restartInFlight: Promise<void> | null = null;
 const winStateCh = channel<{ maximized: boolean }>(true);
 const emergencyCh = channel<void>();
 const shortcutCh = channel<{ accelerator: string | null; requested: string }>();
@@ -289,6 +290,24 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
   if (p === '/v1/settings' && m === 'PUT') {
     const merged = deepMerge(load('settings', DEFAULT_SETTINGS), body);
     save('settings', merged);
+    // v9.8 — the provider options must reach the runtime, not just this local
+    // store: endpoint/model/timeout are written to AURA_HOME/provider_config.json
+    // (save_provider_config) and the runtime reads them at call time. The field
+    // bug was options that looked configured but never drove anything.
+    const providers = (merged as Rec).providers as Rec | undefined;
+    const nemo = providers?.nemotron as Rec | undefined;
+    const live = providers?.geminiLive as Rec | undefined;
+    const inv = tauriInvoke();
+    if (inv && nemo) {
+      void inv('save_provider_config', { config: {
+        endpoint: String(nemo.endpoint ?? ''),
+        modelId: String(nemo.modelId ?? ''),
+        timeoutSeconds: Number(nemo.timeoutSeconds ?? 90),
+        subModelId: String(nemo.subModelId ?? ''),
+        liveModelId: String(live?.modelId ?? ''),
+        voice: String(live?.voice ?? ''),
+      } }).catch(() => { /* older host or web preview: local settings are still saved */ });
+    }
     eventCh.emit({ type: 'settings.changed', timestamp: nowIso() });
     return { status: 200, data: { settings: merged } };
   }
@@ -661,15 +680,25 @@ export function installGen1Bridge(): void {
       electron: 'Tauri (AURA shell)', chrome: navigator.userAgent, node: '—',
     }),
     restartService: async () => {
-      const invoke = tauriInvoke();
-      try {
-        if (invoke) await invoke('sidecar_restart');
-        logLine('INFO', 'service', 'runtime restarted');
-        serviceCh.emit({ state: 'ready', detail: null });
-      } catch (e) {
-        logLine('WARN', 'service', `restart failed: ${String(e)}`);
-        serviceCh.emit({ state: 'crashed', detail: 'AURA-র ইঞ্জিন রিস্টার্ট করা গেল না — অ্যাপ বন্ধ করে আবার খুলুন।' });
-      }
+      // v9.8 — single-flight: the field log showed two runtimes starting
+      // back-to-back (double spawn) and fighting over the pipe. Overlapping
+      // restart requests share ONE restart instead of spawning a second runtime.
+      if (restartInFlight) return restartInFlight;
+      const run = async () => {
+        const invoke = tauriInvoke();
+        try {
+          if (invoke) await invoke('sidecar_restart');
+          logLine('INFO', 'service', 'runtime restarted');
+          serviceCh.emit({ state: 'ready', detail: null });
+        } catch (e) {
+          logLine('WARN', 'service', `restart failed: ${String(e)}`);
+          serviceCh.emit({ state: 'crashed', detail: 'AURA-র ইঞ্জিন রিস্টার্ট করা গেল না — অ্যাপ বন্ধ করে আবার খুলুন।' });
+        } finally {
+          restartInFlight = null;
+        }
+      };
+      restartInFlight = run();
+      return restartInFlight;
     },
   };
   (window as unknown as { stonic?: StonicBridge }).stonic = b;

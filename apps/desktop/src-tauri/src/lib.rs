@@ -58,6 +58,7 @@ pub fn run() {
             bridge::mark_recording_stop,
             bridge::window_control,
             bridge::begin_window_drag,
+            bridge::save_provider_config,
             bridge::send_user_command,
             bridge::send_confirm_result,
             bridge::health_probe,

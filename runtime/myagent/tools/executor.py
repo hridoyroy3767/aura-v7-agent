@@ -179,20 +179,26 @@ def _open_url(ex: Executor, a: dict) -> dict:
     from .apps import AppLauncher, validate_web_url
     url = validate_web_url(a["url"])
     if a.get("managed", True):
-        try:
-            from .tabview import TabView
-            tv = ex.tabview if ex.tabview is not None else TabView()
-            ex.tabview = tv
-            out = tv.open(url)
-            return {"url": url, "managed": True, "backend": "aura-browser",
-                    "shell_accepted": True, **out}
-        except Exception as exc:
-            launcher = ex.launcher if ex.launcher is not None else AppLauncher()
-            out = launcher.start_uri(url)
-            return {"url": url, "managed": False, "backend": "system",
-                    "fallback_note": f"Aura-ব্রাউজার চালু করা গেল না ({exc}) — "
-                                     f"সিস্টেম ব্রাউজারে খোলা হয়েছে।",
-                    **out}
+        from ..net import classify_network_error
+        last_exc: Exception | None = None
+        for attempt in (1, 2):        # v9.8 — one retry: cold browser + slow network
+            try:
+                from .tabview import TabView
+                tv = ex.tabview if ex.tabview is not None else TabView()
+                ex.tabview = tv
+                out = tv.open(url)
+                return {"url": url, "managed": True, "backend": "aura-browser",
+                        "shell_accepted": True, **out}
+            except Exception as exc:
+                last_exc = exc
+        launcher = ex.launcher if ex.launcher is not None else AppLauncher()
+        out = launcher.start_uri(url)
+        why = classify_network_error(last_exc) if last_exc else "unknown"
+        return {"url": url, "managed": False, "backend": "system",
+                "fallback_note": f"Aura-ব্রাউজার চালু করা গেল না ({why}) — "
+                                 f"সিস্টেম ব্রাউজারে খোলা হয়েছে।",
+                "network_reason": why,
+                **out}
     launcher = ex.launcher if ex.launcher is not None else AppLauncher()
     out = launcher.start_uri(url)
     return {"url": url, "managed": False, **out}

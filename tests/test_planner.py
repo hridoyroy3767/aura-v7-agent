@@ -161,7 +161,7 @@ def test_gemini_key_is_header_only_and_json_request_is_parsed_offline(monkeypatc
             plan_json = json.dumps({"steps": [], "blocked": [], "question": None})
             return json.dumps({"candidates": [{"content": {"parts": [{"text": plan_json}]}}]}).encode()
 
-    def fake_urlopen(request, timeout):
+    def fake_urlopen(request, timeout, **kwargs):
         captured["url"] = request.full_url
         captured["body"] = json.loads(request.data)
         captured["api_key"] = request.get_header("X-goog-api-key")
@@ -188,7 +188,7 @@ def test_gemini_selected_model_is_used_in_request_url(monkeypatch):
         def read(self, limit):
             return json.dumps({"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}).encode()
 
-    def fake_urlopen(request, timeout):
+    def fake_urlopen(request, timeout, **kwargs):
         captured["url"] = request.full_url
         return Response()
 
@@ -241,7 +241,7 @@ def test_grok_responses_api_uses_structured_plan_format_and_parses_output(monkey
             captured["read_limit"] = limit
             return json.dumps(response_payload).encode()
 
-    def fake_urlopen(request, timeout):
+    def fake_urlopen(request, timeout, **kwargs):
         captured["url"] = request.full_url
         captured["body"] = json.loads(request.data)
         captured["auth"] = request.get_header("Authorization")

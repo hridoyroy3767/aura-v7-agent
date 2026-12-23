@@ -210,7 +210,10 @@ VOICE_TOOLS = [
                       "NEVER open youtube.com or a search page for a song, and NEVER tell the user "
                       "to pick/play it themselves — just call this and confirm what started. "
                       "For follow-ups like 'the second one' (দ্বিতীয় গানটা), call again with the SAME "
-                      "query and index: 2 (the 1-based position in the list you already showed)."),
+                      "query and index: 2 (the 1-based position in the list you already showed). "
+                      "If the result carries error_bn (the search itself failed), READ that plain "
+                      "explanation to the user instead of guessing about 'network error' or "
+                      "'YouTube configuration'."),
          parameters=dict(type="object", properties=dict(
              query=dict(type="string", description="song or video name, e.g. 'রূপসাগর'"),
              index=dict(type="integer", minimum=1, maximum=8,

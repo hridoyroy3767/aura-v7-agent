@@ -3,7 +3,7 @@
  "specVersion": "1.5",
  "version": 1,
  "metadata": {
-  "timestamp": "2026-12-23T12:41:09+00:00",
+  "timestamp": "2026-12-23T14:07:12+00:00",
   "component": {
    "type": "application",
    "name": "AURA",
@@ -26,6 +26,18 @@
     {
      "name": "used_by",
      "value": "runtime/myagent/tools/screen.py"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "certifi",
+   "group": "python",
+   "version": "2026.11.20",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/net.py"
     }
    ]
   },
@@ -213,6 +225,7 @@
  "x-notes": {
   "python_third_party": [
    "PIL",
+   "certifi",
    "comtypes",
    "cryptography",
    "imageio_ffmpeg",

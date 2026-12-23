@@ -26,6 +26,8 @@ target/
 *.sqlite3
 *.sqlite-*
 *.log
+# ...except the source-code logs folder the user asked to keep (v9.8)
+!logs/*.log
 
 # OS/editor files
 .DS_Store

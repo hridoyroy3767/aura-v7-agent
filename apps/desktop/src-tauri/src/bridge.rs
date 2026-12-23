@@ -214,6 +214,22 @@ pub fn mark_recording_stop() -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({ "ok": true, "path": path.to_string_lossy() }))
 }
 
+/// v9.8 — the settings page's provider options (endpoint, model ID, timeout)
+/// must actually reach the runtime. The field report showed options that
+/// looked configured but were never used: only the API key ever travelled.
+/// This command persists them to AURA_HOME/provider_config.json; the runtime's
+/// provider layer reads that file at call time, so a settings change takes
+/// effect without restarting anything.
+#[tauri::command]
+pub fn save_provider_config(config: serde_json::Value) -> Result<serde_json::Value, String> {
+    let dir = aura_home()?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join("provider_config.json");
+    let body = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
+    std::fs::write(&path, body).map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "ok": true, "path": path.to_string_lossy() }))
+}
+
 /// App-level window controls — always allowed, unlike the `plugin:window|*`
 /// surface (the field build had no capabilities file, so every window command
 /// was denied and the min/max/close buttons looked dead). Tauri injects the

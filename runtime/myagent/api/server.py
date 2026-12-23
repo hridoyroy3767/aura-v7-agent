@@ -183,14 +183,38 @@ class _WindowsNamedPipeServer:
         )
 
     def _run(self) -> None:
+        import time as _time
+        consecutive_busy = 0
+        last_log = 0.0
         try:
             while not self.stopping.is_set():
                 try:
                     _windows_pipe_roundtrip(self.loop, self.bridge)
+                    consecutive_busy = 0
                 except Exception as exc:
-                    if not self.stopping.is_set():
+                    if self.stopping.is_set():
+                        break
+                    # v9.8 — field log had 97,522 of these lines (4/s, for hours).
+                    # Rate-limit to one line per 10 s; a normal client hiccup is
+                    # not a log flood.
+                    now = _time.monotonic()
+                    if now - last_log > 10.0:
                         log.warning("named-pipe request failed (%s)", type(exc).__name__)
-                        self.stopping.wait(0.25)
+                        last_log = now
+                    if _is_pipe_busy(exc):
+                        consecutive_busy += 1
+                        if consecutive_busy >= 20:
+                            # The pipe NAME is owned by another process (a zombie
+                            # runtime from a double spawn). This process can never
+                            # serve; storming the log forever was the old behaviour.
+                            log.error(
+                                "named pipe aura-runtime is owned by another process — "
+                                "exiting cleanly instead of storming")
+                            self.stopping.set()
+                            os._exit(0)  # noqa: S603 — deliberate, this runtime cannot serve
+                    else:
+                        consecutive_busy = 0
+                    self.stopping.wait(0.25)
         finally:
             self.loop.call_soon_threadsafe(self.closed.set)
 
@@ -239,6 +263,16 @@ def _wake_windows_pipe() -> bool:
         kernel32.CloseHandle(handle)
         return True
     return False
+
+
+def _is_pipe_busy(exc: Exception) -> bool:
+    """True when the failure means 'another process owns the pipe name'
+    (ERROR_ACCESS_DENIED=5 or ERROR_PIPE_BUSY=231), not a client hiccup."""
+    winerror = getattr(exc, "winerror", None) or getattr(exc, "errno", None)
+    if winerror in (5, 231):
+        return True
+    text = str(exc).lower()
+    return "already in use" in text or "access is denied" in text
 
 
 def _windows_pipe_roundtrip(loop: asyncio.AbstractEventLoop, bridge: Bridge) -> None:

@@ -57,7 +57,8 @@ class MediaLauncher:
                 if any(hint in url for hint in WATCH_HINTS):
                     matches.append({"url": url, "title": str(row.get("title", ""))})
         except Exception as exc:            # noqa: BLE001 — search failure is not fatal
-            search_error = str(exc)
+            from ..net import classify_network_error
+            search_error = classify_network_error(exc)   # v9.8 — plain words, not a raw tuple
 
         results = [{"index": i + 1, "title": m["title"], "url": m["url"]}
                    for i, m in enumerate(matches[:8])]
@@ -80,8 +81,15 @@ class MediaLauncher:
         from .apps import AppLauncher
         launcher = self.launcher if self.launcher is not None else AppLauncher()
         out = launcher.start_uri(target)
+        error_bn = None
+        if search_error:
+            error_bn = ("গান খোঁজা যায়নি: " + search_error +
+                        " — তাই ইউটিউবের প্লেয়ারে সরাসরি চালু করা হয়েছে। "
+                        "এটা এই পিসির ইন্টারনেট/সার্টিফিকেট সমস্যা হতে পারে — "
+                        "system_doctor বললে সঠিক কারণ বের করা যাবে।")
         return {"url": target, "query": q, "found_video": pick is not None,
                 "title": pick["title"] if pick else "",
                 "played_index": (index or 1) if pick else None,
                 "results": results,
-                "search_error": search_error, **out}
+                "search_error": search_error,
+                "error_bn": error_bn, **out}

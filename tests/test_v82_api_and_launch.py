@@ -99,7 +99,7 @@ def _ok_response(text="ok"):
 def test_model_404_falls_back_to_the_next_catalog_id(monkeypatch):
     seen = []
 
-    def fake_urlopen(request, timeout):
+    def fake_urlopen(request, timeout, **kwargs):
         url = request.full_url
         seen.append((url, timeout))
         if "gemini-3.8-flash" in url:          # the default id is gone at Google
@@ -114,7 +114,7 @@ def test_model_404_falls_back_to_the_next_catalog_id(monkeypatch):
 
 
 def test_all_models_gone_reports_the_documented_404(monkeypatch):
-    def fake_urlopen(request, timeout):
+    def fake_urlopen(request, timeout, **kwargs):
         raise urllib.error.HTTPError(request.full_url, 404, "not found", None, None)
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
@@ -126,7 +126,7 @@ def test_all_models_gone_reports_the_documented_404(monkeypatch):
 def test_planner_request_timeout_fits_the_host_deadline(monkeypatch):
     seen = {}
 
-    def fake_urlopen(request, timeout):
+    def fake_urlopen(request, timeout, **kwargs):
         seen["timeout"] = timeout
         return _ok_response()
 

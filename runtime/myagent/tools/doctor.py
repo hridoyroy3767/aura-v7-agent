@@ -99,15 +99,34 @@ def doctor_report(ex, router=None) -> dict:
         return True, f"netsh ok, {len(rows)} networks parsed; sample: {sample}"
 
     def network() -> tuple[bool, str]:
-        import urllib.request
-        key = bool((getattr(ex, "config", None) or {}).get("gemini.api_key")
-                   or (getattr(ex, "config", None) or {}).get("grok.api_key"))
+        # v9.8 — the user's field report was "network connection error" with no
+        # way to see WHY. This check now names the failing host and the real
+        # cause (SSL store, DNS, proxy, timeout) in plain words, and it probes
+        # through the same certifi trust store the runtime itself uses.
+        from ..net import probe, host_of
+        from ..providers.router import provider_config
+        cfg = provider_config()
+        targets = [
+            ("duckduckgo", "https://html.duckduckgo.com/html/?q=aura"),
+            ("youtube", "https://www.youtube.com/generate_204"),
+        ]
+        endpoint = str(cfg.get("endpoint", "") or "").strip().rstrip("/")
+        if endpoint.startswith("https://"):
+            targets.append(("provider", f"{endpoint}/models"))
+        targets.append(("googleapis", "https://generativelanguage.googleapis.com/"))
+        results: list[str] = []
+        ok_all = True
+        for name, url in targets:
+            ok, detail = probe(url, timeout=8.0)
+            ok_all = ok_all and ok
+            results.append(f"{name}({host_of(url)}): {'ok' if ok else detail}")
         try:
-            with urllib.request.urlopen(
-                    "https://generativelanguage.googleapis.com/", timeout=5) as resp:
-                return key, f"provider reachable (HTTP {resp.status}); api key configured={key}"
-        except Exception as exc:  # noqa: BLE001
-            return False, f"provider unreachable: {type(exc).__name__}; api key configured={key}"
+            import urllib.request
+            proxies = urllib.request.getproxies()
+        except Exception:  # noqa: BLE001
+            proxies = {}
+        proxy_text = ", ".join(f"{k}={v}" for k, v in proxies.items()) if proxies else "none"
+        return ok_all, "; ".join(results) + f"; system proxy: {proxy_text}"
 
     checks.append(_check("home", home_dir))
     checks.append(_check("capture", capture))

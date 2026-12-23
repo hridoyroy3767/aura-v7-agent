@@ -47,16 +47,14 @@ _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) aura-v7-research/1.0"
 
 
 def _fetch(url: str) -> bytes:
-    req = urlrequest.Request(url, headers={"User-Agent": _UA})
     try:
-        with urlrequest.urlopen(req, timeout=_TIMEOUT) as resp:   # noqa: S310 — https endpoints we build
-            if getattr(resp, "status", 200) >= 400:
-                raise SearchError(f"search endpoint returned HTTP {resp.status}")
-            return resp.read()
+        from ..net import https_open
+        return https_open(url, _TIMEOUT)
     except SearchError:
         raise
     except Exception as exc:  # noqa: BLE001 — any transport failure, honestly named
-        raise SearchError(f"search request failed: {exc}") from exc
+        from ..net import classify_network_error
+        raise SearchError(f"search request failed: {classify_network_error(exc)}") from exc
 
 
 def _fetch_resilient(url: str, *, attempts: int = 2) -> bytes:
