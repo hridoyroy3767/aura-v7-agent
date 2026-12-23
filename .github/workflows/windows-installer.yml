@@ -93,7 +93,23 @@ jobs:
 
       - name: Build Windows MSI
         working-directory: apps/desktop
-        run: npx --yes @tauri-apps/cli@^2 build --bundles msi,nsis
+        shell: pwsh
+        run: |
+          # Capture the full build output: when it fails, every "error" line is
+          # re-emitted as a workflow annotation so the exact compiler message is
+          # readable through the checks API even when log downloads are blocked.
+          $out = npx --yes @tauri-apps/cli@^2 build --bundles msi,nsis 2>&1 | Out-String
+          Write-Host $out
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            $lines = $out -split "`n"
+            foreach ($line in $lines) {
+              if ($line -match 'error(\[|:)|failed to|cannot find|mismatched|expected') { Write-Host ("::error::" + $line.Trim()) }
+            }
+            $tail = ($lines | Select-Object -Last 25) -join ' || '
+            Write-Host ("::error::BUILD TAIL: " + $tail.Trim())
+            exit $code
+          }
 
       # Optional Authenticode signing (P7): runs only when the repository has
       # configured RELEASE_SIGNING_CERT (base64 PFX) + RELEASE_SIGNING_PASSWORD;
