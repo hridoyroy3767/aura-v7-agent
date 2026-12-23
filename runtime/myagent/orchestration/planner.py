@@ -50,7 +50,7 @@ class PlanResult:
                 "needs_approval": self.needs_approval, "denied": self.denied}
 
 
-_SAVE_PHRASES = ("মনে রাখ", "মনে রেখ", "মনে রাখব", "remember")
+_SAVE_PHRASES = ("মনে রাখ", "মনে রেখ", "মনে রাখব", "remember")  # input matching — Bengali-script "remember" stays
 
 
 def _explicit_save_phrase(goal: str) -> bool:
@@ -94,10 +94,10 @@ class Planner:
                 unknown.append(s.verb)
                 continue
             # v7.7: a memory write needs the user's own explicit instruction in the goal
-            # ("মনে রাখো …"). The model can never author one on its own — enforced here,
+            # ("remember …"). The model can never author one on its own — enforced here,
             # not just in the prompt. The local-intent path carries the phrase, so it passes.
             if s.verb == "remember_memory" and not _explicit_save_phrase(goal):
-                unknown.append("remember_memory (needs the user's explicit 'মনে রাখো' instruction)")
+                unknown.append("remember_memory (needs the user's explicit 'remember' instruction)")
                 continue
             d = self.engine.decide(s.verb, s.args,
                                    untrusted_source=bool(untrusted_blocks) or context_is_untrusted
@@ -109,9 +109,8 @@ class Planner:
             # An empty plan is not a successful answer: with no steps, no blocked note
             # and no question the task would "complete" having done nothing — a fake
             # success. Say honestly that nothing was understood and ask for detail.
-            question = ("ঠিক মতো বুঝে উঠতে পারিনি — অনুগ্রহ করে একটু বিস্তারিত বলো?"
-                        if lang.startswith("bn") else
-                        "I could not turn that into an action — could you say a bit more?")
+            question = "I could not turn that into an action — could you say a bit more?"
+            _ = lang
             fallback = True
         return PlanResult(steps=steps, blocked=list(plan.blocked) + [f"unknown verb: {u}" for u in unknown],
                           question=question, provider=provider,

@@ -98,7 +98,7 @@ def test_doctor_names_the_missing_pieces(monkeypatch):
     assert "audio" in report["problems"]
     by_name = {c["name"]: c for c in report["checks"]}
     assert "not wired" in by_name["capture"]["detail"]   # the exact reason
-    assert "সমস্যা" in report["summary"]
+    assert "problem(s)" in report["summary"]
 
 
 def test_doctor_is_registered_everywhere():

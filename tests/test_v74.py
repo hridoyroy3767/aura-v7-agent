@@ -116,7 +116,7 @@ def test_tabview_fails_loudly_without_a_browser_or_a_tab():
     try:
         TabView(backend=FakeTabBackend()).read_text("current")
     except ToolFailed as exc:
-        assert "খোলা নেই" in str(exc)
+        assert "No AURA tab is open" in str(exc)
     else:
         raise AssertionError("no open tabs must fail, never invent text")
 
@@ -169,7 +169,7 @@ def test_explain_screenshot_describes_a_fresh_capture_and_labels_it():
             os.environ["AURA_HOME"] = old
     assert "ইউটিউব" in out["description"]
     assert out["path"].startswith(str(home)) and out["path"].endswith(".png")
-    assert "AI-উৎপন্ন" in out["label"]
+    assert "AI-generated" in out["label"]
     assert fake.seen and fake.seen[0].startswith(b"\x89PNG")
 
 

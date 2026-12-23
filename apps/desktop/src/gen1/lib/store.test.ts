@@ -4,7 +4,7 @@ describe("renderer state derivation", () => {
   let handlers: any = {};
   beforeEach(async () => {
     handlers = {}; (globalThis as any).window = (globalThis as any).window || globalThis;
-    (window as any).stonic = { onEvent: (f: any) => (handlers.event = f), onService: (f: any) => (handlers.service = f), onShortcut: () => {}, onEmergencyStop: () => {}, info: () => Promise.resolve({ service: "starting" }), api: () => Promise.resolve({ status: 0, data: {} }) };
+    (window as any).aura = { onEvent: (f: any) => (handlers.event = f), onService: (f: any) => (handlers.service = f), onShortcut: () => {}, onEmergencyStop: () => {}, info: () => Promise.resolve({ service: "starting" }), api: () => Promise.resolve({ status: 0, data: {} }) };
   });
   it("agent state comes only from backend events", async () => {
     const { initBridge, store } = await import("./store"); initBridge();

@@ -148,7 +148,7 @@ class Uia:
     def list_tabs(self, window: str | None = None) -> dict:
         """Read-only tab inventory: which browser windows are open and what each tab is.
 
-        Tab titles are what the OS reports — they name the page ("গান - YouTube"), so a
+        Tab titles are what the OS reports — they name the page ("Song - YouTube"), so a
         human can see what is going on in each tab without touching it. No window matched
         is an honest E_TOOL_FAILED, never an empty success."""
         b = self._require()

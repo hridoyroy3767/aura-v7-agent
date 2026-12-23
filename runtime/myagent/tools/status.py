@@ -127,7 +127,7 @@ class WindowsStatusBackend:
 def settings_uri(section: str | None) -> str:
     """Enum → fixed URI; **no section means Settings home** (`ms-settings:`).
 
-    "সেটিংস খোলো" without naming a page is a normal request, not an error: the
+    "open settings" without naming a page is a normal request, not an error: the
     caller opens Settings and the human navigates from there.
     """
     if section is None or section == "":

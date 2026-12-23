@@ -1,7 +1,7 @@
 /**
  * Local workspace store — notes, tasks, chat history, reminders, notices,
  * triggers, preferences and research reports, persisted in localStorage.
- * (STONIC keeps these in its SQLite; AURA keeps the workspace sealed in its own
+ * (the reference app kept these in SQLite; AURA keeps the workspace sealed in its own
  * store, so the UI's record surfaces live here until the runtime owns them.)
  */
 import type { WorkspaceRecord, Message, SettingValue } from '../ui/api';

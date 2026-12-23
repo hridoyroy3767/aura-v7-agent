@@ -1,6 +1,6 @@
 """v7.3 — `take_screenshot` / `record_screen`: the user's own screen, saved on their own disk.
 
-"স্ক্রিনশট নাও" and "স্ক্রিন রেকর্ড কর" are capture requests, so the privacy rule is
+"take a screenshot" and "record the screen" are capture requests, so the privacy rule is
 simple and absolute: the pixels go to a file under AURA_HOME (screenshots/ ,
 recordings/ ) and nowhere else — no upload, no cloud, no evidence channel out.
 
@@ -182,7 +182,7 @@ class ScreenCapture:
                "mime": "video/mp4"}
         if stopped_early:
             out["stopped_early"] = True
-            out["note"] = "থামানো হয়েছে — যতটুকু হয়েছে সেটুকুই সেভ আছে।"
+            out["note"] = "Stopped — everything recorded so far is saved."
         return out
 
     def _record_gif(self, seconds: int) -> dict:
@@ -214,13 +214,13 @@ class ScreenCapture:
         except OSError:
             pass
         note = ("" if capped == seconds else
-                f"imageio-ffmpeg নেই — ছোট GIF হয়েছে ({capped} সে.)। "
-                "পুরো ভিডিও চাইলে `pip install imageio-ffmpeg` করুন।")
+                f"imageio-ffmpeg is not installed — a short GIF was made ({capped} s). "
+                "For the full video run `pip install imageio-ffmpeg`.")
         elapsed = max(1, round(time.monotonic() - start)) if stopped_early else capped
         out = {"path": str(path), "frames": len(frames), "seconds": elapsed,
                "width": frames[0].width, "height": frames[0].height,
                "mime": "image/gif", "note": note}
         if stopped_early:
             out["stopped_early"] = True
-            out["note"] = (note + " " if note else "") + "থামানো হয়েছে।"
+            out["note"] = (note + " " if note else "") + "Stopped."
         return out

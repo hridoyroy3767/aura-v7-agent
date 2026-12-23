@@ -100,12 +100,12 @@ Windows laptop) · **NOT IMPLEMENTED**.
 
 1. Install MSI → app starts → runtime badge healthy.
 2. Bangla + English + mixed conversation, chat + voice.
-3. **Voice-to-PC** (after P0): "ওয়াইফাই স্ট্যাটাস বলো" / "ক্রোম খোলো" spoken → action + spoken result.
+3. **Voice-to-PC** (after P0): "tell me the wifi status" / "open Chrome" spoken → action + spoken result.
 4. Wi-Fi toggle card, Settings pages, system status.
 5. Chrome + Google search + YouTube play (verify playback state).
 6. Weather at your location; screenshot; 1-minute mp4 recording; screen explanation card.
 7. Memory: search, export, delete; restart → history persists.
-8. Approval cards appear for R2/R4; nothing runs without "হ্যাঁ".
+8. Approval cards appear for R2/R4; nothing runs without an explicit "yes".
 9. Uninstall cleanly.
 | v7.9 failure-reason visibility (🔧 line) | PASS (tests; laptop pending) |
 | v7.9 frozen bundle completeness (10-module selftest) | PASS (frozen selftest in CI) |

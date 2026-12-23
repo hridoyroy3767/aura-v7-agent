@@ -1,5 +1,5 @@
 /**
- * The AURA backend behind STONIC's UI — every `/api/*` call the verbatim port
+ * The AURA backend behind the UI — every `/api/*` call the verbatim port
  * makes is answered here, over the real runtime where a real answer exists
  * (chat → UserCommand, metrics → get_system_status, keys → keyring commands,
  * memory → MemoryManage with consent) and over the honest local workspace
@@ -16,7 +16,7 @@ import { createMock } from '../lib/mock';
 import { CONFIG_DEFAULTS, CONFIG_SCHEMA } from './schema';
 import * as store from './store';
 import {
-  emitConversation, emitGeneration, emitLog, emitNotification,
+  emit, emitConversation, emitGeneration, emitLog, emitNotification,
   emitVoiceCommand, emitVoiceLevel, emitVoiceState,
 } from './events';
 
@@ -176,6 +176,9 @@ function formatReply(result: CommandResult): string {
     if (!text && !code) parts.push(`${evidence.verb} → ${evidence.ok ? 'done' : 'failed'}`);
   }
   if (result.research?.answer) parts.push(result.research.answer);
+  if (result.approvals?.length) {
+    parts.push('⏳ This action needs your approval — review the Allow / Deny banner at the top of the window.');
+  }
   if (!parts.length) {
     parts.push(result.state === 'completed' ? '✅ Done.' : `Task ${result.state}.`);
   }
@@ -185,6 +188,11 @@ function formatReply(result: CommandResult): string {
 // ── chat ────────────────────────────────────────────────────────────────────
 
 const cancelled = new Set<string>();
+
+/** Approvals the runtime is waiting on, keyed by approval_id. The Allow/Deny
+ *  banner in the UI confirms through POST /tasks/:id/confirm, which resolves
+ *  here — one yes runs exactly the payload that was shown. */
+const pendingApprovals = new Map<string, { session: string; question: string }>();
 
 async function chat(content: string, session: string): Promise<ApiResponse> {
   if (content.trim() === '/status') {
@@ -239,6 +247,16 @@ async function chat(content: string, session: string): Promise<ApiResponse> {
   const answer = formatReply(reply.result);
   emitGeneration('delta', session, answer);
   emitGeneration('end', session);
+  // The policy engine parked this turn on explicit approvals. Surface each one
+  // through the confirmation banner — with the exact arguments, never hidden —
+  // so a real Allow/Deny decision can reach ConfirmResult.
+  for (const ap of reply.result.approvals ?? []) {
+    const argsText = JSON.stringify(ap.args ?? {});
+    const question = `AURA wants to run ${ap.verb} with ${argsText} (risk ${ap.risk_class}). Allow or deny?`;
+    pendingApprovals.set(ap.approval_id, { session, question });
+    emit('events', { type: 'task.confirmation', payload: { task_id: ap.approval_id, question } });
+    log('policy', 'warn', `Approval required: ${ap.verb} ${argsText}`);
+  }
   return messageResponse(session, 'user', content, answer);
 }
 
@@ -247,7 +265,7 @@ function messageResponse(session: string, role: string, userText: string, answer
   const assistant: Message = { id: store.uid(), session_id: session, role: 'assistant', content: answer, created_at: nowIso() };
   const existing = store.listMessages(session);
   store.saveMessages(session, [...existing, user, assistant]);
-  // Defer the stream frame past the POST response: STONIC's App appends the
+  // Defer the stream frame past the POST response: the reference App appends the
   // returned message itself and then lets the refetch replace the list —
   // emitting synchronously here would race the two into a duplicate bubble.
   setTimeout(() => emitConversation(), 25);
@@ -280,7 +298,7 @@ function fireTaskTriggers(): void {
 
 // ── voice: AURA's real Gemini Live engine (bridge/VoiceEngine.tsx drives the
 //      socket). This side owns the honest gates — cloud-voice consent and the
-//      keyring key — plus the status stream the STONIC VoiceControl renders. ──
+//      keyring key — plus the status stream the VoiceControl renders. ──
 
 interface VoiceRuntime {
   running: boolean;
@@ -367,7 +385,7 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
     return { status: 200, body: { ok: true } };
   }
   if (path === '/provider/credential' && m === 'DELETE') {
-    if (headers?.['X-Stonic-Confirm'] !== 'delete') return fail(400, 'Confirm the deletion.');
+    if (headers?.['X-Aura-Confirm'] !== 'delete') return fail(400, 'Confirm the deletion.');
     await tauriCommand('remove_gemini_api_key', {});
     await tauriCommand('sidecar_restart', {});
     await refreshProviderState();
@@ -414,7 +432,7 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
       return updated ? { status: 200, body: updated } : fail(404, 'Record not found.');
     }
     if (m === 'DELETE') {
-      if (headers?.['X-Stonic-Confirm'] !== 'delete') return fail(400, 'Confirm the deletion.');
+      if (headers?.['X-Aura-Confirm'] !== 'delete') return fail(400, 'Confirm the deletion.');
       return store.deleteRecord(kind, id) ? { status: 200, body: { ok: true } } : fail(404, 'Record not found.');
     }
   }
@@ -438,7 +456,7 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
   }
   const memoryMatch = /^\/records\/memory\/([^/]+)$/.exec(path);
   if (memoryMatch && m === 'DELETE') {
-    if (headers?.['X-Stonic-Confirm'] !== 'delete') return fail(400, 'Confirm the deletion.');
+    if (headers?.['X-Aura-Confirm'] !== 'delete') return fail(400, 'Confirm the deletion.');
     const reply = await (await pipe()).call<{ forgotten?: boolean }>('MemoryManage', { action: 'forget', memory_id: memoryMatch[1] as string, consent: true });
     return reply.ok ? { status: 200, body: { forgotten: true } } : fail(404, 'Memory not found.');
   }
@@ -454,6 +472,37 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
       : fail(404, reply.error?.message || 'Memory not found.');
   }
 
+  const confirmMatch = /^\/tasks\/([^/]+)\/confirm$/.exec(path);
+  if (confirmMatch && m === 'POST') {
+    const approvalId = decodeURIComponent(confirmMatch[1] as string);
+    const approved = Boolean((body as { approved?: boolean }).approved);
+    const pending = pendingApprovals.get(approvalId);
+    pendingApprovals.delete(approvalId);
+    const session = pending?.session ?? 'main';
+    const reply = await (await pipe()).call<CommandResult>('ConfirmResult', {
+      approval_id: approvalId, decision: approved ? 'approve' : 'deny',
+    });
+    if (!reply.ok || !reply.result) {
+      const code = reply.error?.code ?? 'E_APPROVAL_MISMATCH';
+      const hint = errorHint(code);
+      const text = [reply.error?.message || code, hint ? `💡 ${hint}` : ''].filter(Boolean).join('\n');
+      emit('events', { type: 'task.failed', payload: { task_id: approvalId } });
+      const note = messageResponse(session, 'user', approved ? 'Allow requested action' : 'Deny requested action', text);
+      return { status: reply.ok ? 200 : 400, body: note.body };
+    }
+    const result = reply.result;
+    emit('events', { type: result.state === 'completed' ? 'task.completed' : 'task.failed',
+      payload: { task_id: approvalId, state: result.state } });
+    // A multi-step plan parks on the next card instead of closing — surface it.
+    if (result.state === 'awaiting_approval') {
+      for (const [nextId, next] of pendingApprovals) {
+        emit('events', { type: 'task.confirmation', payload: { task_id: nextId, question: next.question } });
+        break;
+      }
+    }
+    const note = messageResponse(session, 'user', approved ? 'Allow requested action' : 'Deny requested action', formatReply(result));
+    return { status: 200, body: note.body };
+  }
   if (path === '/skills' && m === 'GET') return { status: 200, body: SKILLS };
   if (path === '/plugins' && m === 'GET') return { status: 200, body: [] };
   if (path === '/agent/skills' && m === 'GET') return { status: 200, body: [] };
@@ -534,7 +583,7 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
     return { status: 200, body: { ok: true } };
   }
   if (path === '/voice/credential' && m === 'DELETE') {
-    if (headers?.['X-Stonic-Confirm'] !== 'delete') return fail(400, 'Confirm the deletion.');
+    if (headers?.['X-Aura-Confirm'] !== 'delete') return fail(400, 'Confirm the deletion.');
     await tauriCommand('remove_gemini_api_key', {});
     await tauriCommand('sidecar_restart', {});
     await refreshProviderState();
@@ -554,7 +603,7 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
     return { status: 200, body: { ok: true } };
   }
   if (prefMatch && m === 'DELETE') {
-    if (headers?.['X-Stonic-Confirm'] !== 'delete') return fail(400, 'Confirm the deletion.');
+    if (headers?.['X-Aura-Confirm'] !== 'delete') return fail(400, 'Confirm the deletion.');
     store.deletePreference(prefMatch[1] as string);
     return { status: 200, body: { ok: true } };
   }
@@ -598,7 +647,7 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
     return { status: 200, body: { ok: true } };
   }
   if (trigMatch && m === 'DELETE') {
-    if (headers?.['X-Stonic-Confirm'] !== 'delete') return fail(400, 'Confirm the deletion.');
+    if (headers?.['X-Aura-Confirm'] !== 'delete') return fail(400, 'Confirm the deletion.');
     store.deleteTrigger(trigMatch[1] as string);
     return { status: 200, body: { ok: true } };
   }

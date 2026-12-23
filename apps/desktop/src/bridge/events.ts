@@ -1,6 +1,6 @@
 /**
  * The event bus behind the SSE shim — one place that emits the four stream
- * types STONIC's App listens for (`conversation`, `generation`, `notification`,
+ * types the reference App listens for (`conversation`, `generation`, `notification`,
  * `panel`), unnamed `message` log frames, and the voice stream frames.
  */
 type Handler = (event: { data: string }) => void;

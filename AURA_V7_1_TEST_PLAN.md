@@ -55,13 +55,13 @@ session (packaged app) — currently NOT_VERIFIED until performed.
 
 | # | Scenario | Automated proof (added/extended) | Windows proof | Desktop proof |
 | --- | --- | --- | --- | --- |
-| 1 / A | "Chrome open করো" → Chrome launches, verified | `test_windows_launch.py`: launch + pid/title evidence; verifier returns ok | same test on `windows-latest` | packaged app manual run |
-| 2 / B | "YouTube open করো" → browser + YouTube loads | preset resolution + `open_website` local-page test | URL launch test on CI | desktop run |
-| 3 / C | "Volume 30% করো" → real volume = 30, verified | `test_windows_audio.py` set→get read-back | audio test needs an audio device on runner (else honest skip + desktop run) | desktop run |
-| 4 / D | "Volume বাড়াও" → increases, bounded | `test_windows_audio.py` ± bounds | same | desktop run |
-| 5 | "Settings open করো" → Settings launches | `test_windows_settings.py` URI launch evidence | CI | desktop run |
+| 1 / A | "open Chrome" → Chrome launches, verified | `test_windows_launch.py`: launch + pid/title evidence; verifier returns ok | same test on `windows-latest` | packaged app manual run |
+| 2 / B | "open YouTube" → browser + YouTube loads | preset resolution + `open_website` local-page test | URL launch test on CI | desktop run |
+| 3 / C | "volume 30%" → real volume = 30, verified | `test_windows_audio.py` set→get read-back | audio test needs an audio device on runner (else honest skip + desktop run) | desktop run |
+| 4 / D | "volume up" → increases, bounded | `test_windows_audio.py` ± bounds | same | desktop run |
+| 5 | "open Settings" → Settings launches | `test_windows_settings.py` URI launch evidence | CI | desktop run |
 | 6 | "Bluetooth settings" → correct destination | settings section → `ms-settings:bluetooth` resolution test | CI | desktop run |
-| 7 / E | "Facebook open করো" → selected browser opens Facebook | preset test (no headless fake) | CI | desktop run |
+| 7 / E | "open Facebook" → selected browser opens Facebook | preset test (no headless fake) | CI | desktop run |
 | 8 / F,G | WhatsApp/Messenger message: recipient+body confirmed before send | contacts + preview-before-send tests; `send_message` remains R4 CONFIRM (existing policy tests) | CI | desktop run **only if a channel is officially wired**; otherwise documented limitation, acceptance stays NOT_VERIFIED |
 | 9 / H | Today's news → live search + dated source links | `test_research.py` fixtures (dates, sources, failure path) | — (network) | desktop run with configured search key; no key → honest "unavailable" |
 | 10 / I | "What's on my screen" → capture analyzed with permission | `test_perception*` capture/consent/OCR (exists) + new element-list test | real OCR/UIA tests already green on CI | desktop run |

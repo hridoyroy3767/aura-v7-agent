@@ -1,7 +1,7 @@
 /**
  * Gen-1 desktop bridge shim — makes the Gen-1 UI run on the AURA engine.
  *
- * The Gen-1 UI talks only through `window.stonic` (StonicBridge in lib/api.ts).
+ * The Gen-1 UI talks only through `window.aura` (AuraBridge in lib/api.ts).
  * This file implements that contract on top of AURA's in-page bridge:
  *   • /v1/chat            → AURA bridge /chat (real replies, real memory contract)
  *   • /v1/agent/start|stop→ AURA bridge /voice/start|stop — the AURA Gemini Live
@@ -16,7 +16,7 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { handleApi } from '../../bridge/backend';
 import { subscribe } from '../../bridge/events';
-import type { StonicBridge } from './api';
+import type { AuraBridge } from './api';
 import { toast } from './store';
 
 type Rec = Record<string, unknown>;
@@ -53,8 +53,8 @@ function deepMerge<T>(base: T, patch: unknown): T {
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 const nowIso = () => new Date().toISOString();
 
-/** v10.0 — "configure mine like STONIC's": fill EMPTY provider fields with the
- * prefilled defaults (the user's own working STONIC configuration: Google's
+/** v10.0 — fill EMPTY provider fields with the
+ * prefilled defaults (the user's own working configuration: Google's
  * OpenAI-compatible endpoint + models/gemini-3.5-flash-lite, Groq/OpenRouter
  * endpoints). Existing values are never replaced — only blanks are filled, so a
  * fresh install or an old profile lands configured instead of empty. */
@@ -74,7 +74,7 @@ function normalizeSettings(input: unknown): typeof DEFAULT_SETTINGS {
 }
 
 /** v10.0 — the Gemini Live voice picked in Settings actually drives the live
- * session now (STONIC's hint: "Applies the next time you press START AI"). */
+ * session now ("Applies the next time you press START AI"). */
 export function gen1VoiceName(): string {
   try {
     const s = normalizeSettings(load('settings', DEFAULT_SETTINGS));
@@ -86,12 +86,12 @@ export function gen1VoiceName(): string {
 /* ── defaults (every option the Gen-1 settings surface reads) ───────── */
 export const DEFAULT_SETTINGS = {
   providers: {
-    // v10.0 — prefilled with the user's own working STONIC configuration
+    // v10.0 — prefilled with the user's own working configuration
     // (their screenshot: Google's OpenAI-compatible endpoint + gemini-3.5-flash-lite).
     nemotron: { endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai', modelId: 'models/gemini-3.5-flash-lite', timeoutSeconds: 120, subModelId: '' },
     // v10.0 — the user runs three reasoning APIs: Gemini (the slot above), Groq,
     // OpenRouter. Endpoints prefilled so pasting a key is enough; Test connection
-    // lists the models each key can use, exactly like the STONIC reference app.
+    // lists the models each key can use, exactly like the reference app.
     groq: { endpoint: 'https://api.groq.com/openai/v1', modelId: '' },
     openrouter: { endpoint: 'https://openrouter.ai/api/v1', modelId: '' },
     geminiLive: { modelId: 'gemini-3.8-live', voice: 'Kore', inputDeviceId: null, outputDeviceId: null, vadSensitivity: 'medium', allowInterruption: true },
@@ -113,7 +113,7 @@ export const DEFAULT_SETTINGS = {
   ui: { reducedMotion: false, autoConnectOnSend: true },
 };
 export const DEFAULT_SOUL = {
-  name: 'Stonic AI',
+  name: 'AURA',
   identity: '',
   style: '',
   principles: [] as string[],
@@ -162,6 +162,9 @@ function channel<T>(replay = false) {
 }
 
 const eventCh = channel<Rec>();
+/** Approval ids currently shown on the Allow/Deny banner — their confirm
+ *  decision belongs to the runtime (ConfirmResult), not the local task list. */
+const pendingApprovalIds = new Set<string>();
 const serviceCh = channel<{ state: string; detail: string | null }>(true);
 let restartInFlight: Promise<void> | null = null;
 const winStateCh = channel<{ maximized: boolean }>(true);
@@ -228,6 +231,15 @@ function wireEvents(): void {
       logLine('INFO', 'notice', String(payload.message ?? ''));
     } else if (kind === 'panel') {
       logLine('INFO', 'panel', String(payload.action ?? kind));
+    } else if (kind === 'task.confirmation') {
+      const taskId = String(payload.task_id ?? '');
+      if (taskId) pendingApprovalIds.add(taskId);
+      eventCh.emit({ type: 'task.confirmation', timestamp: nowIso(), task_id: taskId, payload });
+      logLine('WARN', 'policy', String(payload.question ?? 'Approval required'));
+    } else if (kind === 'task.completed' || kind === 'task.failed' || kind === 'task.cancelled') {
+      const taskId = String(payload.task_id ?? '');
+      if (taskId) pendingApprovalIds.delete(taskId);
+      eventCh.emit({ type: kind, timestamp: nowIso(), task_id: taskId, payload });
     }
   });
 }
@@ -387,8 +399,8 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     const secrets = load<Rec>('secrets', {});
     delete secrets[provider];
     save('secrets', secrets);
-    if (provider === 'geminiLive') await bridgeCall('DELETE', '/voice/credential', {}, { 'X-Stonic-Confirm': 'delete' });
-    if (provider === 'nemotron') await bridgeCall('DELETE', '/provider/credential', {}, { 'X-Stonic-Confirm': 'delete' });
+    if (provider === 'geminiLive') await bridgeCall('DELETE', '/voice/credential', {}, { 'X-Aura-Confirm': 'delete' });
+    if (provider === 'nemotron') await bridgeCall('DELETE', '/provider/credential', {}, { 'X-Aura-Confirm': 'delete' });
     const inv = tauriInvoke();
     if ((provider === 'groq' || provider === 'openrouter' || provider === 'tavily') && inv) {
       try { await inv('remove_provider_api_key', { provider }); } catch { /* already gone */ }
@@ -399,24 +411,24 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     const id = p.slice('/v1/providers/'.length).replace(/\/test$/, '');
     const invoke = tauriInvoke();
     // v10.0 — remember each test's outcome so System Status can show
-    // healthy/failing + latency like STONIC (their provider_state).
+    // healthy/failing + latency like the reference app (their provider_state).
     const remember = (pid: string, r: Rec): Rec => {
       const last = load<Rec>('providerTests', {});
       last[pid] = { ok: Boolean(r.ok), latency_ms: r.latency_ms ?? null, error: r.error ?? null, at: nowIso() };
       save('providerTests', last);
       return r;
     };
-    if (!invoke) return { status: 200, data: { ok: false, error: '⚠️ ডেস্কটপ শেল পাওয়া যাচ্ছে না — অ্যাপটা বন্ধ করে আবার খুলুন।' } };
+    if (!invoke) return { status: 200, data: { ok: false, error: '⚠️ Desktop shell unavailable — close and reopen the app.' } };
     const s = normalizeSettings(load('settings', DEFAULT_SETTINGS));
-    // v10.0 — REAL connection tests, ported from the STONIC reference app. The
+    // v10.0 — REAL connection tests, ported from the reference app. The
     // host (Rust) asks each provider which models the saved key can use and
     // answers in the exact shape the settings Test button renders:
     // { ok, latency_ms, detail, error, live_models, models_error }. The key is
     // read from the OS keyring and never enters the webview. Field bug this
     // fixes: AURA's test only checked that a key existed and never listed a
-    // single model — the user asked for the STONIC behaviour in all three
-    // (Gemini, Groq, OpenRouter): "stonic a jemon API key dear por test korle
-    // model gulo cole ase amr tay o asbe 3 tay e".
+    // single model — the user asked for the reference behaviour in all three
+    // (Gemini, Groq, OpenRouter): pasting an API key and pressing Test must
+    // list the key's models there too.
     try {
       if (id === 'geminiLive') {
         const modelId = String(((s.providers as Rec).geminiLive as Rec | undefined)?.modelId ?? '');
@@ -425,7 +437,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
         if (!list.ok || !Array.isArray(list.live_models) || (list.live_models as unknown[]).length === 0) {
           return { status: 200, data: remember(id, list) };
         }
-        // 2) STONIC parity: open a REAL Live session with the minted one-use
+        // 2) Reference parity: open a REAL Live session with the minted one-use
         // token, wait for setupComplete, close it again.
         const t0 = Date.now();
         try {
@@ -434,12 +446,12 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
           // v10.1 field fix: the Rust VoiceToken is serialized camelCase
           // (websocketUrl — see #[serde(rename_all = "camelCase")] in
           // voice.rs). The installed v10.0 build read `websocket_url`, got an
-          // empty string every time and showed "Live token পাওয়া যায়নি" even
+          // empty string every time and showed "no Live token" even
           // though the token had arrived — exactly the user's screenshot.
           const wsUrl = String(tok?.websocketUrl ?? tok?.websocket_url ?? '');
           const setup = tok?.setup;
           if (!token || !wsUrl || !setup) {
-            return { status: 200, data: { ...list, ok: false, error: '⚠️ Live token-এর উত্তর অসম্পূর্ণ (token/URL/setup) — আবার চেষ্টা করুন।' } };
+            return { status: 200, data: { ...list, ok: false, error: '⚠️ Live token response incomplete (token/URL/setup) — try again.' } };
           }
           const opened = await new Promise<boolean>((resolve) => {
             let settled = false;
@@ -524,7 +536,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
         tools: { available: 46, registered: 46 },
         memory_store: {
           items: load<any[]>('memory', []).length,
-          vectors: { available: false, indexed: 0, model: null, reason: 'Vector index lands with the runtime memory wiring.' },
+          vectors: { available: false, indexed: 0, model: null, reason: 'Vector index is not enabled in this version.' },
         },
         app: { version: '0.1.0', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
         secret_protection: 'os-keyring',
@@ -532,10 +544,10 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     };
   }
 
-  /* memory — local store for now (runtime memory wiring lands next) */
+  /* memory — local store */
   if (p === '/v1/memory' && m === 'GET') {
     const items = load<any[]>('memory', []);
-    return { status: 200, data: { items: items.slice(-300).reverse(), total: items.length, vector: { available: false, indexed: 0, reason: 'Vector index lands with the runtime memory wiring.' } } };
+    return { status: 200, data: { items: items.slice(-300).reverse(), total: items.length, vector: { available: false, indexed: 0, reason: 'Vector index is not enabled in this version.' } } };
   }
   if (p === '/v1/memory/search' && m === 'POST') {
     const q2 = String((body as Rec | undefined)?.query ?? '').toLowerCase();
@@ -574,7 +586,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
   }
   if (p === '/v1/memory/export' && m === 'GET') return { status: 200, data: { items: load('memory', []), exported_at: nowIso() } };
 
-  /* tasks + sub-agents — local list for now (the planner lands later) */
+  /* tasks + sub-agents — local list */
   if (p === '/v1/tasks' && m === 'GET') return { status: 200, data: { tasks: load('tasks', []) } };
   if (p === '/v1/tasks' && m === 'POST') {
     const goal = String((body as Rec | undefined)?.goal ?? '').trim();
@@ -594,6 +606,13 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
   if (p.startsWith('/v1/tasks/') && m === 'POST') {
     const rest = p.slice('/v1/tasks/'.length);
     const [id, action] = rest.split('/');
+    if (action === 'confirm' && pendingApprovalIds.has(String(id))) {
+      // The Allow/Deny banner answers a runtime approval — forward the decision
+      // to the policy engine (one yes runs exactly the payload that was shown).
+      const r = await bridgeCall('POST', `/tasks/${encodeURIComponent(String(id))}/confirm`, body);
+      pendingApprovalIds.delete(String(id));
+      return { status: r.status, data: r.data };
+    }
     const tasks = load<any[]>('tasks', []);
     const t = tasks.find((x) => x.id === id);
     if (!t) return { status: 404, data: { error: { code: 'E_NOT_FOUND', message: 'Task not found.' } } };
@@ -648,8 +667,8 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
       },
     };
   }
-  if (p === '/v1/skills' && m === 'POST') return { status: 422, data: { error: { code: 'E_NOT_WIRED', message: 'Skill registration lands with the runtime skills wiring (next step).' } } };
-  if (p.startsWith('/v1/skills/')) return { status: 404, data: { error: { code: 'E_NOT_WIRED', message: 'Skill wiring lands next.' } } };
+  if (p === '/v1/skills' && m === 'POST') return { status: 422, data: { error: { code: 'E_NOT_WIRED', message: 'Skill registration is not available in this version.' } } };
+  if (p.startsWith('/v1/skills/')) return { status: 404, data: { error: { code: 'E_NOT_WIRED', message: 'Skill management is not available in this version.' } } };
 
   /* headlines — honest empty state (v11.0: internet research is OpenRouter now) */
   if (p === '/v1/headlines' && m === 'GET') {
@@ -661,7 +680,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
 
   /* media / computer / audio */
   if (p === '/v1/computer/screenshot' && m === 'POST') {
-    return { status: 501, data: { error: { code: 'NOT_AVAILABLE', message: 'Screen capture lands with PC-control wiring (next step).', settings_link: 'pc-control' } } };
+    return { status: 501, data: { error: { code: 'NOT_AVAILABLE', message: 'Screen capture is not available in this version.', settings_link: 'pc-control' } } };
   }
   if (p === '/v1/audio/devices' && m === 'GET') {
     try {
@@ -689,10 +708,10 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     return { status: 200, data: { logs: rows } };
   }
   if (p === '/v1/diagnostics/preview' && m === 'POST') {
-    return { status: 200, data: { note: 'Redacted diagnostics export lands with the runtime wiring.', agent: snap(), logs: logRing.slice(-50) } };
+    return { status: 200, data: { note: 'Redacted diagnostics export is not available in this version.', agent: snap(), logs: logRing.slice(-50) } };
   }
   if (p === '/v1/diagnostics/export' && m === 'POST') {
-    return { status: 200, data: { path: 'not saved yet — export lands with the runtime wiring.' } };
+    return { status: 200, data: { path: 'Diagnostics export is not available in this version.' } };
   }
 
   /* visual hub */
@@ -702,20 +721,20 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
 }
 
 /* ── window + shell ────────────────────────────────────────────────── */
-/** Map raw engine errors to short Bangla guidance the user can act on (v9.4). */
+/** Map raw engine errors to short actionable guidance. */
 function mapErr(raw: string): { message: string; settings_link?: string } {
   const s = String(raw ?? '');
   const low = s.toLowerCase();
   if (low.includes('allow cloud voice') || low.includes('cloud voice') || low.includes('consent'))
-    return { message: '⚠️ আগে Settings → Privacy-তে "Enable voice" চালু করুন — তারপর START AI চাপুন।', settings_link: 'voice' };
+    return { message: '⚠️ Turn on "Enable voice" in Settings → Voice first, then press START AI.', settings_link: 'voice' };
   if (low.includes('add a gemini') || low.includes('e_config_missing') || low.includes('key not set') || low.includes('api key'))
-    return { message: '⚠️ Gemini API key যোগ করা হয়নি — Settings → Voice-এ key বসান, তারপর START AI চাপুন।', settings_link: 'voice' };
+    return { message: '⚠️ No Gemini API key is set — add it in Settings → Voice, then press START AI.', settings_link: 'voice' };
   if (low.includes('e_live_token') || low.includes('token'))
-    return { message: '⚠️ Gemini key-টা দিয়ে token নেওয়া গেল না — Settings-এ key ঠিক করে বসান।', settings_link: 'voice' };
+    return { message: '⚠️ The saved Gemini key could not mint a token — fix the key in Settings.', settings_link: 'voice' };
   if (low.includes('e_provider') || low.includes('provider'))
-    return { message: '⚠️ AI provider এখনো যুক্ত হয়নি — Settings → Providers-এ Gemini key দিন।', settings_link: 'providers' };
+    return { message: '⚠️ No AI provider is configured yet — add your Gemini key in Settings → Providers.', settings_link: 'providers' };
   if (low.includes('e_runtime_down') || low.includes('runtime'))
-    return { message: '⚠️ AURA-র ইঞ্জিন এখন চালু হচ্ছে/বন্ধ — ১০ সেকেন্ড পর আবার চেষ্টা করুন, না হলেঅ্যাপ বন্ধ করে আবার খুলুন।', settings_link: undefined };
+    return { message: '⚠️ The AURA engine is starting or stopping — try again in 10 seconds, or close and reopen the app.', settings_link: undefined };
   return { message: s };
 }
 
@@ -787,15 +806,15 @@ async function win(action: 'minimize' | 'maximize' | 'close' | 'drag'): Promise<
     throw new Error('no Tauri window api');
   } catch (e) {
     logLine('WARN', 'window', `win(${action}) failed: ${String(e)}`);
-    if (action !== 'drag') toast(`উইন্ডো কন্ট্রোল ব্যর্থ (${action}): ${String(e)}`, true); // visible — never silent again
+    if (action !== 'drag') toast(`Window control failed (${action}): ${String(e)}`, true); // visible — never silent again
     return null;
   }
 }
 
 /* ── install ───────────────────────────────────────────────────────── */
 export function installGen1Bridge(): void {
-  if ((window as unknown as { stonic?: StonicBridge }).stonic) return;
-  const b: StonicBridge = {
+  if ((window as unknown as { aura?: AuraBridge }).aura) return;
+  const b: AuraBridge = {
     api,
     onEvent: (cb) => eventCh.on(cb),
     onService: (cb) => serviceCh.on(cb),
@@ -820,7 +839,7 @@ export function installGen1Bridge(): void {
       service: 'ready',
       version: '0.1.0', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
-      electron: 'Tauri (AURA shell)', chrome: navigator.userAgent, node: '—',
+      shell: 'Tauri 2 (WebView2)',
     }),
     restartService: async () => {
       // v9.8 — single-flight: the field log showed two runtimes starting
@@ -835,7 +854,7 @@ export function installGen1Bridge(): void {
           serviceCh.emit({ state: 'ready', detail: null });
         } catch (e) {
           logLine('WARN', 'service', `restart failed: ${String(e)}`);
-          serviceCh.emit({ state: 'crashed', detail: 'AURA-র ইঞ্জিন রিস্টার্ট করা গেল না — অ্যাপ বন্ধ করে আবার খুলুন।' });
+          serviceCh.emit({ state: 'crashed', detail: 'The AURA engine could not be restarted — close and reopen the app.' });
         } finally {
           restartInFlight = null;
         }
@@ -844,7 +863,7 @@ export function installGen1Bridge(): void {
       return restartInFlight;
     },
   };
-  (window as unknown as { stonic?: StonicBridge }).stonic = b;
+  (window as unknown as { aura?: AuraBridge }).aura = b;
   wireVoice();
   wireEvents();
   void syncVoiceConsent();

@@ -1,4 +1,4 @@
-/** jsdom gaps the STONIC shell touches: matchMedia, ResizeObserver, scrollIntoView. */
+/** jsdom gaps the desktop shell touches: matchMedia, ResizeObserver, scrollIntoView. */
 
 class ResizeObserverStub {
   observe(): void {}

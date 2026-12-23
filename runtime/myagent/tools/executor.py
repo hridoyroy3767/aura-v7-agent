@@ -196,8 +196,8 @@ def _open_url(ex: Executor, a: dict) -> dict:
         out = launcher.start_uri(url)
         why = classify_network_error(last_exc) if last_exc else "unknown"
         return {"url": url, "managed": False, "backend": "system",
-                "fallback_note": f"Aura-ব্রাউজার চালু করা গেল না ({why}) — "
-                                 f"সিস্টেম ব্রাউজারে খোলা হয়েছে।",
+                "fallback_note": f"The AURA browser could not start ({why}) — "
+                                 f"the link was opened in the system browser instead.",
                 "network_reason": why,
                 **out}
     launcher = ex.launcher if ex.launcher is not None else AppLauncher()
@@ -411,7 +411,7 @@ def _remember_memory(ex: Executor, a: dict) -> dict:
     text = str(a.get("text", "")).strip()
     kind = str(a.get("kind") or "fact")
     try:
-        mid = mem.remember(text, kind=kind, consent=True)   # consent = the user's explicit "মনে রাখো"
+        mid = mem.remember(text, kind=kind, consent=True)   # consent = the user's explicit "remember this"
     except AuraError as exc:
         raise ToolFailed(str(exc)) from exc
     return {"memory_id": mid, "text": text, "kind": kind, "saved": True}
@@ -454,7 +454,7 @@ def _take_screenshot(ex: Executor, a: dict) -> dict:
     from .screen import ScreenCapture
     cap = ex.screen if ex.screen is not None else ScreenCapture()
     out = cap.take_screenshot()
-    # v9 (STONIC `screen.ocr` port): the scan itself carries the text — instant,
+    # v9 (reference `screen.ocr` port): the scan itself carries the text — instant,
     # no AI provider, always labelled untrusted. Best effort: a machine without
     # an OCR backend simply returns the PNG as before.
     reader = ex.ocr if ex.ocr is not None else _default_ocr()
@@ -530,7 +530,7 @@ def _explain_screenshot(ex: Executor, a: dict) -> dict:
             raise AuraError("explain_screenshot only reads .png files under AURA_HOME",
                             code=Code.E_SCHEMA_INVALID)
         if not p.is_file():
-            raise ToolFailed(f"ফাইলটি পাওয়া যায়নি: {p}")
+            raise ToolFailed(f"File not found: {p}")
         png = p.read_bytes()
     else:
         from .screen import ScreenCapture
@@ -539,17 +539,17 @@ def _explain_screenshot(ex: Executor, a: dict) -> dict:
         p = _pl.Path(shot["path"])
         png = p.read_bytes()
     if len(png) > 8_000_000:
-        raise ToolFailed("স্ক্রিনশটটি খুব বড় (৮ MB বেশি) — AI-কে পাঠানো যায়নি")
+        raise ToolFailed("The screenshot is too large (over 8 MB) — it could not be sent to the AI")
     if ex.router is None:
         raise ToolFailed(
-            "কোনো AI প্রোভাইডার বানানো হয়নি — config-এ GEMINI_API_KEY/XAI_API_KEY দিন")
-    prompt = ("এই স্ক্রিনশটে যা আছে তা সংক্ষেপে বাংলায় বলো (১০০ শব্দের মধ্যে)। "
-              "যা সত্যিই দেখা যাচ্ছে তাই বলো, অনুমান কোরো না।")
+            "No AI provider is configured — set GEMINI_API_KEY/XAI_API_KEY in the config")
+    prompt = ("Briefly describe what is on this screenshot, in the user's language "
+              "(under 100 words). Say only what is actually visible; do not guess.")
     desc = ex.router.describe_image(png, prompt)
     return {
         "description": str(desc).strip(),
         "path": str(p),
-        "label": "AI-উৎপন্ন বর্ণনা — ছোট ভুল হতে পারে",
+        "label": "AI-generated description — small errors are possible",
     }
 
 

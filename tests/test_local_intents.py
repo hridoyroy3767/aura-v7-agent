@@ -93,11 +93,11 @@ def test_v791_romanized_chit_chat_answers_offline():
     # "ki koro" / "kemon acho" are conversation, not commands — they must answer
     # instantly and locally, with no plan steps and no provider round-trip.
     cases = {
-        "hi": "হাই",
-        "hello": "হাই",
-        "ki koro": "প্রস্তুত",
-        "kemon acho": "ভালো আছি",
-        "dhonnobad": "সবসময় আছি",
+        "hi": "I am here and ready",
+        "hello": "I am here and ready",
+        "ki koro": "ready for you",
+        "kemon acho": "doing well",
+        "dhonnobad": "Always here",
     }
     for goal, needle in cases.items():
         p = local_plan(goal)

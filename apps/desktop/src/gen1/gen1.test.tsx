@@ -40,7 +40,7 @@ describe('Gen-1 dashboard', () => {
   it('shows the full hub layout: left column, nodes, core, dock, chat panel', async () => {
     render(<App />);
     // title bar
-    expect(screen.getByText('Stonic AI')).toBeTruthy();
+    expect(screen.getByText('Aura AI')).toBeTruthy();
     // left column
     expect(screen.getByText('MEDIA LINK')).toBeTruthy();
     expect(screen.getByText('SYSTEM OFFLINE')).toBeTruthy();
@@ -103,8 +103,8 @@ describe('Gen-1 dashboard', () => {
       expect(within(document.body).getAllByText(label).length).toBeGreaterThan(0);
     }
     // provider option cards exist WITH their headings — the v10.0 field lesson:
-    // image-11 was the STONIC reference app, and images 3 & 4 re-sent by the
-    // user show the h4 headings as the design to match ("stonic er moto amr ta
+    // image-11 was the AURA reference app, and images 3 & 4 re-sent by the
+    // user show the h4 headings as the design to match ("aura er moto amr ta
     // configer korbe"). The v9.8 "no headings" pin was wrong and is inverted.
     expect(screen.getAllByText(/Endpoint \(OpenAI-compatible base URL\)/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Live model ID/).length).toBeGreaterThan(0);

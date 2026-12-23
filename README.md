@@ -1,41 +1,60 @@
-# AURA — v7 safety-first desktop agent
+# AURA — local-first Windows desktop agent
 
-AURA separates model planning from policy decisions and execution: a model may propose a plan, but the runtime policy gate decides what is allowed. See `AURA_v7_ANALYSIS_bn.md`, `review_assets/AURA_v7_spec.md`, `docs/threat-model.md`, and `STATUS.md` for the architecture and evidence.
+AURA is a voice-first desktop agent for Windows. You type or speak a request; AURA plans it,
+the runtime policy gate decides what is allowed, the approved step runs, and the result is
+verified and reported honestly. Nothing runs without passing the gate, and risky actions
+wait for an explicit approval card.
 
-> **Verification boundary:** Python and desktop checks below have local evidence. Windows MSVC compilation and a real Windows named-pipe round-trip still require the GitHub Actions Windows runner. Do not treat the app as release-ready until those checks pass. Gemini/Grok live API calls have not been performed; never commit API keys.
+## What works today (v12.0)
+
+- **Chat + local commands.** Bangla and English input. Offline commands — open apps, YouTube
+  playback ("play the first/second/third song"), volume, brightness, mute, settings, wifi /
+  bluetooth, weather, screenshots, screen recording, tab listing, diagnostics — run locally,
+  instantly, with no API key. Everything else goes to the AI provider you configure.
+- **Three AI providers** — Google Gemini (reasoning + Gemini Live voice), Groq, OpenRouter —
+  with real "Test connection" that lists the models your key can use as clickable chips.
+- **Voice** — Gemini Live conversation with push-to-talk, transcript editing, and voice-driven
+  low-risk PC tools.
+- **Internet research through OpenRouter** — cited web answers and news; falls back to
+  DuckDuckGo + Bing RSS without a key.
+- **Memory** — consented, encrypted local store with search, export, and forget/recall
+  ("remember …", "do you remember?").
+- **Safety** — deny-by-default policy engine (R0–R5 risk classes), single-use approvals
+  bound to the exact payload hash, untrusted-content tagging, action audit ledger with
+  argument digests, no keylogger, no silent capture. See `docs/threat-model.md` and `docs/adr/`.
+- **Installer** — signed-ready Windows EXE + MSI built by GitHub Actions and published at the
+  fixed release links (see `RELEASE.md`).
+
+The full product interface is English in this final version. AURA still understands Bangla
+commands and answers in the language you speak.
+
+## Repository layout
+
+- `apps/desktop/` — the installed desktop app: React UI (`src/gen1`), Tauri 2 + Rust host
+  (`src-tauri`), the Gen-1 bridge and the real Gemini Live voice engine (`src/bridge`).
+- `runtime/myagent/` — the Python agent runtime: policy engine, planner, tools (47 verbs),
+  research, memory, perception, diagnostics. Frozen into the installer by PyInstaller.
+- `contracts/` — generated JSON contracts (IPC ops, tool verbs, voice tools) — the single
+  source of truth; regenerate with `scripts/gen_contracts.py`, never hand-edit.
+- `tests/` — the Python suite (499 passing + 9 Windows-only skips).
+- `docs/adr/` — architecture decision records; `PRIVACY.md`, `THIRD_PARTY_NOTICES.md`,
+  `RELEASE.md`, `STATUS.md`.
 
 ## Local checks
 
 ```bash
-# Desktop: typecheck, tests, and production build
+# Desktop: typecheck, tests, production build
 cd apps/desktop
 npm ci
-npm run verify
+npx tsc --noEmit
+npx vitest run
+npm run build
 
-# Python tests and repository safety audit (Python 3.11+)
+# Python runtime tests (Python 3.11+)
 cd ../..
 python -m pip install -r requirements-dev.txt
-python -m pytest -q
-bash audit.sh
+PYTHONPATH=runtime python -m pytest -q
 ```
 
-Some optional or platform-specific tests require their documented runtime dependencies; a Windows-only named-pipe test is expected to skip on Linux/macOS.
-
-For first-time Windows/GitHub Desktop setup, follow [`UPLOAD_TO_GITHUB_BN.md`](UPLOAD_TO_GITHUB_BN.md).
-
-## Windows P1 workflow
-
-`.github/workflows/windows-p1.yml` runs on `windows-latest`. It verifies the desktop UI, Python IPC contract and real named pipe, Rust formatting, the Windows MSVC Tauri host build, and native Rust tests.
-
-To run it manually after this repository has been pushed to GitHub:
-
-1. Open the repository's **Actions** tab.
-2. Choose **Windows P1 native checks**.
-3. Select **Run workflow** and the branch containing this workflow, then start it.
-4. Keep the release/native-host status **PARTIAL** until the run succeeds.
-
-## Secrets and local files
-
-- Store API keys only in the environment or the OS credential store; do not add them to source, screenshots, or commits.
-- `.gitignore` excludes local environments, caches, build outputs, databases, uploads, and workspace-only directories.
-- `installer/keys.json` is an empty public-key manifest in this package; it contains no private signing key.
+Windows compilation of the Tauri host and the installer build run on the GitHub Actions
+Windows runner (`.github/workflows/windows-installer.yml`).

@@ -27,7 +27,7 @@ type Bridge = {
   win(a: 'minimize' | 'maximize' | 'close'): Promise<boolean | null>;
   restartService(): Promise<void>;
 };
-const bridge = () => (window as unknown as { stonic?: Bridge }).stonic;
+const bridge = () => (window as unknown as { aura?: Bridge }).aura;
 
 beforeAll(() => { setTransport(okStub); installGen1Bridge(); });
 beforeEach(() => { window.localStorage.clear(); setTransport(okStub); });
@@ -65,17 +65,17 @@ describe('window buttons use the Tauri global, never a silent dead end', () => {
   });
 });
 
-describe('failures speak Bangla and point at the fix', () => {
-  it('chat transport failure returns a Bangla engine hint, not a raw code', async () => {
+describe('failures speak plainly and point at the fix', () => {
+  it('chat transport failure returns a clear engine hint, not a raw code', async () => {
     setTransport({ kind: 'tauri', async call() { throw new Error('E_RUNTIME_DOWN: pipe'); } } as Transport);
     const r = await bridge()!.api('POST', '/v1/chat', { text: 'hi' });
     expect(r.status).toBeGreaterThanOrEqual(300);
-    expect(String(r.data.error.message)).toContain('ইঞ্জিন');
+    expect(String(r.data.error.message)).toContain('engine');
   });
 
   it('provider test mints a real token instead of the old "next step" stub', async () => {
     // v10.0 — the test now asks the provider for its model list FIRST (the
-    // STONIC behaviour the user demanded) and then still mints the real token;
+    // AURA behaviour the user demanded) and then still mints the real token;
     // both must happen and the old "next step" stub must stay dead.
     const seen: string[] = [];
     (globalThis as any).__TAURI__ = {
@@ -95,7 +95,7 @@ describe('failures speak Bangla and point at the fix', () => {
     delete (globalThis as any).__TAURI__;
   });
 
-  it('a failing token mint explains the key problem in Bangla', async () => {
+  it('a failing token mint explains the key problem clearly', async () => {
     (globalThis as any).__TAURI__ = {
       core: { invoke: async () => { throw new Error('E_CONFIG_MISSING'); } },
     };

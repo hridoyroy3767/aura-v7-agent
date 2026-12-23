@@ -25,7 +25,7 @@ from ..errors import AuraError, Code, ToolFailed
 # System-wide locations first so both Program Files layouts work, then the per-user
 # install locations through environment variables (`%LOCALAPPDATA%`) — never a
 # hardcoded user name. Per-user Chrome/Firefox installs are common, and an exe the
-# launcher cannot find is exactly how "পিসি কন্ট্রোল করতে পারছে না" feels.
+# launcher cannot find is exactly how "PC control is not working" feels.
 ALLOW: dict[str, dict] = {
     "notepad": {"path": r"C:\Windows\System32\notepad.exe", "title": "Notepad"},
     "explorer": {"path": r"C:\Windows\explorer.exe", "title": "File Explorer"},
@@ -59,7 +59,7 @@ ALLOW: dict[str, dict] = {
 }
 
 
-# ── v9 (STONIC port): dynamic discovery for anything else that is installed ──
+# ── v9 (reference port): dynamic discovery for anything else that is installed ──
 _DISCOVERY_CACHE: dict = {"t": 0.0, "apps": []}
 _DISCOVERY_TTL_S = 300.0
 
@@ -70,7 +70,7 @@ def _norm_name(s: str) -> str:
 
 def discover_apps() -> list[dict]:
     """Installed applications from the Start Menu and the App Paths registry
-    (STONIC's `app.discover`, minus shell-namespace entries). Windows only;
+    (the reference `app.discover`, minus shell-namespace entries). Windows only;
     anywhere else this is simply empty and the static allow-list stands alone.
 
     Security stays intact: this resolves a NAME the user asked for to a real exe
@@ -126,7 +126,7 @@ def _resolve_shortcut(path: str) -> str | None:
 
 
 def discover_match(exe_id: str) -> dict | None:
-    """Rank installed apps against the asked name (STONIC's `_rank`, trimmed):
+    """Rank installed apps against the asked name (the reference `_rank`, trimmed):
     exact normalized match first, then substring — one honest winner or None."""
     want = _norm_name(exe_id)
     if not want:
@@ -214,7 +214,7 @@ def resolve_profile_dir(user_data_dir: str, profile_name: str) -> str:
     names = {d: str(info.get("name", "")).strip() for d, info in cache.items()}
 
     def _squeeze(s: str) -> str:
-        return s.replace(" ", "")          # "হৃদয়রায়" still finds "হৃদয় রায়"
+        return s.replace(" ", "")          # a name written without spaces still finds the spaced one
 
     want_q = _squeeze(want)
     exact = [d for d, n in names.items() if want_q and _squeeze(n.casefold()) == want_q]
@@ -309,7 +309,7 @@ class WindowsLauncher:
 
     def launch(self, exe_id: str, spec: dict) -> dict:
         path = installed_path(spec)      # platform fact first: is the app actually here?
-        # v7.9.2: a named browser profile ("লগইন করা প্রোফাইলে খোলো") arrives as a
+        # v7.9.2: a named browser profile ("open in the signed-in profile") arrives as a
         # prepared flag list in the spec copy — still no shell, just argv flags.
         profile = str(spec.get("profile") or "").strip()
         args = [path] + list(spec.get("profile_args") or [])

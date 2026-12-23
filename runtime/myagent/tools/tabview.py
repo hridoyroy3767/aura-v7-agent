@@ -2,7 +2,7 @@
 
 The user's directive allows the agent to use "its own browser or my Chrome".
 Their own Chrome stays exactly as it is (open_url without the managed flag keeps
-launching the system browser). When the user then asks "এই ট্যাবের লেখা পড়ো",
+launching the system browser). When the user then asks to read this tab's text,
 the text can only be read from a browser we hold a handle to — so Aura can also
 open links in its **own** Chromium window (Playwright, persistent profile under
 AURA_HOME/browser-profile) and read each tab's inner text back, bounded and
@@ -74,9 +74,9 @@ class TabView:
     def _require(self) -> TabBackend:
         if self.backend is None:
             raise ToolFailed(
-                "আমাদের ব্রাউজার (Playwright/Chromium) পাওয়া যাচ্ছে না — "
-                "`pip install playwright && playwright install chromium` চালান, "
-                "অথবা read_page-তে সরাসরি URL দিন।"
+                "Our browser (Playwright/Chromium) is not available — "
+                "run `pip install playwright && playwright install chromium`, "
+                "or pass the URL directly to read_page."
             )
         return self.backend
 
@@ -93,11 +93,11 @@ class TabView:
 
     def read_text(self, ref: str) -> dict:
         """Read one tab's visible text. `ref` is a tab id, a title substring,
-        or "current"/"active"/"এই ট্যাব" for the most recently opened tab."""
+        or "current"/"active" (or the Bengali-script "this tab") for the most recently opened tab."""
         back = self._require()
         tabs = back.tabs()
         if not tabs:
-            raise ToolFailed("কোনো Aura-ট্যাব খোলা নেই — আগে open_url (managed) দিয়ে লিংক খুলুন।")
+            raise ToolFailed("No AURA tab is open — open a link with open_url (managed) first.")
         key = _norm(ref).lower()
         chosen = None
         if key in ("", "current", "active", "এই ট্যাব", "current tab", "this tab"):
@@ -114,7 +114,7 @@ class TabView:
                     chosen = t["tab_id"]
                     break
         if chosen is None:
-            raise ToolFailed(f"ট্যাব পাওয়া যায়নি: {ref!r} — খোলা ট্যাবগুলো: "
+            raise ToolFailed(f"Tab not found: {ref!r} — open tabs: "
                              + ", ".join(f"{t['tab_id']}({t.get('title','')[:30]})" for t in tabs))
         text = _norm(back.read_text(chosen))
         meta = next(t for t in tabs if t["tab_id"] == chosen)
@@ -140,7 +140,7 @@ class TabView:
             if t["tab_id"] == ref or key in _norm(t.get("title", "")).lower() \
                     or key in _norm(t.get("url", "")).lower():
                 return t["tab_id"]
-        raise ToolFailed(f"ট্যাব পাওয়া যায়নি: {ref!r} — খোলা ট্যাবগুলো: "
+        raise ToolFailed(f"Tab not found: {ref!r} — open tabs: "
                          + ", ".join(f"{t['tab_id']}({t.get('title','')[:30]})" for t in tabs))
 
     def activate(self, ref: str) -> dict:
@@ -148,7 +148,7 @@ class TabView:
         back = self._require()
         tabs = back.tabs()
         if not tabs:
-            raise ToolFailed("কোনো Aura-ট্যাব খোলা নেই — সুইচ করার মতো কিছু নেই।")
+            raise ToolFailed("No AURA tab is open — there is nothing to switch to.")
         chosen = self._resolve(ref, tabs)
         out = back.activate(chosen) if hasattr(back, "activate") \
             else {"tab_id": chosen}
@@ -159,7 +159,7 @@ class TabView:
         back = self._require()
         tabs = back.tabs()
         if not tabs:
-            raise ToolFailed("কোনো Aura-ট্যাব খোলা নেই — বন্ধ করার মতো কিছু নেই।")
+            raise ToolFailed("No AURA tab is open — there is nothing to close.")
         chosen = self._resolve(ref, tabs)
         meta = next(t for t in tabs if t["tab_id"] == chosen)
         back.close(chosen)
@@ -189,7 +189,7 @@ class PlaywrightTabBackend:
         try:
             from playwright.sync_api import sync_playwright
         except Exception as exc:
-            done.put(("err", ToolFailed(f"Playwright পাওয়া যায়নি: {exc}")))
+            done.put(("err", ToolFailed(f"Playwright is not available: {exc}")))
             return
         with sync_playwright() as pw:
             base = self.home or pathlib.Path(

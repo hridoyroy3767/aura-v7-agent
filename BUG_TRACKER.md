@@ -15,7 +15,7 @@ verification result. Status values: OPEN · IN PROGRESS · FIXED · BY DESIGN.
 - **Root cause:** the v1 credential-boundary milestone locked an audio-only
   setup. The planned follow-up (function declarations in the locked setup +
   webview `toolCall` forwarding) was never implemented.
-- **Impact:** "মুখে বললে PC-র কাজ" was impossible in the installed app.
+- **Impact:** voice-driven PC work was impossible in the installed app.
 - **Fix (ADR-031):** the locked token setup now embeds the generated
   `contracts/voice_tools.json` (14 curated R0/R1 declarations, single source in
   `agent/gen_contracts.py`); the webview forwards `toolCall` to IPC `ToolInvoke`
@@ -70,10 +70,10 @@ verification result. Status values: OPEN · IN PROGRESS · FIXED · BY DESIGN.
   `apps/desktop/src/features/dashboard/HomeChat.tsx`.
 - **Root cause:** recording is a blocking, bounded call; the UI has no
   progress state and no stop control.
-- **Required fix:** at minimum a visible "রেকর্ডিং চলছে" state in chat while the
+- **Required fix:** at minimum a visible "recording in progress" state in chat while the
   task runs; optional early-stop via the existing task-cancel path.
-- **Status:** **FIXED (v7.6 + v7.8)** — visible "⏺️ রেকর্ডিং চলছে…" state AND the
-  "⏹️ থামাও" stop button (desktop-host stop marker — works even while the runtime is
+- **Status:** **FIXED (v7.6 + v7.8)** — visible "⏺️ Recording…" state AND the
+  a "⏹️ Stop" button (desktop-host stop marker — works even while the runtime is
   recording; the recorder reports actual seconds + `stopped_early`). `test_v78_automation.py`.
 
 ### BUG-006 · SCREEN-UI-001 — screenshot image never shown in chat
@@ -146,7 +146,7 @@ phase closes.
 
 ### BUG-014 · VOICE-003 — reviewed voice transcript could not request approval-gated actions
 - **File:** `features/voice/VoicePanel.tsx` → `sendAsCommand`.
-- **Root cause:** even after the user reviewed the visible speech transcript and explicitly pressed “কমান্ড হিসেবে পাঠান”, it was still sent with `untrusted_source: true`. The runtime correctly refuses R2+ actions from untrusted inputs, so medium/high-risk PC actions could never reach the normal approval card through this route.
+- **Root cause:** even after the user reviewed the visible speech transcript and explicitly pressed "Send as command", it was still sent with `untrusted_source: true`. The runtime correctly refuses R2+ actions from untrusted inputs, so medium/high-risk PC actions could never reach the normal approval card through this route.
 - **Fix:** only the explicit transcript-send button marks that reviewed text as user-confirmed intent (`untrusted_source: false`). The direct Live API `ToolInvoke` path remains untrusted and limited to its curated R0/R1 allow-list. R2+ actions submitted from the reviewed transcript still require the normal separate ApprovalCard decision.
 - **Regression coverage added:** `VoicePanel.test.tsx` asserts the reviewed transcript is submitted as user intent and that an approval card is still required for an approval result. Vitest could not be run locally because npm dependency downloads were blocked.
 - **Status:** FIXED IN SOURCE; automated UI test added but not executed in this environment.

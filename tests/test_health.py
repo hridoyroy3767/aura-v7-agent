@@ -33,7 +33,7 @@ def test_no_provider_is_degraded_not_runtime_dead():
     assert result["alive"] is True
     assert result["status"] == "degraded"
     assert result["checks"]["providers_configured"] == 0
-    assert "কোনো AI provider" in result["note"]
+    assert "No AI provider is configured" in result["note"]
     assert "secret-like" not in str(result)
 
 
@@ -59,7 +59,7 @@ def test_missing_core_component_enters_safe_mode():
                            providers=[Provider(True)])
     assert result["alive"] is False
     assert result["status"] == "degraded"
-    assert "মূল উপাদান" in result["note"]
+    assert "core runtime component" in result["note"]
 
 
 def test_a_partial_registry_is_not_a_healthy_policy():

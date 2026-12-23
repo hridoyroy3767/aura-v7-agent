@@ -19,19 +19,19 @@ MAX_SUMMARY_TOKENS = 600
 
 
 def compose(query: str, rows: list[dict], *, news: bool) -> tuple[str, str]:
-    """Return (system, user) prompts for the router — Bengali-first, citation-locked."""
-    kind = "সংবাদ" if news else "সার্চ ফলাফল"
+    """Return (system, user) prompts for the router — citation-locked, language-following."""
+    kind = "news" if news else "search results"
     lines = []
     for i, row in enumerate(rows, start=1):
         stamp = f" ({row['published']})" if row.get("published") else ""
         lines.append(f"[{i}] {row['title']}{stamp}\n    {row['url']}\n    {row.get('snippet') or ''}")
-    body = "\n".join(lines) if lines else "(কোনো ফলাফল এসেনি)"
-    system = ("তুমি AURA, একজন ভয়েস অ্যাসিস্ট্যান্ট। শুধুমাত্র নিচের ফলাফল দিয়ে "
-              "উত্তর দাও — কোনো তথ্য যোগ কোরো না, আর প্রতিটি দাবির পাশে তার "
-              "সূত্রের নম্বর [n] দাও। ফলাফলে যা নেই, তা বলো না। উত্তর বাংলায় দাও, "
-              "চার বাক্যের বেশি নয়।")
-    user = (f"প্রশ্ন: {query}\n\n{kind}:\n{body}\n\n"
-            "এখন সংক্ষিপ্ত উত্তর দাও — শুধু উপরের ফলাফল থেকে।")
+    body = "\n".join(lines) if lines else "(no results came back)"
+    system = ("You are AURA, a voice assistant. Answer ONLY from the results below — add "
+              "nothing, cite every claim with its source number [n], and say nothing the "
+              "results do not contain. Answer in the same language as the question "
+              "(a question gets an answer in the same language). At most four sentences.")
+    user = (f"Question: {query}\n\n{kind}:\n{body}\n\n"
+            "Answer briefly now — from the results above only.")
     return system, user
 
 

@@ -1,7 +1,7 @@
 /**
- * VoiceEngine — the real voice stack behind the STONIC voice UI.
+ * VoiceEngine — the real voice stack behind the voice UI.
  *
- * STONIC's shell drives voice through /voice/start|stop|mute|ptt. In their
+ * The reference shell drove voice through /voice/start|stop|mute|ptt. In their
  * Electron build the Web Speech API served that; inside our WebView2 it never
  * fires (no Google speech key). So this hidden component bridges those same
  * commands onto AURA's own Gemini Live engine (features/voice/use-live-voice):

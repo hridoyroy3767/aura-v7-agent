@@ -2,7 +2,7 @@
 
 **Status:** accepted (2026-12-13)
 
-**Context.** P7 names "সাইনড আপডেট" and F-09 in the contract reads: bad signature → the install
+**Context.** P7 names "signed updates" and F-09 in the contract reads: bad signature → the install
 is refused and the previous version keeps running, guard `E_UPGRADE_REFUSED`. The contract's 8th
 IPC op, `UpdateOffer`, has existed in `ipc.schema.json` since P0 and had no handler.
 

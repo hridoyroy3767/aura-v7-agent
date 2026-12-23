@@ -471,7 +471,7 @@ def config_timeout(default: float) -> float:
     25-35+ seconds (their runtime.log proves it: ok=True ms=25246 and 34079).
     v9.8 clamped their 6s setting UP to only 10s — which guaranteed the call
     died mid-flight. A floor of 60s keeps slow-but-working networks alive;
-    STONIC's own shipped default was 120s, which is also ours now."""
+    The reference app's own shipped default was 120s, which is also ours now."""
     try:
         value = float(provider_config().get("timeoutSeconds", default))
     except (TypeError, ValueError):

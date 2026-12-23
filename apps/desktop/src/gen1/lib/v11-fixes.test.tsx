@@ -8,7 +8,7 @@
  *     DDG — so nothing is lost);
  *  2. research.maxResults defaults to 8 and reaches the runtime config push;
  *  3. the research Test button performs a REAL OpenRouter web search through
- *     the host and reports sources like STONIC does;
+ *     the host and reports sources like AURA does;
  *  4. the dashboard headlines message names OpenRouter, not Tavily;
  *  5. research is "configured" in System Status when the OpenRouter key is set.
  */
@@ -35,7 +35,7 @@ function withTauri(invoke: (cmd: string, args?: Record<string, unknown>) => Prom
 }
 
 const api = (m: string, p: string, b?: unknown) =>
-  (window as unknown as { stonic: { api: (m: string, p: string, b?: unknown) => Promise<{ status: number; data: any }> } }).stonic.api(m, p, b);
+  (window as unknown as { aura: { api: (m: string, p: string, b?: unknown) => Promise<{ status: number; data: any }> } }).aura.api(m, p, b);
 
 describe('v11.0 — internet research is OpenRouter now', () => {
   it('the research card replaced Tavily on the Providers page', async () => {
@@ -44,8 +44,8 @@ describe('v11.0 — internet research is OpenRouter now', () => {
     render(<SettingsPage />);
     expect(screen.getByText('Internet research — OpenRouter')).toBeTruthy();
     expect(screen.queryByText('Tavily — internet research')).toBeNull();
-    // Bangla hint says where the key comes from — no separate Tavily key needed
-    expect(screen.getByText(/উপরের OpenRouter কার্ডে দেওয়া key-টাই এখানেও ব্যবহৃত হয়/)).toBeTruthy();
+    // the hint says where the key comes from — no separate Tavily key needed
+    expect(screen.getByText(/the key from the OpenRouter card above is used here/)).toBeTruthy();
     // default max results is 8, shown in the field
     expect(screen.getByDisplayValue('8')).toBeTruthy();
   });

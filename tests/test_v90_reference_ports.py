@@ -1,9 +1,9 @@
-"""v9 — the STONIC ports the user asked for, pinned.
+"""v9 — the reference ports the user asked for, pinned.
 
-Three capabilities copied from the user's STONIC agent into AURA:
+Three capabilities copied from the user's reference agent into AURA:
 
 * memory: dedupe, confidence, secret-refusal, ranked search, prune — layered on
-  top of AURA's consent + vault-sealed storage (STONIC keeps plaintext; we don't);
+  top of AURA's consent + vault-sealed storage (the reference kept plaintext; we don't);
 * screen scan: "স্ক্রিন স্ক্যান করো" returns the screen's text instantly (OCR
   evidence on take_screenshot), no AI provider needed;
 * default browser: "ডিফল্ট ব্রাউজারে খোলো youtube.com" opens the address in the
@@ -29,7 +29,7 @@ def _store(tmp_path):
     return Store(tmp_path / "aura.db", vault=Vault(b"k" * 32))
 
 
-# ── memory: STONIC features on AURA's encrypted store ────────────────────────
+# ── memory: reference features on AURA's encrypted store ──────────────────────
 
 
 def test_duplicate_fact_is_one_memory_with_stable_id(tmp_path):
@@ -83,7 +83,7 @@ def test_prune_forgets_only_old_memories(tmp_path):
     assert mem.prune(0) == 0                           # 0 keeps everything
 
 
-# ── discovery: any installed app by name (STONIC app.discover port) ──────────
+# ── discovery: any installed app by name (reference app.discover port) ────────
 
 
 def test_static_allow_list_still_wins(monkeypatch):

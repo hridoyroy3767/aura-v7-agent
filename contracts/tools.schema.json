@@ -212,7 +212,7 @@
       "idempotent": false,
       "scope": "local-reversible",
       "returns": "url + shell_accepted",
-      "argsSpec": "url: http|https (10..2048); managed?: true = Aura-ব্রাউজারে খোলো (পরে ট্যাবের লেখা পড়া যায়)",
+      "argsSpec": "url: http|https (10..2048); managed?: true = open in AURA's browser (its tab text can be read later)",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -327,7 +327,7 @@
       "timeoutMs": 5000,
       "idempotent": true,
       "scope": "read",
-      "returns": "text (untrusted) — পাতা বা Aura-ট্যাব থেকে",
+      "returns": "text (untrusted) — from the page or the AURA tab",
       "argsSpec": "url or tab ref (\"current\", tab id, title fragment)",
       "argsSchema": {
         "type": "object",
@@ -597,7 +597,7 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 8,
-            "description": "optional 1-based pick from the result list — e.g. 2 when the user says \"the second one\" (দ্বিতীয় গানটা চালাও)"
+            "description": "optional 1-based pick from the result list — e.g. 2 when the user says \"the second one\" (spoken in the user's language)"
           }
         }
       }
@@ -675,7 +675,7 @@
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
-      "returns": "saved video path (mp4; না থাকলে GIF) + frames",
+      "returns": "saved video path (mp4; GIF if unavailable) + frames",
       "argsSpec": "seconds: 2..120",
       "argsSchema": {
         "type": "object",
@@ -701,8 +701,8 @@
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
-      "returns": "AI-র বাংলা বর্ণনা + ফাইল path (AI-উৎপন্ন লেবেল সহ)",
-      "argsSpec": "path?: .png under AURA_HOME (omit = এখনই স্ক্রিনশট নিয়ে ব্যাখ্যা)",
+      "returns": "AI description in the user's language + file path (labelled AI-generated)",
+      "argsSpec": "path?: .png under AURA_HOME (omit = take a screenshot now and explain it)",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1077,7 +1077,7 @@
       "idempotent": false,
       "scope": "local-reversible",
       "returns": "section + uri + shell_accepted",
-      "argsSpec": "section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — খালি হলে Settings home)",
+      "argsSpec": "section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — empty = Settings home)",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,

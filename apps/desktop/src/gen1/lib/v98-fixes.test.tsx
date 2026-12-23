@@ -67,8 +67,8 @@ describe('restartService is single-flight', () => {
       return Promise.resolve({ ok: true });
     });
     const bridge = (window as unknown as {
-      stonic?: { restartService: () => Promise<void> };
-    }).stonic;
+      aura?: { restartService: () => Promise<void> };
+    }).aura;
     expect(bridge).toBeTruthy();
     const a = bridge!.restartService();
     const b = bridge!.restartService();
@@ -89,9 +89,9 @@ import { store as gen1store } from './store';
 describe('v9.9 — honest timeout', () => {
   it('E_TIMEOUT hint says 60+ and that local commands work offline', () => {
     const hint = errorHint('E_TIMEOUT') ?? '';
-    expect(hint).toContain('৬০');
-    expect(hint).toContain('ব্রাইটনেস');
-    expect(hint).toContain('নেটওয়ার্ক ছাড়াই');
+    expect(hint).toContain('60');
+    expect(hint).toContain('brightness');
+    expect(hint).toContain('without any network');
   });
 
   it('typing 6 in Timeout shows the effective 60, never a silent lie', async () => {
@@ -106,7 +106,7 @@ describe('v9.9 — honest timeout', () => {
     });
     render(<SettingsPage />);
     // navigate to the Providers section (default) — the effective line is visible
-    const lines = await screen.findAllByText(/এখন কার্যকর: 60 সেকেন্ড/);
+    const lines = await screen.findAllByText(/In effect: 60 seconds/);
     expect(lines.length).toBeGreaterThan(0);
     gen1store.set({ settings: null });
   });

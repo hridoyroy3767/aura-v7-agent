@@ -1,6 +1,6 @@
-// Generated from stonic/config/settings.py — STONIC's complete settings surface.
+// Generated from the reference app's config/settings.py — the complete settings surface.
 // Every field, category, help text and default is kept verbatim (hubohub port);
-// product names in help copy were swapped (STONIC→AURA, xKiro→Gemini).
+// product names in help copy were adapted for AURA.
 import type { ConfigField, SettingValue } from '../ui/api';
 
 export const CONFIG_SCHEMA: Record<string, ConfigField> = {
@@ -28,14 +28,14 @@ export const CONFIG_SCHEMA: Record<string, ConfigField> = {
   recovery_max_mb: {type: 'integer', title: "Deleted-file recovery limit", default: 512, category: "Privacy", help: "Bound the local recovery area. Oldest recovery copies are removed first when this limit is exceeded.", minimum: 10.0, maximum: 4096.0, restart_required: false },
   ocr_language: {type: 'string', title: "Local OCR language", default: "eng", category: "Computer Control", help: "Language pack used for on-device Tesseract OCR. AURA never uploads OCR input automatically.", enum: ["eng", "hin", "eng+hin"], restart_required: false },
   voice_cloud_consent: {type: 'boolean', title: "Allow cloud voice", default: false, category: "Privacy", help: "While voice is on, microphone audio is streamed to Google's Gemini Live service. Nothing is sent while voice is off or muted.", restart_required: false },
-  voice_autostart: {type: 'boolean', title: "Start voice when STONIC opens", default: false, category: "Voice", help: "Begin listening automatically at launch. Requires a Gemini key and cloud voice to be allowed.", restart_required: false },
+  voice_autostart: {type: 'boolean', title: "Start voice when AURA opens", default: false, category: "Voice", help: "Begin listening automatically at launch. Requires a Gemini key and cloud voice to be allowed.", restart_required: false },
   voice_name: {type: 'string', title: "Voice", default: "Charon", category: "Voice", help: "The voice AURA speaks with. Applies the next time voice starts.", enum: ["Charon", "Puck", "Kore", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr"], restart_required: false },
   voice_live_model: {type: 'string', title: "Live model", default: "gemini-3.8-live", category: "Voice", help: "Gemini Live model identifier. Applies the next time voice starts.", maxLength: 120, restart_required: false },
   voice_input_device: {type: 'string', title: "Microphone", default: "", category: "Voice", help: "Exact device name. Blank uses the Windows default. An unavailable device falls back to the default.", maxLength: 200, restart_required: false },
   voice_output_device: {type: 'string', title: "Speaker", default: "", category: "Voice", help: "Exact device name. Blank uses the Windows default. An unavailable device falls back to the default.", maxLength: 200, restart_required: false },
   voice_push_to_talk: {type: 'string', title: "Push-to-talk", default: "off", category: "Voice", help: "Only hear you while this key is held (global on Windows). Off means always listening.", enum: ["off", "ctrl+space", "ctrl+alt+space", "f8", "f9"], restart_required: false },
   voice_barge_in: {type: 'string', title: "Interrupt by speaking", default: "off", category: "Voice", help: "Guarded lets you talk over AURA once it has learned your room's echo; it stays inactive where echo cannot be told from a voice. Off waits until AURA finishes.", enum: ["off", "guarded"], restart_required: false },
-  voice_end_of_speech_ms: {type: 'integer', title: "Pause before STONIC replies (ms)", default: 650, category: "Voice", help: "How long you must be silent before AURA answers. 500-800 suits most people. Applies the next time voice starts.", minimum: 200.0, maximum: 3000.0, restart_required: false },
+  voice_end_of_speech_ms: {type: 'integer', title: "Pause before AURA replies (ms)", default: 650, category: "Voice", help: "How long you must be silent before AURA answers. 500-800 suits most people. Applies the next time voice starts.", minimum: 200.0, maximum: 3000.0, restart_required: false },
   voice_idle_sleep_minutes: {type: 'integer', title: "Stop after idle minutes", default: 0, category: "Voice", help: "Stop listening after this many minutes without speech. 0 never stops automatically.", minimum: 0.0, maximum: 240.0, restart_required: false },
   agent_enabled: {type: 'boolean', title: "Agent mode", default: true, category: "Agent", help: "Let AURA pursue multi-step goals on its own: plan, act, verify and recover. Off keeps the older single-plan behaviour.", restart_required: false },
   agent_fast_consent: {type: 'boolean', title: "Allow Google Gemini for reasoning", default: false, category: "Privacy", help: "Send agent requests, tool results and relevant memories to Google's Gemini API for fast reasoning. Uses the Gemini key saved under Voice. Off keeps everything on your configured provider.", restart_required: false },

@@ -26,7 +26,7 @@ class FakeTabView:
 
     def open(self, url: str) -> dict:
         if self.fail:
-            raise ToolFailed("আমাদের ব্রাউজার (Playwright/Chromium) পাওয়া যাচ্ছে না")
+            raise ToolFailed("Our browser (Playwright/Chromium) is not available")
         self.opened.append(url)
         return {"tab_id": f"tab-{len(self.opened)}", "title": "t", "url": url}
 
@@ -35,7 +35,7 @@ class FakeTabView:
 
     def activate(self, ref: str) -> dict:
         if self.fail or not self._tabs:
-            raise ToolFailed("কোনো Aura-ট্যাব খোলা নেই")
+            raise ToolFailed("No AURA tab is open")
         self.activated.append(ref)
         return {"tab_id": self._tabs[0]["tab_id"], "title": self._tabs[0]["title"],
                 "url": self._tabs[0]["url"], "activated": True}
@@ -106,7 +106,7 @@ def test_open_url_falls_back_with_an_honest_note_when_owned_browser_is_missing()
     ex = Executor(tabview=tv, launcher=launcher, research=FakeResearcher())
     out = TOOLS["open_url"](ex, {"url": "https://www.youtube.com"})
     assert out["managed"] is False and out["backend"] == "system"
-    assert "Aura-ব্রাউজার" in out["fallback_note"]        # honest, never a fake
+    assert "AURA browser" in out["fallback_note"]        # honest, never a fake
     assert launcher.uris == ["https://www.youtube.com"]
     assert Verifier().verify(_ev("open_url", out)).ok
 

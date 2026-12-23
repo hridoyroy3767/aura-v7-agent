@@ -148,7 +148,7 @@ def doctor_report(ex, router=None) -> dict:
             checks.append(_check(f"provider:{name}", one))
 
     problems = [c["name"] for c in checks if not c["ok"]]
-    summary = ("সব ঠিক আছে" if not problems
-               else f"{len(problems)}টি সমস্যা: " + ", ".join(problems))
+    summary = ("All systems OK" if not problems
+               else f"{len(problems)} problem(s): " + ", ".join(problems))
     return {"ok": not problems, "problems": problems,
             "checks": checks, "summary": summary}

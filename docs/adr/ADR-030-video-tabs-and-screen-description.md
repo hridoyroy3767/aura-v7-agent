@@ -5,8 +5,8 @@
 ## Context
 
 v7.3 shipped screenshots and short GIF clips plus live weather. The user's next
-list was explicit: "লম্বা স্ক্রিন-রেকর্ড (ভিডিও ফাইল হিসেবে)", "ব্রাউজার-ট্যাবের
-ভেতরের লেখা পড়া", and "স্ক্রিনের ছবি দেখে AI-এর ব্যাখ্যা". Each one needed a real
+list was explicit: "long screen recording (as a video file)", "reading the text inside a
+browser tab", and "AI description of what is on the screen". Each one needed a real
 capability, not a relabel — and the safety rules (R2 cards, untrusted text,
 no uploads outside an approved verb) had to keep holding.
 
@@ -47,10 +47,10 @@ no uploads outside an approved verb) had to keep holding.
 
 - A 2-minute recording is now one small mp4 on the user's disk; GIF is a
   labelled fallback, not the product.
-- "এই ট্যাবের লেখা পড়ো" works for tabs opened in Aura's browser; tabs in the
+- "read this tab's text" works for tabs opened in Aura's browser; tabs in the
   user's own Chrome are covered by URL re-fetch (public pages) — login-walled
   personal tabs remain out of reach, by design.
-- "স্ক্রিনে কি আছে" is now a two-click conversation: one CONFIRM card, then a
+- "what is on the screen" is now a two-click conversation: one CONFIRM card, then a
   plain-Bengali description. The card copy names exactly what leaves the machine.
 - CI installs requirements-dev, so Windows CI exercises the real mp4 encoder and
   the GIF fallback both.

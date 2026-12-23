@@ -23,7 +23,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 
 declare global {
   interface Window {
-    stonicDesktop?: {
+    auraDesktop?: {
       windowAction: (action: 'minimize'|'maximize'|'close') => void;
       captureScreen: () => Promise<string | null>;
       notify: (notice:{title:string;body:string;quiet?:boolean}) => void;

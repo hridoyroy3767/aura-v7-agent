@@ -1,6 +1,6 @@
 """v10.0 — three reasoning APIs in the runtime chain: Gemini, Groq, OpenRouter.
 
-Field request (2026-12-23, with four screenshots of the STONIC reference app):
+Field request (2026-12-23, with four screenshots of the reference app):
 "akhon ami cacci 3 ta api use korte Gemini, Groq, and open router" — and the
 useful config work was delegated to the agent ("baki je je kaj ba configer
 korte hobe eta tumi neje kore nebe jeta amr jonno usefull hobe").

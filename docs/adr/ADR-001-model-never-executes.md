@@ -1,4 +1,4 @@
-# ADR-001 — মডেল কখনো এক্সিকিউট করে না
+# ADR-001 — The model never executes
 
 **Status:** accepted · **Lock:** hard · **Owner:** architect (P0)
 

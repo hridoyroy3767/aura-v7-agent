@@ -1,4 +1,4 @@
-"""Screen brightness (v9.9): "ব্রাইটনেস কমাও" must work like "ভলিউম কমাও".
+"""Screen brightness (v9.9): "brightness down" must work like "volume down".
 
 Why this exists (field screenshot, 2026-12-23): the user typed "britness kamao" and
 got E_TIMEOUT after four minutes. AURA had NO brightness verb at all — the request
@@ -91,8 +91,8 @@ class WmiBrightnessBackend:
             detail = (proc.stderr or proc.stdout or "").strip().splitlines()
             tail = detail[-1][:160] if detail else "unknown WMI error"
             raise ToolFailed(
-                "এই ডিসপ্লে উজ্জ্বলতা নিয়ন্ত্রণ সমর্থিত নয় (WMI brightness class নেই — "
-                f"বাহ্যিক মনিটর হতে পারে): {tail}")
+                "Brightness control is not supported on this display (no WMI brightness class — "
+                f"it may be an external monitor): {tail}")
         return (proc.stdout or "").strip()
 
     def get_brightness(self) -> int:

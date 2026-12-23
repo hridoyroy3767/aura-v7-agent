@@ -25,7 +25,7 @@ const stub: Transport = {
 };
 
 function bridge() {
-  return (window as unknown as { stonic: NonNullable<unknown> }).stonic as {
+  return (window as unknown as { aura: NonNullable<unknown> }).aura as {
     api(method: string, path: string, body?: unknown): Promise<{ status: number; data: any }>;
   };
 }

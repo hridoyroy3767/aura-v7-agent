@@ -34,7 +34,7 @@
   },
   {
     "name": "set_brightness",
-    "description": "Change the screen brightness: level (0-100 absolute) OR delta (relative, e.g. -20 for 'কমাও'). Works on laptop displays; external monitors may not support it — report the honest error.",
+    "description": "Change the screen brightness: level (0-100 absolute) OR delta (relative, e.g. -20 to lower it). Works on laptop displays; external monitors may not support it — report the honest error.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -78,7 +78,7 @@
   },
   {
     "name": "adjust_volume",
-    "description": "Raise or lower the system volume by a relative step, e.g. 'ভলিউম কম করো' → -20.",
+    "description": "Raise or lower the system volume by a relative step, e.g. 'volume down' → -20.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -96,13 +96,13 @@
   },
   {
     "name": "play_youtube",
-    "description": "Play a named song/video on YouTube in AURA's own visible browser: it searches and STARTS the top match itself, then returns a numbered result list. NEVER open youtube.com or a search page for a song, and NEVER tell the user to pick/play it themselves — just call this and confirm what started. For follow-ups like 'the second one' (দ্বিতীয় গানটা), call again with the SAME query and index: 2 (the 1-based position in the list you already showed). If the result carries error_bn (the search itself failed), READ that plain explanation to the user instead of guessing about 'network error' or 'YouTube configuration'.",
+    "description": "Play a named song/video on YouTube in AURA's own visible browser: it searches and STARTS the top match itself, then returns a numbered result list. NEVER open youtube.com or a search page for a song, and NEVER tell the user to pick/play it themselves — just call this and confirm what started. For follow-ups like 'the second one' (spoken in the user's language), call again with the SAME query and index: 2 (the 1-based position in the list you already showed). If the result carries error_bn (the search itself failed), READ that plain explanation to the user instead of guessing about 'network error' or 'YouTube configuration'.",
     "parameters": {
       "type": "object",
       "properties": {
         "query": {
           "type": "string",
-          "description": "song or video name, e.g. 'রূপসাগর'"
+          "description": "song or video name, e.g. the title the user spoke"
         },
         "index": {
           "type": "integer",
@@ -118,7 +118,7 @@
   },
   {
     "name": "scroll",
-    "description": "Scroll a visible window with the mouse wheel — e.g. 'নিচে স্ক্রল করো' → amount -6. Negative amount scrolls down, positive scrolls up (never send 0). x/y are pixels from the window's top-left corner; use about 600,400 to scroll the middle of the window.",
+    "description": "Scroll a visible window with the mouse wheel — e.g. 'scroll down' → amount -6. Negative amount scrolls down, positive scrolls up (never send 0). x/y are pixels from the window's top-left corner; use about 600,400 to scroll the middle of the window.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -155,7 +155,7 @@
   },
   {
     "name": "media_control",
-    "description": "Media keys: play/pause, next, previous, stop — e.g. 'গান থামাও' → play_pause.",
+    "description": "Media keys: play/pause, next, previous, stop — e.g. 'stop the song' → play_pause.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -198,13 +198,13 @@
   },
   {
     "name": "recall_memory",
-    "description": "Search the notes/memories the user saved themselves (read-only). Use when the user asks something personal you should already know, e.g. 'আমার মাম কে?'. Say the honest result — empty means nothing was saved.",
+    "description": "Search the notes/memories the user saved themselves (read-only). Use when the user asks something personal you should already know, e.g. 'what is my dad's name?'. Say the honest result — empty means nothing was saved.",
     "parameters": {
       "type": "object",
       "properties": {
         "query": {
           "type": "string",
-          "description": "short words to search for, e.g. 'মাম' or 'birthday'"
+          "description": "short words to search for, e.g. 'dad' or 'birthday'"
         }
       },
       "required": [
@@ -220,7 +220,7 @@
       "properties": {
         "location": {
           "type": "string",
-          "description": "city/area name, e.g. 'সাতক্ষীরা'"
+          "description": "city/area name, e.g. 'Dhaka'"
         }
       }
     }

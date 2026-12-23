@@ -63,7 +63,7 @@ MIGRATIONS: list[str] = [
     # v3 — record how a memory entered the vault and when the user consented to a write/delete.
     "ALTER TABLE memories ADD COLUMN provenance TEXT NOT NULL DEFAULT 'legacy'; "
     "ALTER TABLE memories ADD COLUMN consent_at REAL;",
-    # v9 (STONIC port) — confidence: 1.0 for explicit saves, lower for learned hints.
+    # v9 (reference port) — confidence: 1.0 for explicit saves, lower for learned hints.
     "ALTER TABLE memories ADD COLUMN confidence REAL NOT NULL DEFAULT 1.0;",
 ]
 
@@ -218,7 +218,7 @@ class Store:
     def add_memory(self, text: str, kind: str = "fact", source_turn: int | None = None, *,
                    provenance: str = "legacy", consent_at: float | None = None,
                    confidence: float = 1.0) -> str:
-        # v9 (STONIC port) — dedupe: the same fact saved twice is ONE memory whose
+        # v9 (reference port) — dedupe: the same fact saved twice is ONE memory whose
         # confidence only goes up; the id the user already knows stays stable.
         norm = self._norm_memory(text)
         for row in self.conn.execute(
@@ -271,11 +271,11 @@ class Store:
         return [self._decode_memory_row(r) for r in rows]
 
     def search_memories(self, query: str, *, limit: int = 10) -> list[dict]:
-        """Ranked word-overlap search over the bounded decrypted scan (v9, STONIC port).
+        """Ranked word-overlap search over the bounded decrypted scan (v9, reference port).
 
         A plaintext FTS index cannot exist next to vault-sealed text — so ranking
         happens while the rows are open: shared words score 2, exact substring 1,
-        newest wins ties. Works for Bangla and Latin alike."""
+        newest wins ties. Works for non-Latin and Latin alike."""
         needle = (query or "").casefold().strip()
         if not needle:
             return []

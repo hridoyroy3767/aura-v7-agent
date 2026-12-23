@@ -29,7 +29,7 @@ _ACCESS_ALLOWED = 1
 
 # ── v7.6/7.9: netsh output parsing (pure functions — tested without Windows) ──
 # v7.9: locale-tolerant. netsh translates its KEYS per Windows display language
-# (Signal → সিগন্যাল, …) but keeps the " : " shape and the numeric block index,
+# (Signal -> its Bengali-script label, …) but keeps the " : " shape and the numeric block index,
 # so parsing is structural first, key-alias second. The doctor can dump a raw
 # sample so any missing language variant gets added from real output, not guesses.
 

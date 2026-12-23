@@ -1,4 +1,4 @@
-# ADR-004 — UIA element-name, কোঅর্ডিনেট নয়
+# ADR-004 — UIA element-name, not coordinates
 
 **Status:** accepted · **Lock:** hard · **Owner:** architect (P0)
 

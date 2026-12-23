@@ -71,15 +71,15 @@ def test_read_only_plan_runs_end_to_end(tmp_path):
 
 def test_v791_completed_response_keeps_the_local_chatter_answer(tmp_path):
     # v7.9.1 regression: completed responses used to drop `plan` entirely, so the
-    # local chatter answer ("হাই! আমি ঠিক আছি…") never reached the UI and chat could
-    # only print state noise ("অবস্থা: সম্পন্ন / ✓ সম্পন্ন").
+    # local chatter answer ("Hi! I am here and ready…") never reached the UI and chat could
+    # only print state noise ("state: completed / done").
     rt, _ = build(tmp_path, {"steps": [], "blocked": [], "question": None})
     out = run(rt.handle_command("hi"))
     assert out["state"] == "completed"
     assert out["results"] == []
-    assert out["plan"]["question"] and "হাই" in out["plan"]["question"]
+    assert out["plan"]["question"] and "I am here and ready" in out["plan"]["question"]
     out2 = run(rt.handle_command("ki koro"))
-    assert "প্রস্তুত" in out2["plan"]["question"]
+    assert "ready for you" in out2["plan"]["question"]
 
 
 def test_side_effect_stops_at_approval_then_runs_on_yes(tmp_path):

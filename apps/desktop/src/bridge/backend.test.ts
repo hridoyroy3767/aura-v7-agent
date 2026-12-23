@@ -48,7 +48,7 @@ beforeEach(() => {
 });
 
 describe('bridge backend', () => {
-  it('serves the complete STONIC settings schema (11 categories)', async () => {
+  it('serves the complete AURA settings schema (11 categories)', async () => {
     const res = await handleApi('GET', '/config');
     const body = res.body as { schema: { properties: Record<string, { category?: string }> }; values: Record<string, unknown>; credential_required: boolean };
     const categories = new Set(Object.values(body.schema.properties).map((f) => f.category).filter(Boolean));
@@ -115,7 +115,7 @@ describe('bridge backend', () => {
     const task = (tasks.body as Array<{ id: string }>)[0] as { id: string };
     const unconfirmed = await handleApi('DELETE', `/records/tasks/${task.id}`);
     expect(unconfirmed.status).toBe(400);
-    const confirmed = await handleApi('DELETE', `/records/tasks/${task.id}`, undefined, { 'X-Stonic-Confirm': 'delete' });
+    const confirmed = await handleApi('DELETE', `/records/tasks/${task.id}`, undefined, { 'X-Aura-Confirm': 'delete' });
     expect(confirmed.status).toBe(200);
   });
 

@@ -319,9 +319,9 @@ class OpenRouterProvider:
             raise SearchError("OpenRouter API key is not set (Settings → Providers → OpenRouter)")
         self.last_summary = None
         if news:
-            prompt = (f"সাম্প্রতিক সংবাদ খুঁজে এই বিষয়ে জানাও এবং সূত্রসহ উদ্ধৃত করো: {query}")
+            prompt = (f"Search the recent news and answer this with cited sources, in the same language as the query: {query}")
         else:
-            prompt = (f"ইন্টারনেটে খুঁজে এই প্রশ্নের উত্তর দাও এবং সূত্রসহ উদ্ধৃত করো: {query}")
+            prompt = (f"Search the web and answer this question with cited sources, in the same language as the question: {query}")
         models: list[str] = []
         if self.configured_model:
             models.append(self.configured_model)

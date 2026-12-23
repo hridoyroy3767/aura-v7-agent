@@ -22,6 +22,26 @@ POLICY = {
 }
 
 
+# English normalisation for the prose fields copied from the v7 model export. The
+# export itself stays untouched (it is the user's own reference input); the shipped
+# contract carries English only. Keyed by verb name so this file stays free of any
+# non-English text.
+PROSE_EN = {
+    'open_url': {'args': "url: http|https (10..2048); managed?: true = open in AURA's browser (its tab text can be read later)"},
+    'read_page': {'returns': 'text (untrusted) — from the page or the AURA tab'},
+    'record_screen': {'returns': 'saved video path (mp4; GIF if unavailable) + frames'},
+    'explain_screenshot': {
+        'args': 'path?: .png under AURA_HOME (omit = take a screenshot now and explain it)',
+        'returns': "AI description in the user's language + file path (labelled AI-generated)",
+    },
+    'open_windows_settings': {'args': 'section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — empty = Settings home)'},
+}
+
+def prose(verb, field, value):
+    override = PROSE_EN.get(verb, {}).get(field)
+    return override if override is not None else value
+
+
 # ── typed arguments (P0 deliverable: the contract's prose, made machine-checkable) ──
 # Design rules applied here, all from the v7 contract:
 #   * unknown keys are rejected (additionalProperties: false) — a field that is ignored is a bug
@@ -106,7 +126,7 @@ ARGS = {
                   'description': 'absolute brightness percent 0..100'},
         'delta': {'type': 'integer', 'minimum': -100, 'maximum': 100, 'not': {'const': 0},
                   'description': 'relative change; negative = dimmer, positive = brighter'}}),
-    # v7.2 — relative volume ("ভলিউম কম করো") and one-shot YouTube play (ADR-028).
+    # v7.2 — relative volume ("volume down") and one-shot YouTube play (ADR-028).
     'adjust_volume': dict(required=['delta'], properties={'delta': {
         'type': 'integer', 'minimum': -100, 'maximum': 100, 'not': {'const': 0},
         'description': 'relative change: negative = quieter, positive = louder'}}),
@@ -116,7 +136,7 @@ ARGS = {
                                  'automatically and returns a numbered result list'},
         'index': {'type': 'integer', 'minimum': 1, 'maximum': 8,
                   'description': 'optional 1-based pick from the result list — e.g. 2 when '
-                                 'the user says "the second one" (দ্বিতীয় গানটা চালাও)'}}),
+                                 'the user says "the second one" (spoken in the user\'s language)'}}),
     'list_browser_tabs': dict(required=[], properties={'window': {
         **WIN, 'description': 'browser window title substring; omit to scan every known browser'}}),
     # v7.3 — live weather, screenshots, short screen recordings (ADR-029).
@@ -136,7 +156,7 @@ ARGS = {
     'get_volume': dict(required=[], properties={}),
     'set_mute': dict(required=['muted'], properties={'muted': {'type': 'boolean'}}),
     'get_system_status': dict(required=[], properties={}),
-    # section is optional: no section = Settings home ("সেটিংস খোলো" without naming a page)
+    # section is optional: no section = Settings home ("open Settings" without naming a page)
     'open_windows_settings': dict(required=[], properties={'section': {
         'type': 'string',
         'enum': ['bluetooth', 'wifi', 'display', 'sound', 'personalization',
@@ -203,7 +223,7 @@ VOICE_TOOLS = [
          description="Set the system output volume to a percentage (0-100).",
          parameters=dict(type="object", properties=dict(level=dict(type="integer", minimum=0, maximum=100)), required=["level"])),
     dict(name="set_brightness",
-         description="Change the screen brightness: level (0-100 absolute) OR delta (relative, e.g. -20 for 'কমাও'). Works on laptop displays; external monitors may not support it — report the honest error.",
+         description="Change the screen brightness: level (0-100 absolute) OR delta (relative, e.g. -20 to lower it). Works on laptop displays; external monitors may not support it — report the honest error.",
          parameters=dict(type="object", properties=dict(
              level=dict(type="integer", minimum=0, maximum=100, description="absolute percent 0-100"),
              delta=dict(type="integer", minimum=-100, maximum=100, description="relative change, negative = dimmer")))),
@@ -214,25 +234,25 @@ VOICE_TOOLS = [
          description="Mute or unmute the system output.",
          parameters=dict(type="object", properties=dict(muted=dict(type="boolean")), required=["muted"])),
     dict(name="adjust_volume",
-         description="Raise or lower the system volume by a relative step, e.g. 'ভলিউম কম করো' → -20.",
+         description="Raise or lower the system volume by a relative step, e.g. 'volume down' → -20.",
          parameters=dict(type="object", properties=dict(delta=dict(type="integer", minimum=-100, maximum=100, description="negative = quieter, positive = louder")), required=["delta"])),
     dict(name="play_youtube",
          description=("Play a named song/video on YouTube in AURA's own visible browser: it searches "
                       "and STARTS the top match itself, then returns a numbered result list. "
                       "NEVER open youtube.com or a search page for a song, and NEVER tell the user "
                       "to pick/play it themselves — just call this and confirm what started. "
-                      "For follow-ups like 'the second one' (দ্বিতীয় গানটা), call again with the SAME "
+                      "For follow-ups like 'the second one' (spoken in the user's language), call again with the SAME "
                       "query and index: 2 (the 1-based position in the list you already showed). "
                       "If the result carries error_bn (the search itself failed), READ that plain "
                       "explanation to the user instead of guessing about 'network error' or "
                       "'YouTube configuration'."),
          parameters=dict(type="object", properties=dict(
-             query=dict(type="string", description="song or video name, e.g. 'রূপসাগর'"),
+             query=dict(type="string", description="song or video name, e.g. the title the user spoke"),
              index=dict(type="integer", minimum=1, maximum=8,
                         description="optional 1-based pick from the previous result list")),
              required=["query"])),
     dict(name="scroll",
-         description=("Scroll a visible window with the mouse wheel — e.g. 'নিচে স্ক্রল করো' "
+         description=("Scroll a visible window with the mouse wheel — e.g. 'scroll down' "
                       "→ amount -6. Negative amount scrolls down, positive scrolls up "
                       "(never send 0). x/y are pixels from the window's top-left corner; "
                       "use about 600,400 to scroll the middle of the window."),
@@ -244,7 +264,7 @@ VOICE_TOOLS = [
                         "description": "scroll lines; negative = down, never 0"}},
              required=["window", "x", "y", "amount"])),
     dict(name="media_control",
-         description="Media keys: play/pause, next, previous, stop — e.g. 'গান থামাও' → play_pause.",
+         description="Media keys: play/pause, next, previous, stop — e.g. 'stop the song' → play_pause.",
          parameters=dict(type="object", properties=dict(action=dict(
              type="string", enum=["play_pause", "next", "previous", "stop"],
              description="play_pause toggles playback; next/previous move the track")),
@@ -256,11 +276,11 @@ VOICE_TOOLS = [
          description="Diagnose which parts of AURA work on this PC and why anything fails (read-only). Use when the user reports a tool failing.",
          parameters=dict(type="object", properties=dict())),
     dict(name="recall_memory",
-         description="Search the notes/memories the user saved themselves (read-only). Use when the user asks something personal you should already know, e.g. 'আমার মাম কে?'. Say the honest result — empty means nothing was saved.",
-         parameters=dict(type="object", properties=dict(query=dict(type="string", description="short words to search for, e.g. 'মাম' or 'birthday'")), required=["query"])),
+         description="Search the notes/memories the user saved themselves (read-only). Use when the user asks something personal you should already know, e.g. 'what is my dad\'s name?'. Say the honest result — empty means nothing was saved.",
+         parameters=dict(type="object", properties=dict(query=dict(type="string", description="short words to search for, e.g. 'dad' or 'birthday'")), required=["query"])),
     dict(name="get_weather",
          description="Live weather right now for a place (temperature, feels-like, description, humidity, wind). Omit location to auto-detect.",
-         parameters=dict(type="object", properties=dict(location=dict(type="string", description="city/area name, e.g. 'সাতক্ষীরা'")))),
+         parameters=dict(type="object", properties=dict(location=dict(type="string", description="city/area name, e.g. 'Dhaka'")))),
     dict(name="take_screenshot",
          description="Save a screenshot of the user's screen to their own disk (returns the file path).",
          parameters=dict(type="object", properties={})),
@@ -329,8 +349,8 @@ def tools_schema(m):
             'timeoutMs': p['timeout_s'] * 1000,
             'idempotent': p['idempotent'],
             'scope': p['scope'],
-            'returns': t['returns'],
-            'argsSpec': t['args'],          # prose, kept verbatim for the arg-schema task in P0
+            'returns': prose(t['verb'], 'returns', t['returns']),
+            'argsSpec': prose(t['verb'], 'args', t['args']),   # model prose, normalised to English
             'argsSchema': args_schema(t['verb']),
         }
     return {

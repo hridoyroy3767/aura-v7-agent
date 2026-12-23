@@ -3,17 +3,17 @@
 Why this exists (v7.1.3): the text planner calls a remote model, and on a network where
 the provider endpoint is unreachable every one of those calls ends in `E_TIMEOUT` — even
 though opening YouTube needs no intelligence at all. v7.2 widens the net after the user
-showed that real speech ("তুমি ইউটিউব ওপেন কর", "ভলিউম কম করো", "অমুক গানটা চালাও")
+showed that real speech ("open YouTube", "turn the volume down", "play a song by name")
 slipped through the old strict matcher and fell back to the unreachable model.
 
 Safety rules, all deliberate:
-* a negation token anywhere ("না", "not", …) disarms every local path — the model handles
-  those, because "ইউটিউব খোলো না" must never open YouTube;
+* a negation token anywhere ("no", "not", and the Bengali-script negation) disarms every
+  local path — the model handles those, because "do NOT open YouTube" must never open YouTube;
 * the exact-target family (open/settings/status) still requires the whole utterance to
   reduce to one target after dressing words are stripped — a false negative is fine,
   a false positive is not;
 * the pattern families (volume, song, tabs) require their own explicit keyword
-  (ভলিউম/সাউন্ড/আওয়াজ, গান/ইউটিউব, ট্যাব) plus an action word — nothing else matches;
+  (volume/sound, song/YouTube, tab — English or Bengali script) plus an action word — nothing else matches;
 * only R0/R1 verbs are produced, and the steps still travel through `Planner.plan`'s
   normal loop, so the policy engine judges every step exactly as it judges a model's
   plan — this is a faster path to the same gate, never a bypass.
@@ -36,9 +36,9 @@ _DRESS = {
     "can", "you", "could", "would", "my", "need", "want",
 }
 
-#: Anywhere in the utterance → no local action at all ("ইউটিউব খোলো না" ≠ "ইউটিউব খোলো").
+#: Anywhere in the utterance → no local action at all ("do NOT open YouTube" must never open YouTube).
 # v9.9 — romanized negation is real: "brightness komao na" must never dim the
-# screen ("na" = না). Same safety tradeoff as the Bangla tokens themselves.
+# screen ("na" is the spoken negation). Same safety tradeoff as the Bengali-script tokens themselves.
 _NEGATIONS = {"না", "নয়", "নেই", "don't", "dont", "do not", "not", "never",
               "na", "nei", "noy"}
 
@@ -78,9 +78,9 @@ _NUM_RE = re.compile(r"^[০-৯]{1,3}$|^\d{1,3}$")
 
 _VOL_WORDS = ("ভলিউম", "সাউন্ড", "আওয়াজ", "শব্দ", "volume", "sound",
               "awaz", "awaaj", "awaj")
-# v9.9 — romanized Bangla is how real users type ("britness kamao", "volume komao").
-# Before this, "ভলিউম কমাও" matched but "volume kamao" did not — the word list was
-# Bangla-script-only, so the request fell through to a slow/absent cloud model.
+# v9.9 — romanized transliteration is how real users type ("britness kamao", "volume komao").
+# Before this, the Bengali-script "volume down" matched but "volume kamao" did not — the word list was
+# matching only the native script, so the request fell through to a slow/absent cloud model.
 _DOWN_HINTS = ("ডাউন", "down", "কমাও", "কামাও", "কমান", "কমায়ে", "কমানো",
                "kamao", "komao", "koma", "komaw", "kamaw")
 _UP_HINTS = ("আপ", "up", "বাড়াও", "বাড়ান", "বাড়ানো", "বাড়িয়ে",
@@ -107,7 +107,7 @@ _SETTINGS_WORDS = ("সেটিং", "সেটিংস", "সেটিংস�
 _RADIO_ON = ("চালু", "on", "কানেক্ট", "কানেকশন", "connect")
 _RADIO_OFF = ("বন্ধ", "off", "disconnect")
 _GOOGLE_SEARCH = ("সার্চ", "search", "খোঁজ", "খুঁজে", "find")
-# v7.4 — "স্ক্রিনে কি আছে" → look at the screen and describe it (R2 card follows)
+# v7.4 — "what is on the screen" → look at the screen and describe it (R2 card follows)
 _EXPLAIN_HINTS = ("ব্যাখ্যা", "ব্যাখ্যাটা", "explain", "describe",
                   "কি আছে", "কী আছে", "কি দেখা", "কী দেখা",
                   "বলো কি", "বলো কী", "দেখে বলো", "বলো কেমন")
@@ -148,7 +148,7 @@ _GREET_ROOTS = {"hi", "hello", "hey", "হাই", "হ্যালো", "হ্
 _CHATTER_OK = _GREET_ROOTS | {"কেমন", "আছো", "আছেন", "আছ", "how", "are", "you",
                               "ভালো", "আছি", "ধন্যবাদ", "thanks", "thank", "আমি",
                               "ঠিক", "বলো", "করতে", "হবে",
-                              # romanized Bangla chit-chat ("ki koro", "kemon acho",
+                              # romanized chit-chat ("ki koro", "kemon acho",
                               # "valo achi", "dhonnobad") — conversation only, never an
                               # action, so widening this set cannot open anything.
                               "ki", "kemon", "kemon", "acho", "achho", "achis",
@@ -167,12 +167,12 @@ def _say(text: str) -> Plan:
 
 _OPEN_VERBS = {"খোলো", "খুলে", "খুল", "ওপেন", "open", "চালাও", "চাল",
                "লঞ্চ", "launch", "দেখাও", "show", "ইউজ", "use", "ব্যবহার"}
-#: "হৃদয় রায় প্রোফাইলে ক্রোম খোলো" — the words before this marker name the browser profile
+#: "open Chrome in <name> profile" — the words before this marker name the browser profile
 _PROFILE_MARKERS = {"প্রোফাইলে", "প্রোফাইল", "প্রোফাইলের", "profile", "profiles"}
 # v8.1: every alias maps to an exe_id the executor's ALLOW list ACTUALLY knows
 # (calc, winword, powerpnt …). "calculator"/"word"/"powerpoint" were not keys there,
-# so "ক্যালকুলেটর খোলো"/"ওয়ার্ড খোলো" planned an app the launcher then refused —
-# one half of the "পিসি কন্ট্রোল করতে পারছে না" report.
+# so "open the calculator"/"open Word" planned an app the launcher then refused —
+# one half of the "PC control is not working" report.
 _APP_ALIASES = {
     "notepad": "notepad", "নোটপ্যাড": "notepad",
     "chrome": "chrome", "ক্রোম": "chrome", "গুগলক্রোম": "chrome",
@@ -195,10 +195,10 @@ _APP_ALIASES = {
 
 
 def _app_intent(tokens: list[str]) -> Plan | None:
-    """"chrome খোলো" / "হৃদয় রায় প্রোফাইলে ক্রোম খোলো" → open_app locally — offline,
+    """ "open Chrome" / "open Chrome in <name> profile" → open_app locally — offline,
     instant, no model round-trip. The profile rides as a plain arg; the launcher
     resolves the name against the browser's own Local State."""
-    # v8.2: match two-word aliases too ("task manager খোলো", "ফাইল এক্সপ্লোরার খোলো") —
+    # v8.2: match two-word aliases too ("open task manager", "open file explorer") —
     # the tokenizer splits on spaces, so a two-word alias never matched as one token.
     keys = list(tokens) + [f"{tokens[i]} {tokens[i + 1]}" for i in range(len(tokens) - 1)]
     names = {_APP_ALIASES[t] for t in keys if t in _APP_ALIASES}
@@ -225,8 +225,8 @@ _DOMAIN_IN_TEXT_RE = re.compile(
 
 
 def _browser_open_intent(goal: str, tokens: list[str]) -> Plan | None:
-    """"ডিফল্ট ব্রাউজারে খোলো youtube.com" — a bare domain asked for the browser opens
-    in the OS default browser (STONIC's web.open behaviour). The address is read from
+    """ "open youtube.com in the default browser" — a bare domain asked for the browser opens
+    in the OS default browser (the reference app's web.open behaviour). The address is read from
     the raw text (tokens split on dots); the scheme is added here so the shared
     http/https validator sees a complete url."""
     if not (set(tokens) & _BROWSER_MARKERS) or not (set(tokens) & _OPEN_VERBS):
@@ -247,22 +247,22 @@ def _chatter_intent(goal: str) -> Plan | None:
     if not tokens or not tokens <= _CHATTER_OK:
         return None                      # any real command word beats chatter
     if tokens & _DIAG_ROOTS:
-        return _plan("system_doctor", {}, "নিজের সমস্যা যাচাই — কোনো পরিবর্তন নয়")
+        return _plan("system_doctor", {}, "self-diagnosis — read-only, no changes")
     if tokens & _GREET_ROOTS:
-        return _say("হাই! আমি ঠিক আছি। বলো, কী করে দেবো?")
+        return _say("Hi! I am here and ready. What can I do for you?")
     if "কেমন" in tokens or "kemon" in tokens or "how" in tokens:
-        return _say("ভালো আছি, ধন্যবাদ! তুমি কেমন আছো — বলো কী সাহায্য দরকার?")
+        return _say("I am doing well, thanks! How are you — what can I help with?")
     if "ধন্যবাদ" in tokens or "dhonnobad" in tokens or "thanks" in tokens or "thank" in tokens:
-        return _say("সবসময় আছি! আর কিছু দরকার হলে বলো।")
+        return _say("Always here! Tell me if you need anything else.")
     if tokens & {"koro", "korchi", "korcho"}:
-        return _say("কিছু বিশেষ না — তোমার জন্য প্রস্তুত আছি! বলো, কী করে দেবো?")
-    return _say("ঠিক আছি! বলো কী কাজ করতে হবে।")
+        return _say("Nothing in particular — I am ready for you! What can I do?")
+    return _say("All good! Tell me what needs doing.")
 
 
 def _diagnostic_intent(goal: str) -> Plan | None:
     tokens = set(_tokens(goal))
     if tokens and tokens <= _DIAG_OK and tokens & _DIAG_ROOTS:
-        return _plan("system_doctor", {}, "নিজের সমস্যা যাচাই — কোনো পরিবর্তন নয়")
+        return _plan("system_doctor", {}, "self-diagnosis — read-only, no changes")
     return None
 
 
@@ -275,7 +275,7 @@ def _song_intent(tokens: list[str]) -> Plan | None:
                     if not t.startswith(_YT_HINTS) and not t.startswith(_SONG_HINTS)
                     and t not in _SONG_ACTIONS and t not in _FILLER]
     if not query_tokens:
-        # "ইউটিউব চালাও" with no song named = just open YouTube
+        # "play YouTube" with no song named = just open YouTube
         return _plan("open_url", {"url": "https://www.youtube.com"},
                      "local intent: play something on YouTube → open YouTube")
     query = " ".join(query_tokens)
@@ -285,7 +285,7 @@ def _song_intent(tokens: list[str]) -> Plan | None:
 
 def _volume_intent(tokens: list[str]) -> Plan | None:
     joined = " ".join(tokens)
-    # mute works with or without a volume word ("মিউট করো" / "সাউন্ড বন্ধ করো")
+    # mute works with or without a volume word ("mute it" / "turn the sound off")
     if "মিউট" in joined or "mute" in joined:
         unmute = "আনমিউট" in joined or "আন মিউট" in joined or "unmute" in joined
         return _plan("set_mute", {"muted": not unmute},
@@ -311,7 +311,7 @@ def _volume_intent(tokens: list[str]) -> Plan | None:
 
 
 def _brightness_intent(tokens: list[str]) -> Plan | None:
-    """"britness kamao" / "ব্রাইটনেস কমাও" / "আলো বাড়াও" / "brightness 50" → set_brightness.
+    """"britness kamao" / "brightness down" / "light up" / "brightness 50" → set_brightness.
 
     v9.9 — the field screenshot showed exactly this failing: "britness kamao" matched
     no local family (the word list had no brightness, and "kamao" was not a known
@@ -350,13 +350,13 @@ def _weather_intent(tokens: list[str]) -> Plan | None:
     if not (_WEATHER_TRIGGERS & set(tokens)):
         return None                       # "dhaka weather" as a *topic* is research → model
     if _WEATHER_BLOCK & set(tokens):
-        return None                       # "আবহাওয়া নিয়ে রিপোর্ট লেখো" is writing work → model
+        return None                       # "write a report about the weather" is writing work → model
     place_tokens = [t for t in tokens
                     if not ("আবহাওয়া" in t or "ওয়েদার" in t or t == "weather")
                     and t not in _WEATHER_NOISE and t not in _FILLER]
     place = ""
     if place_tokens:
-        place = place_tokens[-1]          # "সাতক্ষীরার আবহাওয়া" → the word before the weather word
+        place = place_tokens[-1]          # "weather in Satkhira" → the word before the weather word
         if place.endswith("এর") or place.endswith("ের"):
             place = place[:-2]
         elif place.endswith("র"):
@@ -369,7 +369,7 @@ _SCAN_WORDS = {"স্ক্যান", "scan"}
 
 
 def _screenshot_intent(tokens: list[str]) -> Plan | None:
-    # v9 (STONIC port): "স্ক্রিন স্ক্যান করো" / "স্ক্রিনের লেখা পড়ো" scan the screen and
+    # v9 (reference port): "scan the screen" / "read the screen text" scan the screen and
     # return the text instantly — the verb IS the request, no action word needed.
     if set(tokens) & _SCAN_WORDS or ("লেখা" in tokens and any(t.startswith("স্ক্রিন") for t in tokens)):
         return _plan("take_screenshot", {}, "local intent: scan the screen text")
@@ -412,9 +412,9 @@ _MEDIA_NOISE = {"গান", "গানটা", "ভিডিও", "ভিডি
 
 
 def _media_intent(tokens: list[str]) -> Plan | None:
-    """"গান থামাও" / "পরের গান" → media keys. A song NAME stays with the song family."""
+    """ "stop the song" / "next song" → media keys. A song NAME stays with the song family."""
     if any(t in {"রেকর্ড", "রেকর্ডিং", "record"} for t in tokens):
-        return None                        # "রেকর্ডিং থামাও" is the recorder, not the player
+        return None                        # "stop the recording" is the recorder, not the player
     for phrase in _MEDIA_NEXT:
         if _has_phrase(tokens, phrase):
             return _plan("media_control", {"action": "next"}, "local intent: next track")
@@ -422,7 +422,7 @@ def _media_intent(tokens: list[str]) -> Plan | None:
         if _has_phrase(tokens, phrase):
             return _plan("media_control", {"action": "previous"}, "local intent: previous track")
     if any(t in _MEDIA_TOGGLE for t in tokens):
-        # "গান চালাও রূপসাগর" names a song → the song family owns it
+        # "play the song Rupasagar" names a song → the song family owns it
         rest = [t for t in tokens if t not in _MEDIA_NOISE and t not in _MEDIA_TOGGLE and t not in _FILLER]
         if rest and ("চালাও" in tokens or "চালো" in tokens):
             return None
@@ -437,10 +437,10 @@ _REMEMBER_NOISE = {"আমাকে", "আমার", "যে", "কথাটা
 
 
 def _remember_intent(tokens: list[str]) -> Plan | None:
-    """"মনে রাখো আমার নাম হৃদয়" AND "আমার নাম হৃদয় মনে রাখো" → remember_memory.
+    """ "remember my name is Hridoy" AND "my name is Hridoy, remember it" → remember_memory.
 
-    v8.1 bug fix: real people say the fact FIRST and "মনে রাখো" LAST. The old code
-    only kept the words AFTER the marker, so "আমার নাম হৃদয় মনে রাখো" planned nothing
+    v8.1 bug fix: real people say the fact FIRST and "remember" LAST. The old code
+    only kept the words AFTER the marker, so "my name is X, remember it" planned nothing
     and the model fallback (offline: dead) lost the memory entirely. Both sides of the
     marker are the content; the marker pair and the filler words are not."""
     idx = next((i for i, t in enumerate(tokens) if t in _REMEMBER_MARKERS), None)
@@ -459,7 +459,7 @@ def _remember_intent(tokens: list[str]) -> Plan | None:
 
 
 def _forget_intent(tokens: list[str]) -> Plan | None:
-    """"ভুলে যাও …" → forget_memory (R2 card; only a single unambiguous match)."""
+    """ "forget …" → forget_memory (R2 card; only a single unambiguous match)."""
     joined = " ".join(tokens)
     hit = None
     for a, b in _FORGET_PHRASES:
@@ -483,11 +483,11 @@ _RECALL_BE = {"আছে", "আছো", "আছেন", "আছিস", "পড�
 
 
 def _recall_intent(tokens: list[str]) -> Plan | None:
-    """\"আমার নাম কী মনে আছে?\" → recall_memory — ask what is saved, locally (R0).
+    """ "what is my name, do you remember?" → recall_memory — ask what is saved, locally (R0).
 
-    v8.1: before this, a plain \"মনে আছে?\" question needed a live model just to look
+    v8.1: before this, a plain "do you remember?" question needed a live model just to look
     the answer up in the user's own store, so offline it said "no provider" instead
-    of the fact. Read-only; a negation (\"মনে নেই\") already disarmed the whole local
+    of the fact. Read-only; a negation ("I do NOT remember") already disarmed the whole local
     path in `local_plan`, and save/forget phrases are matched earlier in the chain."""
     if not (set(tokens) & _RECALL_HINTS) or not (set(tokens) & _RECALL_BE):
         return None
@@ -511,8 +511,8 @@ _WIFI_LIST_HINTS = {"কোন", "কোনগুলো", "কোনগুলো
 
 
 def _wifi_connect_intent(tokens: list[str]) -> Plan | None:
-    """"ঘরের ওয়াইফাইতে কানেক্ট করো" → join the SAVED profile (R2 card follows).
-    A bare "ওয়াইফাই কানেক্ট করো" (no network named) stays with the radio family's
+    """ "connect to the home wifi" → join the SAVED profile (R2 card follows).
+    A bare "connect to wifi" (no network named) stays with the radio family's
     settings flow — only an utterance that NAMES a network comes here."""
     joined = " ".join(tokens)
     if not ("কানেক্ট" in joined or "কানেকশন" in joined or "connect" in joined):
@@ -543,7 +543,7 @@ def _wifi_list_intent(tokens: list[str]) -> Plan | None:
 def _radio_intent(tokens: list[str]) -> Plan | None:
     joined = " ".join(tokens)
     if any(s in joined for s in _SETTINGS_WORDS):
-        return None                       # "সেটিংসে ওয়াইফাই…" — navigation + change is model work
+        return None                       # "wifi in settings…" — navigation + change is model work
     wifi = "ওয়াইফাই" in joined or "ওয়াই-ফাই" in joined or "wifi" in joined or "wi-fi" in joined
     bt = "ব্লুটুথ" in joined or "bluetooth" in joined
     if not (wifi or bt):

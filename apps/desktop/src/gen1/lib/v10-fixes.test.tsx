@@ -1,17 +1,17 @@
 /**
  * v10.0 field-bug pins — the user re-sent four screenshots (their AURA settings
- * vs the STONIC reference app) and demanded:
- *  1. "stonic er moto amr ta configer korbe" — the Providers page must carry the
- *     STONIC card headings and hint texts (the v9.8 "no headings" change was
+ * vs the AURA reference app) and demanded:
+ *  1. "aura er moto amr ta configer korbe" — the Providers page must carry the
+ *     AURA card headings and hint texts (the v9.8 "no headings" change was
  *     based on a mislabelled screenshot and is reverted).
- *  2. "stonic a jemon API key dear por test korle model gulo cole ase amr tay o
+ *  2. "aura a jemon API key dear por test korle model gulo cole ase amr tay o
  *     asbe 3 tay e" — saving a key + Test connection must LIST the key's models
  *     in all three providers (Gemini, Groq, OpenRouter) as clickable chips.
  *  3. "akhon ami cacci 3 ta api use korte Gemini, Groq, and open router" — Groq
  *     and OpenRouter get their own cards with prefilled endpoints.
  *  4. "baki je je kaj ba configer korte hobe eta tumi neje kore nebe" — an old
  *     profile's EMPTY provider fields are filled with the user's own working
- *     STONIC configuration (Google's OpenAI-compatible endpoint +
+ *     AURA configuration (Google's OpenAI-compatible endpoint +
  *     models/gemini-3.5-flash-lite), never overwriting what is already set.
  */
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -37,10 +37,10 @@ function withTauri(invoke: (cmd: string, args?: Record<string, unknown>) => Prom
 }
 
 const api = (m: string, p: string, b?: unknown) =>
-  (window as unknown as { stonic: { api: (m: string, p: string, b?: unknown) => Promise<{ status: number; data: any }> } }).stonic.api(m, p, b);
+  (window as unknown as { aura: { api: (m: string, p: string, b?: unknown) => Promise<{ status: number; data: any }> } }).aura.api(m, p, b);
 
-describe('v10.0 — STONIC-faithful Providers page', () => {
-  it('renders the STONIC headings and hint texts, Groq + OpenRouter cards included', async () => {
+describe('v10.0 — AURA-faithful Providers page', () => {
+  it('renders the AURA headings and hint texts, Groq + OpenRouter cards included', async () => {
     const r = await api('GET', '/v1/settings');
     gen1store.set({ settings: r.data.settings, secrets: {} });
     render(<SettingsPage />);
@@ -51,9 +51,9 @@ describe('v10.0 — STONIC-faithful Providers page', () => {
     // v11.0 — Tavily's card was replaced by the OpenRouter research card
     // (the user's call); the heading to find is the new one.
     expect(screen.getByText('Internet research — OpenRouter')).toBeTruthy();
-    // STONIC verbatim hints (their screenshots, word for word)
+    // AURA verbatim hints (their screenshots, word for word)
     expect(screen.getByText(/Default: models\/gemini-3\.8-live\. Click Test connection/)).toBeTruthy();
-    expect(screen.getByText(/Default: Kore \(warm; good for Bangla\)/)).toBeTruthy();
+    expect(screen.getByText(/Default: Kore \(warm, natural\)/)).toBeTruthy();
     // prefilled endpoints — pasting a key is enough
     const inputs = screen.getAllByDisplayValue('https://api.groq.com/openai/v1');
     expect(inputs.length).toBeGreaterThan(0);
@@ -62,7 +62,7 @@ describe('v10.0 — STONIC-faithful Providers page', () => {
   });
 });
 
-describe('v10.0 — Test connection lists the key\'s models (STONIC parity)', () => {
+describe('v10.0 — Test connection lists the key\'s models (AURA parity)', () => {
   it('groq: OK · ms · Model available + clickable model chips', async () => {
     withTauri(async (cmd, args) => {
       invoked.push({ cmd, args });
@@ -161,7 +161,7 @@ describe('v10.0 — Test connection lists the key\'s models (STONIC parity)', ()
     // let the handler reach the WebSocket constructor
     await new Promise((res) => setTimeout(res, 0));
     expect(seen[0]).toContain('wss://real.example/ws?access_token=tok-abc123');
-    // answer with setupComplete → the STONIC success line
+    // answer with setupComplete → the AURA success line
     FakeWS.latest?.onmessage?.({ data: JSON.stringify({ setupComplete: {} }) } as MessageEvent);
     const r = await pending;
     expect(r.data.ok).toBe(true);
@@ -190,7 +190,7 @@ describe('v10.0 — keys for Groq / OpenRouter / Tavily reach the OS keyring', (
   });
 });
 
-describe('v10.0 — empty provider fields fill with the user\'s STONIC config', () => {
+describe('v10.0 — empty provider fields fill with the user\'s AURA config', () => {
   it('an old profile lands configured, existing values are never replaced', async () => {
     localStorage.setItem('aura.gen1.v1', JSON.stringify({
       settings: { providers: { nemotron: { endpoint: '', modelId: '', timeoutSeconds: 90, subModelId: 'keep-me' } } },
@@ -205,7 +205,7 @@ describe('v10.0 — empty provider fields fill with the user\'s STONIC config', 
     expect(r.data.settings.providers.openrouter.endpoint).toBe('https://openrouter.ai/api/v1');
   });
 
-  it('the Voice default is Kore and Tavily max results is 5 (STONIC values)', async () => {
+  it('the Voice default is Kore and Tavily max results is 5 (AURA values)', async () => {
     const r = await api('GET', '/v1/settings');
     expect(r.data.settings.providers.geminiLive.voice).toBe('Kore');
     expect(r.data.settings.providers.tavily.maxResults).toBe(5);

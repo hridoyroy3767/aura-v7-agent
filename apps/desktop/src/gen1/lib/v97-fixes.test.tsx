@@ -46,7 +46,7 @@ describe('window buttons prefer the app-level commands', () => {
       core: { invoke: async (cmd: string, args?: unknown) => { invoked.push([cmd, args]); return true; } },
     };
     installGen1Bridge();
-    const win = (window as unknown as { stonic?: { win?: (a: string) => Promise<boolean | null> } }).stonic?.win;
+    const win = (window as unknown as { aura?: { win?: (a: string) => Promise<boolean | null> } }).aura?.win;
     expect(await win!('minimize')).toBe(true);
     expect(invoked[0]?.[0]).toBe('window_control');
     expect(invoked[0]?.[1]).toEqual({ action: 'minimize' });
@@ -58,7 +58,7 @@ describe('window buttons prefer the app-level commands', () => {
       core: { invoke: async (cmd: string, args?: unknown) => { invoked.push([cmd, args]); return true; } },
     };
     installGen1Bridge();
-    const win = (window as unknown as { stonic?: { win?: (a: string) => Promise<boolean | null> } }).stonic?.win;
+    const win = (window as unknown as { aura?: { win?: (a: string) => Promise<boolean | null> } }).aura?.win;
     expect(await win!('drag')).toBe(true);
     expect(invoked[0]?.[0]).toBe('begin_window_drag');
   });

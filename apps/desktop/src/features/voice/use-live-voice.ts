@@ -282,22 +282,22 @@ function createLiveVoice(options: VoiceOptions) {
     state = "active";
     clearTimeout(timeout);
     connectMicrophone();
-    send({ realtimeInput: { text: "বাংলায় স্বাভাবিকভাবে কথোপকথন শুরু করো। সংক্ষেপে অভিবাদন জানিয়ে জিজ্ঞেস করো কীভাবে সাহায্য করতে পারো।" } });
+    send({ realtimeInput: { text: "Start the conversation naturally. Greet the user briefly and ask how you can help. Speak in the language the user uses." } });
     emit({ type: "app.connected" });
   }
 
   async function start() {
     try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error("এই browser-এ microphone access সমর্থিত নয়");
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser does not support microphone access");
       const AudioContextCtor = window.AudioContext;
-      if (!AudioContextCtor) throw new Error("এই browser-এ live audio playback সমর্থিত নয়");
+      if (!AudioContextCtor) throw new Error("This browser does not support live audio playback");
       context = new AudioContextCtor();
       await context.resume();
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       if (muted) stream.getAudioTracks().forEach((track) => { track.enabled = false; });
       if (state !== "starting") return release();
       socket = new WebSocket(options.url);
-      timeout = setTimeout(() => fail("Gemini Live setup timed out. আবার চেষ্টা করুন।", "timeout"), 25_000);
+      timeout = setTimeout(() => fail("Gemini Live setup timed out. Please try again.", "timeout"), 25_000);
       socket.onopen = () => {
         if (!options.direct) return;
         if (!options.setup) return fail("Gemini Live setup configuration is missing", "setup");
@@ -345,8 +345,8 @@ function createLiveVoice(options: VoiceOptions) {
           fail(`Gemini Live message could not be processed [${cause}]`, "response-process");
         }
       };
-      socket.onerror = () => fail("Gemini Live server-এ সংযোগ হয়নি", "socket");
-      socket.onclose = () => { if (state !== "stopping" && state !== "closed") fail("Gemini Live connection বন্ধ হয়েছে", "socket"); };
+      socket.onerror = () => fail("Could not connect to the Gemini Live server", "socket");
+      socket.onclose = () => { if (state !== "stopping" && state !== "closed") fail("The Gemini Live connection closed", "socket"); };
     } catch (error) {
       fail(error instanceof Error ? error.message : "Microphone startup failed", "startup");
     }

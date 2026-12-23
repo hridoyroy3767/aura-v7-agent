@@ -254,10 +254,10 @@ def test_open_url_retries_once_then_reports_classified_reason(monkeypatch, tmp_p
     out2 = ex_mod._open_url(ex2, {"url": "https://www.example.com"})
     assert out2["managed"] is False and out2["backend"] == "system"
     assert "SSL certificate check failed" in out2["network_reason"]
-    assert "Aura-ব্রাউজার চালু করা গেল না" in out2["fallback_note"]
+    assert "The AURA browser could not start" in out2["fallback_note"]
 
 
-def test_play_youtube_search_failure_carries_plain_bangla_reason(monkeypatch):
+def test_play_youtube_search_failure_carries_plain_reason(monkeypatch):
     from myagent.tools import media
 
     class _L:
@@ -270,8 +270,8 @@ def test_play_youtube_search_failure_carries_plain_bangla_reason(monkeypatch):
     m = media.MediaLauncher(researcher=_Researcher(), launcher=_L())
     out = m.play_youtube("রূপসাগর")
     assert out["found_video"] is False
-    assert out["error_bn"] and "গান খোঁজা যায়নি" in out["error_bn"]
-    assert "SSL certificate check failed" in out["error_bn"]
+    assert out["error_note"] and "could not be searched" in out["error_note"]
+    assert "SSL certificate check failed" in out["error_note"]
     assert out["url"].startswith("https://www.youtube.com/embed")
 
 

@@ -1,4 +1,4 @@
-> **নথির অবস্থা (2026-12-19):** এই v7.1 পরিকল্পনাটি ঐতিহাসিক audit snapshot; এটি বর্তমান feature inventory নয়। পরবর্তী v7.1.1–v7.4 কাজ `STATUS.md`-এ নথিভুক্ত। বর্তমান সক্ষমতা যাচাইয়ের সময় এই নথির পুরোনো MISSING/NOT_CONNECTED টেবিলকে বর্তমান সত্য হিসেবে ব্যবহার করবেন না।
+> **Document status (2026-12-19):** this v7.1 plan is a historical audit snapshot; it is not the current feature inventory. Later v7.1.1–v7.4 work is recorded in `STATUS.md`. Do not treat this document's old MISSING/NOT_CONNECTED tables as current facts.
 
 # AURA v7.1 — Implementation Plan
 

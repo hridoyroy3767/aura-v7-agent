@@ -1,6 +1,6 @@
 """v7.2 — `play_youtube`: one request, one song.
 
-"ইউটিউব খোলো অমুক গানটা চালাও" should not need a cloud model. This module does the
+"open YouTube and play a song" should not need a cloud model. This module does the
 whole thing deterministically:
 
 1. a keyless web search (ADR-026's researcher) looks for YouTube *watch* links for the
@@ -12,7 +12,7 @@ whole thing deterministically:
    the bare results page; the field feedback was "it opens YouTube and tells me to play
    it myself" — AURA plays, always;
 3. the numbered candidate list (`results`) comes back with the call, so follow-ups like
-   "প্রথম/দ্বিতীয়/তৃতীয় গানটা চালাও" map to an `index` on the next call.
+   The spoken ordinals (first/second/third, Bengali script included) map to an `index` on the next call.
 
 Which of the two happened is in the evidence (`found_video`), never guessed. The URL is
 built here or taken from cleaned search rows (http/https only) and re-validated before
@@ -81,15 +81,15 @@ class MediaLauncher:
         from .apps import AppLauncher
         launcher = self.launcher if self.launcher is not None else AppLauncher()
         out = launcher.start_uri(target)
-        error_bn = None
+        error_note = None
         if search_error:
-            error_bn = ("গান খোঁজা যায়নি: " + search_error +
-                        " — তাই ইউটিউবের প্লেয়ারে সরাসরি চালু করা হয়েছে। "
-                        "এটা এই পিসির ইন্টারনেট/সার্টিফিকেট সমস্যা হতে পারে — "
-                        "system_doctor বললে সঠিক কারণ বের করা যাবে।")
+            error_note = ("The song could not be searched: " + search_error +
+                          " — it was started directly in the YouTube player instead. "
+                          "This may be an internet/certificate problem on this PC — "
+                          "asking for a system doctor run will show the exact cause.")
         return {"url": target, "query": q, "found_video": pick is not None,
                 "title": pick["title"] if pick else "",
                 "played_index": (index or 1) if pick else None,
                 "results": results,
                 "search_error": search_error,
-                "error_bn": error_bn, **out}
+                "error_note": error_note, **out}

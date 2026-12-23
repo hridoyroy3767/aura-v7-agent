@@ -60,7 +60,7 @@ async def main() -> int:
         checks.append(("wrong token refused", bad.get("ok") is False and bad["error"]["code"] == "E_IPC_AUTH",
                        json.dumps(bad.get("error"))))
 
-        r = await call("UserCommand", {"text": "নোটস পড়ে সারসংক্ষেপ লিখে রাখো", "lang": "bn"})
+        r = await call("UserCommand", {"text": "read the notes and write a summary", "lang": "en"})
         res = r.get("result") or {}
         checks.append(("UserCommand → plan → awaiting_approval",
                        r.get("ok") is True and res.get("state") == "awaiting_approval"
@@ -75,7 +75,7 @@ async def main() -> int:
         checks.append(("approve → executed", r.get("ok") is True and res.get("state") == "completed",
                        json.dumps(res.get("evidence", {}), ensure_ascii=False)[:120]))
         checks.append(("the file really exists with the approved bytes",
-                       target.exists() and "সারসংক্ষেপ" in target.read_text(encoding="utf-8"),
+                       target.exists() and "Summary" in target.read_text(encoding="utf-8"),
                        str(target.exists())))
 
         again = await call("ConfirmResult", {"approval_id": ap.get("approval_id"), "decision": "approve"})

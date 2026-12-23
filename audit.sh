@@ -70,17 +70,28 @@ else ok "run_shell is not registered (only guarded against)"; fi
 echo "── desktop UI (P1) ─────────────────────────────────────────────"
 UI=apps/desktop
 [ -f "$UI/src/lib/ipc.ts" ] && ok "UI talks to the runtime through one transport module" || no "src/lib/ipc.ts missing"
-[ -f "$UI/src/features/approval/ApprovalCard.tsx" ] && ok "approval card exists" || no "ApprovalCard.tsx missing"
-grep -q 'payload' "$UI/src/features/approval/ApprovalCard.tsx" && ok "approval card renders the payload" || no "approval card does not render the payload"
-grep -q 'approval_id' "$UI/src/features/approval/ApprovalCard.tsx" && ok "decision is bound to approval_id" || no "decision not bound to approval_id"
-# a card that hides the bytes behind a summary defeats the gate
-if grep -qE 'summary only|hideArgs|truncateArgs' "$UI/src/features/approval/ApprovalCard.tsx"; then
-  no "approval card may hide the exact arguments"
-else ok "approval card never hides the exact arguments"; fi
-grep -q "_APPROVAL_EXPIRED\|approval_expired\|expires_at" "$UI/src/lib/mock.ts" && ok "UI models approval expiry" || no "no expiry in the UI mock"
-if grep -q 'innerHTML\|dangerouslySetInnerHTML' "$UI/src"/*.tsx "$UI/src"/*/*.tsx "$UI/src"/*/*/*.tsx 2>/dev/null; then
-  no "raw HTML injection in the UI (untrusted text would become markup)"
-else ok "UI never injects raw HTML"; fi
+grep -q 'answerConfirm' "$UI/src/gen1/App.tsx" && grep -q 'alertdialog' "$UI/src/gen1/App.tsx" && ok "approval banner exists (Allow/Deny)" || no "approval banner missing"
+grep -q 'JSON.stringify(ap.args' "$UI/src/bridge/backend.ts" && ok "approval banner shows the exact arguments" || no "approval banner hides the arguments"
+grep -q 'approval_id: approvalId' "$UI/src/bridge/backend.ts" && grep -q "'ConfirmResult'" "$UI/src/bridge/backend.ts" && ok "decision is bound to approval_id (ConfirmResult)" || no "decision not bound to approval_id"
+# a banner that hides the bytes behind a summary defeats the gate
+if grep -rqE 'summary only|hideArgs|truncateArgs' "$UI/src/gen1" "$UI/src/bridge" 2>/dev/null; then
+  no "approval banner may hide the exact arguments"
+else ok "approval banner never hides the exact arguments"; fi
+grep -q 'E_NO_BACKEND' "$UI/src/lib/mock.ts" && ! grep -q 'ok: true' "$UI/src/lib/mock.ts" && ok "browser transport is honest (never fabricates success)" || no "in-browser transport fabricates results"
+python3 - <<'PYIN'
+import pathlib, re, sys
+hits = []
+for src_file in pathlib.Path('apps/desktop/src').rglob('*.ts*'):
+    if '.test.' in src_file.name:
+        continue
+    if re.search(r'innerHTML|dangerouslySetInnerHTML', src_file.read_text(encoding='utf-8')):
+        hits.append(str(src_file))
+if hits != ['apps/desktop/src/gen1/components/dashboard.tsx']:
+    sys.exit(1)
+text = pathlib.Path('apps/desktop/src/gen1/components/dashboard.tsx').read_text(encoding='utf-8')
+sys.exit(0 if 'securityLevel: "strict"' in text else 1)
+PYIN
+[ $? -eq 0 ] && ok "raw HTML enters the UI only through strict-mode mermaid" || no "raw HTML injection in the UI (untrusted text would become markup)"
 grep -q '"dev": "vite --host 0.0.0.0' "$UI/package.json" && ok "dev server binds 0.0.0.0 for preview" || no "dev server not bound for preview"
 if [ -x "$UI/node_modules/.bin/tsc" ]; then
   if ( cd "$UI" && npm run typecheck >/tmp/aura_tsc.log 2>&1 ); then ok "UI typechecks"; else no "UI typecheck failing"; tail -5 /tmp/aura_tsc.log; fi
@@ -167,7 +178,7 @@ grep -q 'init=False' runtime/myagent/perception/ocr.py && ok "perception trust i
 grep -q 'OCR is not' runtime/myagent/perception/ocr.py || grep -q 'OCR is not run\|OCR is not even run\|wins the tree\|OCR is not run' runtime/myagent/perception/ocr.py || grep -qi 'ocr is not run' runtime/myagent/perception/ocr.py && ok "a UI tree takes precedence over OCR" || no "no statement of tree-over-OCR precedence"
 grep -q 'luhn_ok' runtime/myagent/orchestration/input_router.py && ok "card numbers are checksum-verified before redaction" || no "no Luhn check"
 # a keylogger shape: any module reading keystrokes would show up as an import/hook here
-if grep -rniE 'keylog|getasynckeystate|setwindowshookex|keyboard\.on_press|pynput|keyboard\.hook' runtime/myagent --include='*.py' | grep -v -E '^\s*#|^\s*"""|no keylogger|never a keylogger|কিলগার'; then
+if grep -rniE 'keylog|getasynckeystate|setwindowshookex|keyboard\.on_press|pynput|keyboard\.hook' runtime/myagent --include='*.py' | grep -v -E '^\s*#|^\s*"""|no keylogger|never a keylogger'; then
   no "a keystroke hook exists in the runtime"
 else ok "no keystroke hook anywhere in the runtime"; fi
 grep -q '^\(key\|.*\)*$' /dev/null 2>/dev/null; grep -q 'EVENT_KINDS' runtime/myagent/perception/events.py && ok "event kinds are an explicit closed set" || no "event kinds are not closed"
@@ -240,7 +251,7 @@ r = health_report(store=Store(), engine=Engine(), providers=[Provider()])
 sys.exit(0 if r['alive'] and r['status'] == 'degraded' and r['checks']['providers_configured'] == 0 else 1)
 PY2
 [ $? -eq 0 ] && ok "missing AI provider is degraded, not runtime-down" || no "health conflates provider config and runtime liveness"
-grep -q "health?.status === 'degraded'" apps/desktop/src/App.tsx && ok "UI surfaces degraded health without entering safe mode" || no "UI hides degraded health"
+grep -q "health = 'degraded'" apps/desktop/src/bridge/backend.ts && grep -q 'Not running inside the Aura desktop shell' apps/desktop/src/gen1/lib/store.ts && ok "UI surfaces degraded health honestly (browser = no engine, never faked)" || no "UI hides degraded health"
 
 echo "── memory consent IPC + UI ───────────────────────────────────────"
 python3 - <<'PY2'
@@ -254,7 +265,7 @@ ok = ('MemoryManage' in ops and 'action' in op.get('required', []) and
 sys.exit(0 if ok else 1)
 PY2
 [ $? -eq 0 ] && ok "MemoryManage is declared in the contract and wired" || no "MemoryManage contract/runtime drift"
-grep -q 'consent: true' apps/desktop/src/features/memory/MemoryExplorer.tsx && grep -q 'memory-consent' apps/desktop/src/features/memory/MemoryExplorer.tsx && ok "Memory Explorer requires explicit consent on writes" || no "Memory Explorer omits its consent control"
+grep -q 'Memory needs your explicit confirmation before it is stored.' apps/desktop/src/bridge/backend.ts && grep -q '_SAVE_PHRASES' runtime/myagent/orchestration/planner.py && ok "memory writes require explicit consent (UI flag + user's own words)" || no "Memory writes omit their consent control"
 python3 - <<'PY2'
 import json, pathlib, sys
 spec = json.loads(pathlib.Path('contracts/ipc.schema.json').read_text())
@@ -268,20 +279,18 @@ assert 'def select_for_context' in manager and 'memory_trusted' in planner
 assert '(bool(memory_context) and not memory_trusted)' in planner
 PY2
 [ $? -eq 0 ] && ok "memory context is consented+bounded; only auto-recall of the user's own words is trusted at the planner gate" || no "memory context gate/contract drift"
-grep -q 'এই অনুরোধে নির্বাচিত স্মৃতি ব্যবহার করতে সম্মতি দিচ্ছি' apps/desktop/src/features/command-center/CommandCenter.tsx && grep -q 'memory_ids: memoryIds' apps/desktop/src/features/command-center/CommandCenter.tsx && grep -q 'setMemoryEnabled(false)' apps/desktop/src/features/command-center/CommandCenter.tsx && ok "Command Center requires and consumes per-request memory selection" || no "Command Center memory context selection missing"
+grep -q 'use_memory_context' apps/desktop/src/bridge/backend.ts && grep -q 'memory_ids' apps/desktop/src/bridge/backend.ts && grep -q 'memory_enabled === false' apps/desktop/src/bridge/backend.ts && ok "chat memory context is explicit (consented ids only, toggle respected)" || no "memory context selection missing"
 
-echo "── live voice relay ──────────────────────────────────────────────"
+echo "── live voice (locked token + webview engine) ───────────────────"
 python3 - <<'PY2'
 import json, pathlib
-relay = pathlib.Path('apps/desktop/src/lib/live-relay.server.ts').read_text()
-plugin = pathlib.Path('apps/desktop/live-vite-plugin.ts').read_text()
-assert 'process.env["GEMINI_API_KEY"]' in relay
-assert 'validateLiveUpgrade' in relay and 'origin !== new URL(request.url).origin' in relay
-assert 'searchParams.set("key", config.apiKey)' in plugin
-assert 'maxPayload: 1024 * 1024' in plugin
-assert 'MAX_LIVE_SESSIONS = 1' in plugin
-assert 'configured: Boolean(process.env["GEMINI_API_KEY"])' in plugin
-assert 'toolCall' in relay and 'VOICE_TOOLS' in relay and 'ToolInvoke' in relay and 'R0/R1 only' in relay
+# The dev-only relay/plugin pair was deleted together with the dead
+# first-generation UI — the shipped voice path is the locked native token plus
+# the webview engine. Their absence is part of the boundary now.
+assert not pathlib.Path('apps/desktop/src/lib/live-relay.server.ts').exists()
+assert not pathlib.Path('apps/desktop/live-vite-plugin.ts').exists()
+engine = pathlib.Path('apps/desktop/src/features/voice/use-live-voice.ts').read_text()
+assert 'invokeTool' in engine and 'functionResponses' in engine and 'toolResponse' in engine
 native = pathlib.Path('apps/desktop/src-tauri/src/voice.rs').read_text()
 config = pathlib.Path('apps/desktop/src-tauri/tauri.conf.json').read_text()
 credentials = pathlib.Path('apps/desktop/src-tauri/src/provider_credentials.rs').read_text()
@@ -296,13 +305,13 @@ vt = json.loads(pathlib.Path('contracts/voice_tools.json').read_text())
 ts_copy = json.loads(pathlib.Path('apps/desktop/src/lib/voice-tools.json').read_text())
 assert vt == ts_copy
 names = [t['name'] for t in vt]
-assert len(names) == 18 and len(set(names)) == 18
+assert len(names) == 20 and len(set(names)) == 20
 model = json.loads(pathlib.Path('review_assets/AURA_v7_model.json').read_text())
 risk = {t['verb']: t['cls'] for t in model['tools']}
 assert all(risk.get(n) in ('R0', 'R1') for n in names), names
 PY2
 [ $? -eq 0 ] && ok "voice key is server/native-only; Gemini token is one-use, setup-locked to the audited R0/R1 tool allow-list" || no "voice relay security boundary drift"
-grep -q 'এই কলের জন্য অডিও Google Gemini Live API-তে পাঠাতে সম্মতি দিচ্ছি' apps/desktop/src/features/voice/VoicePanel.tsx && grep -q 'save_gemini_api_key' apps/desktop/src/features/voice/VoicePanel.tsx && ok "voice UI requires explicit mic consent and OS key storage" || no "voice consent or key storage UI missing"
+grep -q 'voice_cloud_consent' apps/desktop/src/bridge/backend.ts && grep -q 'save_gemini_api_key' apps/desktop/src/bridge/backend.ts && grep -q 'syncVoiceConsent' apps/desktop/src/gen1/lib/shim.ts && ok "voice UI requires explicit consent and OS key storage" || no "voice consent or key storage UI missing"
 python3 - <<'PY2'
 import pathlib
 host = pathlib.Path('apps/desktop/src-tauri/src/sidecar.rs').read_text()

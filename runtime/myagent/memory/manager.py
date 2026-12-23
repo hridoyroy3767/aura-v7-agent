@@ -15,8 +15,8 @@ from ..errors import Code, AuraError
 MEMORY_KINDS = frozenset({"fact", "preference", "project", "other"})
 MAX_MEMORY_CHARS = 2000
 
-#: v9 (STONIC port) — a memory that looks like a credential is refused loudly.
-#: STONIC's rule, kept intact: secrets never reach the store, encrypted or not.
+#: v9 (reference port) — a memory that looks like a credential is refused loudly.
+#: The reference rule, kept intact: secrets never reach the store, encrypted or not.
 _SECRET_PATTERNS = (
     re.compile(r"(?i)\b(password|passcode|api key|api[_-]?key|token|cookie|secret)\b\s*(is|=|:)"),
     re.compile(r"(?i)\bsk-[A-Za-z0-9_\-]{12,}\b"),
@@ -79,7 +79,7 @@ class MemoryManager:
         return self.store.forget(memory_id, consent_at=consent_at)
 
     def prune(self, days: int) -> int:
-        """Forget memories older than `days` (STONIC port); 0 keeps everything."""
+        """Forget memories older than `days` (reference port); 0 keeps everything."""
         return self.store.prune_memories(int(days))
 
     def list(self, *, limit: int = 50) -> list[dict]:

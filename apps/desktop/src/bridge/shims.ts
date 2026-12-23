@@ -1,11 +1,11 @@
 /**
- * The bridge shims — this is where the verbatim STONIC UI meets AURA.
+ * The bridge shims — this is where the verbatim reference UI meets AURA.
  *
  * 1. `fetch('/api/…')`      → the AURA backend router (relative URLs only),
  * 2. `new EventSource(...)` → the bridge event bus (two channels: events, voice),
- * 3. `window.stonicDesktop` → Tauri window controls, capture and notifications.
+ * 3. `window.auraDesktop` → Tauri window controls, capture and notifications.
  * Everything else on `window` stays untouched; outside Tauri the window chrome
- * falls back to the WEB PREVIEW badge exactly as STONIC's App expects.
+ * falls back to the WEB PREVIEW badge exactly as the reference App expects.
  */
 import { handleApi, calendarBlob, rememberLog } from './backend';
 import { subscribe } from './events';
@@ -123,8 +123,8 @@ export function installDesktopBridge(): void {
   const tauri = (globalThis as unknown as { __TAURI__?: { core?: { invoke?: Function } } }).__TAURI__;
   const invoke = tauri?.core?.invoke;
   if (!invoke) return; // browser preview → App shows the WEB PREVIEW badge
-  const w = globalThis as unknown as { stonicDesktop?: unknown };
-  w.stonicDesktop = {
+  const w = globalThis as unknown as { auraDesktop?: unknown };
+  w.auraDesktop = {
     windowAction(action: 'minimize' | 'maximize' | 'close') {
       void (async () => {
         try {

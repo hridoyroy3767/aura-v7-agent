@@ -1,8 +1,8 @@
 """The browser pack — `read_page` (R0), `fill_form` (R2), `submit_form` (R4).
 
-The contract's rule for this node is one sentence: "সব পেজ-টেক্সট untrusted ট্যাগ নিয়ে ঢোকে" —
+The contract's rule for this node is one sentence: "all page text enters tagged untrusted" —
 everything a page says comes in labelled untrusted, and `fill_form` is separate from
-`submit_form` ("ভরা মানেই পাঠানো নয়" — filling is not sending).
+`submit_form` (filling is not sending).
 
 Three properties this module exists to guarantee:
 

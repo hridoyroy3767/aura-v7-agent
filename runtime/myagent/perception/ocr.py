@@ -2,7 +2,7 @@
 
 The contract's rule for this node is one line and it is the whole design:
 
-    UIA ট্রি থাকলে টেক্সটের চেয়ে সেটাই প্রাধান্য পায়
+    When a UIA tree exists it wins over raw text
     (when a UI Automation tree is available it takes precedence over OCR text)
 
 Why: OCR is pixels guessed into glyphs — it misreads `1` as `l`, drops diacritics, and stitches

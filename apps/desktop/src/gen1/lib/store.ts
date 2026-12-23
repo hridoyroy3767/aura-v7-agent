@@ -44,9 +44,9 @@ function feedText(ev: any): string {
 let notesLoaded = false;
 export function initBridge() {
   const b = bridge();
-  if (!b) { store.set({ service: { state: "unavailable", detail: "Not running inside the Stonic desktop shell." } }); return; }
+  if (!b) { store.set({ service: { state: "unavailable", detail: "Not running inside the Aura desktop shell." } }); return; }
   b.onService((s) => { const was = store.get().service.state; store.set({ service: { state: s.state, detail: s.detail } }); if (s.state === "ready") { bootData(); } else if (s.state === "crashed") store.set((st) => ({ agent: { ...st.agent, state: "STOPPED", can_start: false, can_stop: false, voice_active: false, reason: s.detail } })); void was; });
-  b.onShortcut((s) => store.set({ shortcut: s })); b.onEmergencyStop(() => toast("Emergency stop triggered — STONIC is stopping."));
+  b.onShortcut((s) => store.set({ shortcut: s })); b.onEmergencyStop(() => toast("Emergency stop triggered — AURA is stopping."));
   b.onEvent((ev) => {
     if (ev.type === "hello") { store.set({ agent: ev.state }); return; } if (ev.type === "heartbeat") return;
     if (ev.type === "voice.level") { signal.level = ev.payload.level; signal.dir = ev.payload.direction; signal.at = performance.now(); return; }

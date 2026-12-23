@@ -3,10 +3,8 @@
  *
  * Two transports, one interface:
  *  1. `bridge()` — Tauri `invoke`, when the app runs inside the desktop host.
- *  2. `mock()`   — in-memory runtime for the browser preview, because the preview has no
- *                  Tauri host. The mock runs the *same* rules (approval required for R2+,
- *                  every action needs a token, decisions are single-use) so a UI bug cannot
- *                  be hidden behind a permissive fake.
+ *  2. `mock()`   — outside the desktop host there is no agent engine; this transport says so
+ *                  honestly on every call instead of pretending.
  *
  * Contract: contracts/ipc.schema.json — 10 ops, unknown fields rejected, `v` must be 7.
  */
@@ -180,17 +178,17 @@ export function tauriTransport(): Transport | null {
  * instead of a blank. Null means: use the caller's default copy.
  */
 export function errorHint(code: string): string | null {
-  if (code === 'E_TIMEOUT') return 'AI মডেল সময়মতো উত্তর দেয়নি — নেটওয়ার্ক ধীর হতে পারে। সেটিংস → Providers → Timeout (s) ৬০ বা বেশি রাখুন, তারপর আবার চেষ্টা করুন। "ভলিউম কমাও", "ব্রাইটনেস কমাও", "ইউটিউব খোলো" জাতীয় কাজ নেটওয়ার্ক ছাড়াই চলে।'
-  if (code === 'E_RUNTIME_DOWN') return 'রানটাইম চালু নেই — অ্যাপটা বন্ধ করে আবার খুলুন'
-  if (code === 'E_TOOL_FAILED') return 'কাজটা করা যায়নি — "ডায়াগনস্টিক চালাও" বললে AURA নিজে সমস্যা খুঁজে দেখবে'
-  if (code === 'E_POLICY_DENY') return 'নিরাপত্তা নীতি এই কাজটা আটকে দিয়েছে — অন্যভাবে করার উপায় জিজ্ঞেস করুন'
-  if (code === 'E_APPROVAL_MISMATCH') return 'অনুমোদনটা মিলছে না বা মেয়াদ শেষ — আবার চেষ্টা করলে নতুন অনুমোদন চাইবে'
-  if (code === 'E_SCHEMA_INVALID') return 'নির্দেশটা ঠিকমতো বোঝা যায়নি — অনুগ্রহ করে সহজ করে বলুন'
-  if (code === 'E_VERIFY_FAILED') return 'কাজ হয়েছে কিন্তু যাচাই করা যায়নি — ফলাফলটা নিজে দেখে নিন'
-  if (code === 'E_SCOPE_DENIED') return 'এটা AURA-র অনুমোদিত এলাকার বাইরে — অনুমতি সেটিংস থেকে দেখুন'
-  if (code === 'E_STEP_BUDGET') return 'একবারে অনেক ধাপ হয়ে গেছে — কাজটা ছোট ভাগে ভেগে বলুন'
-  if (code === 'E_PROVIDER_UNAVAILABLE') return 'AI মডেলের key যুক্ত হয়নি — সেটিংস → এআই ট্যাবে Gemini বা Grok key দিন। "ক্রোম খোলো", "ভলিউম বাড়াও" এরকম কমান্ড key ছাড়াই চলে'
-  if (code === 'E_NO_BACKEND') return 'এই কাজের জন্য সিস্টেমের যন্ত্রপাতি পাওয়া যায়নি — "ডায়াগনস্টিক চালাও" বলে দেখুন'
+  if (code === 'E_TIMEOUT') return 'The AI model did not answer in time — the network may be slow. Set Settings → Providers → Timeout (s) to 60 or more and try again. Commands like "volume down", "brightness down" and "open YouTube" run without any network.'
+  if (code === 'E_RUNTIME_DOWN') return 'The runtime is not running — close and reopen the app'
+  if (code === 'E_TOOL_FAILED') return 'The task could not be done — say "run diagnostics" and AURA will find the problem itself'
+  if (code === 'E_POLICY_DENY') return 'A safety policy blocked this action — ask for another way to do it'
+  if (code === 'E_APPROVAL_MISMATCH') return 'The approval does not match or has expired — trying again will request a fresh approval'
+  if (code === 'E_SCHEMA_INVALID') return 'The instruction was not understood — please rephrase it more simply'
+  if (code === 'E_VERIFY_FAILED') return 'The action ran but could not be verified — please check the result yourself'
+  if (code === 'E_SCOPE_DENIED') return 'This is outside the area AURA may touch — review the permission settings'
+  if (code === 'E_STEP_BUDGET') return 'That became too many steps at once — ask for the task in smaller pieces'
+  if (code === 'E_PROVIDER_UNAVAILABLE') return 'No AI model key is configured — add a Gemini or Groq key in Settings → Providers. Commands like "open Chrome" and "volume up" work without any key'
+  if (code === 'E_NO_BACKEND') return 'The system tooling for this task is unavailable — try "run diagnostics"'
   return null
 }
 

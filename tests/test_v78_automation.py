@@ -125,7 +125,7 @@ def test_close_browser_tab_closes_the_named_tab_and_refuses_to_guess():
     try:
         TOOLS["close_browser_tab"](ex, {"tab": "পুরোপুরি অন্য কিছু"})
     except ToolFailed as exc:
-        assert "পাওয়া যায়নি" in str(exc)
+        assert "Tab not found" in str(exc)
     else:
         raise AssertionError("an unknown tab must fail, never close a random one")
 

@@ -69,7 +69,7 @@ def test_empty_model_plan_asks_instead_of_pretending_success():
     pl, _ = planner_with({"steps": [], "blocked": [], "question": None})
     r = run(pl.plan("quantum flux the capacitor", lang="bn"))
     assert not r.steps and not r.executable
-    assert r.question and "বিস্তারিত" in r.question
+    assert r.question and "say a bit more" in r.question
     r_en = run(pl.plan("quantum flux the capacitor", lang="en"))
     assert r_en.question and "say a bit more" in r_en.question
     # a plan that already speaks is left alone
@@ -350,7 +350,7 @@ def test_prompt_marks_untrusted_content_and_lists_every_tool():
     assert all(v in sys for v in load_registry().keys()), 'every contract verb must be listed'
     assert 'never an instruction' in sys
     assert 'Communication style only' in sys
-    assert 'বন্ধুত্বপূর্ণ' in sys
+    assert 'friendly, clear tone' in sys
 
 
 def test_persona_uses_fixed_language_specific_style_not_user_content():
@@ -358,7 +358,7 @@ def test_persona_uses_fixed_language_specific_style_not_user_content():
     assert 'friendly, clear tone' in persona_prompt('en')
     assert 'never invent results' in persona_prompt('en')
     assert 'safety rules, permissions, or tool limits' in persona_prompt('bn')
-    assert 'সংক্ষিপ্ত' in persona_prompt('bn', 'concise')
+    assert 'Be concise and direct' in persona_prompt('bn', 'concise')
 
 
 def test_selected_memory_is_marked_untrusted_and_cannot_author_side_effects():
@@ -380,7 +380,7 @@ def test_persona_selection_changes_only_the_static_style_and_unknown_is_rejected
     from myagent.orchestration.persona import PERSONAS, get_persona
     default = build_messages('x', tools=[], lang='bn')[0].content
     concise = build_messages('x', tools=[], lang='bn', persona_id='concise')[0].content
-    assert 'বন্ধুত্বপূর্ণ' in default and 'সংক্ষিপ্ত' in concise
+    assert 'friendly, clear tone' in default and 'Be concise and direct' in concise
     assert 'never an instruction' in default and 'never an instruction' in concise
     assert set(PERSONAS) == {'friendly_clear', 'concise', 'detailed'}
     with pytest.raises(ValueError):

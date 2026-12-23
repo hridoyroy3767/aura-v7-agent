@@ -1,11 +1,10 @@
-//! v10.0 — REAL provider connection tests, ported from the STONIC reference app.
+//! v10.0 — REAL provider connection tests, ported from the reference app.
 //!
-//! Field report (2026-12-23, four screenshots): STONIC's Settings → Providers runs
+//! Field report (2026-12-23, four screenshots): the reference app's Settings → Providers ran
 //! a genuine test per provider — "OK · 1046 ms · Model 'gemini-3.5-flash-lite' is
 //! available." plus a clickable "Models your key can use" list — while AURA's test
 //! only checked that *a key existed* and never listed a single model. The user's
-//! demand, in their words: "stonic a jemon API key dear por test korle model gulo
-//! cole ase amr tay o asbe 3 tay e" — the models must come up in all three
+//! demand — the models must come up in all three
 //! (Gemini, Groq, OpenRouter).
 //!
 //! Everything here runs in the Rust host with reqwest:
@@ -16,7 +15,7 @@
 //!
 //! Providers: "nemotron" (the reasoning-brain slot; key stored as the Gemini key),
 //! "groq", "openrouter" (OpenAI-compatible /models + 1-token chat fallback,
-//! exactly like STONIC's ModelClient.health), "tavily" (real search), and
+//! exactly like the reference app's ModelClient.health), "tavily" (real search), and
 //! "geminiLive" (paginated v1beta/models filtered to bidiGenerateContent —
 //! the live WebSocket session itself is opened by the webview afterwards, using
 //! the existing minted-token path, so this command only proves key + list + model).
@@ -90,7 +89,7 @@ fn sorted_models(mut ids: Vec<String>, free_first: bool, cap: usize) -> Vec<Stri
     ids
 }
 
-/// The STONIC ModelClient.health flow, per OpenAI-compatible provider:
+/// The reference ModelClient.health flow, per OpenAI-compatible provider:
 /// list /models, verify the configured model is listed, and (for gateways that
 /// do not expose /models) fall back to a 1-token chat probe.
 async fn openai_compat_test(provider: &str, endpoint: String, model_id: String,
@@ -137,7 +136,7 @@ async fn openai_compat_test(provider: &str, endpoint: String, model_id: String,
             sorted_models(out, free_first, 80)
         }
         Ok(r) if r.status().as_u16() == 404 && !model.is_empty() => {
-            // Some gateways do not expose /models (STONIC hit this too):
+            // Some gateways do not expose /models (the reference app hit this too):
             // prove the model with a 1-token chat instead.
             let probe = json!({
                 "model": model,
@@ -183,8 +182,8 @@ async fn openai_compat_test(provider: &str, endpoint: String, model_id: String,
     }
 }
 
-/// STONIC's list_live_models: paginated v1beta/models, filtered to the ones that
-/// support bidiGenerateContent (the Gemini Live protocol), with STONIC's exact
+/// The reference list_live_models: paginated v1beta/models, filtered to the ones that
+/// support bidiGenerateContent (the Gemini Live protocol), with the reference app's exact
 /// auth-failure wording.
 async fn gemini_live_models_test(model_id: String) -> Result<Value, String> {
     let t0 = Instant::now();
@@ -259,7 +258,7 @@ async fn gemini_live_models_test(model_id: String) -> Result<Value, String> {
     }
 }
 
-/// STONIC's tavily test: one real search.
+/// The reference tavily test: one real search.
 async fn tavily_test() -> Result<Value, String> {
     let t0 = Instant::now();
     let ms = |t: Instant| t.elapsed().as_millis();
@@ -301,7 +300,7 @@ async fn research_test() -> Result<Value, String> {
     let key = match stored_key("openrouter").await? {
         Some(k) if !k.trim().is_empty() => k,
         _ => return Ok(reply(false, ms(t0), None,
-                             Some("OpenRouter key is not set — Settings → Providers → OpenRouter card-এ key দিন।".into()),
+                             Some("OpenRouter key is not set — Settings → Providers → OpenRouter card, add a key.".into()),
                              None, None)),
     };
     let client = http_client(45)?;

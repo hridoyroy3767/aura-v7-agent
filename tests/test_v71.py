@@ -330,7 +330,7 @@ def test_summarise_compose_locks_the_answer_to_the_rows():
     rows = [{"title": "T", "url": "https://e.com/1", "snippet": "S", "published": "2025-12-15"}]
     system, user = compose("dhaka", rows, news=True)
     assert "https://e.com/1" in user and "[1]" in user
-    assert "শুধুমাত্র" in system and "না" in system
+    assert "Answer ONLY from the results below" in system and "do not contain" in system
     assert parse_answer(None) is None
     assert parse_answer("   ") is None
     assert parse_answer(" উত্তর ") == "উত্তর"

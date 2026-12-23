@@ -7,7 +7,7 @@
 
 The Phase 0 audit found the live voice session explicitly tool-less: the relay's setup
 declared no `functionDeclarations`, and any `toolCall` from Gemini was failed with
-"disabled in voice-only mode". The user's directive ("ভয়েসকে কাজে লাগাও") requires the
+"disabled in voice-only mode". The user's directive ("make voice useful") requires the
 voice path to *do* things — launch apps, read/set volume, open Settings, search the web —
 without opening a second, looser policy path into the runtime.
 

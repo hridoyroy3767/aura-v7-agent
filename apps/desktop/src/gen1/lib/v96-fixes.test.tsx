@@ -85,13 +85,13 @@ describe('win() never ends in a silent dead end', () => {
     expect(minimize).toHaveBeenCalled();
   });
 
-  it('shows a visible Bangla toast when every path fails', async () => {
+  it('shows a visible toast when every path fails', async () => {
     hoisted.getCurrentWindow.mockImplementation(() => { throw new Error('no module window'); });
     await installWin();
     expect(await winRef!('close')).toBe(null);
     const state = store.get() as { toast?: { text: string; err: boolean } | null };
     expect(state.toast?.err).toBe(true);
-    expect(state.toast?.text).toContain('উইন্ডো কন্ট্রোল ব্যর্থ');
+    expect(state.toast?.text).toContain('Window control failed');
   });
 });
 
@@ -99,7 +99,7 @@ describe('win() never ends in a silent dead end', () => {
 let winRef: ((a: 'minimize' | 'maximize' | 'close') => Promise<boolean | null>) | null = null;
 async function installWin(): Promise<void> {
   installGen1Bridge();
-  const b = (window as unknown as { stonic?: { win?: typeof winRef } }).stonic;
+  const b = (window as unknown as { aura?: { win?: typeof winRef } }).aura;
   winRef = b?.win ?? null;
   expect(winRef).toBeTruthy();
 }

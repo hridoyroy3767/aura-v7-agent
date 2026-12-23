@@ -49,9 +49,9 @@ log = logging.getLogger("aura.devserver")
 #: on first run: a read (ALLOW), a write (CONFIRM) and no shell anywhere.
 DEMO_PLAN = {
     "steps": [
-        {"verb": "read_file", "args": {"path": "~/Documents/notes.txt"}, "why": "নোটস পড়া"},
-        {"verb": "write_file", "args": {"path": "~/Documents/summary.md", "content": "সারসংক্ষেপ — ৩টি অনুচ্ছেদ"},
-         "why": "সারসংক্ষেপ লেখা"},
+        {"verb": "read_file", "args": {"path": "~/Documents/notes.txt"}, "why": "read the notes"},
+        {"verb": "write_file", "args": {"path": "~/Documents/summary.md", "content": "Summary — three paragraphs"},
+         "why": "write the summary"},
     ]
 }
 
@@ -62,8 +62,8 @@ DEMO_PLAN = {
 DEMO_MAIL_PLAN = {
     "steps": [
         {"verb": "draft_message", "args": {"channel": "mail", "target": "rafiq@example.com",
-                                           "body": "সারসংক্ষেপ — ৩টি অনুচ্ছেদ"}, "why": "ড্রাফট তৈরি"},
-        {"verb": "send_message", "args": {"draft_id": "d_DRAFT"}, "why": "পাঠানো"},
+                                           "body": "Summary — three paragraphs"}, "why": "prepare the draft"},
+        {"verb": "send_message", "args": {"draft_id": "d_DRAFT"}, "why": "send it"},
     ]
 }
 
@@ -74,7 +74,7 @@ def _seed(workdir: pathlib.Path) -> pathlib.Path:
     docs.mkdir(parents=True, exist_ok=True)
     notes = docs / "notes.txt"
     if not notes.exists():
-        notes.write_text("নোটস — প্রথম অনুচ্ছেদ\nদ্বিতীয় অনুচ্ছেদ\nতৃতীয় অনুচ্ছেদ\n", encoding="utf-8")
+        notes.write_text("Notes — first paragraph\nsecond paragraph\nthird paragraph\n", encoding="utf-8")
     fixture = workdir / "plan.json"
     fixture.write_text(json.dumps({"text": json.dumps(DEMO_PLAN, ensure_ascii=False),
                                    "model": "recorded", "ms": 0}, ensure_ascii=False), encoding="utf-8")

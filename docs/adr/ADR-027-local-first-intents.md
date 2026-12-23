@@ -7,7 +7,7 @@
 
 On the user's machine the text planner's endpoint was unreachable: every `UserCommand`
 waited out the whole envelope budget and came back `E_TIMEOUT` — including
-"ইউটিউব খোলো" / "open youtube", which needs no intelligence at all, only a browser.
+"open YouTube" (spoken in Bangla or English), which needs no intelligence at all, only a browser.
 The settings page proves the paradox in one screen: the Gemini key is stored
 (`providers configured: 1`), yet opening YouTube depended on calling Google's AI
 endpoint — the exact host the network could not reach. The product already brands
@@ -19,8 +19,8 @@ itself LOCAL-FIRST BY DESIGN; the planner did not honour that.
   The whole utterance must reduce to a known target after stripping imperative
   dressing words (Bengali and English). Targets: YouTube → `open_url`, Settings →
   `open_windows_settings` (home), status → `get_system_status`. A bare `http(s)` link
-  with nothing but dressing around it opens too. Anything richer — "ইউটিউবে গিয়ে
-  ভিডিও দেখাও", "সেটিংসে ওয়াইফাই বন্ধ করো" — is a false-positive risk and stays
+  with nothing but dressing around it opens too. Anything richer — "go to YouTube and show my videos",
+  "turn off wifi in settings" — is a false-positive risk and stays
   with the model.
 - **A faster path to the same gate, never a bypass.** Local steps flow through
   `Planner.plan`'s existing loop: contract membership, budget, then

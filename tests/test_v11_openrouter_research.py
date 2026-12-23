@@ -132,7 +132,7 @@ def test_news_mode_asks_for_news(monkeypatch):
     monkeypatch.setattr(net, "https_post_json", _fake_post(CITED, seen))
     p = OpenRouterProvider(api_key="sk-or-test", model="openrouter/auto")
     p.search("বাংলাদেশ", news=True, max_results=3)
-    assert "সংবাদ" in seen[0]["payload"]["messages"][0]["content"]
+    assert "recent news" in seen[0]["payload"]["messages"][0]["content"]
 
 
 # ── 3. the request-shape chain ────────────────────────────────────────────────

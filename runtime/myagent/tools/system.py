@@ -44,7 +44,7 @@ class SystemControl:
         return {"level": after, "requested": level, "changed": after != level}
 
     def adjust_volume(self, delta: int) -> dict:
-        """Relative change ("ভলিউম কম করো"): read the level the OS reports, add delta,
+        """Relative change ("turn the volume down"): read the level the OS reports, add delta,
         clamp to 0..100, write back. The evidence always carries before and after."""
         if not isinstance(delta, int) or not -100 <= delta <= 100 or delta == 0:
             raise AuraError(f"volume delta {delta!r} must be an integer in -100..100, not 0",

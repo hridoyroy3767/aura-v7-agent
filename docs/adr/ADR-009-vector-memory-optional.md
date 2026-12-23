@@ -1,4 +1,4 @@
-# ADR-009 — ভেক্টর মেমোরি ঐচ্ছিক, বাধ্যতামূলক নয়
+# ADR-009 — Vector memory is optional, never mandatory
 
 **Status:** accepted · **Lock:** soft · **Owner:** architect (P0)
 
