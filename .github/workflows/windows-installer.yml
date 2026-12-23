@@ -65,7 +65,10 @@ jobs:
       - name: Stage Playwright Chromium for the installer
         shell: pwsh
         run: |
-          python -m playwright install chromium
+          # --no-shell: the headless shell is CI-test machinery (~110MB) and
+          # ships nothing the user can see; headless code paths use the full
+          # chromium's own headless mode (channel='chromium') instead.
+          python -m playwright install chromium --no-shell
           $src = Join-Path $env:USERPROFILE "AppData\Local\ms-playwright"
           if (!(Test-Path $src)) { throw "playwright browser cache missing at $src" }
           $dst = "apps/desktop/src-tauri/ms-playwright"

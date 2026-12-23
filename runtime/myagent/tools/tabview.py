@@ -205,8 +205,12 @@ class PlaywrightTabBackend:
             profile = base / "browser-profile"
             profile.mkdir(parents=True, exist_ok=True)
             headless = os.environ.get("AURA_BROWSER_HEADLESS", "") not in ("", "0", "false")
+            # v9.5 — headless runs use channel='chromium': the full browser's own
+            # headless mode, so the ~110MB headless-shell never needs to ship
+            # (capability identical: same engine, same rendering).
             ctx = pw.chromium.launch_persistent_context(
-                str(profile), headless=headless, args=["--window-size=1280,860"])
+                str(profile), headless=headless, args=["--window-size=1280,860"],
+                **({"channel": "chromium"} if headless else {}))
             pages = {}      # tab_id -> page
             seq = 0
             while True:

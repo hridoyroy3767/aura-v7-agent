@@ -66,7 +66,9 @@ def selftest() -> int:
         try:
             from playwright.sync_api import sync_playwright
             with sync_playwright() as pw:
-                browser = pw.chromium.launch(headless=True)
+                # channel='chromium' matches the shipped slim bundle: the full
+                # chromium's headless mode, with no headless-shell present.
+                browser = pw.chromium.launch(headless=True, channel="chromium")
                 browser.close()
             print("SELFTEST OK: owned browser launches inside the exe", flush=True)
         except Exception as exc:  # noqa: BLE001 — a launch failure is a failure

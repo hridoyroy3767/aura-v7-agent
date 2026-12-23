@@ -195,7 +195,12 @@ class PlaywrightBackend:
                 if fn == "start":
                     from playwright.sync_api import sync_playwright  # type: ignore
                     pw = sync_playwright().start()
-                    browser = pw.chromium.launch(headless=self.headless)
+                    # v9.5 — channel='chromium' = the full browser's own
+                    # headless mode; the separate headless-shell (~110MB) no
+                    # longer ships. Same engine, same capability.
+                    browser = pw.chromium.launch(
+                        headless=self.headless,
+                        **({"channel": "chromium"} if self.headless else {}))
                     page = browser.new_page()
                     page.set_default_timeout(self.timeout_ms)
                     done.put((True, None))
