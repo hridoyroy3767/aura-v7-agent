@@ -55,7 +55,9 @@ fn reply(ok: bool, latency_ms: u128, detail: Option<String>, error: Option<Strin
 async fn stored_key(account: &str) -> Result<Option<String>, String> {
     let account = account.to_string();
     tauri::async_runtime::spawn_blocking(move || {
-        provider_credentials::stored_api_key(&account).map(|k| k.map(|z| z.to_string()))
+        // stored_api_key returns Option<Zeroizing<String>> — flatten it to a
+        // plain owned String that this test owns and drops (never logged).
+        provider_credentials::stored_api_key(&account).map(|z| z.to_string())
     })
     .await
     .map_err(|_| "E_CREDENTIAL_STORE".to_string())

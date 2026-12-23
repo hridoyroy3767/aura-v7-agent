@@ -43,6 +43,7 @@ fn validate_key(api_key: &str) -> Result<(), String> {
     provider_credentials::validate_api_key(api_key)
 }
 
+#[cfg(test)]
 fn live_setup() -> Value {
     live_setup_with_voice(None)
 }
