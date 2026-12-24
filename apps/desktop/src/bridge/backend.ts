@@ -158,7 +158,7 @@ function log(subsystem: string, level: string, message: string): void {
 }
 
 /** The same shape HomeChat composes: message + code block + 💡 hint. */
-function formatReply(result: CommandResult): string {
+export function formatReply(result: CommandResult): string {
   const parts: string[] = [];
   if (result.error) {
     const hint = errorHint(result.error.code);
@@ -170,7 +170,28 @@ function formatReply(result: CommandResult): string {
   const evidence = result.evidence ?? (rows?.length ? rows[rows.length - 1] : undefined);
   if (result.plan?.question) parts.push(result.plan.question);
   if (evidence) {
-    const d = evidence.data ?? {};
+    const d = (evidence.data ?? {}) as Record<string, unknown>;
+    // v13.8 — a played song must SAY what is playing, confirm it, and show the
+    // numbered list (the standing requirement "named song must play then
+    // confirm"; the ordinal follow-up "first/second/third song" needs the list
+    // on screen too). The old code fell through to a bare "play_youtube → done".
+    if (evidence.verb === 'play_youtube' && (d.url || d.title)) {
+      const title = String(d.title || '');
+      const url = String(d.url || '');
+      parts.push(title ? `▶ Playing: ${title}` : `▶ Playing: ${url}`);
+      if (d.playing_confirmed && d.playing_tab_title) {
+        parts.push(`Confirmed in AURA's browser: ${String(d.playing_tab_title)}`);
+      } else if (d.playback_note) {
+        parts.push(String(d.playback_note));
+      }
+      const found = Array.isArray(d.results) ? d.results as Array<Record<string, unknown>> : [];
+      if (found.length) {
+        const lines = found.map((r) => `${String(r.index ?? '')}. ${String(r.title || r.url || '')}`).join('\n');
+        parts.push(`Songs found — say "first song" / "second song" / "third song" to pick one:\n${lines}`);
+      }
+      if (d.error_note) parts.push(String(d.error_note));
+      return parts.join('\n\n');
+    }
     const text = String(d.message ?? d.text ?? d.description ?? d.answer ?? '');
     const code = String(d.code ?? d.command ?? d.path ?? '');
     if (text) parts.push(text);

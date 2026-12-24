@@ -19,6 +19,41 @@ commands in `README.md`.
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
   editing, and 14 curated voice-to-PC tools (R0/R1 only, approval-gated actions excluded).
 
+## v13.8 — code-by-code autopsy round: five real bugs found and fixed (2026-12-24)
+
+The user asked for another full code autopsy ("code by code autopsy chalao, bug pele fix koro, report
+dio, rating dao"). Audited this round: the approval-card chain (verified COMPLETE end to end —
+banner, ConfirmResult, multi-step park-and-continue), the Rust pipe transport (no hidden client
+timeout — sound), the theme store (clean), VoiceEngine (clean but swallowed the start reason), the
+song/YouTube path, the error-mapping layer, and the diagnostics timing. Five real defects fixed:
+
+1. **mapErr rewrote honest errors into wrong instructions** — generic substring matchers
+   ("token", "api key", "provider", "runtime", "consent") replaced real runtime messages with
+   guesses: "OpenRouter API key is not set (Settings → Providers → OpenRouter)" became "No GEMINI
+   API key is set — add it in Settings → Voice". Only exact codes/phrases are recognised now;
+   everything else passes through unchanged. (The v13.5 screen-read messages would have been
+   clobbered by this too — 'provider' matched them.)
+2. **A played song's chat reply was a bare "play_youtube → done"** — no title, no confirmation, no
+   numbered list — violating the standing "named song must play then confirm" requirement.
+   formatReply now renders "▶ Playing: <title>", the AURA-browser confirmation, the numbered list
+   with the ordinal hint, and the honest playback/search notes.
+3. **The spoken ordinal follow-up ("ফার্স্ট/সেকেন্ড/থার্ড গানটি চালাও") had NO deterministic
+   handling anywhere** — it depended on the model understanding an ordinal AND on the numbered list
+   surviving in history (it never did — see bug 2). The runtime now remembers the SHOWN list after
+   every play_youtube and answers an ordinal command by opening that exact remembered entry
+   (open_url, R1 ALLOW — instant, offline, deterministic); a polite question when there is no list
+   yet or the number is out of range. ordinal_song_index is strict: ordinal + media + play words
+   all required, spoken negation disarms.
+4. **The doctor could outlive its own deadline** — the vision live probe was unbounded and six 8 s
+   network probes could push the device self-test past its 120 s ToolInvoke limit. The probe is now
+   hard-bounded to 30 s (daemon thread) and each network probe takes 5 s.
+5. **A voice-start failure swallowed the real reason** — now named, bounded to 140 chars.
+
+New tests: tests/test_v13_8_code_autopsy.py (6) + apps/desktop/src/bridge/v13-8-autopsy.test.ts (7).
+Gates: pytest 587 passed/9 skipped, vitest 127/127, tsc + build clean, audit 92/0/1, dev_bridge
+13/13. NOT in the user's installed v13.2 build yet — reaches the PC with the next explicit build
+request.
+
 ## v13.7 — provider settings hints answer "which model should I pick?" (2026-12-24)
 
 The user could not tell which model to choose after Test connection. The four Model ID hints in

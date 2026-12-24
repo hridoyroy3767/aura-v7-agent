@@ -32,6 +32,11 @@ def _module(name: str) -> tuple[bool, str]:
     return found, f"module {name} " + ("found" if found else "MISSING from bundle")
 
 
+# v13.8: the hard bound on the vision live probe (seconds). A module constant so
+# tests can shrink it and a dead network cannot stall the diagnosis.
+VISION_PROBE_S = 30.0
+
+
 def doctor_report(ex, router=None) -> dict:
     checks: list[dict] = []
 
@@ -123,7 +128,9 @@ def doctor_report(ex, router=None) -> dict:
         results: list[str] = []
         ok_all = True
         for name, url in targets:
-            ok, detail = probe(url, timeout=8.0)
+            # v13.8: 5s per host (was 8) — six probes must never push the whole
+            # doctor past the self-test's own ToolInvoke deadline on a bad network.
+            ok, detail = probe(url, timeout=5.0)
             # A models endpoint answers 401/403 without a key — that PROVES the
             # host is reachable. Only a transport failure is a network problem.
             if not ok and "HTTP error" in detail:
@@ -172,16 +179,32 @@ def doctor_report(ex, router=None) -> dict:
         # itself now says whether screen reading can work on this machine, and
         # if not, the named reason — not a shrug. The probe sends a 1×1 white
         # PNG (a few dozen bytes) to the configured vision provider.
+        # v13.8: bounded — the probe runs in a daemon thread with a hard 30 s
+        # wait, so a dead network can never hold the diagnosis (or the device
+        # self-test that runs it) hostage.
         if router is None:
             return False, "no AI provider configured — screen reading needs one vision-capable model"
+        import threading
         from .screen import png_bytes
         tiny = png_bytes(b"\xff\xff\xff", 1, 1)
-        try:
-            reply = router.describe_image(
-                tiny, "This is a connectivity check. Reply with the single word: ok")
-        except Exception as exc:  # noqa: BLE001 — a diagnosis never crashes
-            return False, str(exc)[:220]
-        return True, f"vision live probe ok: {str(reply)[:60]}"
+        box: dict = {}
+
+        def _probe_vision() -> None:
+            try:
+                box["reply"] = router.describe_image(
+                    tiny, "This is a connectivity check. Reply with the single word: ok")
+            except Exception as exc:  # noqa: BLE001 — a diagnosis never crashes
+                box["exc"] = exc
+
+        worker = threading.Thread(target=_probe_vision, daemon=True)
+        worker.start()
+        worker.join(VISION_PROBE_S)
+        if worker.is_alive():
+            return False, (f"vision probe did not answer within {int(VISION_PROBE_S)} seconds "
+                           "(slow or blocked network)")
+        if "exc" in box:
+            return False, str(box["exc"])[:220]
+        return True, f"vision live probe ok: {str(box.get('reply'))[:60]}"
 
     checks.append(_check("vision", vision))
     if router is not None:

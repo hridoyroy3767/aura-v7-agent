@@ -457,6 +457,50 @@ def _type_intent(tokens: list[str]) -> Plan | None:
                  "local intent: type this text (the gate still asks)")
 
 
+# ── v13.8 — spoken ordinals for the song list ("ফার্স্ট/সেকেন্ড/থার্ড গানটি চালাও") ──
+# The user's standing requirement: an ordinal command must play THAT entry from the
+# shown result list — deterministic and offline, never dependent on the model
+# understanding an ordinal (or on the numbered list surviving in history).
+_ORDINAL_WORDS = {
+    "ফার্স্ট": 1, "ফার্সট": 1, "ফার্স্টের": 1, "ফার্সটের": 1, "ফার্স্টটা": 1,
+    "প্রথম": 1, "প্রথমটা": 1, "১ম": 1, "first": 1, "1st": 1,
+    "সেকেন্ড": 2, "সেকেন্ডের": 2, "সেকেন্ডটা": 2, "দ্বিতীয়": 2, "দ্বিতীয়টা": 2, "২য়": 2,
+    "second": 2, "2nd": 2,
+    "থার্ড": 3, "থার্ডের": 3, "থার্ডটা": 3, "তৃতীয়": 3, "তৃতীয়টা": 3, "৩য়": 3,
+    "third": 3, "3rd": 3,
+    "ফোর্থ": 4, "চতুর্থ": 4, "৪র্থ": 4, "fourth": 4, "4th": 4,
+    "ফিফথ": 5, "পঞ্চম": 5, "৫ম": 5, "fifth": 5, "5th": 5,
+}
+_ORDINAL_MEDIA = {"গান", "গানটা", "গানটি", "গানগুলো", "song", "video", "ভিডিও", "ভিডিওটা",
+                 "ভিডিওটি", "ট্র্যাক", "ট্র্যাকটা", "track"}
+_ORDINAL_PLAY = {"চালাও", "চালাওতো", "চালান", "চালিয়ে", "চালো", "দাও", "দে", "দেখাও",
+                 "বাজাও", "বাজান", "শোনাও", "শোনান", "play", "chalaw", "chalao", "chalalo"}
+
+
+def ordinal_song_index(text: str) -> int | None:
+    """1..5 when the utterance asks for the Nth song/video to be PLAYED, else None.
+
+    Deliberately strict, exactly like every other local intent: an ordinal word AND a
+    media word AND a play word must all be present, and one spoken negation anywhere
+    ("থার্ড গানটা চালাও না") disarms the whole thing — same safety rule as local_plan.
+    """
+    if not isinstance(text, str) or not text.strip():
+        return None
+    toks = _tokens(text)
+    if not toks or (_NEGATIONS & set(toks)):
+        return None
+    idx = None
+    for t in toks:
+        if t in _ORDINAL_WORDS:
+            idx = _ORDINAL_WORDS[t]
+            break
+    if idx is None:
+        return None
+    has_media = any(t in _ORDINAL_MEDIA or t.startswith("গান") for t in toks)
+    has_play = any(t in _ORDINAL_PLAY or t.startswith("চালা") for t in toks)
+    return idx if (has_media and has_play) else None
+
+
 _MEDIA_TOGGLE = {"থামাও", "থামা", "পজকরো", "পজ", "চালাও", "চালো", "play", "pause", "resume"}
 _MEDIA_NEXT = (("পরের", "গান"), ("পরের", "ট্র্যাক"), ("পরের", "টা"), ("next",))
 _MEDIA_PREV = (("আগের", "গান"), ("আগের", "ট্র্যাক"), ("আগের", "টা"), ("previous",))

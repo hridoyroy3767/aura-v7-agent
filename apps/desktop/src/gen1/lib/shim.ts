@@ -799,19 +799,28 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
 
 /* ── window + shell ────────────────────────────────────────────────── */
 /** Map raw engine errors to short actionable guidance. */
-function mapErr(raw: string): { message: string; settings_link?: string } {
+/** v13.8 field autopsy: the old matchers fired on generic substrings ("token",
+ *  "api key", "provider", "runtime", "consent") and REWROTE honest runtime
+ *  errors into wrong instructions — an "OpenRouter API key is not set
+ *  (Settings → Providers → OpenRouter)" error became "No GEMINI API key is
+ *  set — add it in Settings → Voice". Only exact error codes / exact phrases are
+ *  recognised now; anything else passes through UNCHANGED (the runtime's own
+ *  message is always more truthful than a guess made here). */
+export function mapErr(raw: string): { message: string; settings_link?: string } {
   const s = String(raw ?? '');
   const low = s.toLowerCase();
-  if (low.includes('allow cloud voice') || low.includes('cloud voice') || low.includes('consent'))
+  if (low.includes('allow cloud voice') || low.includes('cloud voice'))
     return { message: '⚠️ Turn on "Enable voice" in Settings → Voice first, then press START AI.', settings_link: 'voice' };
-  if (low.includes('add a gemini') || low.includes('e_config_missing') || low.includes('key not set') || low.includes('api key'))
+  if (low.includes('e_config_missing') || low.includes('add a gemini') || low.includes('gemini api key is not set'))
     return { message: '⚠️ No Gemini API key is set — add it in Settings → Voice, then press START AI.', settings_link: 'voice' };
-  if (low.includes('e_live_token') || low.includes('token'))
+  if (low.includes('e_live_token'))
     return { message: '⚠️ The saved Gemini key could not mint a token — fix the key in Settings.', settings_link: 'voice' };
-  if (low.includes('e_provider') || low.includes('provider'))
+  if (low.includes('e_provider_unavailable'))
     return { message: '⚠️ No AI provider is configured yet — add your Gemini key in Settings → Providers.', settings_link: 'providers' };
-  if (low.includes('e_runtime_down') || low.includes('runtime'))
+  if (low.includes('e_runtime_down'))
     return { message: '⚠️ The AURA engine is starting or stopping — try again in 10 seconds, or close and reopen the app.', settings_link: undefined };
+  if (low.includes('e_bridge'))
+    return { message: '⚠️ The app could not reach the AURA engine — try again in a few seconds.', settings_link: undefined };
   return { message: s };
 }
 

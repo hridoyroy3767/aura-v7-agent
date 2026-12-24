@@ -108,10 +108,15 @@ export function VoiceEngine() {
             const endpoint = new URL(session.websocketUrl);
             endpoint.searchParams.set('access_token', session.token);
             start({ url: endpoint.href, direct: true, setup: session.setup, muted: false });
-          } catch {
+          } catch (e) {
+            // v13.8 field autopsy: the real reason (key missing, network,
+            // consent refused) used to be swallowed by a generic sentence.
+            const reason = (e instanceof Error ? e.message : String(e ?? '')).trim().slice(0, 140);
             reportVoiceState({
               running: false,
-              detail: 'Gemini Live could not start — check the Gemini key and cloud-voice consent.',
+              detail: reason
+                ? `Gemini Live could not start — ${reason}`
+                : 'Gemini Live could not start — check the Gemini key and cloud-voice consent.',
               state: 'error',
             });
           } finally {

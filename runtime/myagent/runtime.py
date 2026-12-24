@@ -269,7 +269,43 @@ class Runtime:
             if screen_block is not None:
                 blocks.append(screen_block)
             memory_context = selected_memories or auto_memories
-            plan: PlanResult = await self.planner.plan(text, lang=lang, persona_id=persona_id,
+            # v13.8 — the spoken ordinal follow-up ("থার্ড গানটি চালাও") is answered
+            # from the REMEMBERED shown list, deterministically, before any model
+            # runs — the standing requirement is "play that ordinal FROM THE SHOWN
+            # RESULT LIST", and a model re-search could return a different order.
+            plan: PlanResult | None = None
+            if not untrusted:
+                from .orchestration.local_intents import ordinal_song_index
+                ordinal = ordinal_song_index(text)
+                if ordinal is not None:
+                    media = getattr(self, "last_media", None)
+                    rows = media.get("results") if isinstance(media, dict) else None
+                    if rows and 1 <= ordinal <= len(rows):
+                        row = rows[ordinal - 1]
+                        from .orchestration.planner import PlannedStep
+                        step_args = {"url": str(row.get("url") or "")}
+                        decision = self.engine.decide("open_url", step_args, untrusted_source=False)
+                        plan = PlanResult(
+                            steps=[PlannedStep("open_url", step_args,
+                                               f"play song #{ordinal} from the shown list: "
+                                               f"{row.get('title') or row.get('url')}", decision)],
+                            blocked=[], question=None, provider="local",
+                            needs_approval=1 if decision.verdict is Verdict.CONFIRM else 0,
+                            denied=1 if decision.verdict is Verdict.DENY else 0)
+                    else:
+                        have = len(rows) if rows else 0
+                        question = ("I do not have that many songs on the list"
+                                    if have else
+                                    "There is no song list yet — play a song first "
+                                    "(for example: play <song name> song), then say "
+                                    "'first song' / 'second song' / 'third song'.")
+                        if have and ordinal > have:
+                            question = (f"The list only has {have} song(s) — say a number "
+                                        f"from 1 to {have}.")
+                        plan = PlanResult(steps=[], blocked=[], question=question, provider="local",
+                                          needs_approval=0, denied=0)
+            if plan is None:
+                plan = await self.planner.plan(text, lang=lang, persona_id=persona_id,
                                                        context=history.messages if history else None,
                                                        untrusted_blocks=blocks or None,
                                                        memory_context=memory_context or None,
@@ -452,7 +488,15 @@ class Runtime:
         attempt = 1
         while True:
             try:
-                return self.executor.execute(verb, args, approval=approval), None
+                ev = self.executor.execute(verb, args, approval=approval)
+                # v13.8 — remember the SHOWN song list: "ফার্স্ট/সেকেন্ড/থার্ড
+                # গানটি চালাও" must replay that exact entry later, offline and
+                # deterministically, from the list the user actually saw.
+                if verb == "play_youtube" and isinstance(ev.data, dict) \
+                        and isinstance(ev.data.get("results"), list) and ev.data["results"]:
+                    self.last_media = {"query": str(ev.data.get("query") or ""),
+                                       "results": ev.data["results"]}
+                return ev, None
             except AuraError as exc:
                 spec = self.engine.registry.get(verb)
                 if self.recovery.allow_retry(exc, spec, attempt):
