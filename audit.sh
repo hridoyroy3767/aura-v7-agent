@@ -331,19 +331,32 @@ assert 'keyring::Entry' in credentials and 'credential_entry' in native and 'set
 assert 'bidiGenerateContentSetup' in native and '"uses": 1' in native and '"fieldMask": ""' in native
 assert 'BidiGenerateContentConstrained' in native and 'x-goog-api-key' in native
 assert 'wss://generativelanguage.googleapis.com' in config and 'ws://localhost:5180' in config
-# v7.5 boundary: the locked token setup carries exactly the generated R0/R1
-# allow-list (voice_tools.json) — never an open tool surface, never R2+/deny verbs.
+# v7.5/v13.11 boundary: the locked token setup carries exactly the generated
+# allow-list (voice_tools.json) — never an open tool surface: R0/R1 directly,
+# plus ONLY the three R2 screen verbs, each of which parks on the approval card
+# (the human's Allow runs it) — never R3+/deny, never an unattended R2.
 assert 'voice_declarations' in native and 'functionDeclarations' in native
 vt = json.loads(pathlib.Path('contracts/voice_tools.json').read_text())
 ts_copy = json.loads(pathlib.Path('apps/desktop/src/lib/voice-tools.json').read_text())
 assert vt == ts_copy
 names = [t['name'] for t in vt]
-assert len(names) == 20 and len(set(names)) == 20
-model = json.loads(pathlib.Path('review_assets/AURA_v7_model.json').read_text())
-risk = {t['verb']: t['cls'] for t in model['tools']}
-assert all(risk.get(n) in ('R0', 'R1') for n in names), names
+assert len(names) == 23 and len(set(names)) == 23
+schema = json.loads(pathlib.Path('contracts/tools.schema.json').read_text())
+def _walk(d):
+    if isinstance(d, dict):
+        for k, v in d.items():
+            if isinstance(v, dict) and 'riskClass' in v:
+                yield k, v['riskClass']
+            yield from _walk(v)
+    elif isinstance(d, list):
+        for v in d:
+            yield from _walk(v)
+risk = dict(_walk(schema))
+screen_r2 = {'explain_screenshot', 'screen_click', 'screen_type'}
+assert all(risk.get(n) in ('R0', 'R1') or (risk.get(n) == 'R2' and n in screen_r2)
+           for n in names), names
 PY2
-[ $? -eq 0 ] && ok "voice key is server/native-only; Gemini token is one-use, setup-locked to the audited R0/R1 tool allow-list" || no "voice relay security boundary drift"
+[ $? -eq 0 ] && ok "voice key is server/native-only; Gemini token is one-use, setup-locked to the audited allow-list (R0/R1 + 3 approval-mediated screen verbs)" || no "voice relay security boundary drift"
 grep -q 'voice_cloud_consent' apps/desktop/src/bridge/backend.ts && grep -q 'save_gemini_api_key' apps/desktop/src/bridge/backend.ts && grep -q 'syncVoiceConsent' apps/desktop/src/gen1/lib/shim.ts && ok "voice UI requires explicit consent and OS key storage" || no "voice consent or key storage UI missing"
 python3 - <<'PY2'
 import pathlib

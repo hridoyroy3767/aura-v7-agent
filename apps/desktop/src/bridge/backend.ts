@@ -21,6 +21,7 @@ import {
   emit, emitConversation, emitGeneration, emitLog, emitNotification,
   emitVoiceCommand, emitVoiceLevel, emitVoiceState,
 } from './events';
+import { resolveVoiceApproval } from './voice-approvals';
 
 export interface ApiResponse {
   status: number;
@@ -129,7 +130,7 @@ async function buildStatus(): Promise<Status> {
   };
   checks = [llm, memoryCheck, toolCheck];
   return {
-    version: '13.10.0', health,
+    version: '13.11.0', health,
     activity,
     metrics,
     checks,
@@ -570,6 +571,12 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
     const reply = await (await pipe()).call<CommandResult>('ConfirmResult', {
       approval_id: approvalId, decision: approved ? 'approve' : 'deny',
     });
+    // v13.11: if a SPOKEN action is what the human just decided, release the
+    // awaiting voice toolResponse with this exact reply — the model narrates
+    // the real outcome (or the honest denial), never a guess.
+    resolveVoiceApproval(approvalId, reply.ok && reply.result
+      ? { ok: true, result: reply.result }
+      : { ok: false, error: reply.error ?? { code: 'E_APPROVAL_MISMATCH', message: 'approval failed' } });
     if (!reply.ok || !reply.result) {
       const code = reply.error?.code ?? 'E_APPROVAL_MISMATCH';
       const hint = errorHint(code);

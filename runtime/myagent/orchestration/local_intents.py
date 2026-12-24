@@ -14,9 +14,10 @@ Safety rules, all deliberate:
   a false positive is not;
 * the pattern families (volume, song, tabs) require their own explicit keyword
   (volume/sound, song/YouTube, tab — English or Bengali script) plus an action word — nothing else matches;
-* only R0/R1 verbs are produced, and the steps still travel through `Planner.plan`'s
-  normal loop, so the policy engine judges every step exactly as it judges a model's
-  plan — this is a faster path to the same gate, never a bypass.
+* the verbs produced are R0/R1 plus the R2 screen verbs (v13.0+), and the steps
+  still travel through `Planner.plan`'s normal loop, so the policy engine judges
+  every step exactly as it judges a model's plan — a faster path to the same
+  gate, never a bypass (an R2 still parks on the approval card).
 """
 from __future__ import annotations
 
@@ -103,6 +104,9 @@ _WEATHER_TRIGGERS = {"কি", "কেমন", "আছে", "বলো", "দে
 _WEATHER_BLOCK = {"লেখো", "লিখে", "রিপোর্ট", "রিপোর্টটা", "report"}
 _WEATHER_NOISE = {"আজকের", "আজ", "কালকে", "কি", "কেমন", "আছে", "বলো", "দেখাও", "টা", "টি", "আর"}
 _SHOT_ACTIONS = ("নাও", "তোলো", "তোল", "নিতে", "take", "click")
+# v13.11 — the plain view verbs for "স্ক্রিন দেখো" (see _explain_intent).
+_VIEW_WORDS = {"দেখো", "দেখাও", "দেখ", "দেখে", "দেখেন", "দেখিয়ে",
+               "look", "see", "show"}
 _SETTINGS_WORDS = ("সেটিং", "সেটিংস", "সেটিংসে", "settings", "setting")
 _RADIO_ON = ("চালু", "on", "কানেক্ট", "কানেকশন", "connect")
 _RADIO_OFF = ("বন্ধ", "off", "disconnect")
@@ -404,7 +408,22 @@ def _explain_intent(tokens: list[str]) -> Plan | None:
     if not has_screen:
         return None
     if not any(h in joined for h in _EXPLAIN_HINTS):
-        return None
+        # v13.11 field fix (user report 2026-12-24: "it still cannot SEE the
+        # screen"): the plain view-phrasings people actually speak — "স্ক্রিন
+        # দেখো", "স্ক্রিনটা দেখাও", "show the screen" — never matched any hint
+        # (দেখো/দেখাও were deliberately kept out for screenshot-FILE requests),
+        # so the command fell to the model, which had no voice path to the verb
+        # and improvised. Rule: a BARE screen word (never স্ক্রিনশট/screenshot)
+        # plus a view verb = describe what is on screen. "স্ক্রিনশট দেখাও"
+        # still does not match (a screenshot file is a different request —
+        # pinned by test_local_intents).
+        view = any(t in _VIEW_WORDS or t.startswith(("দেখো", "দেখাও", "দেখিয়ে"))
+                  for t in tokens)
+        if not view or not any(_screenish(t) and not t.startswith("স্ক্রিনশট")
+                               for t in tokens):
+            return None
+        if any(t.startswith("রেকর্ড") or t == "record" for t in tokens):
+            return None                  # "স্ক্রিন রেকর্ড কর" is the recorder's job
     return _plan("explain_screenshot", {}, "local intent: describe what is on screen")
 
 
@@ -429,10 +448,24 @@ _CLICK_NOISE = {"করো", "কর", "করে", "করেন", "করব�
                 "ওটা", "ওইটা", "please", "just", "now"}
 
 
+def _screenish(token: str) -> bool:
+    """v13.11 — a word that names the SCREEN, not the target on it.
+
+    "স্ক্রিনে ওই বাটনে চাপ দাও" must search for "ওই বাটনে", never for
+    "স্ক্রিনে ওই বাটনে" — before this, the screen word rode into the target
+    and the vision locate honestly failed to find a UI element by that name.
+    "স্ক্রিনশট" is NOT screenish: a screenshot is a thing you can click.
+    """
+    if token.startswith("স্ক্রিন") and not token.startswith("স্ক্রিনশট"):
+        return True
+    return token in {"screen", "thescreen", "onscreen"}
+
+
 def _click_intent(tokens: list[str]) -> Plan | None:
     if not any(t in _CLICK_WORDS or t.startswith("ক্লিক") for t in tokens):
         return None
-    target = [t for t in tokens if t not in _CLICK_NOISE and t not in _FILLER and t not in _DRESS]
+    target = [t for t in tokens if t not in _CLICK_NOISE and t not in _FILLER
+              and t not in _DRESS and not _screenish(t)]
     if not target:
         return None                      # "click" without a target → the model asks what
     text = " ".join(target)[:200]
@@ -464,9 +497,11 @@ def _type_intent(tokens: list[str]) -> Plan | None:
         return None        # "type of file is this" is a question, not a typing command
     if not (native or english):
         return None
-    rest = [t for t in tokens if t not in _TYPE_LEAD_NOISE]
+    # v13.11: the screen word is WHERE to type, never part of the text —
+    # "স্ক্রিনে hello টাইপ করো" must type "hello", not "স্ক্রিনে hello".
+    rest = [t for t in tokens if t not in _TYPE_LEAD_NOISE and not _screenish(t)]
     if english:
-        rest = tokens[1:]
+        rest = [t for t in tokens[1:] if not _screenish(t)]
     if not rest:
         return None                      # "type" alone → the model asks what to type
     text = " ".join(rest)[:500]

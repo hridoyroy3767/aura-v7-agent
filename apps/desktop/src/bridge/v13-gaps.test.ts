@@ -50,8 +50,12 @@ describe('the real capability registry (Skills page source)', () => {
     expect(click?.risk_class).toBe('R2');
     expect(click?.requires_approval).toBe(true);
     expect(click?.category).toBe('Screen & vision');
-    expect(body.voice.length).toBe(20);
-    expect(body.voice).not.toContain('screen_click');   // R2 never rides the voice path
+    expect(body.voice.length).toBe(23);
+    // v13.11: the three R2 screen verbs ride the voice path as approval-mediated
+    // requests — they park on the Allow/Deny banner and run only after Allow.
+    expect(body.voice).toContain('screen_click');
+    expect(body.voice).toContain('screen_type');
+    expect(body.voice).toContain('explain_screenshot');
     const shell = body.tools.find((t) => t.verb === 'run_shell');
     expect(shell?.verdict).toBe('DENY');
   });

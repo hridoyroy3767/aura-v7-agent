@@ -200,7 +200,7 @@
     "scope": "local-reversible",
     "category": "Browser & media",
     "description": "url + shell_accepted",
-    "args": "url: http|https (10..2048); managed?: true = open in AURA's browser (its tab text can be read later)"
+    "args": "url: http|https (10..2048); managed?: false = the system browser (the user's default Chrome) — the default; true = AURA's own browser (its tab text can be read later)"
   },
   {
     "verb": "open_windows_settings",

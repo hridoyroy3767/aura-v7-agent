@@ -26,7 +26,12 @@ from ..errors import AuraError, Code
 from .apps import validate_web_url
 
 WATCH_HINTS = ("youtube.com/watch", "youtu.be/", "m.youtube.com/watch", "youtube.com/shorts/")
-_EMBED_SEARCH_URL = "https://www.youtube.com/embed?listType=search&list={q}"
+# v13.11 field fix (user report 2026-12-24: "নিজস্ব ইউটিউব ইউআরএল তৈরি করেছে …
+# বাদ দেওয়া উচিত"): the constructed embed?listType=search player is gone —
+# AURA no longer invents a YouTube URL. When no exact video is found the NORMAL
+# YouTube search page opens in the user's own browser (their default Chrome),
+# with an honest note — a real page they can pick from, never a fake player.
+_SEARCH_RESULTS_URL = "https://www.youtube.com/results?search_query={q}"
 
 
 class MediaLauncher:
@@ -76,7 +81,7 @@ class MediaLauncher:
         if pick is not None:
             target = validate_web_url(pick["url"])
         else:
-            target = validate_web_url(_EMBED_SEARCH_URL.format(q=quote_plus(q)))
+            target = validate_web_url(_SEARCH_RESULTS_URL.format(q=quote_plus(q)))
 
         from .apps import AppLauncher
         launcher = self.launcher if self.launcher is not None else AppLauncher()
@@ -84,9 +89,14 @@ class MediaLauncher:
         error_note = None
         if search_error:
             error_note = ("The song could not be searched: " + search_error +
-                          " — it was started directly in the YouTube player instead. "
-                          "This may be an internet/certificate problem on this PC — "
-                          "asking for a system doctor run will show the exact cause.")
+                          " — YouTube search results were opened in your browser "
+                          "instead. This may be an internet/certificate problem on "
+                          "this PC — asking for a system doctor run will show the "
+                          "exact cause.")
+        elif pick is None:
+            error_note = ("No exact video matched — YouTube search results were "
+                          "opened in your browser; pick one there, or say the "
+                          "song's name again more precisely.")
         return {"url": target, "query": q, "found_video": pick is not None,
                 "title": pick["title"] if pick else "",
                 "played_index": (index or 1) if pick else None,

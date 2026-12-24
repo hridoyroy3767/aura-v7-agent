@@ -17,7 +17,48 @@ commands in `README.md`.
   encrypted consented memory, self-healing sidecar. 521 pytest passed, 9 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
-  editing, and 14 curated voice-to-PC tools (R0/R1 only, approval-gated actions excluded).
+  editing, and 23 curated voice-to-PC tools (R0/R1 + the three R2 screen verbs since
+  v13.11, each approval-mediated — see below).
+
+## v13.11.0 — voice can SEE the screen; everything opens in the user's Chrome (2026-12-24)
+
+Field report on `runtime-4.log` (v13.10.0): "স্ক্রিন দেখতে পারছে না … স্ক্রিনে এটা করে
+ওটা করো সে সম্পূর্ণ করতে পারে না" (main) and "নিজস্ব ব্রাউজারটা বাদ দেওয়া উচিত … আমার
+যে ক্রোম ব্রাউজার আছে ডিফর যেটা সে সবসময় ওইটার ভিতরে কাজ করবে".
+
+**Root cause of the screen failure (from the log + code):** the log showed ZERO screen
+verbs ever invoked — and the voice path COULD NOT invoke them: `voice-tools.json`
+declared only 20 R0/R1 tools (no explain_screenshot/screen_click/screen_type), and
+`handle_tool_invoke` refused every R2 with E_UNTRUSTED_INSTRUCTION before a human could
+be asked. The spoken command fell to the Live model, which improvised "I cannot see".
+
+1. **Voice R2 → the approval card (the fix).** `handle_tool_invoke` now parks an R2 on
+   the SAME Allow/Deny banner as typed chat (`_park_voice_approval`): mint → pending
+   reply → `VoiceEngine.awaitVoiceApproval` emits `task.confirmation` → the human's
+   Allow runs it through the unchanged `handle_confirm` machinery → the REAL result is
+   handed back to the voice model (via `voice-approvals.ts`, resolved by the confirm
+   REST in backend.ts). No answer in 60 s → honest E_TIMEOUT + deny (no ghost action).
+   R3+ stays refused (pinned). voice_tools gains exactly three declarations
+   (explain_screenshot, screen_click, screen_type); `gen_contracts.py` validates that
+   set; voice.rs's system prompt now maps the screen verbs and drops the old
+   "approvals are not part of this voice session" line.
+2. **Local routing (typed path).** "স্ক্রিন দেখো/দেখাও" (bare screen word + view verb)
+   → explain_screenshot; the screen word never rides into a click target or typed text
+   ("স্ক্রিনে ওই বাটনে চাপ দাও" → target "ওই বাটনে"); "স্ক্রিনশট দেখাও" keeps its
+   pinned meaning (file, not describe).
+3. **The user's Chrome, always.** `open_url` defaults to managed:false (system browser =
+   their default Chrome, instant, their profile); `play_youtube` routes the same way and
+   confirms playback from the foreground window title when no managed tab exists; the
+   constructed `youtube.com/embed?listType=search` URL is gone — no match now opens the
+   NORMAL YouTube search page in their browser with an honest note.
+4. **Field diagnostics.** runtime.log now carries the user's command text, every
+   executed verb (`tool X ok/failed`), voice approvals, and the arg FIELD names of a
+   schema failure — the next field log can answer "which command, which tool, why".
+5. **Version 13.11.0 everywhere** (same pinned set as v13.10.0).
+
+Gates: pytest exit 0 (619 passed / 9 skipped), vitest 142/142 (21 files), tsc --noEmit
+clean, production build clean, audit.sh 92 passed / 0 failed / 1 skipped,
+dev_bridge_check 13/13 over the real socket.
 
 ## v13.10.0 — version visible everywhere + the final build (2026-12-24)
 

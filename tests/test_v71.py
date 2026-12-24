@@ -360,10 +360,14 @@ def test_toolinvoke_executes_an_r0_verb_and_reports_the_evidence(tmp_path):
     assert out["verification"]["status"] == "ok"
 
 
-def test_toolinvoke_refuses_r2_and_unknown_verbs_with_reasons(tmp_path):
+def test_toolinvoke_refuses_r3_r5_and_unknown_verbs_with_reasons(tmp_path):
+    # v13.11: an R2 no longer refuses outright — it parks on the approval card
+    # (pinned in test_v13_11_voice_screen). R3+ and unknown verbs still refuse:
+    # irreversible actions never ride the audio path, banner or not.
     rt, _ = _runtime(tmp_path)
     with pytest.raises(AuraError) as e:
-        asyncio.run(rt.handle_tool_invoke({"verb": "close_window", "args": {"window": "Notepad"}}))
+        asyncio.run(rt.handle_tool_invoke(
+            {"verb": "trash", "args": {"path": str(tmp_path / "Documents" / "x.txt")}}))
     assert e.value.code is Code.E_UNTRUSTED_INSTRUCTION
     with pytest.raises(AuraError) as e:
         asyncio.run(rt.handle_tool_invoke({"verb": "run_shell", "args": {}}))

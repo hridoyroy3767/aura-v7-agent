@@ -13,8 +13,9 @@
 import { useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useLiveVoice, type LiveEvent } from '../features/voice/use-live-voice';
-import { emitVoiceLevel, subscribe } from './events';
+import { emit, emitVoiceLevel, subscribe } from './events';
 import { reportVoiceState } from './backend';
+import { registerVoiceApproval } from './voice-approvals';
 
 interface NativeVoiceToken {
   token: string;
@@ -64,10 +65,46 @@ export function describeVoiceEvent(event: LiveEvent): {
   return null;
 }
 
+/** v13.11 — a spoken R2 (screen verb) comes back `pending_approval` from the
+ *  runtime: show the SAME Allow/Deny banner as typed chat, wait for the human,
+ *  and hand the REAL result back to the voice model so it narrates what
+ *  actually happened. Non-pending replies pass straight through. Exported for
+ *  unit tests. */
+export async function awaitVoiceApproval(result: unknown): Promise<unknown> {
+  const r = result as {
+    pending_approval?: boolean;
+    approvals?: Array<{ approval_id: string; verb: string; args: Record<string, unknown>; risk_class?: string }>;
+  } | null;
+  if (!r || r.pending_approval !== true || !Array.isArray(r.approvals) || !r.approvals[0]) {
+    return result;
+  }
+  const ap = r.approvals[0];
+  const argsText = JSON.stringify(ap.args ?? {});
+  const question = `AURA wants to run ${ap.verb} with ${argsText} (risk ${ap.risk_class ?? 'R2'}). Allow or deny?`;
+  // register BEFORE emitting: an impossibly fast click must never resolve
+  // into the void and leave the model hanging for the full timeout.
+  const waiting = registerVoiceApproval(ap.approval_id);
+  emit('events', { type: 'task.confirmation', payload: { task_id: ap.approval_id, question } });
+  const final = await waiting;
+  const err = (final as { error?: { code?: string } })?.error;
+  if (err?.code === 'E_TIMEOUT') {
+    // Nobody answered: cancel the parked action so a late click can never
+    // fire it after the model already said nothing happened.
+    try {
+      await invoke('ipc_call', { op: 'ConfirmResult', payload: { approval_id: ap.approval_id, decision: 'deny' } });
+    } catch {
+      /* the runtime may have expired it already — the honest timeout stands */
+    }
+  }
+  return final;
+}
+
 export function VoiceEngine() {
   const voice = useLiveVoice({
-    invokeTool: async (verb, args) =>
-      await invoke('ipc_call', { op: 'ToolInvoke', payload: { verb, args } }),
+    invokeTool: async (verb, args) => {
+      const result = await invoke('ipc_call', { op: 'ToolInvoke', payload: { verb, args } });
+      return await awaitVoiceApproval(result);
+    },
     onEvent(event: LiveEvent) {
       const described = describeVoiceEvent(event);
       if (!described) return;

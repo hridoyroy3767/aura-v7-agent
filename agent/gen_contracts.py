@@ -27,7 +27,7 @@ POLICY = {
 # contract carries English only. Keyed by verb name so this file stays free of any
 # non-English text.
 PROSE_EN = {
-    'open_url': {'args': "url: http|https (10..2048); managed?: true = open in AURA's browser (its tab text can be read later)"},
+    'open_url': {'args': "url: http|https (10..2048); managed?: false = the system browser (the user's default Chrome) — the default; true = AURA's own browser (its tab text can be read later)"},
     'read_page': {'returns': 'text (untrusted) — from the page or the AURA tab'},
     'record_screen': {'returns': 'saved video path (mp4; GIF if unavailable) + frames'},
     'explain_screenshot': {
@@ -106,14 +106,23 @@ ARGS = {
                                    '"Hridoy Roy") — chrome/edge/firefox only; resolved '
                                    "against the browser's own Local State, never guessed"}}),
     # v7.1 TEST 2: open a website — http/https only, validated again in the
-    # handler before anything launches. v9.3: AURA's OWN visible browser is the
-    # default (managed:true); managed:false opts back to the system browser.
+    # handler before anything launches. v13.11 (user directive 2026-12-24): the
+    # SYSTEM browser — the user's own default Chrome — is the default; managed
+    # opts into AURA's own browser for read-page flows only.
     'open_url': dict(required=['url'], properties={
         'url': {'type': 'string', 'minLength': 10, 'maxLength': 2048,
                 'description': 'http/https url, e.g. https://www.youtube.com'},
         'managed': {'type': 'boolean',
-                    'description': 'default true = open in AURA\'s own visible '
-                                   'browser window; false = the system browser'}}),
+                    'description': "default false = the system browser (the user's "
+                                   "default Chrome); true = AURA's own visible "
+                                   'browser window (tab text can be read later)'}}),
+    # v13.11 — the schema used to fall through to the "prohibited verb" default
+    # (maxProperties 0) while the prose promised path?: — an honest typed schema
+    # for the screen-observation verb the user relies on.
+    'explain_screenshot': dict(required=[], properties={
+        'path': {'type': 'string', 'minLength': 10, 'maxLength': 260,
+                 'description': 'optional .png under AURA_HOME (omit = capture '
+                                'the screen now and explain what is visible)'}}),
     # v13.0 — vision-based screen control (R2, the gate shows the exact target).
     'screen_click': dict(required=['target'], properties={
         'target': {'type': 'string', 'minLength': 1, 'maxLength': 200,
@@ -236,11 +245,14 @@ ARGS = {
 }
 
 # ── v7.5: the packaged live-voice function declarations (single source) ──────
-# Exactly the curated R0/R1 set the dev relay already proved against Gemini Live.
-# Generated to contracts/voice_tools.json (Rust include_str, LOCKED into the
-# one-use token setup) and apps/desktop/src/lib/voice-tools.json (TS relay import).
-# The safety rule these must keep: voice can only reach R0/R1 verbs — anything
-# that needs an approval card stays out of the audio path by construction.
+# The curated set the dev relay proved against Gemini Live. Generated to
+# contracts/voice_tools.json (Rust include_str, LOCKED into the one-use token
+# setup) and apps/desktop/src/lib/voice-tools.json (TS relay import).
+# The safety rule these must keep (v13.11): voice reaches R0/R1 directly, plus
+# exactly the three R2 SCREEN verbs — which never execute on the audio path:
+# they park on the same Allow/Deny approval card as typed chat (the human's
+# decision on the exact payload is the trust boundary). R3+ stays out by
+# construction; voice_tools() fails loudly on anything else.
 VOICE_TOOLS = [
     dict(name="open_app",
          description="Launch an allow-listed Windows app by id (notepad, explorer, calc, mspaint, winword, excel, chrome, edge, firefox, settings, taskmgr).",
@@ -263,10 +275,12 @@ VOICE_TOOLS = [
          description="Raise or lower the system volume by a relative step, e.g. 'volume down' → -20.",
          parameters=dict(type="object", properties=dict(delta=dict(type="integer", minimum=-100, maximum=100, description="negative = quieter, positive = louder")), required=["delta"])),
     dict(name="play_youtube",
-         description=("Play a named song/video on YouTube in AURA's own visible browser: it searches "
+         description=("Play a named song/video on YouTube in the user's own default browser (their Chrome): it searches "
                       "and STARTS the top match itself, then returns a numbered result list. "
-                      "NEVER open youtube.com or a search page for a song, and NEVER tell the user "
+                      "NEVER open youtube.com yourself for a song, and NEVER tell the user "
                       "to pick/play it themselves — just call this and confirm what started. "
+                      "If no exact video matches, the tool opens YouTube's search results in their browser — "
+                      "say that honestly instead of claiming a song is playing. "
                       "For follow-ups like 'the second one' (spoken in the user's language), call again with the SAME "
                       "query and index: 2 (the 1-based position in the list you already showed). "
                       "If the result carries error_bn (the search itself failed), READ that plain "
@@ -314,10 +328,10 @@ VOICE_TOOLS = [
          description="Read battery, disk, RAM, CPU and network status.",
          parameters=dict(type="object", properties={})),
     dict(name="open_url",
-         description="Open a website in AURA's own visible browser window (http/https only) — e.g. YouTube, Facebook. The user sees the window open on their screen. For songs or videos use play_youtube instead — it starts playback itself.",
+         description="Open a website in the user's own default browser — their Chrome (http/https only), e.g. YouTube, Facebook. It opens right where they already browse. For songs or videos use play_youtube instead — it starts playback itself.",
          parameters=dict(type="object", properties=dict(
              url=dict(type="string", description="https://… link"),
-             managed=dict(type="boolean", description="default true = AURA's own browser; false = the user's system browser")), required=["url"])),
+             managed=dict(type="boolean", description="omit (default) = the user's default browser; true = AURA's own browser window")), required=["url"])),
     dict(name="open_windows_settings",
          description="Open Windows Settings at a section (bluetooth, wifi, display, sound, personalization, windows_update, network, apps, privacy).",
          parameters=dict(type="object", properties=dict(section=dict(type="string", enum=["bluetooth", "wifi", "display", "sound", "personalization", "windows_update", "network", "apps", "privacy"])), required=["section"])),
@@ -330,22 +344,65 @@ VOICE_TOOLS = [
     dict(name="list_wifi_networks",
          description="List the Wi-Fi networks Windows can see right now, with signal strength, plus the network currently connected (read-only).",
          parameters=dict(type="object", properties={})),
+    # v13.11 — the three R2 SCREEN verbs (user report: "it still cannot SEE the
+    # screen"): they ride the audio path as REQUESTS only — each parks on the
+    # Allow/Deny banner with the exact payload and runs solely after the human
+    # presses Allow, then the real result comes back for the model to narrate.
+    dict(name="explain_screenshot",
+         description=("Look at the user's current screen and describe what is ACTUALLY on it. "
+                      "Use when the user asks what is on the screen, asks to read/see the screen "
+                      "(e.g. 'screen ta dekho', 'screen e ki ache'), or you need to know what "
+                      "they are looking at before acting. It needs the user's approval in the "
+                      "banner first; after Allow, read the returned description aloud in the "
+                      "user's language. Never claim you can see the screen without this tool's "
+                      "result — if it fails, say the honest error."),
+         parameters=dict(type="object", properties={})),
+    dict(name="screen_click",
+         description=("Find an element on the user's screen by its visible text/shape and click its "
+                      "center. Use when the user asks to click, tap, or press something ON THE "
+                      "SCREEN (Bangla or English). target = the element exactly as the user named "
+                      "it, in their words — never add 'screen' words to the target. Needs the "
+                      "user's approval in the banner (the banner shows the exact target). Then "
+                      "report what actually happened: which label/position was clicked, or that "
+                      "the element was not found — never guess."),
+         parameters=dict(type="object", properties=dict(
+             target=dict(type="string", description="what to click, in the user's own words (1..200 chars)")),
+             required=["target"])),
+    dict(name="screen_type",
+         description=("Type text into the control the user points at on their screen; optionally "
+                      "click target first, then type. Use only when the user explicitly asks to "
+                      "type/enter text on the screen. text = exactly what to type, nothing "
+                      "added; target = optional element to click before typing. Needs the user's "
+                      "approval in the banner. Report what actually happened — where the text "
+                      "went or that the target was not found."),
+         parameters=dict(type="object", properties=dict(
+             text=dict(type="string", description="the text to type (1..500 chars)"),
+             target=dict(type="string", description="optional: where to type (clicked first, found by vision)")),
+             required=["text"])),
 ]
+
+
+# v13.11 — the ONLY R2 verbs allowed on the audio path, and only because they
+# never execute unattended: handle_tool_invoke parks each one on the approval
+# card (see runtime._park_voice_approval) and the human's Allow runs it.
+VOICE_R2_OK = frozenset({"explain_screenshot", "screen_click", "screen_type"})
 
 
 def voice_tools(m):
     """Validate the voice allow-list against the contract, then emit it.
 
-    A voice tool must exist in the contract and be R0/R1 — a CONFIRM/DENY verb
-    in the audio path would bypass the approval cards, so this fails loudly.
+    A voice tool must exist in the contract and be R0/R1 — or be one of the
+    three R2 screen verbs whose ONLY path to execution is the human's Allow on
+    the approval card. Anything else fails loudly.
     """
-    by = {t['verb']: t for t in m['tools']}
+    by = {t['verb']: t for t in list(m['tools']) + list(EXTRA_VERBS)}
     for tool in VOICE_TOOLS:
         spec = by.get(tool['name'])
         if spec is None:
             sys.exit(f"voice tool {tool['name']!r} is not in the contract")
-        if spec['cls'] not in ('R0', 'R1'):
-            sys.exit(f"voice tool {tool['name']!r} is {spec['cls']} — only R0/R1 may ride the audio path")
+        if spec['cls'] not in ('R0', 'R1') and tool['name'] not in VOICE_R2_OK:
+            sys.exit(f"voice tool {tool['name']!r} is {spec['cls']} — only R0/R1 "
+                     f"and the approval-mediated screen verbs may ride the audio path")
     return VOICE_TOOLS
 
 
@@ -353,7 +410,7 @@ def args_schema(verb):
     spec = ARGS.get(verb)
     if spec is None:
         return {'type': 'object', 'additionalProperties': False, 'maxProperties': 0,
-                'description': 'prohibited verb — takes no arguments because it never runs'}
+                'description': 'takes no typed arguments'}
     return {'type': 'object', 'additionalProperties': False,
             'required': spec['required'], 'properties': spec['properties']}
 
@@ -489,7 +546,8 @@ IPC_OPS = {
     "ToolInvoke": {
         "direction": "voice-relay→runtime", "kind": "request",
         "description": "structured tool call from the live voice session — untrusted by "
-                       "construction, so only R0/R1 verbs can ever run this way",
+                       "construction: R0/R1 run directly, an R2 screen verb parks on the "
+                       "approval card (the human's Allow runs it), R3+ is refused",
         "required": ["verb", "args"],
         "properties": {
             "verb": {"type": "string", "maxLength": 40},
@@ -606,7 +664,7 @@ def main():
     print(f"tools.schema.json     {len(all_tools(m))} verbs")
     print(f"ipc.schema.json       {len(IPC_OPS)} ops on {len(m['ipc'])} channels")
     print(f"permission_matrix.md  {sum(1 for t in m['tools'] if POLICY[t['cls']]['approval'])} need approval")
-    print(f"voice_tools.json      {len(vt)} curated R0/R1 tools (locked into the live token)")
+    print(f"voice_tools.json      {len(vt)} curated voice tools: R0/R1 + 3 approval-mediated screen verbs")
 
 if __name__ == '__main__':
     main()

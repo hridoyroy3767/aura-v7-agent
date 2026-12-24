@@ -83,8 +83,10 @@ export function useLiveVoice(options: { url?: string; invokeTool?: (verb: string
 type VoiceOptions = { url: string; direct?: boolean; setup?: Record<string, unknown>; muted?: boolean; onEvent: (event: LiveEvent) => void;
   /** v7.5: packaged voice-to-PC bridge. A model `toolCall` runs through here — the
    *  caller wires it to the runtime's `ToolInvoke` IPC op (untrusted path: R0/R1
-   *  only, R2+ refused). Missing → every call answers with an honest error, never
-   *  a fake success and never a silent hang. */
+   *  run directly; since v13.11 an R2 screen verb comes back `pending_approval`
+   *  and the caller waits out the human's Allow/Deny banner, returning the real
+   *  result). Missing → every call answers with an honest error, never a fake
+   *  success and never a silent hang. */
   invokeTool?: (verb: string, args: Record<string, unknown>) => Promise<unknown> };
 const TARGET_RATE = 16_000;
 

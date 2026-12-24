@@ -100,24 +100,28 @@ def test_play_youtube_opens_the_matching_video_when_the_search_finds_one():
     assert out["title"].startswith("রূপসাগর")
 
 
-def test_play_youtube_falls_back_to_the_embedded_search_player_when_nothing_matches():
-    # v9.7 (user field feedback): never the dead-end results page — the embedded
-    # search player STARTS the top hit by itself instead of asking the user to pick.
+def test_play_youtube_falls_back_to_normal_youtube_search_when_nothing_matches():
+    # v13.11 (user field feedback 2026-12-24): the constructed embed?listType=
+    # search player is GONE — AURA never invents a YouTube URL. The NORMAL
+    # YouTube search page opens in the user's own browser (their Chrome), with
+    # an honest note; the earlier v9.7 complaint (dead-end page + "play it
+    # yourself") is answered by the note, not by a fake player.
     launcher = FakeLauncher()
     researcher = FakeResearcher(rows=[{"url": "https://example.com/x", "title": "x"}])
     out = MediaLauncher(researcher=researcher, launcher=launcher).play_youtube("অজানা গান")
     assert out["found_video"] is False
-    assert out["url"].startswith("https://www.youtube.com/embed?listType=search&list=")
+    assert out["url"].startswith("https://www.youtube.com/results?search_query=")
     assert launcher.opened[-1] == out["url"]
+    assert out["error_note"] and "search results were opened" in out["error_note"]
 
 
-def test_play_youtube_still_opens_the_player_when_the_search_endpoint_is_down():
+def test_play_youtube_still_opens_somewhere_when_the_search_endpoint_is_down():
     launcher = FakeLauncher()
     researcher = FakeResearcher(boom=RuntimeError("network unreachable"))
     out = MediaLauncher(researcher=researcher, launcher=launcher).play_youtube("টুকরো")
     assert out["found_video"] is False
     assert "network unreachable" in out["search_error"]
-    assert out["url"].startswith("https://www.youtube.com/embed?listType=search&list=")
+    assert out["url"].startswith("https://www.youtube.com/results?search_query=")
 
 
 def test_play_youtube_returns_the_numbered_list_and_plays_index_2_on_request():

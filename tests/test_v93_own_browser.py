@@ -1,9 +1,11 @@
-"""v9.3 — AURA's OWN browser is the DEFAULT route (the user's acceptance test).
+"""v9.3 owned-browser routing, REVERSED by v13.11 (user directive 2026-12-24).
 
-"youtube open koro" must open YouTube in AURA's own visible browser window —
-never in the user's Chrome/Edge — and the result must stay verifier-evidence
-(`shell_accepted: True`). managed:false is the opt-out; when the owned browser
-is unavailable the system browser opens WITH an honest fallback note.
+"নিজস্ব ব্রাউজারটা বাদ দেওয়া উচিত … আমার যে ক্রোম ব্রাউজার আছে ডিফর যেটা সে
+সবসময় ওইটার ভিতরে কাজ করবে" — links and songs now open in THE SYSTEM BROWSER
+(the user's own default Chrome) by default: instant, their profile, their
+session. managed:true opts back into AURA's own visible browser (read-page
+flows); when it is unavailable the system browser opens WITH an honest
+fallback note. Results stay verifier-evidence (`shell_accepted: True`).
 """
 from __future__ import annotations
 
@@ -73,16 +75,24 @@ class FakeInputs:
         return {"sent": keys}
 
 
-# ── open_url: the owned browser is the default ───────────────────────────────
+# ── open_url: the USER'S default browser is the default (v13.11) ────────────
 
-def test_open_url_defaults_to_aura_own_browser():
+def test_open_url_defaults_to_the_system_browser():
     tv, launcher = FakeTabView(), FakeLauncher()
     ex = Executor(tabview=tv, launcher=launcher, research=FakeResearcher())
     out = TOOLS["open_url"](ex, {"url": "https://www.youtube.com"})
-    assert out["managed"] is True and out["backend"] == "aura-browser"
+    assert out["managed"] is False and out.get("backend") != "aura-browser"
     assert out["shell_accepted"] is True
-    assert tv.opened == ["https://www.youtube.com"]     # own browser, on screen
-    assert launcher.uris == []                           # their Chrome untouched
+    assert launcher.uris == ["https://www.youtube.com"]  # their Chrome, instantly
+    assert tv.opened == []                              # AURA's browser stays shut
+
+def test_open_url_managed_true_opts_into_the_owned_browser():
+    tv, launcher = FakeTabView(), FakeLauncher()
+    ex = Executor(tabview=tv, launcher=launcher, research=FakeResearcher())
+    out = TOOLS["open_url"](ex, {"url": "https://www.youtube.com", "managed": True})
+    assert out["managed"] is True and out["backend"] == "aura-browser"
+    assert tv.opened == ["https://www.youtube.com"]
+    assert launcher.uris == []
 
 
 def test_open_url_result_still_verifies_as_evidence():
@@ -104,32 +114,32 @@ def test_open_url_managed_false_opts_into_the_system_browser():
 def test_open_url_falls_back_with_an_honest_note_when_owned_browser_is_missing():
     tv, launcher = FakeTabView(fail=True), FakeLauncher()
     ex = Executor(tabview=tv, launcher=launcher, research=FakeResearcher())
-    out = TOOLS["open_url"](ex, {"url": "https://www.youtube.com"})
+    out = TOOLS["open_url"](ex, {"url": "https://www.youtube.com", "managed": True})
     assert out["managed"] is False and out["backend"] == "system"
     assert "AURA browser" in out["fallback_note"]        # honest, never a fake
     assert launcher.uris == ["https://www.youtube.com"]
     assert Verifier().verify(_ev("open_url", out)).ok
 
 
-# ── play_youtube: "youtube open koro" opens in the owned browser ─────────────
+# ── play_youtube: the song opens in the USER'S browser (v13.11) ──────────────
 
-def test_play_youtube_opens_the_video_in_the_owned_browser():
+def test_play_youtube_opens_the_video_in_the_system_browser():
     tv, launcher = FakeTabView(), FakeLauncher()
     ex = Executor(tabview=tv, launcher=launcher, research=FakeResearcher())
     out = TOOLS["play_youtube"](ex, {"query": "রূপসাগর"})
-    assert tv.opened == ["https://www.youtube.com/watch?v=abc123"]
-    assert launcher.uris == []
+    assert launcher.uris == ["https://www.youtube.com/watch?v=abc123"]  # their Chrome
+    assert tv.opened == []                            # AURA's browser never launches
     assert out["found_video"] is True and out["shell_accepted"] is True
     assert Verifier().verify(_ev("play_youtube", out)).ok
 
 
-def test_play_youtube_falls_back_to_the_system_browser_when_owned_is_missing():
+def test_play_youtube_opens_the_system_browser_even_when_owned_is_dead():
     tv, launcher = FakeTabView(fail=True), FakeLauncher()
     ex = Executor(tabview=tv, launcher=launcher, research=FakeResearcher())
     out = TOOLS["play_youtube"](ex, {"query": "রূপসাগর"})
     assert tv.opened == []
     assert launcher.uris == ["https://www.youtube.com/watch?v=abc123"]
-    assert out["managed"] is False and "fallback_note" in out
+    assert out["found_video"] is True
     assert Verifier().verify(_ev("play_youtube", out)).ok
 
 

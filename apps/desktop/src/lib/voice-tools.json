@@ -96,7 +96,7 @@
   },
   {
     "name": "play_youtube",
-    "description": "Play a named song/video on YouTube in AURA's own visible browser: it searches and STARTS the top match itself, then returns a numbered result list. NEVER open youtube.com or a search page for a song, and NEVER tell the user to pick/play it themselves — just call this and confirm what started. For follow-ups like 'the second one' (spoken in the user's language), call again with the SAME query and index: 2 (the 1-based position in the list you already showed). If the result carries error_bn (the search itself failed), READ that plain explanation to the user instead of guessing about 'network error' or 'YouTube configuration'.",
+    "description": "Play a named song/video on YouTube in the user's own default browser (their Chrome): it searches and STARTS the top match itself, then returns a numbered result list. NEVER open youtube.com yourself for a song, and NEVER tell the user to pick/play it themselves — just call this and confirm what started. If no exact video matches, the tool opens YouTube's search results in their browser — say that honestly instead of claiming a song is playing. For follow-ups like 'the second one' (spoken in the user's language), call again with the SAME query and index: 2 (the 1-based position in the list you already showed). If the result carries error_bn (the search itself failed), READ that plain explanation to the user instead of guessing about 'network error' or 'YouTube configuration'.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -243,7 +243,7 @@
   },
   {
     "name": "open_url",
-    "description": "Open a website in AURA's own visible browser window (http/https only) — e.g. YouTube, Facebook. The user sees the window open on their screen. For songs or videos use play_youtube instead — it starts playback itself.",
+    "description": "Open a website in the user's own default browser — their Chrome (http/https only), e.g. YouTube, Facebook. It opens right where they already browse. For songs or videos use play_youtube instead — it starts playback itself.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -253,7 +253,7 @@
         },
         "managed": {
           "type": "boolean",
-          "description": "default true = AURA's own browser; false = the user's system browser"
+          "description": "omit (default) = the user's default browser; true = AURA's own browser window"
         }
       },
       "required": [
@@ -323,6 +323,50 @@
     "parameters": {
       "type": "object",
       "properties": {}
+    }
+  },
+  {
+    "name": "explain_screenshot",
+    "description": "Look at the user's current screen and describe what is ACTUALLY on it. Use when the user asks what is on the screen, asks to read/see the screen (e.g. 'screen ta dekho', 'screen e ki ache'), or you need to know what they are looking at before acting. It needs the user's approval in the banner first; after Allow, read the returned description aloud in the user's language. Never claim you can see the screen without this tool's result — if it fails, say the honest error.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "screen_click",
+    "description": "Find an element on the user's screen by its visible text/shape and click its center. Use when the user asks to click, tap, or press something ON THE SCREEN (Bangla or English). target = the element exactly as the user named it, in their words — never add 'screen' words to the target. Needs the user's approval in the banner (the banner shows the exact target). Then report what actually happened: which label/position was clicked, or that the element was not found — never guess.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string",
+          "description": "what to click, in the user's own words (1..200 chars)"
+        }
+      },
+      "required": [
+        "target"
+      ]
+    }
+  },
+  {
+    "name": "screen_type",
+    "description": "Type text into the control the user points at on their screen; optionally click target first, then type. Use only when the user explicitly asks to type/enter text on the screen. text = exactly what to type, nothing added; target = optional element to click before typing. Needs the user's approval in the banner. Report what actually happened — where the text went or that the target was not found.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "the text to type (1..500 chars)"
+        },
+        "target": {
+          "type": "string",
+          "description": "optional: where to type (clicked first, found by vision)"
+        }
+      },
+      "required": [
+        "text"
+      ]
     }
   }
 ]

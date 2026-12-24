@@ -270,7 +270,7 @@
     "ToolInvoke": {
       "direction": "voice-relay→runtime",
       "kind": "request",
-      "description": "structured tool call from the live voice session — untrusted by construction, so only R0/R1 verbs can ever run this way",
+      "description": "structured tool call from the live voice session — untrusted by construction: R0/R1 run directly, an R2 screen verb parks on the approval card (the human's Allow runs it), R3+ is refused",
       "required": [
         "verb",
         "args"

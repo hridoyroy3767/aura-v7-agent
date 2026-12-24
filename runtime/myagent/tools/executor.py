@@ -173,18 +173,21 @@ def _open_app(ex: Executor, a: dict) -> dict:
 
 
 def _open_url(ex: Executor, a: dict) -> dict:
-    """Open a website. v9.3 default: **AURA's own visible browser window**
-    (managed:true — the user asked for exactly this: "youtube open koro" must
-    open YouTube in Aura's own browser, on screen, hands-free). managed:false
-    opts back to the system browser. When the owned browser is unavailable the
-    system browser opens WITH an honest fallback note — never a fake success.
+    """Open a website. v13.11 default: **the system browser — the user's own
+    default Chrome** (the user's directive 2026-12-24: "নিজস্ব ব্রাউজারটা বাদ
+    দেওয়া উচিত … আমার যে ক্রোম ব্রাউজার আছে ডিফর যেটা সে সবসময় ওইটার ভিতরে
+    কাজ করবে" — AURA's own browser window is gone from this path; links open
+    in the browser the user already uses, instantly, with their own profile).
+    managed:true opts into AURA's own visible browser (its tab text can be read
+    later) — used by read-page flows, never the default. When the owned browser
+    is unavailable the system browser opens WITH an honest fallback note.
 
     The scheme check runs before any backend: only http/https ever reaches
     anything that launches; `file:`, `javascript:` and friends are E_SCHEMA_INVALID.
     """
     from .apps import AppLauncher, validate_web_url
     url = validate_web_url(a["url"])
-    if a.get("managed", True):
+    if a.get("managed", False):
         from ..net import classify_network_error
         last_exc: Exception | None = None
         for attempt in (1, 2):        # v9.8 — one retry: cold browser + slow network
@@ -336,26 +339,29 @@ def _system_doctor(ex: Executor, a: dict) -> dict:
 
 
 def _play_youtube(ex: Executor, a: dict) -> dict:
-    """One-shot YouTube play — v9.3: it opens in AURA's own visible browser."""
+    """One-shot YouTube play — v13.11: it opens in **the user's own default
+    browser** (their Chrome), same routing truth as open_url's new default.
+    The song URL itself is opened directly, so the player starts on its own."""
     from .media import MediaLauncher
 
-    class _OwnedFirstLauncher:
-        """start_uri() adapter: owned browser first, system fallback — the same
-        routing truth as open_url (managed defaults to true there)."""
+    class _SystemFirstLauncher:
+        """start_uri() adapter: always the system browser (the user's Chrome)."""
 
         def __init__(self, ex: Executor):
             self.ex = ex
 
         def start_uri(self, url: str) -> dict:
-            return _open_url(self.ex, {"url": url})
+            return _open_url(self.ex, {"url": url, "managed": False})
 
     out = MediaLauncher(researcher=ex.research,
-                        launcher=_OwnedFirstLauncher(ex)).play_youtube(
+                        launcher=_SystemFirstLauncher(ex)).play_youtube(
                             a["query"], index=a.get("index"))
-    # v13.0 — confirm the playback from AURA's own browser tabs when possible:
-    # the started video's title (or its watch URL) showing up in a real managed
-    # tab is evidence the player opened on the right song; otherwise the reply
-    # says plainly that playback is unconfirmed (it may still be loading).
+    # v13.0 — confirm the playback when possible: the started video's title (or
+    # its watch URL) showing up in a real managed tab is evidence the player
+    # opened on the right song. v13.11 — the system browser has no tabs we can
+    # read, so the fallback evidence is the FOREGROUND window title after the
+    # launch: Chrome shows "<video title> - YouTube - Google Chrome" for the
+    # tab it just opened. Either way the reply is honest when nothing matches.
     confirmed = False
     tab_title = ""
     try:
@@ -371,6 +377,16 @@ def _play_youtube(ex: Executor, a: dict) -> dict:
                 confirmed = True
                 tab_title = title
                 break
+        if not confirmed and (tokens or want_url):
+            import time as _time
+            _time.sleep(1.5)            # the window needs a moment to focus
+            from ..perception.events import windows_foreground
+            fg = str(windows_foreground() or "")
+            low_fg = fg.casefold()
+            if fg and (("youtube" in low_fg and tokens and any(w in low_fg for w in tokens))
+                       or (want_url and want_url in fg)):
+                confirmed = True
+                tab_title = fg
     except Exception:            # noqa: BLE001 — confirmation is best-effort, the play already ran
         confirmed = False
     out["playing_confirmed"] = confirmed

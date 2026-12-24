@@ -228,6 +228,16 @@ class Bridge:
             verb = env.payload.get("verb")
             if isinstance(verb, str):
                 extra += f" verb={verb}"
+            # v13.11 field diagnostics: WHICH argument set reached the schema
+            # gate. Field names are contract words (never user text), so this
+            # stays privacy-safe — and it turns "scroll got E_SCHEMA_INVALID"
+            # into "scroll was missing 'amount'" in the log.
+            if not reply["ok"]:
+                raw_args = env.payload.get("args")
+                if isinstance(raw_args, dict):
+                    extra += f" fields={sorted(str(k) for k in raw_args)}"
+            elif isinstance(reply.get("result"), dict) and reply["result"].get("pending_approval"):
+                extra += " awaiting_approval"
         if not reply["ok"] and isinstance(reply.get("error"), dict):
             code = reply["error"].get("code")
             if code:

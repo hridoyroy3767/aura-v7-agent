@@ -258,19 +258,33 @@ def test_router_describe_image_tries_each_provider_and_sanitises_errors():
 
 def test_voice_tools_are_generated_r0r1_and_identical_everywhere():
     """contracts/voice_tools.json (Rust include_str) and the TS copy must match,
-    and every declared name must be a contract R0/R1 verb — a CONFIRM/DENY verb
-    riding the audio path would bypass the approval cards."""
+    and every declared name must be a contract R0/R1 verb — or one of the three
+    v13.11 R2 screen verbs, which ride the audio path only as approval-mediated
+    REQUESTS (they park on the Allow/Deny card; see runtime._park_voice_approval).
+    Any other CONFIRM/DENY verb on the audio path would bypass the cards."""
     import json
     root = pathlib.Path(__file__).resolve().parent.parent
     rust_side = json.loads((root / "contracts" / "voice_tools.json").read_text(encoding="utf-8"))
     ts_side = json.loads((root / "apps" / "desktop" / "src" / "lib" / "voice-tools.json").read_text(encoding="utf-8"))
     assert rust_side == ts_side
-    model = json.loads((root / "review_assets" / "AURA_v7_model.json").read_text(encoding="utf-8"))
-    risk = {t["verb"]: t["cls"] for t in model["tools"]}
+    schema = json.loads((root / "contracts" / "tools.schema.json").read_text(encoding="utf-8"))
+
+    def find(d):
+        if isinstance(d, dict):
+            for k, v in d.items():
+                if isinstance(v, dict) and "riskClass" in v:
+                    yield k, v["riskClass"]
+                yield from find(v)
+        elif isinstance(d, list):
+            for v in d:
+                yield from find(v)
+    risk = dict(find(schema))
+    screen_r2 = {"explain_screenshot", "screen_click", "screen_type"}   # v13.11
     names = [t["name"] for t in rust_side]
-    assert len(names) == 20 and len(set(names)) == 20   # v9.9: + set_brightness
+    assert len(names) == 23 and len(set(names)) == 23   # v13.11: + 3 screen verbs
     for name in names:
         assert name in risk, f"{name} missing from the contract"
-        assert risk[name] in ("R0", "R1"), f"{name} is {risk[name]} — voice may only reach R0/R1"
+        assert risk[name] in ("R0", "R1") or (risk[name] == "R2" and name in screen_r2), \
+            f"{name} is {risk[name]} — voice may only reach R0/R1 or the approval-mediated screen verbs"
     for tool in rust_side:
         assert tool["parameters"]["type"] == "object"

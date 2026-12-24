@@ -242,7 +242,9 @@ def test_open_url_retries_once_then_reports_classified_reason(monkeypatch, tmp_p
     ex = ex_mod.Executor.__new__(ex_mod.Executor)   # minimal shell
     ex.tabview = _TV()
     ex.launcher = _Launcher()
-    out = ex_mod._open_url(ex, {"url": "https://www.example.com"})
+    # v13.11: the default is the system browser — the retry path needs managed
+    # asked for explicitly (it serves read-page flows, never the default).
+    out = ex_mod._open_url(ex, {"url": "https://www.example.com", "managed": True})
     assert out["managed"] is True                    # the retry succeeded
     assert ex.tabview.calls == 2
 
@@ -251,7 +253,7 @@ def test_open_url_retries_once_then_reports_classified_reason(monkeypatch, tmp_p
     ex2 = ex_mod.Executor.__new__(ex_mod.Executor)
     ex2.tabview = _DeadTV()
     ex2.launcher = _Launcher()
-    out2 = ex_mod._open_url(ex2, {"url": "https://www.example.com"})
+    out2 = ex_mod._open_url(ex2, {"url": "https://www.example.com", "managed": True})
     assert out2["managed"] is False and out2["backend"] == "system"
     assert "SSL certificate check failed" in out2["network_reason"]
     assert "The AURA browser could not start" in out2["fallback_note"]
@@ -272,7 +274,7 @@ def test_play_youtube_search_failure_carries_plain_reason(monkeypatch):
     assert out["found_video"] is False
     assert out["error_note"] and "could not be searched" in out["error_note"]
     assert "SSL certificate check failed" in out["error_note"]
-    assert out["url"].startswith("https://www.youtube.com/embed")
+    assert out["url"].startswith("https://www.youtube.com/results?search_query=")
 
 
 def test_doctor_network_check_names_each_host_and_cause(monkeypatch, tmp_path):

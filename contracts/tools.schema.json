@@ -214,7 +214,7 @@
       "idempotent": false,
       "scope": "local-reversible",
       "returns": "url + shell_accepted",
-      "argsSpec": "url: http|https (10..2048); managed?: true = open in AURA's browser (its tab text can be read later)",
+      "argsSpec": "url: http|https (10..2048); managed?: false = the system browser (the user's default Chrome) — the default; true = AURA's own browser (its tab text can be read later)",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -230,7 +230,7 @@
           },
           "managed": {
             "type": "boolean",
-            "description": "default true = open in AURA's own visible browser window; false = the system browser"
+            "description": "default false = the system browser (the user's default Chrome); true = AURA's own visible browser window (tab text can be read later)"
           }
         }
       }
@@ -708,8 +708,15 @@
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "maxProperties": 0,
-        "description": "prohibited verb — takes no arguments because it never runs"
+        "required": [],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 260,
+            "description": "optional .png under AURA_HOME (omit = capture the screen now and explain what is visible)"
+          }
+        }
       }
     },
     "list_wifi_networks": {
@@ -1248,7 +1255,7 @@
         "type": "object",
         "additionalProperties": false,
         "maxProperties": 0,
-        "description": "prohibited verb — takes no arguments because it never runs"
+        "description": "takes no typed arguments"
       }
     },
     "remember_memory": {

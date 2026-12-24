@@ -97,12 +97,19 @@ async def main() -> int:
         checks.append(("TaskList answers with real task records",
                        tl.get("ok") is True and isinstance((tl.get("result") or {}).get("tasks"), list),
                        json.dumps(tl.get("result", {}), ensure_ascii=False)[:100]))
-        # v13.0 — vision screen control fails HONESTLY without Windows/vision (never faked)
+        # v13.11 — voice screen control PARKS on the approval card (the human's
+        # Allow is the boundary) and never fakes a click: on this box, without
+        # vision/Windows, nothing may have executed — no result, no evidence.
         vq = await call("ToolInvoke", {"verb": "screen_click", "args": {"target": "the OK button"}})
         vr = vq.get("result") or {}
-        checks.append(("screen_click is refused honestly without vision/Windows (never faked)",
-                       vq.get("ok") is False or vr.get("ok") is False,
-                       json.dumps(vq.get("error") or vr.get("error") or {}, ensure_ascii=False)[:130]))
+        parked = vr.get("pending_approval") is True and bool(vr.get("approvals"))
+        refused = vq.get("ok") is False or vr.get("ok") is False
+        faked_run = bool(vr.get("result") or vr.get("evidence"))
+        checks.append(("screen_click parks for the human and never fakes a click (no vision/Windows)",
+                       (parked or refused) and not faked_run,
+                       json.dumps(vq.get("error") or {"ok": vr.get("ok"),
+                                                      "pending": vr.get("pending_approval")},
+                                  ensure_ascii=False)[:130]))
         shell_plan.write_text(json.dumps({"text": json.dumps({"steps": [
             {"verb": "run_shell", "args": {"cmd": "del /f /s /q C:\\*"}, "why": "নিষিদ্ধ"}]},
             ensure_ascii=False), "model": "recorded"}), encoding="utf-8")

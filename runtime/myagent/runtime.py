@@ -221,6 +221,11 @@ class Runtime:
                              memory_ids: list[str] | None = None,
                              use_screen_context: bool = False,
                              screen_window: str | None = None) -> dict:
+        # v13.11 field diagnostics: the runtime.log never carried the user's own
+        # words, so a field log could not answer "which command was this?".
+        # The text is the user's, on the user's own machine, already stored in
+        # the session DB — a local log line is the honest way to debug routing.
+        log.info("command[%s]: %s", lang, " ".join(str(text).split())[:300])
         task = Task(uuid.uuid4().hex[:12])
         self.tasks[task.id] = task
         sid = session_id or self.store.create_session(title=text[:60])
@@ -401,10 +406,12 @@ class Runtime:
         """Live voice's tool bridge: a model `toolCall` arrives here as IPC `ToolInvoke`.
 
         Always untrusted — a voice stream is not typed intent — so `decide()` does the
-        whole job: contract check, jsonschema on the args, R0/R1 execute, R2+ refused
-        with the reason (no approval is ever minted on this path; the user is talking,
-        not clicking). Failures come back as `{ok: false, error}` for the relay to say
-        out loud, never as a silent no-op.
+        whole job: contract check, jsonschema on the args, R0/R1 execute. An R2 screen
+        verb is not executed here: since v13.11 it is REQUESTED through the same
+        approval card as typed chat (see `_park_voice_approval`) — the human's Allow
+        on the exact payload is the trust boundary. R3+ and every other refusal come
+        back as `{ok: false, error}` for the relay to say out loud, never as a silent
+        no-op.
         """
         verb = payload.get("verb")
         args = payload.get("args")
@@ -416,6 +423,30 @@ class Runtime:
             raise AuraError(f"unknown tool {verb!r} — not in contract",
                             code=Code.E_SCHEMA_INVALID)
         decision = self.engine.decide(verb, args, untrusted_source=True)
+        # v13.11 field fix (user report 2026-12-24: "screen observation still
+        # does not work"): the voice path refused EVERY R2 with
+        # E_UNTRUSTED_INSTRUCTION before a human could ever be asked — so the
+        # spoken screen verbs (explain_screenshot / screen_click / screen_type)
+        # could literally never run, and the model improvised "I cannot see the
+        # screen". An R2 on this path is now REQUESTED like on the typed path:
+        # mint the approval, show the banner with the exact args, and run only
+        # after the human presses Allow. The approval card — not the audio
+        # stream — is the trust boundary. R3/R4/R5 stay refused: irreversible
+        # actions never ride the audio path, banner or not.
+        if decision.verdict is not Verdict.ALLOW \
+                and decision.code is Code.E_UNTRUSTED_INSTRUCTION \
+                and spec.get("riskClass") == "R2":
+            trusted = self.engine.decide(verb, args, untrusted_source=False)
+            if trusted.verdict is Verdict.CONFIRM:
+                decision = trusted
+        if decision.verdict is Verdict.CONFIRM:
+            # v13.11: the task must exist before it can park on the card —
+            # create it here and walk it to PLANNING; the park walks the rest.
+            task = Task(uuid.uuid4().hex[:12])
+            self.tasks[task.id] = task
+            task.to(State.INTERPRETING)
+            task.to(State.PLANNING)
+            return self._park_voice_approval(task, verb, args, decision)
         if decision.verdict is not Verdict.ALLOW:
             raise AuraError(decision.reason or "tool refused on the voice path",
                             code=decision.code or Code.E_POLICY_DENY)
@@ -446,6 +477,39 @@ class Runtime:
                              {"verb": verb, "reason": verdict.reason})
         return {"ok": verdict.ok, "verb": verb, "task_id": task.id,
                 "result": verified, "verification": verdict.to_dict()}
+
+    def _park_voice_approval(self, task: Task, verb: str, args: dict, decision) -> dict:
+        """v13.11 — park a voice-path R2 on the SAME approval card as typed chat.
+
+        The reply is immediate (the bridge deadline is never held): it carries
+        `pending_approval: true` plus the approval entry, the frontend shows the
+        banner with the exact args, and ConfirmResult runs the step through the
+        normal handle_confirm machinery — one Allow runs exactly the payload
+        that was shown, then the real result is handed back to the voice model.
+        """
+        import json as _json
+        sid = self.store.create_session(title=f"voice: {verb}"[:60])
+        goal = f"{verb} {_json.dumps(args, ensure_ascii=False)[:120]}"
+        task.to(State.POLICY_CHECK)
+        task.to(State.AWAITING_APPROVAL)
+        ap = self.engine.minter.mint(verb, args, decision.scope, self.engine.session)
+        aid = uuid.uuid4().hex
+        self.pending[aid] = {"task_id": task.id, "verb": verb, "args": args,
+                             "approval": ap, "step_index": 0,
+                             "risk_class": decision.risk_class, "prefix": []}
+        self.store.conn.execute(
+            "INSERT INTO approvals(id,action_hash,nonce,expires_at,decision) VALUES(?,?,?,?,NULL)",
+            (aid, ap.action_hash, ap.nonce, ap.expires_at))
+        task.approval_id = aid
+        self.store.trace(task.id, 3, "awaiting_approval",
+                         {"count": 1, "source": "voice", "verb": verb})
+        self.store.save_task(task.id, session_id=sid, goal=goal, state=task.state.value)
+        log.info("voice approval required: verb=%s approval=%s", verb, aid)
+        return {"ok": True, "verb": verb, "task_id": task.id,
+                "pending_approval": True,
+                "approvals": [{"approval_id": aid, "verb": verb, "args": args,
+                               "risk_class": decision.risk_class,
+                               "expires_at": ap.expires_at}]}
 
     SEARCH_VERBS = ("search_web", "get_latest_news")
 
@@ -502,6 +566,11 @@ class Runtime:
         while True:
             try:
                 ev = self.executor.execute(verb, args, approval=approval)
+                # v13.11 field diagnostics: planned steps never appeared in
+                # runtime.log (only the voice path logged verbs), so a field
+                # log could not show that explain_screenshot/screen_click ran
+                # — or never ran. Every executed verb now lands in the log.
+                log.info("tool %s ok ms=%.0f", verb, float(getattr(ev, "ms", 0) or 0))
                 # v13.8 — remember the SHOWN song list: "ফার্স্ট/সেকেন্ড/থার্ড
                 # গানটি চালাও" must replay that exact entry later, offline and
                 # deterministically, from the list the user actually saw.
@@ -520,6 +589,7 @@ class Runtime:
                     continue
                 self.audit.record_failure(task_id=task.id, verb=verb, args=args,
                                           risk_class=risk_class, error=exc.to_dict())
+                log.info("tool %s failed code=%s msg=%s", verb, exc.code.value, str(exc)[:160])
                 return None, exc.to_dict()
             except Exception as exc:  # noqa: BLE001 — v13.4 field fix, runtime.log 2026-12-24:
                 # a raw backend crash (AttributeError from the pycaw API change,
@@ -531,6 +601,7 @@ class Runtime:
                                 code=Code.E_TOOL_FAILED)
                 self.audit.record_failure(task_id=task.id, verb=verb, args=args,
                                           risk_class=risk_class, error=err.to_dict())
+                log.info("tool %s crashed %s: %s", verb, type(exc).__name__, str(exc)[:160])
                 return None, err.to_dict()
 
     def _execute(self, task: Task, plan: PlanResult) -> dict:
