@@ -28,7 +28,12 @@ def _browser_path_setup() -> None:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO)
+    # v13.4 field fix (runtime.log 2026-12-24): the log carried 121k lines with
+    # NO timestamps and no levels — an 8 MB file where "recent" and "three
+    # versions ago" were indistinguishable. asctime + levelname + logger name,
+    # so the next field log can be read like a timeline.
+    logging.basicConfig(level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     _browser_path_setup()
     runtime, report = build_runtime()
     print(f"wiring: {report.summary()}", flush=True)

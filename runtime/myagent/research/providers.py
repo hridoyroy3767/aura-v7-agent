@@ -47,11 +47,59 @@ class SearchProvider(Protocol):
 _TIMEOUT = 18.0
 _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) aura-v7-research/1.0"
 
+# ── v13.4 field fix (runtime.log 2026-12-24) ─────────────────────────────────
+# The user's log shows a UserCommand dying at exactly 90.0s (E_TIMEOUT) while a
+# live search was running: the OpenRouter provider allowed a 120 s timeout PER
+# REQUEST and tried up to 2 models × 2 shapes, then fell back to DDG's 18 s ×
+# 2 endpoints × 2 attempts — minutes of worst-case hang on a slow network. The
+# user heard that as "internet search does not work / network problem". A whole
+# search now runs inside ONE time budget and fails honestly when it is spent.
+_BUDGET_S = 60.0
+_deadline: float | None = None          # monotonic deadline while a search runs
+
+
+class _BudgetExhausted(Exception):
+    """Internal: the shared search deadline is spent."""
+
+
+def search_budget(seconds: float):
+    """Context manager: everything inside shares one monotonic deadline."""
+    return _Budget(seconds)
+
+
+class _Budget:
+    def __init__(self, seconds: float):
+        self.seconds = max(2.0, float(seconds))
+        self._prev: float | None = None
+
+    def __enter__(self):
+        global _deadline
+        self._prev = _deadline
+        _deadline = time.monotonic() + self.seconds
+        return self
+
+    def __exit__(self, *exc):
+        global _deadline
+        _deadline = self._prev
+        return False
+
+
+def _remaining(default: float) -> float:
+    """Seconds this request may take: its own cap, but never past the budget."""
+    if _deadline is None:
+        return default
+    left = _deadline - time.monotonic()
+    if left <= 0.5:
+        raise SearchError("the search ran out of its time budget "
+                          "(slow or blocked network — try again, or check the "
+                          "connection with Settings → Diagnostics)")
+    return min(default, left)
+
 
 def _fetch(url: str) -> bytes:
     try:
         from ..net import https_open
-        return https_open(url, _TIMEOUT)
+        return https_open(url, _remaining(_TIMEOUT))
     except SearchError:
         raise
     except Exception as exc:  # noqa: BLE001 — any transport failure, honestly named
@@ -60,7 +108,10 @@ def _fetch(url: str) -> bytes:
 
 
 def _fetch_resilient(url: str, *, attempts: int = 2) -> bytes:
-    """One network blip must not dead-end a tool call — retry before giving up."""
+    """One network blip must not dead-end a tool call — retry before giving up.
+
+    The retry only happens while the shared search budget still has room — a
+    blip must never turn into a second full hang."""
     last: SearchError | None = None
     for attempt in range(max(1, attempts)):
         try:
@@ -68,6 +119,8 @@ def _fetch_resilient(url: str, *, attempts: int = 2) -> bytes:
         except SearchError as exc:
             last = exc
             if attempt + 1 < attempts:
+                if _deadline is not None and _deadline - time.monotonic() < 3.0:
+                    break                    # no room left for an honest retry
                 time.sleep(0.4)
     raise last if last else SearchError("search request failed")
 
@@ -274,8 +327,16 @@ class OpenRouterProvider:
         else:
             body["plugins"] = [{"id": "web", "max_results": max_results}]
         headers = {"authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        # v13.4 field fix: this was the 120 s per-request hang that ate the
+        # whole dispatch. One request may take 25 s at most — and never more
+        # than what is left of the shared search budget (an honest SearchError
+        # names the spent budget instead of hanging).
         try:
-            data = https_post_json(f"{self.endpoint}/chat/completions", headers, body, self.timeout)
+            per_request = _remaining(min(self.timeout, 25.0))
+        except SearchError:
+            raise
+        try:
+            data = https_post_json(f"{self.endpoint}/chat/completions", headers, body, per_request)
         except urllib.error.HTTPError as exc:
             code = getattr(exc, "code", 0)
             if code in (400, 404, 422):

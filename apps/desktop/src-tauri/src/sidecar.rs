@@ -164,10 +164,21 @@ impl Supervisor {
         if let Some(api_key) = provider_credentials::stored_api_key("openrouter") {
             cmd.env("OPENROUTER_API_KEY", api_key.trim());
         }
+        // v13.4 field fix (runtime.log 2026-12-24): the field log had grown to
+        // 8 MB / 121k lines spanning many app versions because nothing ever
+        // rotated it. Keep exactly one previous generation (runtime.log.1)
+        // and start a fresh file past 5 MB — a support log should be a
+        // timeline of NOW, not an archaeology project.
+        let log_path = home.join("runtime.log");
+        if let Ok(meta) = std::fs::metadata(&log_path) {
+            if meta.len() > 5u64 * 1024 * 1024 {
+                let _ = std::fs::rename(&log_path, home.join("runtime.log.1"));
+            }
+        }
         let log = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(home.join("runtime.log"))?;
+            .open(&log_path)?;
         cmd.stdout(Stdio::from(log.try_clone()?))
             .stderr(Stdio::from(log));
         #[cfg(windows)]

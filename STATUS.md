@@ -19,6 +19,40 @@ commands in `README.md`.
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
   editing, and 14 curated voice-to-PC tools (R0/R1 only, approval-gated actions excluded).
 
+## v13.4 — field-log round: the three real bugs behind "search broken / diagnostics broken / mechanical error" (2026-12-24)
+
+The user attached `runtime-2.log` (= `logs/user-runtime-2026-12-24.log`, 121,208 lines):
+"internet search still fails with a network problem; the self-diagnosis attempt failed;
+something mechanical-error-like (যান্ত্রিক ত্রুটি) blocks both." The log proved three defects:
+
+1. **pycaw API change crashed every volume verb** — `AttributeError: 'AudioDevice' object has
+   no attribute 'Activate'` (log lines 97462 + 121093) in `PycawBackend._endpoint`: the shipped
+   pycaw (requirements.lock) returns its own AudioDevice wrapper (.EndpointVolume, no .Activate)
+   where the old code called the old raw-IMMDevice API. Fixed: dual-API support (EndpointVolume
+   property first, Activate fallback, honest named ToolFailed if neither) — system.py.
+2. **The pipe worker murdered slow work at 90.0s** — desktop asks 240 s for UserCommand/ConfirmResult
+   (bridge.rs `deadline_ms_for`, Rust-test-pinned) but `MAX_DISPATCH_S = 90.0` clamped every dispatch
+   and replied E_TIMEOUT at exactly 90.0s ("dispatch op=UserCommand … exceeded 90.0s", log line
+   121060) — a slow live search inside UserCommand always died. Fixed: MAX_DISPATCH_S = 240.0 —
+   server.py.
+3. **The search path itself could hang for minutes** — OpenRouterProvider allowed 120 s PER REQUEST
+   (2 models × 2 shapes) before the DDG fallback (18 s × 2 endpoints × 2 attempts). Fixed: one shared
+   search budget (60 s web / 45 s news) — per-request cap 25 s, retries only while budget remains,
+   honest named error when spent — research/providers.py + search.py.
+
+Plus diagnosability & defense in depth: `_run_with_recovery` now converts ANY unexpected backend
+crash into an honest `E_TOOL_FAILED` naming verb+exception (never again "unhandled error in ipc
+op"); `Bridge.call` catches non-AuraError exceptions the same way (ipc.py); runtime.log now has
+timestamps + levels (packaged_entry.py) and verb/error-code names on IPC lines; the pipe warning
+names the real winerror/errno; doctor gained an `audio_live` check that performs one real volume
+read (would have caught bug #1 in the diagnosis itself); sidecar.rs rotates runtime.log → .1 past
+5 MB (the field file was 8 MB / 121k lines across many versions).
+
+New tests: tests/test_v13_4_field_log_fixes.py (17). Gates: pytest 554 passed/9 skipped, vitest
+120/120, tsc + build clean, audit 92/0/1, dev_bridge 13/13. Log preserved as
+logs/user-runtime-2026-12-24.log (+ README row). NOT in the user's installed v13.2 build yet —
+reaches the PC only with the next explicit build request.
+
 ## v13.3 — the Live test tells the truth (this pass)
 
 Field report (user's screenshot, light theme working): Settings → Providers →

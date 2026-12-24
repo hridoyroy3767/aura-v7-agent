@@ -209,7 +209,30 @@ class Bridge:
             except AuraError as err:
                 reply = {"v": 7, "id": env.id, "op": env.op, "ok": False, "result": None,
                          "error": err.to_dict(), "elapsed_ms": round((time.perf_counter() - t0) * 1000, 2)}
-        log.info("ipc op=%s id=%s ok=%s ms=%s", env.op, env.id, reply["ok"], reply["elapsed_ms"])
+            except Exception as exc:  # noqa: BLE001 — v13.4 field fix, runtime.log 2026-12-24:
+                # a non-AuraError crash reached server._dispatch_line as a full
+                # traceback ("unhandled error in ipc op=…"). Every exception now
+                # becomes an honest reply envelope right here — the same shape
+                # the host already handles — and the detail is named, not lost.
+                err = AuraError(f"internal error in {env.op}: {type(exc).__name__}: {exc}"[:300],
+                                code=Code.E_TOOL_FAILED)
+                reply = {"v": 7, "id": env.id, "op": env.op, "ok": False, "result": None,
+                         "error": err.to_dict(), "elapsed_ms": round((time.perf_counter() - t0) * 1000, 2)}
+        # v13.4 field fix: the log line now names the verb of a ToolInvoke and
+        # the error code of a failure — the user's runtime.log had 121k lines
+        # of "ipc op=ToolInvoke ok=True ms=…" with no way to tell WHICH tool
+        # ran or WHY something failed. Verb names are contract words, never
+        # user text, so this stays privacy-safe.
+        extra = ""
+        if env.op == "ToolInvoke":
+            verb = env.payload.get("verb")
+            if isinstance(verb, str):
+                extra += f" verb={verb}"
+        if not reply["ok"] and isinstance(reply.get("error"), dict):
+            code = reply["error"].get("code")
+            if code:
+                extra += f" code={code}"
+        log.info("ipc op=%s id=%s ok=%s ms=%s%s", env.op, env.id, reply["ok"], reply["elapsed_ms"], extra)
         return reply
 
 

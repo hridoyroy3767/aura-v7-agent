@@ -15,7 +15,7 @@ from typing import Any
 from urllib import parse as urlparse
 
 from ..errors import ToolFailed
-from .providers import SearchError, SearchProvider, SearchResult, provider_from_env
+from .providers import SearchError, SearchProvider, SearchResult, provider_from_env, search_budget
 
 MAX_QUERY_CHARS = 400
 MAX_TITLE_CHARS = 300
@@ -56,8 +56,14 @@ class WebResearcher:
         q = _check_query(query)
         limit = max(1, min(int(max_results), 20))
         prov = self._prov()
+        # v13.4 field fix (runtime.log 2026-12-24): the whole search runs inside
+        # ONE shared budget (60 s web, 45 s news) so it always finishes — with
+        # results or with an honest, named reason — long before the host's own
+        # deadline. A hanging search used to surface as a bare E_TIMEOUT that
+        # the user read as "internet search is broken".
         try:
-            raw = prov.search(q, news=news, max_results=limit)
+            with search_budget(45.0 if news else 60.0):
+                raw = prov.search(q, news=news, max_results=limit)
         except SearchError as exc:
             raise ToolFailed(f"live search unavailable: {exc}") from exc
         rows = _shape(raw)

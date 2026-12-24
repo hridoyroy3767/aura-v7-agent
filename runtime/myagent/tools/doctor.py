@@ -135,6 +135,20 @@ def doctor_report(ex, router=None) -> dict:
     checks.append(_check("uia", uia_stack))
     checks.append(_check("launcher", launcher))
     checks.append(_check("audio", audio_stack))
+
+    def audio_live() -> tuple[bool, str]:
+        # v13.4 field fix (runtime.log 2026-12-24): the module-presence check
+        # above said "audio ok" while every volume verb crashed on the shipped
+        # pycaw API change — the user's diagnosis attempt could not see it. One
+        # LIVE volume read (the same call the verbs make) so a broken backend
+        # is named here, in the diagnosis, not in a crash afterwards.
+        ctl = getattr(ex, "system", None)
+        if ctl is None:
+            return False, "audio control not wired (construction failed at startup)"
+        out = ctl.get_volume()
+        return True, f"live volume read: {out.get('level')}% muted={out.get('muted')}"
+
+    checks.append(_check("audio_live", audio_live))
     checks.append(_check("radio", radio_stack))
     checks.append(_check("network", network))
     if router is not None:

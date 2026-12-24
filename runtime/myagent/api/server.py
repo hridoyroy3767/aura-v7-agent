@@ -29,11 +29,19 @@ log = logging.getLogger("aura.ipc.server")
 # every UserCommand whose provider call needed more than 20 s of its 60 s budget).
 DISPATCH_SLACK_S = 2.0
 MIN_DISPATCH_S = 5.0
-MAX_DISPATCH_S = 90.0
+# v13.4 field fix (runtime.log 2026-12-24): the desktop host asks for 240 s on
+# UserCommand/ConfirmResult (bridge.rs deadline_ms_for, pinned by its own
+# tests), but this worker clamped every dispatch to 90 s and replied E_TIMEOUT
+# at exactly 90.0s while the runtime was still honestly working — that is the
+# line the user's log shows: "dispatch op=UserCommand … exceeded 90.0s —
+# replying E_TIMEOUT", heard by the user as "internet search fails / network
+# problem" because a slow live search lives inside UserCommand. The envelope's
+# own deadline governs; this ceiling only has to stop a truly absurd value.
+MAX_DISPATCH_S = 240.0
 
 
 def _envelope_dispatch_timeout(request: bytes) -> float:
-    """Worker wait for this request: envelope deadline_ms + slack, clamped to [5, 90] s.
+    """Worker wait for this request: envelope deadline_ms + slack, clamped to [5, 240] s.
 
     A missing or unparseable deadline falls back to the runtime's own default budget
     (DEFAULT_DEADLINE_MS), so worker and runtime never disagree about how long is long.
@@ -199,7 +207,11 @@ class _WindowsNamedPipeServer:
                     # not a log flood.
                     now = _time.monotonic()
                     if now - last_log > 10.0:
-                        log.warning("named-pipe request failed (%s)", type(exc).__name__)
+                        # v13.4 field fix: name the real failure (winerror/message),
+                        # not just "(OSError)" — the user's log had 97k bare lines
+                        # and no way to tell a disconnect from a busy pipe.
+                        detail = getattr(exc, 'winerror', None) or getattr(exc, 'errno', None) or exc
+                        log.warning("named-pipe request failed (%s: %s)", type(exc).__name__, str(detail)[:120])
                         last_log = now
                     if _is_pipe_busy(exc):
                         consecutive_busy += 1

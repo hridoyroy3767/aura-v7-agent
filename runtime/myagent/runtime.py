@@ -464,6 +464,17 @@ class Runtime:
                 self.audit.record_failure(task_id=task.id, verb=verb, args=args,
                                           risk_class=risk_class, error=exc.to_dict())
                 return None, exc.to_dict()
+            except Exception as exc:  # noqa: BLE001 — v13.4 field fix, runtime.log 2026-12-24:
+                # a raw backend crash (AttributeError from the pycaw API change,
+                # a COM error, anything) used to escape as "unhandled error in
+                # ipc op=ToolInvoke" and the user heard it as a vague
+                # "mechanical error". One honest, named tool failure instead —
+                # and the pipe never sees a traceback for it.
+                err = AuraError(f"the {verb} tool crashed: {type(exc).__name__}: {exc}"[:300],
+                                code=Code.E_TOOL_FAILED)
+                self.audit.record_failure(task_id=task.id, verb=verb, args=args,
+                                          risk_class=risk_class, error=err.to_dict())
+                return None, err.to_dict()
 
     def _execute(self, task: Task, plan: PlanResult) -> dict:
         task.to(State.EXECUTING)
