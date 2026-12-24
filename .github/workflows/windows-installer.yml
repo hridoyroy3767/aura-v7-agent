@@ -224,7 +224,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "release upload failed" }
           gh release upload $tag $exe.FullName --clobber
           if ($LASTEXITCODE -ne 0) { throw "release exe upload failed" }
-          Write-Host "MSI + EXE attached to release $tag as $($msi.Name), $($exe.Name)"
+          # v13.10.0: the install file's NAME now carries the version (the user
+          # asked to see which version is running). The pre-version fixed links
+          # stay valid and serve this same build under their old names, so a
+          # link the user already saved never breaks.
+          $legacyMsi = Join-Path $env:RUNNER_TEMP "AURA_0.1.0_x64_en-US.msi"
+          $legacyExe = Join-Path $env:RUNNER_TEMP "AURA_0.1.0_x64-setup.exe"
+          Copy-Item $msi.FullName $legacyMsi -Force
+          Copy-Item $exe.FullName $legacyExe -Force
+          gh release upload $tag $legacyMsi --clobber
+          if ($LASTEXITCODE -ne 0) { throw "legacy msi upload failed" }
+          gh release upload $tag $legacyExe --clobber
+          if ($LASTEXITCODE -ne 0) { throw "legacy exe upload failed" }
+          # the release page itself shows which version "latest" is
+          $ver = ($msi.BaseName -split '_')[1]
+          gh release edit $tag --title "AURA — Windows installers (latest: v$ver)"
+          if ($LASTEXITCODE -ne 0) { throw "release title update failed" }
+          Write-Host "MSI + EXE attached to release $tag as $($msi.Name), $($exe.Name) (legacy names updated too)"
 
       - name: Upload MSI installer
         uses: actions/upload-artifact@v4

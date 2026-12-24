@@ -19,6 +19,35 @@ commands in `README.md`.
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
   editing, and 14 curated voice-to-PC tools (R0/R1 only, approval-gated actions excluded).
 
+## v13.10.0 — version visible everywhere + the final build (2026-12-24)
+
+The user asked for the final build ("এখন বিল্ড দাও") AND for the version to be visible in the
+install file ("ইন্সটল ফাইলে ভার্সন এড কর — কত ভার্সন চলে"). The product version, frozen at
+0.1.0 by convention until now, is bumped to **13.10.0** — the round number the user already
+knows from every report — everywhere it is written, and pinned by tests so it can never drift:
+
+1. **The install file's NAME carries the version**: Tauri bundles are now
+   `AURA_13.10.0_x64-setup.exe` / `AURA_13.10.0_x64_en-US.msi` (productName_version_arch —
+   Tauri's own naming, driven by tauri.conf.json).
+2. **The app shows which version is running**: Settings → About & updates shows
+   `AURA · v13.10.0` AND the exact install file that matches this build
+   (`AURA_13.10.0_x64-setup.exe`); System Status shows the same app version; the runtime
+   start line in the log says `AURA runtime v13.10.0 starting (pid …)` (v13.10 marker).
+3. **Every version source agrees**: tauri.conf.json, Cargo.toml/Cargo.lock, package.json
+   (+lock), runtime `__version__`, the desktop bridge (info + health), gen_sbom.py and
+   SBOM.json — one number, `13.10.0`, verified by `tests/test_v13_11_version_consistency.py`
+   (4) and `v13-11-version.test.tsx` (2), which also pin the About page and the workflow.
+4. **The pre-version fixed links stay alive**: windows-installer.yml now re-uploads the same
+   build under the old names (`AURA_0.1.0_x64-setup.exe` / `AURA_0.1.0_x64_en-US.msi`) with
+   `--clobber`, so a link the user already saved never breaks — and the release page title
+   itself now reads `AURA — Windows installers (latest: v13.10.0)`.
+
+This build contains every fix through v13.10 (v13.3–v13.10 — screen OCR, event-loop
+starvation, approval banner, "write about X", ordinal songs, honest replies, audit chain).
+
+Gates: pytest 609 passed / 9 skipped; vitest 136/136 (20 files); tsc + production build clean;
+audit.sh 92/0/1; dev_bridge 13/13.
+
 ## v13.10 — runtime-3.log audit: screen-OCR root cause, event-loop starvation, honest logs (2026-12-24)
 
 The user sent their cumulative `runtime.log` again ("আবারো অনেক সমস্যা ধরা পড়েছে — সমাধান করো
