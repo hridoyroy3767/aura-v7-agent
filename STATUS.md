@@ -19,6 +19,19 @@ commands in `README.md`.
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
   editing, and 14 curated voice-to-PC tools (R0/R1 only, approval-gated actions excluded).
 
+## v13.7 — provider settings hints answer "which model should I pick?" (2026-12-24)
+
+The user could not tell which model to choose after Test connection. The four Model ID hints in
+Settings → Providers now say exactly what to pick, in plain words, matching the product's real
+roles: the Nemotron card (their Google endpoint) recommends gemini-3.5-flash-lite from THEIR OWN
+list (fast, proven on their key, vision-capable — the stale "Nemotron 3 Ultra deployment" wording
+replaced); Groq recommends llama-3.3-70b-versatile or the biggest llama chat model and says to skip
+whisper/guard models; OpenRouter says the model is OPTIONAL (empty = openrouter/auto, chat backup
+and internet search both work) and that :free models cost nothing; Gemini Live says keep the
+default if unsure. Placeholders updated to match ("e.g. gemini-3.5-flash-lite", "optional — empty
+uses openrouter/auto"). No behaviour change — hint copy only, in the existing STONIC Field-hint
+pattern. Gates: vitest 120/120, tsc + build clean, audit 92/0/1, dev_bridge 13/13.
+
 ## v13.6 — deep API-layer audit: "API-te ki somossa, connectivity thik ache kina" (2026-12-24)
 
 The user asked for a deep inspection of the whole provider/API layer: what each API does, how it
