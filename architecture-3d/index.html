@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AURA — 3D Architecture</title>
+<style>
+  :root { --bg:#070d12; --teal:#31999d; --ink:#cfe9eb; --dim:#7fa8ad; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--ink);
+    font-family: "Hind Siliguri", "Noto Sans Bengali", "Segoe UI", sans-serif; }
+  #scene { position: fixed; inset: 0; }
+  .title { position: fixed; top: 14px; left: 16px; z-index: 5; }
+  .title h1 { font-size: 20px; letter-spacing: .5px; color: #eafafb; }
+  .title h1 b { color: var(--teal); }
+  .title p { font-size: 13px; color: var(--dim); margin-top: 2px; }
+  .flows { position: fixed; top: 14px; right: 16px; z-index: 5; display: flex; flex-direction: column; gap: 8px; width: 270px; }
+  .flows .cap { font-size: 12px; color: var(--dim); margin-bottom: 2px; }
+  .flows button { background: #0d1b22; color: var(--ink); border: 1px solid #1e4a51; border-radius: 10px;
+    padding: 9px 12px; font-size: 14px; text-align: left; cursor: pointer; font-family: inherit; transition: .15s; }
+  .flows button:hover { border-color: var(--teal); background: #10242c; }
+  .flows button.on { border-color: #6fe3ea; box-shadow: 0 0 14px #31999d66 inset; color: #eafafb; }
+  .flows .row { display: flex; gap: 8px; }
+  .flows .row button { flex: 1; text-align: center; font-size: 13px; padding: 7px; }
+  #caption { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 5;
+    max-width: min(760px, 92vw); background: #0b181fd9; border: 1px solid #1e4a51; border-radius: 12px;
+    padding: 12px 18px; font-size: 16px; text-align: center; backdrop-filter: blur(6px); display: none; }
+  #caption .step { color: var(--teal); font-size: 12px; display: block; margin-bottom: 3px; }
+  #info { position: fixed; left: 16px; bottom: 22px; z-index: 5; width: min(360px, 88vw);
+    background: #0b181fd9; border: 1px solid #1e4a51; border-radius: 12px; padding: 14px 16px;
+    backdrop-filter: blur(6px); display: none; }
+  #info h2 { font-size: 16px; color: #eafafb; margin-bottom: 6px; }
+  #info p { font-size: 14px; line-height: 1.55; color: var(--ink); }
+  #info .links { margin-top: 8px; font-size: 12.5px; color: var(--dim); }
+  #info .close { position: absolute; top: 8px; right: 10px; cursor: pointer; color: var(--dim); font-size: 15px; }
+  .hint { position: fixed; right: 16px; bottom: 22px; z-index: 4; font-size: 12px; color: var(--dim); text-align: right; }
+</style>
+</head>
+<body>
+  <div id="scene"></div>
+  <div class="title">
+    <h1><b>AURA</b> v13.1 — 3D আর্কিটেকচার</h1>
+    <p>টেনে ঘোরাও · স্ক্রল করে জুম · কোনো নোডে ক্লিক করলে ব্যাখ্যা দেখাবে</p>
+  </div>
+  <div class="flows">
+    <div class="cap">দেখো ভেতর দিয়ে কীভাবে কাজ হয় ↓</div>
+    <button data-flow="cmd">① তুমি কমান্ড দিলে কী হয়?</button>
+    <button data-flow="voice">② ভয়েসে বললে কী হয়?</button>
+    <button data-flow="vision">③ স্ক্রিন দেখে ক্লিক কীভাবে হয়?</button>
+    <button data-flow="yt">④ ইউটিউবে গান কীভাবে চলে?</button>
+    <div class="row">
+      <button id="rotate">অটো-ঘোরা: চালু</button>
+      <button id="stopflow">ফ্লো বন্ধ</button>
+    </div>
+  </div>
+  <div id="caption"><span class="step"></span><span class="txt"></span></div>
+  <div id="info"><span class="close">✕</span><h2></h2><p></p><div class="links"></div></div>
+  <div class="hint">আসল কোড থেকে বানানো: apps/desktop (UI+Bridge) → IPC → runtime/myagent</div>
+
+  <script type="importmap">
+    { "imports": { "three": "./node_modules/three/build/three.module.js",
+                   "three/addons/": "./node_modules/three/examples/jsm/" } }
+  </script>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
