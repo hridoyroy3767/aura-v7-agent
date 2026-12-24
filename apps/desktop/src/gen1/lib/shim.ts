@@ -455,53 +455,65 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     // list the key's models there too.
     try {
       if (id === 'geminiLive') {
-        const modelId = String(((s.providers as Rec).geminiLive as Rec | undefined)?.modelId ?? '');
+        const modelId = String(((s.providers as Rec).geminiLive as Rec | undefined)?.modelId ?? '').trim();
         // 1) key + the Live models this key may use + the chosen model among them.
         const list = (await invoke('provider_connection_test', { provider: 'geminiLive', endpoint: '', modelId })) as Rec;
         if (!list.ok || !Array.isArray(list.live_models) || (list.live_models as unknown[]).length === 0) {
           return { status: 200, data: remember(id, list) };
         }
-        // 2) Reference parity: open a REAL Live session with the minted one-use
-        // token, wait for setupComplete, close it again.
+        // 2) v13.3 — open a REAL Live session with the minted one-use token and
+        // the user's OWN chosen model. The key + model list are already proven
+        // when we get here, so a session hiccup is an AMBER warning with the
+        // honest reason (timeout / connection error / server close code) —
+        // never a red "Failed" over a working key (the user could not tell
+        // what had actually failed — their screenshot, 2026-12-24).
         const t0 = Date.now();
+        const chosen = modelId || 'gemini-3.8-live';
+        const proven = 'Your key works and the model list below is real.';
         try {
-          const tok = (await invoke('create_gemini_live_token', { voice: gen1VoiceName() })) as Rec;
+          const tok = (await invoke('create_gemini_live_token', { voice: gen1VoiceName(), model: chosen })) as Rec;
           const token = String(tok?.token ?? '');
           // v10.1 field fix: the Rust VoiceToken is serialized camelCase
           // (websocketUrl — see #[serde(rename_all = "camelCase")] in
-          // voice.rs). The installed v10.0 build read `websocket_url`, got an
-          // empty string every time and showed "no Live token" even
-          // though the token had arrived — exactly the user's screenshot.
+          // voice.rs).
           const wsUrl = String(tok?.websocketUrl ?? tok?.websocket_url ?? '');
           const setup = tok?.setup;
           if (!token || !wsUrl || !setup) {
-            return { status: 200, data: { ...list, ok: false, error: '⚠️ Live token response incomplete (token/URL/setup) — try again.' } };
+            return { status: 200, data: remember(id, { ...list, ok: true, live_ok: false,
+              warning: `${proven} The live-session check received an incomplete token answer — press Test connection again.` }) };
           }
-          const opened = await new Promise<boolean>((resolve) => {
+          const outcome = await new Promise<{ opened: boolean; reason: string }>((resolve) => {
             let settled = false;
             let ws: WebSocket | null = null;
-            const finish = (v: boolean) => {
+            const finish = (opened: boolean, reason: string) => {
               if (settled) return;
               settled = true;
               try { ws?.close(); } catch { /* already closed */ }
-              resolve(v);
+              resolve({ opened, reason });
             };
-            const timer = setTimeout(() => finish(false), 15000);
+            const timer = setTimeout(() => finish(false, 'no answer within 30 seconds — the network to Google may be slow right now'), 30000);
             try {
               ws = new WebSocket(`${wsUrl}?access_token=${encodeURIComponent(token)}`);
-            } catch { clearTimeout(timer); resolve(false); return; }
-            ws.onopen = () => { try { ws?.send(JSON.stringify({ setup })); } catch { clearTimeout(timer); finish(false); } };
+            } catch { clearTimeout(timer); resolve({ opened: false, reason: 'the app could not create the WebSocket' }); return; }
+            ws.onopen = () => { try { ws?.send(JSON.stringify({ setup })); } catch { clearTimeout(timer); finish(false, 'the setup message could not be sent'); } };
             ws.onmessage = (ev: MessageEvent) => {
-              if (typeof ev.data === 'string' && ev.data.includes('setupComplete')) { clearTimeout(timer); finish(true); }
+              if (typeof ev.data === 'string' && ev.data.includes('setupComplete')) { clearTimeout(timer); finish(true, ''); }
             };
-            ws.onerror = () => { clearTimeout(timer); finish(false); };
+            ws.onerror = () => { clearTimeout(timer); finish(false, 'the connection to the Live endpoint errored (network, proxy or firewall)'); };
+            ws.onclose = (ev: CloseEvent) => {
+              clearTimeout(timer);
+              const code = ev && typeof ev.code === 'number' && ev.code ? ` (code ${ev.code}${ev.reason ? `: ${String(ev.reason).slice(0, 120)}` : ''})` : '';
+              finish(false, `the Live server closed the session${code}`);
+            };
           });
-          if (!opened) {
-            return { status: 200, data: remember(id, { ...list, ok: false, error: 'Live session could not be opened (15s timeout). The model list above is valid — try again.' }) };
+          if (!outcome.opened) {
+            return { status: 200, data: remember(id, { ...list, ok: true, live_ok: false,
+              warning: `${proven} The live voice session check did not complete: ${outcome.reason}. Voice may still work — press START AI and speak, or press Test connection again.` }) };
           }
-          return { status: 200, data: remember(id, { ...list, ok: true, latency_ms: Date.now() - t0, detail: 'Live session opened and closed.' }) };
+          return { status: 200, data: remember(id, { ...list, ok: true, live_ok: true, latency_ms: Date.now() - t0, detail: 'key works — live voice session opened and closed.' }) };
         } catch (e) {
-          return { status: 200, data: remember(id, { ...list, ok: false, error: `Live session test failed: ${e instanceof Error ? e.message : String(e)}` }) };
+          return { status: 200, data: remember(id, { ...list, ok: true, live_ok: false,
+            warning: `${proven} The live voice session check failed: ${e instanceof Error ? e.message : String(e)}. Voice may still work — press START AI and try.` }) };
         }
       }
       if (id === 'nemotron' || id === 'gemini' || id === 'groq' || id === 'openrouter' || id === 'tavily' || id === 'research') {

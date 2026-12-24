@@ -211,3 +211,7 @@ select.smallin{appearance:none;background-image:none}.tog{width:42px;height:24px
 [data-theme="light"] .banner{background:#fbeef0;border-color:rgba(163,55,68,.45);color:#8f2833}
 [data-theme="light"] .modal{background:rgba(20,40,50,.45)}
 [data-theme="light"] .mini.onseg{background:rgba(15,111,120,.12);border-color:var(--accent);color:var(--accent)}
+
+/* v13.3 — the provider test's amber warning line (key works, one sub-check did not) */
+.testwarn{margin-top:6px;color:#c9a46a;font:500 12px/1.5 var(--sans)}
+[data-theme="light"] .testwarn{color:#8a6420}

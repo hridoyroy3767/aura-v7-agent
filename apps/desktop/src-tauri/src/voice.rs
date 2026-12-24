@@ -53,8 +53,25 @@ fn live_setup() -> Value {
 /// the next time you press START AI."). A missing or
 /// blank name keeps the model default, so older callers behave identically.
 fn live_setup_with_voice(voice: Option<&str>) -> Value {
+    live_setup_with_voice_and_model(voice, None)
+}
+
+/// v13.3 — the "Live model ID" the user picked in Settings actually drives the
+/// live session now (it was hardcoded to the default before). The id is
+/// sanitised hard: optional "models/" prefix stripped, then only
+/// [A-Za-z0-9._-]{1,64} — anything else falls back to the default, so a bad or
+/// hostile value can never steer the token request anywhere strange.
+fn live_setup_with_voice_and_model(voice: Option<&str>, model: Option<&str>) -> Value {
+    let model_id = model
+        .map(str::trim)
+        .map(|m| m.strip_prefix("models/").unwrap_or(m))
+        .filter(|m| {
+            !m.is_empty() && m.len() <= 64
+                && m.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+        })
+        .unwrap_or(LIVE_MODEL);
     let mut setup = json!({
-        "model": format!("models/{LIVE_MODEL}"),
+        "model": format!("models/{model_id}"),
         "generationConfig": { "responseModalities": ["AUDIO"] },
         "inputAudioTranscription": {},
         "outputAudioTranscription": {},
@@ -120,11 +137,11 @@ pub async fn remove_gemini_api_key() -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn create_gemini_live_token(voice: Option<String>) -> Result<VoiceToken, String> {
+pub async fn create_gemini_live_token(voice: Option<String>, model: Option<String>) -> Result<VoiceToken, String> {
     let api_key = tauri::async_runtime::spawn_blocking(read_key)
         .await
         .map_err(|_| "E_CREDENTIAL_STORE".to_string())??;
-    let setup = live_setup_with_voice(voice.as_deref());
+    let setup = live_setup_with_voice_and_model(voice.as_deref(), model.as_deref());
     let body = live_token_request(setup.clone());
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -179,6 +196,25 @@ mod tests {
             validate_key("fake key with spaces 0123456789").unwrap_err(),
             "E_SCHEMA_INVALID"
         );
+    }
+
+    #[test]
+    fn setup_uses_the_chosen_live_model() {
+        let s = live_setup_with_voice_and_model(None, Some("models/gemini-4-live"));
+        assert_eq!(s["model"], "models/gemini-4-live");
+        let s2 = live_setup_with_voice_and_model(None, Some("gemini-3.8-live-extended-thinking"));
+        assert_eq!(s2["model"], "models/gemini-3.8-live-extended-thinking");
+    }
+
+    #[test]
+    fn setup_rejects_a_hostile_or_malformed_model_string() {
+        let long = "x".repeat(80);
+        for bad in ["../evil?x=1", "a b c", "", "models/", long.as_str()] {
+            let s = live_setup_with_voice_and_model(None, Some(bad));
+            assert_eq!(s["model"], format!("models/{LIVE_MODEL}"), "input: {bad:?}");
+        }
+        let none = live_setup_with_voice_and_model(None, None);
+        assert_eq!(none["model"], format!("models/{LIVE_MODEL}"));
     }
 
     #[test]

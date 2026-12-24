@@ -111,7 +111,7 @@ describe('v10.0 — Test connection lists the key\'s models (AURA parity)', () =
     expect(invoked.filter((c) => c.cmd === 'create_gemini_live_token').length).toBe(0);
   });
 
-  it('geminiLive: list OK + session test failing keeps the model list and says so', async () => {
+  it('geminiLive: list OK + session hiccup is an AMBER warning with the honest reason, never a red failure', async () => {
     withTauri(async (cmd) => {
       invoked.push({ cmd });
       if (cmd === 'provider_connection_test') {
@@ -119,19 +119,21 @@ describe('v10.0 — Test connection lists the key\'s models (AURA parity)', () =
       }
       if (cmd === 'create_gemini_live_token') {
         // The REAL Rust shape is camelCase (#[serde(rename_all = "camelCase")]
-        // on VoiceToken) — this fake must mirror it. The installed v10.0 build
-        // read `websocket_url` and failed with "Live token পাওয়া যায়নি" even
-        // though the token had arrived (the user's screenshot, 2026-12-24).
+        // on VoiceToken) — this fake must mirror it.
         return { token: 't'.repeat(24), model: 'gemini-3.8-live', websocketUrl: 'wss://example.invalid/ws', setup: { model: 'models/gemini-3.8-live' } };
       }
       return { ok: true };
     });
     const r = await api('POST', '/v1/providers/geminiLive/test');
-    // jsdom cannot open the real socket — the honest failure path is the
-    // SESSION failure, which also proves the camelCase URL was found:
-    expect(r.data.ok).toBe(false);
-    expect(String(r.data.error)).toContain('Live session could not be opened');
-    expect(String(r.data.error)).not.toContain('token-এর উত্তর অসম্পূর্ণ');
+    // jsdom cannot open a real socket, so the session check fails HERE and NOW.
+    // v13.3: the key + list are proven, so ok stays true and the reason is an
+    // honest warning — not the old red "Failed: … (15s timeout)" that hid what
+    // had actually failed (the user could not tell — their screenshot).
+    expect(r.data.ok).toBe(true);
+    expect(r.data.live_ok).toBe(false);
+    expect(String(r.data.warning)).toContain('Your key works and the model list below is real');
+    expect(String(r.data.warning)).toContain('did not complete');
+    expect(r.data.error == null || r.data.error === undefined).toBe(true);
     expect(r.data.live_models).toEqual(['gemini-3.8-live']);
   });
 
@@ -165,8 +167,48 @@ describe('v10.0 — Test connection lists the key\'s models (AURA parity)', () =
     FakeWS.latest?.onmessage?.({ data: JSON.stringify({ setupComplete: {} }) } as MessageEvent);
     const r = await pending;
     expect(r.data.ok).toBe(true);
-    expect(r.data.detail).toBe('Live session opened and closed.');
+    expect(r.data.live_ok).toBe(true);
+    expect(r.data.detail).toBe('key works — live voice session opened and closed.');
     delete (globalThis as Record<string, unknown>).WebSocket;
+  });
+
+  it('geminiLive: the chosen model reaches the token request, and a server close code is reported honestly', async () => {
+    const argsSeen: Array<Record<string, unknown>> = [];
+    class ClosingWS {
+      static latest: ClosingWS | null = null;
+      onopen: ((e: Event) => void) | null = null;
+      onmessage: ((e: MessageEvent) => void) | null = null;
+      onerror: ((e: Event) => void) | null = null;
+      onclose: ((e: CloseEvent) => void) | null = null;
+      constructor(public url: string) { ClosingWS.latest = this; }
+      send() { /* the server answers with a close, not setupComplete */ }
+      close() {}
+    }
+    (globalThis as Record<string, unknown>).WebSocket = ClosingWS;
+    await api('PUT', '/v1/settings', { providers: { geminiLive: { modelId: 'gemini-4-live' } } });
+    withTauri(async (cmd, args) => {
+      invoked.push({ cmd, args });
+      if (cmd === 'provider_connection_test') {
+        return { ok: true, latency_ms: 5, detail: "Model 'gemini-4-live' is available.", error: null, live_models: ['gemini-3.8-live', 'gemini-4-live'], models_error: null };
+      }
+      if (cmd === 'create_gemini_live_token') {
+        argsSeen.push(args as Record<string, unknown>);
+        return { token: 'tok-xyz', model: 'gemini-4-live', websocketUrl: 'wss://real.example/ws', setup: { model: 'models/gemini-4-live' } };
+      }
+      return { ok: true };
+    });
+    const pending = api('POST', '/v1/providers/geminiLive/test');
+    await new Promise((res) => setTimeout(res, 0));
+    // the server closes the session with a real code + reason
+    ClosingWS.latest?.onclose?.({ code: 1008, reason: 'model not found for this key' } as CloseEvent);
+    const r = await pending;
+    expect(argsSeen[0]).toMatchObject({ model: 'gemini-4-live' });   // the choice really reached the token
+    expect(r.data.ok).toBe(true);
+    expect(r.data.live_ok).toBe(false);
+    expect(String(r.data.warning)).toContain('code 1008');
+    expect(String(r.data.warning)).toContain('model not found for this key');
+    delete (globalThis as Record<string, unknown>).WebSocket;
+    await api('PUT', '/v1/settings', { providers: { geminiLive: { modelId: 'gemini-3.8-live' } } });
   });
 });
 

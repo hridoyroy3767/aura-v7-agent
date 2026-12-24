@@ -19,6 +19,35 @@ commands in `README.md`.
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
   editing, and 14 curated voice-to-PC tools (R0/R1 only, approval-gated actions excluded).
 
+## v13.3 — the Live test tells the truth (this pass)
+
+Field report (user's screenshot, light theme working): Settings → Providers →
+Gemini Live showed a red "Failed: Live session could not be opened (15s timeout).
+The model list HAD loaded — so the key worked — but the message made it
+impossible to tell what had actually failed. Three real problems fixed:
+
+1. **The chosen Live model now drives everything.** The "Live model ID" field was
+   decoration — the voice token was hardcoded to the default model in Rust. Now
+   `create_gemini_live_token` takes the model, sanitises it hard (optional
+   "models/" prefix, then [A-Za-z0-9._-]{1,64}; anything else falls back to the
+   default), and BOTH the Test connection session and the real START AI voice
+   session use the model the user picked.
+2. **A working key is never painted red again.** The test's two steps are
+   separated honestly: if the key + model list load, `ok` is true; a live-session
+   hiccup becomes an AMBER warning — "Your key works and the model list below is
+   real. The live voice session check did not complete: <exact reason>. Voice may
+   still work — press START AI and speak, or press Test connection again."
+3. **The exact reason is captured, not guessed.** The old code printed "(15s
+   timeout)" for EVERY failure — including instant connection errors (proven in
+   the old jsdom test). Now: server close codes with reason strings are reported
+   ("the Live server closed the session (code 1008: …)"), connection errors say
+   so, and the patience window grew 15s → 30s for slow networks to Google.
+
+Gates: vitest 120/120 (updated the two pinned Live tests, added chosen-model +
+close-code honesty tests); tsc clean; build clean (Bangla 0 / legacy-name 0);
+pytest 537/9; audit 92/0; dev_bridge 13/13. Rust compiles in CI (unit tests added
+for the model sanitisation).
+
 ## v13.2 — light theme (this pass)
 
 The user asked for a light theme. The dark theme is the original STONIC look and

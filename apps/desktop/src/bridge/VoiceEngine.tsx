@@ -93,14 +93,18 @@ export function VoiceEngine() {
             // v10.0 — the voice picked in Settings → Providers drives the
             // live session (read from the Gen-1 settings store).
             let voiceName: string | undefined;
+            let liveModel: string | undefined;
             try {
               const raw = JSON.parse(localStorage.getItem('aura.gen1.v1') ?? '{}');
               const v = raw?.settings?.providers?.geminiLive?.voice;
               if (typeof v === 'string' && v.trim()) voiceName = v.trim();
-            } catch { /* default voice */ }
-            const session = voiceName
-              ? await invoke<NativeVoiceToken>('create_gemini_live_token', { voice: voiceName })
-              : await invoke<NativeVoiceToken>('create_gemini_live_token');
+              // v13.3 — the Live model chosen in Settings drives the real voice
+              // session now (the token used to be pinned to the default model).
+              const m = raw?.settings?.providers?.geminiLive?.modelId;
+              if (typeof m === 'string' && m.trim()) liveModel = m.trim();
+            } catch { /* default voice + model */ }
+            const session = await invoke<NativeVoiceToken>('create_gemini_live_token',
+              { voice: voiceName ?? null, model: liveModel ?? null });
             const endpoint = new URL(session.websocketUrl);
             endpoint.searchParams.set('access_token', session.token);
             start({ url: endpoint.href, direct: true, setup: session.setup, muted: false });
