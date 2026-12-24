@@ -114,12 +114,25 @@ def doctor_report(ex, router=None) -> dict:
         if endpoint.startswith("https://"):
             targets.append(("provider", f"{endpoint}/models"))
         targets.append(("googleapis", "https://generativelanguage.googleapis.com/"))
+        # v13.6 field audit ("API-te connectivity-te kono somossa ache kina"):
+        # the diagnosis must probe EVERY host the user's own APIs use — their
+        # three reasoning APIs are Gemini (googleapis above), Groq and
+        # OpenRouter, so those two are now named, probed, and reported too.
+        targets.append(("groq", "https://api.groq.com/openai/v1/models"))
+        targets.append(("openrouter", "https://openrouter.ai/api/v1/models"))
         results: list[str] = []
         ok_all = True
         for name, url in targets:
             ok, detail = probe(url, timeout=8.0)
+            # A models endpoint answers 401/403 without a key — that PROVES the
+            # host is reachable. Only a transport failure is a network problem.
+            if not ok and "HTTP error" in detail:
+                ok, detail = True, "reachable — the server answered (no key sent)"
             ok_all = ok_all and ok
-            results.append(f"{name}({host_of(url)}): {'ok' if ok else detail}")
+            # "ok" only for a plain reachable probe; a named detail (the 401
+            # case above) is shown as-is so the reader sees WHY it counts as ok.
+            shown = detail if (ok and detail != "reachable") else ("ok" if ok else detail)
+            results.append(f"{name}({host_of(url)}): {shown}")
         try:
             import urllib.request
             proxies = urllib.request.getproxies()

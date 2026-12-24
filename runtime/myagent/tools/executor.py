@@ -270,17 +270,32 @@ def _set_bluetooth_state(ex: Executor, a: dict) -> dict:
     return ctl.set_state("bluetooth", bool(a["enabled"]))
 
 
+def _research_default_max_results() -> int:
+    """v13.6 — the Settings → Providers "Research max results" knob existed but
+    nothing ever read it (dead knob). It now drives the verbs' default; an
+    explicit arg still wins, and a broken value falls back to 8."""
+    from ..providers.router import provider_config
+    try:
+        research = provider_config().get("research")
+        value = research.get("maxResults") if isinstance(research, dict) else None
+        return max(1, min(int(value), 20)) if value is not None else 8
+    except (TypeError, ValueError):
+        return 8
+
+
 def _search_web(ex: Executor, a: dict) -> dict:
     from ..research import WebResearcher
     researcher = ex.research if ex.research is not None else WebResearcher()
-    return researcher.search_web(a["query"], max_results=int(a.get("max_results", 8)))
+    return researcher.search_web(a["query"],
+                                 max_results=int(a.get("max_results", _research_default_max_results())))
 
 
 def _get_latest_news(ex: Executor, a: dict) -> dict:
     from ..research import WebResearcher
     researcher = ex.research if ex.research is not None else WebResearcher()
     # the contract's slot for news is `topic` (2..120), not `query`
-    return researcher.get_latest_news(a["topic"], max_results=int(a.get("max_results", 8)))
+    return researcher.get_latest_news(a["topic"],
+                                      max_results=int(a.get("max_results", _research_default_max_results())))
 
 
 def _search_contact(ex: Executor, a: dict) -> dict:

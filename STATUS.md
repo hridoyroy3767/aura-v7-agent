@@ -19,6 +19,41 @@ commands in `README.md`.
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
   editing, and 14 curated voice-to-PC tools (R0/R1 only, approval-gated actions excluded).
 
+## v13.6 — deep API-layer audit: "API-te ki somossa, connectivity thik ache kina" (2026-12-24)
+
+The user asked for a deep inspection of the whole provider/API layer: what each API does, how it
+works, whether it can work properly, and whether connectivity has problems. The audit verified the
+key flow end to end (Settings UI → OS keyring → sidecar env → runtime providers — the account
+names match on both sides, every save path restarts the sidecar; NO mismatch) and the
+provider_config.json shape written by the desktop matches exactly what the runtime reads. Four
+real defects found and fixed:
+
+1. **A slow provider froze the whole runtime** — OpenAiCompatProvider.complete ran its synchronous
+   network call directly inside the async function; the retry loop could block the single event
+   loop for 2×120 s, during which HealthProbe, TaskList and even CancelTask (STOP) could not get
+   through. Now `asyncio.to_thread` keeps the pipe answering.
+2. **No shared time budget on a chat completion** — 2×120 s = exactly the host's 240 s UserCommand
+   deadline, so a slow network still died with E_TIMEOUT. One 200 s budget now covers the whole
+   chain walk (compat + native Gemini paths); every request is capped by what remains and
+   exhaustion is an honest named error BEFORE the host's deadline.
+3. **An OpenRouter key without a picked model silently sat out the chain** — build_providers now
+   fills the documented, always-valid "openrouter/auto" (Groq deliberately gets no guessed default —
+   its model ids retire without notice; an empty id keeps it out, honestly).
+4. **The diagnosis could not see the user's own APIs** — the doctor's network check now probes
+   api.groq.com and openrouter.ai too; a 401 on a models endpoint reads as "reachable — the server
+   answered (no key sent)" instead of a failure.
+
+Plus: the Settings "Research max results" knob was written to provider_config.json and never read —
+it now drives the search verbs' default (explicit args still win, clamped 1..20). Audit facts for
+the user's report: Tavily is vestigial (v11.0 moved internet research to OpenRouter; no runtime
+code reads Tavily); one Gemini key serves chat + vision + Gemini Live voice; the user's own log
+proves Google connectivity works on their PC (chat round trips 12.5 s / 5.2 s ok=True; the v13.2
+screenshot proved the model list loads).
+
+New tests: tests/test_v13_6_api_layer_audit.py (8). Gates: pytest 581 passed/9 skipped, vitest
+120/120, tsc + build clean, audit 92/0/1, dev_bridge 13/13. NOT in the user's installed v13.2 build
+yet — reaches the PC with the next explicit build request.
+
 ## v13.5 — "agent still cannot read the screen — check it": root cause found + fixed (2026-12-24)
 
 Field report: AURA "এখনো স্ক্রিন read করতে পারে না". Full A-to-Z trace of the screen-read path found

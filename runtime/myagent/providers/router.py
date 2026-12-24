@@ -183,10 +183,10 @@ class GeminiProvider:
             headers={"content-type": "application/json", "x-goog-api-key": self.api_key},
         )
         try:
-            # v8.2: 25s keeps a whole fallback chain inside the host's 60s
-            # UserCommand deadline (the old 45s could exhaust it on retries alone).
+            # v8.2: 25s keeps a whole fallback chain inside the host's
+            # UserCommand deadline; v13.6: and never past the shared budget.
             from ..net import urlopen_ctx
-            with urlopen_ctx(req, config_timeout(25)) as response:
+            with urlopen_ctx(req, _complete_remaining(config_timeout(25))) as response:
                 raw = response.read(MAX_PROVIDER_RESPONSE_BYTES + 1)
             if len(raw) > MAX_PROVIDER_RESPONSE_BYTES:
                 raise ProviderUnavailable("gemini response exceeded the size limit")
@@ -494,6 +494,30 @@ def provider_config() -> dict:
 
 _CONFIG_CACHE: dict = {}
 
+# ── v13.6 — one shared time budget per chat completion ────────────────────────
+# Field maths from the user's own runtime.log: a healthy model call takes
+# 25-35 s there, but the compat provider's retry loop allowed 2×120 s on a slow
+# network — exactly the host's 240 s UserCommand deadline, so a slow network
+# still ended in E_TIMEOUT ("network problem"). Every request inside one
+# completion now shares ONE 200 s budget and fails honestly BEFORE the host's
+# own deadline can kill the call. A module global (not a parameter) because the
+# provider interface is contract-shaped; concurrent calls can only ever see a
+# TIGHTER deadline than their own, never a looser one.
+_COMPLETE_BUDGET_S = 200.0
+_complete_deadline: float | None = None
+
+
+def _complete_remaining(default: float) -> float:
+    """Seconds this request may take — its own cap, never past the budget."""
+    if _complete_deadline is None:
+        return default
+    left = _complete_deadline - time.monotonic()
+    if left <= 1.0:
+        raise ProviderUnavailable(
+            "the model call ran out of its time budget (slow or blocked network — "
+            "try again, or check the connection with Settings → Diagnostics)")
+    return min(default, left)
+
 
 def config_timeout(default: float) -> float:
     """The user's Timeout (s) setting, clamped to 60..180.
@@ -619,7 +643,7 @@ class OpenAiCompatProvider:
         if json_mode:
             body["response_format"] = {"type": "json_object"}
         headers = {"authorization": f"Bearer {self.api_key}"} if self.api_key else {}
-        data = https_post_json(url, headers, body, self.timeout)
+        data = https_post_json(url, headers, body, _complete_remaining(self.timeout))
         choices = data.get("choices") or []
         if not choices:
             raise ProviderUnavailable(f"{self.name} returned an empty response")
@@ -635,7 +659,13 @@ class OpenAiCompatProvider:
         last: Exception | None = None
         for attempt in (1, 2):                       # one retry on a slow network
             try:
-                text, raw = self._one_request_sync(messages, json_mode, max_tokens)
+                # v13.6 field fix: this sync network call used to run directly
+                # inside the async function — on a slow provider it froze the
+                # WHOLE runtime event loop for up to 2×120 s, so even the STOP
+                # button (CancelTask) and HealthProbe could not get through.
+                # to_thread keeps the pipe answering while the model thinks.
+                text, raw = await asyncio.to_thread(
+                    self._one_request_sync, messages, json_mode, max_tokens)
                 return Completion(text=text, provider=self.name, model=self.model,
                                   ms=int((time.perf_counter() - t0) * 1000), raw=raw)
             except ProviderError:
@@ -665,9 +695,17 @@ def build_providers() -> list[Provider]:
                                        ("openrouter-compat", "openrouter", "OPENROUTER_API_KEY")):
         section = cfg.get(section_key)
         if isinstance(section, dict):
+            model_id = str(section.get("modelId", "") or "").strip()
+            if not model_id and section_key == "openrouter":
+                # v13.6: a pasted key without a picked model still joins the
+                # chain — OpenRouter's own "openrouter/auto" is a documented,
+                # always-valid id that routes to an available model by itself.
+                # (Groq gets no guessed default: its model ids retire without
+                # notice, and a guessed dead id would 404 the whole chain.)
+                model_id = "openrouter/auto"
             extra = OpenAiCompatProvider(name=name,
                                          endpoint=str(section.get("endpoint", "") or ""),
-                                         model=str(section.get("modelId", "") or ""),
+                                         model=model_id,
                                          env_key=env_key)
             if extra.configured():
                 providers.append(extra)
@@ -684,8 +722,22 @@ class Router:
 
     async def complete(self, messages: list[Message], *, json_mode: bool = False,
                        max_tokens: int = 1024) -> Completion:
+        global _complete_deadline
         errors: list[str] = []
         tried = 0
+        # v13.6: one shared budget across the WHOLE chain walk — three slow
+        # providers in a row must fail honestly inside it, not stack their
+        # individual timeouts past the host's deadline.
+        _complete_deadline = time.monotonic() + _COMPLETE_BUDGET_S
+        try:
+            return await self._complete_within_budget(messages, json_mode, max_tokens,
+                                                      errors, tried)
+        finally:
+            _complete_deadline = None
+
+    async def _complete_within_budget(self, messages: list[Message], json_mode: bool,
+                                      max_tokens: int, errors: list[str],
+                                      tried: int) -> Completion:
         for p in self.providers:
             if tried >= self.max_attempts:
                 break
