@@ -570,8 +570,11 @@ def _explain_screenshot(ex: Executor, a: dict) -> dict:
     if len(png) > 8_000_000:
         raise ToolFailed("The screenshot is too large (over 8 MB) — it could not be sent to the AI")
     if ex.router is None:
+        # v13.5 field fix: the old text named environment variables — dev-speak
+        # the user could never act on. Say what to do in the product instead.
         raise ToolFailed(
-            "No AI provider is configured — set GEMINI_API_KEY/XAI_API_KEY in the config")
+            "No AI provider is configured — screen reading needs a Gemini or "
+            "OpenRouter API key. Add one in Settings → Providers, then try again.")
     prompt = ("Briefly describe what is on this screenshot, in the user's language "
               "(under 100 words). Say only what is actually visible; do not guess.")
     desc = ex.router.describe_image(png, prompt)

@@ -151,6 +151,26 @@ def doctor_report(ex, router=None) -> dict:
     checks.append(_check("audio_live", audio_live))
     checks.append(_check("radio", radio_stack))
     checks.append(_check("network", network))
+
+    def vision() -> tuple[bool, str]:
+        # v13.5 field fix (user report 2026-12-24: "screen read korte pare na" —
+        # "agent still cannot read the screen — check it"): one REAL tiny-image
+        # probe through the exact call the screen verbs make, so the diagnosis
+        # itself now says whether screen reading can work on this machine, and
+        # if not, the named reason — not a shrug. The probe sends a 1×1 white
+        # PNG (a few dozen bytes) to the configured vision provider.
+        if router is None:
+            return False, "no AI provider configured — screen reading needs one vision-capable model"
+        from .screen import png_bytes
+        tiny = png_bytes(b"\xff\xff\xff", 1, 1)
+        try:
+            reply = router.describe_image(
+                tiny, "This is a connectivity check. Reply with the single word: ok")
+        except Exception as exc:  # noqa: BLE001 — a diagnosis never crashes
+            return False, str(exc)[:220]
+        return True, f"vision live probe ok: {str(reply)[:60]}"
+
+    checks.append(_check("vision", vision))
     if router is not None:
         for p in getattr(router, "_providers", []):
             name = type(p).__name__.replace("Provider", "").lower()

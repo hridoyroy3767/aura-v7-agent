@@ -108,9 +108,19 @@ _RADIO_ON = ("চালু", "on", "কানেক্ট", "কানেকশ�
 _RADIO_OFF = ("বন্ধ", "off", "disconnect")
 _GOOGLE_SEARCH = ("সার্চ", "search", "খোঁজ", "খুঁজে", "find")
 # v7.4 — "what is on the screen" → look at the screen and describe it (R2 card follows)
+# v13.5 field fix (user report 2026-12-24: "screen read korte pare na"): the plain
+# phrasings people actually type — "স্ক্রিনটা পড়ো", "screen read koro", "স্ক্রিন
+# দেখাও" — now route deterministically. Every one of these still requires a screen
+# word in the utterance (the has_screen check below), so none can fire on anything
+# else; the spoken-negation disarm still applies before any of this runs.
 _EXPLAIN_HINTS = ("ব্যাখ্যা", "ব্যাখ্যাটা", "explain", "describe",
                   "কি আছে", "কী আছে", "কি দেখা", "কী দেখা",
-                  "বলো কি", "বলো কী", "দেখে বলো", "বলো কেমন")
+                  "বলো কি", "বলো কী", "দেখে বলো", "বলো কেমন",
+                  # v13.5: the plain read-phrasings. "দেখাও"/"দেখো" are deliberately
+                  # NOT here — "স্ক্রিনশট দেখাও" ("show me the screenshot") is a
+                  # pinned decision that stays with the model (test_local_intents).
+                  "পড়ো", "পড়", "পড়ে", "পড়ব", "পড়তে", "পড়া",
+                  "read", "poro")
 
 
 def _tokens(text: str) -> list[str]:

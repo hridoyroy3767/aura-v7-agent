@@ -19,6 +19,38 @@ commands in `README.md`.
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
   editing, and 14 curated voice-to-PC tools (R0/R1 only, approval-gated actions excluded).
 
+## v13.5 — "agent still cannot read the screen — check it": root cause found + fixed (2026-12-24)
+
+Field report: AURA "এখনো স্ক্রিন read করতে পারে না". Full A-to-Z trace of the screen-read path found
+one defect that explains the user's experience completely:
+
+1. **`GeminiProvider.describe_image` pinned `self.model` = DEFAULT_MODEL "gemini-3.8-flash" with
+   NO configured-model chain** — while the code's own v9.9 comment documents that this user's key
+   only has their configured Model ID (gemini-3.5-flash-lite) proven available. So every
+   explain_screenshot / screen_click vision call died on a Google 404 on THEIR machine and the
+   router answered "no provider could describe the image" — the agent literally could not read the
+   screen regardless of settings. Fixed: vision now walks the same verified-model chain as text
+   (configured Model ID first → default → catalog, 404 walks on) — router.py.
+2. **OpenAiCompatProvider gained `describe_image`** — the user's own working default slot (Gemini
+   on its OpenAI-compatible endpoint, multimodal gemini-3.5-flash-lite) now carries the screenshot
+   as standard OpenAI image parts; text-only models (Groq) refuse with an honest "cannot see images
+   (HTTP 400)". Screen reading no longer depends on the native adapter alone.
+3. **Router.describe_image honesty**: real per-provider reasons (our own error text only — raw
+   exception messages stay sanitised; the test_v74 security pin caught an echo regression during
+   this round and was honoured) + the final message names the Settings → Providers fix.
+4. **Doctor `vision` check**: a genuine 1×1-PNG live probe through the exact call the screen verbs
+   use — the diagnosis itself now says whether screen reading can work on this machine, and why
+   not when it cannot.
+5. Routing + product copy: plain phrasings ("স্ক্রিনটা পড়ো", "screen read koro", "screen poro") now
+   deterministically plan explain_screenshot ("স্ক্রিনে কী লেখা আছে" stays on the instant OCR
+   take_screenshot path; "স্ক্রিনশট দেখাও" stays with the model — pinned decision honoured); the
+   planner preamble forbids "I cannot see the screen" without planning the tool first; the
+   no-provider failure names Settings → Providers instead of environment variables.
+
+New tests: tests/test_v13_5_vision_screen_read.py (19). Gates: pytest 573 passed/9 skipped, vitest
+120/120, tsc + build clean, audit 92/0/1, dev_bridge 13/13. NOT in the user's installed v13.2 build
+yet — reaches the PC with the next explicit build request.
+
 ## v13.4 — field-log round: the three real bugs behind "search broken / diagnostics broken / mechanical error" (2026-12-24)
 
 The user attached `runtime-2.log` (= `logs/user-runtime-2026-12-24.log`, 121,208 lines):
