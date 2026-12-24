@@ -205,8 +205,13 @@ def main() -> int:
     step("corrupt package is refused, rollback point kept")
     corrupt = work / "corrupt.msi"
     corrupt.write_bytes(new.read_bytes()[:2048] + os.urandom(64))
+    # a version that is strictly NEWER than the just-installed build (the old
+    # literal "9.9.9" only worked while the product version was < 10; the
+    # updater refuses it as a downgrade once the real version passes 9.x).
+    _cv = [int(x) for x in new_ver.split(".")]
+    corrupt_ver = f"{_cv[0]}.{_cv[1]}.{_cv[2] + 1}"
     try:
-        up.install(make_offer("9.9.9", corrupt, priv_raw, "e2e"), corrupt)
+        up.install(make_offer(corrupt_ver, corrupt, priv_raw, "e2e"), corrupt)
         fail("a corrupt package was applied — install must refuse it")
     except UpgradeRefused as e:
         expect("msiexec exited" in e.reason, f"unexpected refusal: {e.reason}")
