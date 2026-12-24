@@ -319,9 +319,91 @@ class WindowsLauncher:
         except OSError as exc:
             raise ToolFailed(f"could not start {path}: {exc}") from exc
         title = self._wait_window(proc.pid, timeout=3.0)
+        # v13.12 — bring what we opened to the FRONT (the user's directive:
+        # opened things must show on the display; nothing else is minimized).
+        # Chrome hands off to an existing instance (no window on this pid) —
+        # then fall back to the app's own title token.
+        token = title or self._app_title_token(path, exe_id)
+        activated = self.activate_title(token) if token else ""
         return {"exe_id": exe_id, "pid": proc.pid, "path": path,
                 "window_title": title, "launched": True,
+                "activated_window": activated or None,
                 **({"profile": profile} if profile else {})}
+
+    #: v13.12 — the user's directive: what AURA opens must actually SHOW on the
+    #: display ("open kore bose thake kintu display te show kore na"), and no
+    #: other window is ever minimized by AURA — the target is restored only if
+    #: IT is iconic, then brought to the front.
+    @staticmethod
+    def activate_title(token: str, timeout: float = 1.5) -> str:
+        """Bring the visible top-level window whose title contains `token`
+        (casefold) to the front. Returns the activated title, '' when nothing
+        matched — honest, never a guess. Windows only; on any other platform
+        (or without user32) this is a no-op returning ''."""
+        token = (token or "").strip().casefold()
+        if not token:
+            return ""
+        try:
+            import ctypes
+            from ctypes import wintypes
+            if not hasattr(ctypes, "windll"):
+                return ""
+            user32 = ctypes.windll.user32
+        except Exception:  # noqa: BLE001 — non-Windows: no activation, no crash
+            return ""
+        import time
+        enum_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        match: list[tuple[int, str]] = []
+        deadline = time.monotonic() + max(0.0, timeout)
+        while True:
+            match.clear()
+
+            def cb(hwnd, _lparam):
+                if not user32.IsWindowVisible(hwnd):
+                    return True
+                buf = ctypes.create_unicode_buffer(512)
+                if user32.GetWindowTextW(hwnd, buf, 512) and token in buf.value.casefold():
+                    match.append((int(hwnd), buf.value))
+                return True
+
+            try:
+                user32.EnumWindows(enum_type(cb), 0)
+            except Exception:  # noqa: BLE001
+                return ""
+            if match or time.monotonic() >= deadline:
+                break
+            time.sleep(0.15)
+        if not match:
+            return ""
+        hwnd, title = match[0]
+        try:
+            if user32.IsIconic(hwnd):
+                user32.ShowWindow(hwnd, 9)          # SW_RESTORE — only the TARGET
+            # SwitchToThisWindow works from a background process where
+            # SetForegroundWindow alone is refused; both, best effort.
+            user32.SwitchToThisWindow(hwnd, True)
+            user32.SetForegroundWindow(hwnd)
+        except Exception:  # noqa: BLE001 — activation is best effort, never fatal
+            return title
+        return title
+
+    @staticmethod
+    def _uri_window_token(uri: str) -> str:
+        """The window-title token a URI should open INTO (v13.12):
+        http(s) → the host's first label (www.youtube.com → 'youtube'),
+        ms-settings: → 'Settings', anything else → '' (no guess, no activate)."""
+        u = (uri or "").strip()
+        if u.startswith(("http://", "https://")):
+            host = u.split("://", 1)[1].split("/", 1)[0].split("?", 1)[0]
+            host = host.split("@")[-1].split(":")[0]
+            label = host.split(".")[0].lower()
+            if label in ("www", "com", "co", "org", "net") and "." in host:
+                parts = host.split(".")
+                label = parts[1].lower() if len(parts) > 1 else ""
+            return label
+        if u.startswith("ms-settings:"):
+            return "Settings"
+        return ""
 
     @staticmethod
     def _wait_window(pid: int, timeout: float) -> str:
@@ -332,6 +414,16 @@ class WindowsLauncher:
             if title or time.monotonic() >= deadline:
                 return title
             time.sleep(0.15)
+
+    @staticmethod
+    def _app_title_token(path: str, exe_id: str) -> str:
+        """Title token for a launched app when the OS gave us no window on the
+        pid (browser single-instance handoff): the exe stem, with the names
+        Windows titles do not literally contain."""
+        stem = (path or "").rsplit("\\", 1)[-1].rsplit("/", 1)[-1].lower()
+        stem = stem.rsplit(".", 1)[0] if stem else (exe_id or "").lower()
+        special = {"msedge": "edge", "explorer": "explorer", "settings": "settings"}
+        return special.get(stem, stem)
 
     @staticmethod
     def window_title_for(pid: int) -> str:
@@ -367,4 +459,9 @@ class WindowsLauncher:
                 raise ToolFailed(f"could not open {uri!r}: {exc}") from exc
         except OSError as exc:
             raise ToolFailed(f"Windows shell refused {uri}: {exc}") from exc
-        return {"uri": uri, "shell_accepted": True}
+        # v13.12 — os.startfile hands the URL to the browser's EXISTING window,
+        # which stays behind everything. Bring the target window to the front so
+        # the user actually SEES what opened (and nothing is ever minimized).
+        token = self._uri_window_token(uri)
+        activated = self.activate_title(token) if token else ""
+        return {"uri": uri, "shell_accepted": True, "activated_window": activated or None}

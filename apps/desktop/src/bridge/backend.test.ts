@@ -4,6 +4,7 @@ import { validate, type Transport } from '../lib/ipc';
 
 const calls: Array<{ op: string; payload: Record<string, unknown> }> = [];
 let stubProvidersConfigured = 1;
+let stubScreenOk = true;
 
 const stub: Transport = {
   kind: 'tauri',
@@ -36,6 +37,11 @@ const stub: Transport = {
       }
       return { v: 7, id: 'm', op, ok: true, result: { items: [] } } as never;
     }
+    if (op === 'ScreenPreview') {
+      return stubScreenOk
+        ? ({ v: 7, id: 's', op, ok: true, result: { image_b64: 'aGVsbG8=', width: 2, height: 1 } } as never)
+        : ({ v: 7, id: 's', op, ok: false, result: null, error: { code: 'E_RUNTIME_DOWN', message: 'sidecar is down' } } as never);
+    }
     return { v: 7, id: 'x', op, ok: true, result: { verb: String(payload.verb ?? ''), ok: true, data: {} } } as never;
   },
 };
@@ -44,6 +50,7 @@ beforeEach(() => {
   window.localStorage.clear();
   calls.length = 0;
   stubProvidersConfigured = 1;
+  stubScreenOk = true;
   setTransport(stub);
 });
 
@@ -82,6 +89,24 @@ describe('bridge backend', () => {
     const res = await handleApi('GET', '/records/memory');
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body)).toBe(true);
+  });
+
+  it('MEDIA LINK capture runs ScreenPreview and returns the base64 image (v13.12)', async () => {
+    const res = await handleApi('POST', '/v1/computer/screenshot', JSON.stringify({}));
+    expect(res.status).toBe(200);
+    const body = res.body as { image_b64: string; width: number; height: number };
+    expect(body.image_b64).toBe('aGVsbG8=');
+    expect(body.width).toBe(2);
+    expect(calls.some((c) => c.op === 'ScreenPreview')).toBe(true);
+  });
+
+  it('MEDIA LINK capture is honest when the runtime is unavailable (v13.12)', async () => {
+    stubScreenOk = false;
+    const res = await handleApi('POST', '/v1/computer/screenshot', JSON.stringify({}));
+    expect(res.status).toBe(501);
+    const body = res.body as { error: { code: string; settings_link?: string } };
+    expect(body.error.code).toBe('NOT_AVAILABLE');
+    expect(body.error.settings_link).toBe('pc-control');
   });
 
   it('answers /status with metrics and provider health', async () => {

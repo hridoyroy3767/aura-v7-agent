@@ -439,6 +439,29 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
   if (path === '/chat/cancel' && m === 'POST') {
     return { status: 200, body: { ok: true } };
   }
+  // v13.12 — MEDIA LINK (STONIC-faithful): the panel's Capture button runs the
+  // real take_screenshot verb through the runtime's ScreenPreview op — the
+  // image comes back base64-encoded and the file is deleted before the reply
+  // (a preview is never kept on disk). Honest codes for the panel's messages:
+  // runtime/capture unavailable → NOT_AVAILABLE ("SCREEN OBSERVATION OFF"),
+  // anything else → CAPTURE_FAILED.
+  if (path === '/v1/computer/screenshot' && m === 'POST') {
+    try {
+      const reply = await (await pipe()).call<{ image_b64?: string; width?: number; height?: number }>('ScreenPreview', {});
+      if (reply.ok && reply.result?.image_b64) {
+        return { status: 200, body: { image_b64: reply.result.image_b64, width: reply.result.width ?? null, height: reply.result.height ?? null } };
+      }
+      const code = reply.error?.code;
+      const message = reply.error?.message || 'Screen capture failed.';
+      if (code === 'E_RUNTIME_DOWN' || code === 'E_CONFIG_MISSING') {
+        return { status: 501, body: { error: { code: 'NOT_AVAILABLE', message, settings_link: 'pc-control' } } };
+      }
+      return { status: 500, body: { error: { code: 'CAPTURE_FAILED', message, settings_link: 'pc-control' } } };
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      return { status: 501, body: { error: { code: 'NOT_AVAILABLE', message, settings_link: 'pc-control' } } };
+    }
+  }
   // v13.12 — save-only: persist ONE live voice turn into the same message
   // store `/chat` writes (messageResponse), so history, the sidebar and the
   // model's context see one conversation. No model call: the reply was

@@ -64,10 +64,11 @@ EXTRA_VERBS = [
      "args": "name: exact accessible element name (1..120); window?: title substring; control_type?",
      "returns": "found + the UIA rectangle/label, or found=false with the honest reason",
      "why": "step 3: locate one named element read-only — no coordinates are ever guessed"},
-    {"verb": "click_ui_element", "cls": "R2",
+    {"verb": "click_ui_element", "cls": "R1",
      "args": "name: exact element name from find_ui_element/analyze_screen (1..120); window?; control_type?",
      "returns": "clicked + method (uia rect / vision fallback) + the real x/y used",
-     "why": "step 4: the executable click — UIA rectangle first, vision ladder second; approval card before pressing"},
+     "why": "step 4: the executable click — UIA rectangle first, vision ladder second; runs directly "
+            "because the user asked for THIS click (their directive 2026-12-24: no approval card)"},
     {"verb": "verify_action", "cls": "R1",
      "args": "expect_text?: OCR text that must now show (1..160); expect_element?: UIA name that must now exist; expect_gone?: thing that must no longer show; window?",
      "returns": "checked + verified + the reason (never a pass when a needed backend is missing)",
@@ -288,9 +289,9 @@ ARGS = {
 # The curated set the dev relay proved against Gemini Live. Generated to
 # contracts/voice_tools.json (Rust include_str, LOCKED into the one-use token
 # setup) and apps/desktop/src/lib/voice-tools.json (TS relay import).
-# The safety rule these must keep (v13.11/v13.12): voice reaches R0/R1 directly,
-# plus exactly the four R2 SCREEN verbs (click_ui_element joined in v13.12) —
-# which never execute on the audio path:
+# The safety rule these must keep (v13.11): voice reaches R0/R1 directly, plus
+# exactly the three R2 SCREEN verbs — which never execute on the audio path
+# (click_ui_element is R1 and reaches voice directly since v13.12):
 # they park on the same Allow/Deny approval card as typed chat (the human's
 # decision on the exact payload is the trust boundary). R3+ stays out by
 # construction; voice_tools() fails loudly on anything else.
@@ -441,10 +442,10 @@ VOICE_TOOLS = [
     dict(name="click_ui_element",
          description=("REALLY click a named element on the user's screen: the UI Automation "
                       "tree's exact rectangle first, the vision locate ladder as fallback. Use "
-                      "after find_ui_element when the user asked to press something. Needs the "
-                      "user's approval in the banner (it shows the exact name). Report what "
-                      "actually happened — the method used and the real position, or the honest "
-                      "failure — then verify with verify_action."),
+                      "after find_ui_element when the user asked to press something. Runs "
+                      "directly — the user asked for this click, so no approval card. Report "
+                      "what actually happened — the method used and the real position, or the "
+                      "honest failure — then verify with verify_action."),
          parameters=dict(type="object", properties=dict(
              name=dict(type="string", description="exact element name from find_ui_element (never coordinates)"),
              window=dict(type="string", description="window title substring; omit for the foreground window")),
@@ -464,10 +465,13 @@ VOICE_TOOLS = [
 ]
 
 
-# v13.11/v13.12 — the ONLY R2 verbs allowed on the audio path, and only because they
+# v13.11 — the ONLY R2 verbs allowed on the audio path, and only because they
 # never execute unattended: handle_tool_invoke parks each one on the approval
 # card (see runtime._park_voice_approval) and the human's Allow runs it.
-VOICE_R2_OK = frozenset({"explain_screenshot", "screen_click", "screen_type", "click_ui_element"})
+# v13.12: click_ui_element left this set on day one — it is R1 now (the user's
+# directive: "ami take clik krte bolci tai se clik korbe"), so voice reaches
+# it directly like every other R0/R1 verb.
+VOICE_R2_OK = frozenset({"explain_screenshot", "screen_click", "screen_type"})
 
 
 def voice_tools(m):
@@ -645,6 +649,13 @@ IPC_OPS = {
             "memory_id": {"type": "string", "minLength": 1, "maxLength": 80},
             "consent": {"type": "boolean"}},
     },
+    "ScreenPreview": {
+        "direction": "ui→runtime", "kind": "request",
+        "description": "v13.12 — the MEDIA LINK panel's capture (STONIC's /v1/computer/screenshot): "
+                       "one screenshot for the UI preview, base64-encoded back, the file deleted "
+                       "before returning. No path in, nothing kept on disk.",
+        "required": [], "properties": {},
+    },
     "UpdateOffer": {
         "direction": "updater→ui", "kind": "offer",
         "required": ["version", "sha256", "signature"], "properties": {
@@ -748,7 +759,7 @@ def main():
     print(f"tools.schema.json     {len(all_tools(m))} verbs")
     print(f"ipc.schema.json       {len(IPC_OPS)} ops on {len(m['ipc'])} channels")
     print(f"permission_matrix.md  {sum(1 for t in m['tools'] if POLICY[t['cls']]['approval'])} need approval")
-    print(f"voice_tools.json      {len(vt)} curated voice tools: R0/R1 + 4 approval-mediated screen verbs (click_ui_element joined v13.12)")
+    print(f"voice_tools.json      {len(vt)} curated voice tools: R0/R1 + 3 approval-mediated screen verbs")
 
 if __name__ == '__main__':
     main()

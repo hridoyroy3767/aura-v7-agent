@@ -728,7 +728,7 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     # v13.0 — vision-based screen control: locate by looking, then act (R2).
     "screen_click": _screen_click,
     "screen_type": _screen_type,
-    # v13.12 — the Computer Use Engine (5 verbs; click is CONFIRM).
+    # v13.12 — the Computer Use Engine (5 verbs; click is R1 — the user asked for it).
     "capture_screen": _capture_screen,
     "analyze_screen": _analyze_screen,
     "find_ui_element": _find_ui_element,

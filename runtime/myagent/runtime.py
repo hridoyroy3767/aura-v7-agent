@@ -122,6 +122,14 @@ class Runtime:
             # v13.10: frame OCR is synchronous and can take seconds — off the loop
             return await asyncio.to_thread(self.handle_intake, payload)
 
+        @bridge.op("ScreenPreview")
+        async def screen_preview(payload: dict) -> dict:
+            # v13.12 — MEDIA LINK (STONIC-faithful): one capture for the panel
+            # preview; read → base64 → delete, all here (a preview never stays
+            # on disk). Runs the real take_screenshot verb behind the same
+            # policy gate every other tool call goes through.
+            return await asyncio.to_thread(self.handle_screen_preview)
+
         @bridge.op("UpdateOffer")
         async def update_offer(payload: dict) -> dict:
             """An offer is *verified*, never installed, from this path.
@@ -134,6 +142,28 @@ class Runtime:
             return self.check_update_offer(payload)
 
         return bridge
+
+    def handle_screen_preview(self) -> dict:
+        """v13.12 — one screenshot for the MEDIA LINK panel (STONIC's
+        /v1/computer/screenshot): capture, encode, DELETE, return. Honest when
+        the capture backend is missing — E_RUNTIME_DOWN, never a fake image."""
+        import base64 as _b64
+
+        if getattr(self.executor, "screen", None) is None:
+            raise AuraError("screen capture backend is not installed (needs Windows)",
+                            code=Code.E_RUNTIME_DOWN)
+        ev = self.executor.execute("take_screenshot", {})
+        path = pathlib.Path(str(ev.data["path"]))
+        try:
+            data = _b64.b64encode(path.read_bytes()).decode()
+        finally:
+            try:
+                path.unlink(missing_ok=True)   # STONIC's rule: previews are not kept
+            except OSError:
+                pass
+        return {"image_b64": data,
+                "width": ev.data.get("width"),
+                "height": ev.data.get("height")}
 
     # ── intake (P6) ────────────────────────────────────────────────────────
     def handle_intake(self, payload: dict) -> dict:

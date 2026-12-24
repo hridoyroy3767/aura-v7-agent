@@ -1611,12 +1611,12 @@
     },
     "click_ui_element": {
       "verb": "click_ui_element",
-      "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
-      "timeoutMs": 15000,
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
       "idempotent": false,
-      "scope": "local-modify",
+      "scope": "local-reversible",
       "returns": "clicked + method (uia rect / vision fallback) + the real x/y used",
       "argsSpec": "name: exact element name from find_ui_element/analyze_screen (1..120); window?; control_type?",
       "argsSchema": {

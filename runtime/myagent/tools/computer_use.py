@@ -13,7 +13,8 @@ verify reason naming the cause so the planner can retry:
 4. ``click_ui_element`` — the executable action: the UIA tree's real rectangle
    first (exact pixels, no AI), then the vision locate ladder as the fallback
    (injected as ``vision_fallback`` — the same ladder ``screen_click`` uses).
-   R2: the approval card shows the exact name before anything is pressed.
+   R1 since the user's directive (2026-12-24): "ami take clik krte bolci tai se
+   clik korbe" — the click they asked for runs directly, no approval card.
 5. ``verify_action`` — re-read the screen AFTER the action (OCR text present /
    absent, UIA element present) and report ``checked`` honestly when a needed
    backend is missing — verification never fakes a pass.
@@ -142,7 +143,7 @@ class ComputerUse:
                 "rect": [int(v) for v in rect] if len(rect) == 4 else [],
                 "source": "uia"}
 
-    # ── 4. click (R2 above this line: the approval card shows the name) ────
+    # ── 4. click (R1: the user asked for THIS click — it runs directly) ────
     def click(self, name: str, window: str | None = None,
               control_type: str | None = None) -> dict:
         if self.uia is None and self.vision_fallback is None:

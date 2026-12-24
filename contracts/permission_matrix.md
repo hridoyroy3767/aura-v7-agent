@@ -3,7 +3,7 @@
 Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.
 
 - verbs: **54**
-- approval-required: **20**
+- approval-required: **19**
 - denied: **1**
 
 | verb | class | verdict | approval | timeout | idempotent | scope |
@@ -24,6 +24,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `analyze_screen` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `capture_screen` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `capture_window` | R1 | ALLOW | no | 10s | no | local-reversible |
+| `click_ui_element` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `draft_message` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `find_ui_element` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `focus_window` | R1 | ALLOW | no | 10s | no | local-reversible |
@@ -43,7 +44,6 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `verify_action` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `click_at` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `click_element` | R2 | CONFIRM | yes | 15s | no | local-modify |
-| `click_ui_element` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `close_browser_tab` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `close_window` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `connect_wifi` | R2 | CONFIRM | yes | 15s | no | local-modify |

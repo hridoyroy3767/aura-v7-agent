@@ -163,6 +163,16 @@
     "args": "window, session_token"
   },
   {
+    "verb": "click_ui_element",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Screen & vision",
+    "description": "clicked + method (uia rect / vision fallback) + the real x/y used",
+    "args": "name: exact element name from find_ui_element/analyze_screen (1..120); window?; control_type?"
+  },
+  {
     "verb": "draft_message",
     "risk_class": "R1",
     "requires_approval": false,
@@ -351,16 +361,6 @@
     "category": "Windows control",
     "description": "element_snapshot",
     "args": "window, name, control_type"
-  },
-  {
-    "verb": "click_ui_element",
-    "risk_class": "R2",
-    "requires_approval": true,
-    "verdict": "CONFIRM",
-    "scope": "local-modify",
-    "category": "Screen & vision",
-    "description": "clicked + method (uia rect / vision fallback) + the real x/y used",
-    "args": "name: exact element name from find_ui_element/analyze_screen (1..120); window?; control_type?"
   },
   {
     "verb": "close_browser_tab",

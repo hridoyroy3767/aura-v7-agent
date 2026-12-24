@@ -6,7 +6,7 @@
  *  2. `mock()`   — outside the desktop host there is no agent engine; this transport says so
  *                  honestly on every call instead of pretending.
  *
- * Contract: contracts/ipc.schema.json — 11 ops, unknown fields rejected, `v` must be 7.
+ * Contract: contracts/ipc.schema.json — 12 ops, unknown fields rejected, `v` must be 7.
  */
 export const PERSONA_IDS = ['friendly_clear', 'concise', 'detailed'] as const
 export type PersonaId = typeof PERSONA_IDS[number]
@@ -14,7 +14,7 @@ export type PersonaId = typeof PERSONA_IDS[number]
 export type Op =
   | 'UserCommand' | 'ConfirmResult' | 'CancelTask' | 'HealthProbe' | 'TaskList'
   | 'IntakeFrame' | 'PlanStep' | 'ActionResult' | 'UpdateOffer' | 'MemoryManage'
-  | 'ToolInvoke'
+  | 'ToolInvoke' | 'ScreenPreview'
 
 export interface Envelope<T = unknown> {
   v: 7
@@ -107,6 +107,7 @@ const OP_SCHEMA: Record<Op, { required: string[]; allowed: string[] }> = {
   UpdateOffer: { required: ['version', 'sha256', 'signature'], allowed: ['version', 'sha256', 'signature', 'notes_url'] },
   MemoryManage: { required: ['action'], allowed: ['action', 'query', 'text', 'kind', 'memory_id', 'consent'] },
   ToolInvoke: { required: ['verb', 'args'], allowed: ['verb', 'args'] },
+  ScreenPreview: { required: [], allowed: [] },
 }
 
 /** Mirror of the runtime's envelope rule: reject, do not ignore. */

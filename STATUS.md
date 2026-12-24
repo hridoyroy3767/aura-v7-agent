@@ -22,7 +22,8 @@ commands in `README.md`.
 - **Computer Use Engine (v13.12):** five verbs — `capture_screen`, `analyze_screen`
   (local OCR + UIA, pixels never leave the machine), `find_ui_element` (exact UIA
   rect or an honest `found:false`), `click_ui_element` (UIA rect → vision-ladder
-  fallback, R2 approval card), `verify_action` (re-read the screen; `checked:false`
+  fallback; R1 — the user's directive: the click they asked for runs directly,
+  no approval card), `verify_action` (re-read the screen; `checked:false`
   is never a pass).
 
 ## v13.12.0 — the Computer Use Engine + live dual-side transcription (2026-12-24)
@@ -44,8 +45,8 @@ pass, and the `reason` names the cause so the planner retries). Wiring builds
 the engine from injected backends; every missing backend is a named honest
 failure at use time. Voice reaches the loop: 23 → 27 curated tools
 (`analyze_screen`, `find_ui_element`, `click_ui_element`, `verify_action`;
-`capture_screen` reuses `take_screenshot`'s entry), with `click_ui_element`
-joining the approval-mediated R2 set.
+`capture_screen` reuses `take_screenshot`'s entry). `click_ui_element` is R1 —
+the user's directive: the click they asked for runs directly, no card.
 
 **2. Live dual-side transcription (`gen1/lib/transcript.ts` + the voice
 pipeline)** — one event pipeline for STT + chat + TTS: Gemini Live
@@ -61,13 +62,43 @@ was already spoken), so history, the sidebar and the model's context all see
 one conversation. Bubbles carry a small "voice" tag; the input placeholder
 shows `Speaking…` while the reply streams.
 
-**Gates:** pytest **637 passed / 9 skipped** (+18 Computer-Use tests), vitest
-**149 passed** (22 files, +7 Transcript-Manager tests), `tsc --noEmit` clean,
-production build clean, `audit.sh` **92 passed / 0 failed / 1 skipped**
-(voice allow-list pins now 27; contract-drift allow-list now the seven
-EXTRA_VERBS), `scripts/dev_bridge_check.py` **13/13**. Version 13.12.0 bumped
-across the 11 pinned files. No installer was produced (user hold on exe
-builds — trigger `windows-installer.yml` only on explicit request).
+**Round 2 (same day, the user's three corrections):**
+
+- **MEDIA LINK is real (STONIC-faithful).** The panel's capture used to be a
+  501 stub. Now `POST /v1/computer/screenshot` runs the new **`ScreenPreview`**
+  IPC op (11 → **12 ops**): the runtime executes the real `take_screenshot`
+  verb behind the normal policy gate, base64-encodes the file, **deletes it
+  before replying** (STONIC's rule — a preview is never kept on disk) and
+  returns `{image_b64, width, height}`. Honest panel codes: runtime/capture
+  unavailable → `NOT_AVAILABLE` ("SCREEN OBSERVATION OFF"), anything else →
+  `CAPTURE_FAILED`.
+- **`click_ui_element` lost its approval card.** The user's directive: "ami
+  take clik krte bolci tai se clik korbe … allow jodi amr hate clik korte e
+  hoy tahole to jekha klick korte bolbo sekhane neje e klick korte pari." It
+  is **R1/ALLOW now** (typed and voice both run it directly); `VOICE_R2_OK`
+  is back to the three R2 screen verbs. Pins updated (test_v13_12,
+  test_v74, audit.sh, STATUS).
+- **What AURA opens now actually shows.** Root cause: `os.startfile`/Popen
+  hand the URL to the browser's EXISTING window, which stays behind
+  everything, and nothing ever activated it ("open kore bose thake kintu
+  display te show kore na"). `WindowsLauncher` gained
+  **`activate_title(token)`** — poll for the visible window whose title
+  contains the token, `SW_RESTORE` only if THAT window is iconic, then
+  `SwitchToThisWindow` + `SetForegroundWindow` (works from a background
+  process; **nothing else is ever minimized**). `start_uri` derives the token
+  from the URI it just opened (youtube.com → `youtube`, ms-settings: →
+  `Settings`, unknown schemes → no token, no guess) and reports
+  `activated_window`; `launch` activates the new window, falling back to the
+  app's title token for single-instance browser handoffs.
+
+**Gates:** pytest **644 passed / 9 skipped** (+18 Computer-Use, +7
+Media-Link/activation tests), vitest **151 passed** (22 files, +7
+Transcript-Manager, +2 MEDIA LINK), `tsc --noEmit` clean, production build
+clean, `audit.sh` **92 passed / 0 failed / 1 skipped** (voice allow-list pins
+27; contract-drift allow-list the seven EXTRA_VERBS),
+`scripts/dev_bridge_check.py` **13/13**. Version 13.12.0 across the pinned
+files. No installer was produced (user hold on exe builds — trigger
+`windows-installer.yml` only on explicit request).
 
 ## v13.11.0 — voice can SEE the screen; everything opens in the user's Chrome (2026-12-24)
 

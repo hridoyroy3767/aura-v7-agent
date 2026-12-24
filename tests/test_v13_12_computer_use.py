@@ -205,10 +205,11 @@ def test_all_five_verbs_are_in_the_contract_with_the_right_risk():
     for verb in ("capture_screen", "analyze_screen", "find_ui_element",
                  "click_ui_element", "verify_action"):
         assert verb in names, f"{verb} missing from the contract"
-    # only the click is a press — it asks (R2/CONFIRM); the other four read.
+    # the click is a press but R1 (the user's directive: they asked for it,
+    # so it runs directly — no approval card); the other four read.
     from agent.gen_contracts import EXTRA_VERBS
     by = {e["verb"]: e for e in EXTRA_VERBS}
-    assert by["click_ui_element"]["cls"] == "R2"
+    assert by["click_ui_element"]["cls"] == "R1"
     for verb in ("capture_screen", "analyze_screen", "find_ui_element", "verify_action"):
         assert by[verb]["cls"] == "R1"
 
@@ -221,7 +222,8 @@ def test_voice_can_reach_the_four_screen_verbs_of_the_loop():
     for name in ("analyze_screen", "find_ui_element", "click_ui_element", "verify_action"):
         assert name in names, f"{name} missing from the voice list"
     from agent.gen_contracts import VOICE_R2_OK
-    assert "click_ui_element" in VOICE_R2_OK and len(VOICE_R2_OK) == 4
+    # click_ui_element is R1 → voice reaches it directly, NOT via the R2 set.
+    assert "click_ui_element" not in VOICE_R2_OK and len(VOICE_R2_OK) == 3
 
 
 def test_executor_registers_the_five_handlers_and_needs_the_engine():

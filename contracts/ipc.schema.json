@@ -29,6 +29,7 @@
         "IntakeFrame",
         "MemoryManage",
         "PlanStep",
+        "ScreenPreview",
         "TaskList",
         "ToolInvoke",
         "UpdateOffer",
@@ -334,6 +335,13 @@
           "type": "boolean"
         }
       }
+    },
+    "ScreenPreview": {
+      "direction": "ui→runtime",
+      "kind": "request",
+      "description": "v13.12 — the MEDIA LINK panel's capture (STONIC's /v1/computer/screenshot): one screenshot for the UI preview, base64-encoded back, the file deleted before returning. No path in, nothing kept on disk.",
+      "required": [],
+      "properties": {}
     },
     "UpdateOffer": {
       "direction": "updater→ui",

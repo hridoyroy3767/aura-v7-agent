@@ -405,7 +405,7 @@
   },
   {
     "name": "click_ui_element",
-    "description": "REALLY click a named element on the user's screen: the UI Automation tree's exact rectangle first, the vision locate ladder as fallback. Use after find_ui_element when the user asked to press something. Needs the user's approval in the banner (it shows the exact name). Report what actually happened — the method used and the real position, or the honest failure — then verify with verify_action.",
+    "description": "REALLY click a named element on the user's screen: the UI Automation tree's exact rectangle first, the vision locate ladder as fallback. Use after find_ui_element when the user asked to press something. Runs directly — the user asked for this click, so no approval card. Report what actually happened — the method used and the real position, or the honest failure — then verify with verify_action.",
     "parameters": {
       "type": "object",
       "properties": {

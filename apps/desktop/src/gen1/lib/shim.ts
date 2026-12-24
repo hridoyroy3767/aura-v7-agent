@@ -797,8 +797,10 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
   }
 
   /* media / computer / audio */
+  // v13.12 — MEDIA LINK is real now: pass the panel's capture through to the
+  // bridge route (ScreenPreview op → base64 image, file deleted server-side).
   if (p === '/v1/computer/screenshot' && m === 'POST') {
-    return { status: 501, data: { error: { code: 'NOT_AVAILABLE', message: 'Screen capture is not available in this version.', settings_link: 'pc-control' } } };
+    return bridgeCall(m, p, body);
   }
   if (p === '/v1/audio/devices' && m === 'GET') {
     try {

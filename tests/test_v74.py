@@ -279,7 +279,7 @@ def test_voice_tools_are_generated_r0r1_and_identical_everywhere():
             for v in d:
                 yield from find(v)
     risk = dict(find(schema))
-    screen_r2 = {"explain_screenshot", "screen_click", "screen_type", "click_ui_element"}  # v13.11/13.12
+    screen_r2 = {"explain_screenshot", "screen_click", "screen_type"}   # v13.11 (click_ui_element is R1 since v13.12)
     names = [t["name"] for t in rust_side]
     assert len(names) == 27 and len(set(names)) == 27   # v13.12: + analyze/find/click/verify
     for name in names:
