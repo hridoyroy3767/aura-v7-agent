@@ -168,6 +168,43 @@ class Uia:
                 "count": count, "window_filter": window}
 
 
+# ── v13.1 — click-by-text support: pure selection logic ─────────────────────
+def pick_text_match(candidates: list[tuple[str, tuple[int, int, int, int], bool]],
+                    text: str) -> tuple[str, tuple[int, int, int, int]] | None:
+    """Choose the one on-screen element whose own text matches `text`.
+
+    `candidates` are (name, rect, enabled) in tree order. The rule is
+    deterministic and refuses to guess: an exact (case-insensitive) name wins;
+    otherwise the SMALLEST visible enabled element whose name contains the text
+    — the most specific control, not its whole container. Disabled, empty-named
+    or zero-area elements never match. No match → None, and the caller falls
+    back to the vision ladder instead of clicking anything."""
+    wanted = (text or "").strip().casefold()
+    if not wanted:
+        return None
+    exact: tuple[str, tuple[int, int, int, int]] | None = None
+    best: tuple[int, str, tuple[int, int, int, int]] | None = None
+    for name, rect, enabled in candidates:
+        label = (name or "").strip()
+        if not label or not enabled:
+            continue
+        left, top, right, bottom = (int(v) for v in rect)
+        if right <= left or bottom <= top:
+            continue
+        folded = label.casefold()
+        if folded == wanted and exact is None:
+            exact = (label, (left, top, right, bottom))
+        elif wanted in folded:
+            area = (right - left) * (bottom - top)
+            if best is None or area < best[0]:
+                best = (area, label, (left, top, right, bottom))
+    if exact is not None:
+        return exact
+    if best is not None:
+        return best[1], best[2]
+    return None
+
+
 @dataclass
 class WindowsUiaBackend:
     """pywinauto implementation. Import-guarded; only runs on Windows."""
@@ -218,6 +255,41 @@ class WindowsUiaBackend:
                         automation_id=element.element_info.automation_id or "",
                         enabled=bool(element.is_enabled()),
                         rect=(r.left, r.top, r.right, r.bottom))
+
+    #: scanning a whole desktop tree can be huge; the fast path only reads so far
+    MAX_TEXT_SCAN = 1500
+
+    def find_text_rect(self, window_title: str, text: str):  # pragma: no cover - Windows only
+        """v13.1 — read-only: the element in `window_title` whose own visible text
+        matches `text` (see `pick_text_match`). Returns a Snapshot or None.
+        Never acts, never raises for 'not found' — the vision ladder takes over."""
+        try:
+            win = self._app(window_title)
+            candidates: list[tuple[str, tuple[int, int, int, int], bool]] = []
+            for i, el in enumerate(win.descendants()):
+                if i >= self.MAX_TEXT_SCAN:
+                    break
+                try:
+                    label = el.window_text() or ""
+                    if not label.strip():
+                        continue
+                    r = el.rectangle()
+                    candidates.append((label, (r.left, r.top, r.right, r.bottom),
+                                       bool(el.is_enabled())))
+                except Exception:  # noqa: BLE001 — one broken node never stops the scan
+                    continue
+            hit = pick_text_match(candidates, text)
+            if hit is None:
+                return None
+            label, rect = hit
+            for i, el in enumerate(win.descendants(title=label)):
+                return self.describe(el)
+            return Snapshot(window_title=window_title, name=label,
+                            control_type="text", enabled=True, rect=rect)
+        except ToolFailed:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise ToolFailed(f"text lookup failed: {exc}") from exc
 
     def list_tabs(self, window_title: str) -> list[tuple[str, list[str]]]:  # pragma: no cover
         try:

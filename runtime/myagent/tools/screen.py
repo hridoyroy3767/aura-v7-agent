@@ -59,7 +59,14 @@ class FrameBackend(Protocol):
 
 
 class MssBackend:
-    """The real Windows capture: the whole virtual screen, via mss."""
+    """The real Windows capture: the whole virtual screen, via mss.
+
+    v13.1 — the grab also records `origin`, the (left, top) of the captured
+    virtual screen. On a multi-monitor desk that origin is NOT (0, 0) (a second
+    monitor to the left makes it negative), and a click computed in frame space
+    without it lands one monitor away — the classic coordinate-drift bug."""
+
+    origin: tuple[int, int] = (0, 0)
 
     def grab(self) -> tuple[bytes, int, int]:       # pragma: no cover - Windows only
         try:
@@ -67,7 +74,9 @@ class MssBackend:
         except ImportError as exc:
             raise ToolFailed(f"screen capture unavailable: {exc}") from exc
         with mss.mss() as sct:
-            shot = sct.grab(sct.monitors[0])
+            mon = sct.monitors[0]
+            shot = sct.grab(mon)
+            self.origin = (int(mon.get("left", 0)), int(mon.get("top", 0)))
             return bytes(shot.rgb), int(shot.width), int(shot.height)
 
 

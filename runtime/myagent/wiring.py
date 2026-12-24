@@ -146,15 +146,25 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
         # v13.0 — vision-based screen control. Capture + pointer need Windows;
         # the looking itself rides the same router as explain_screenshot, and a
         # missing provider still fails honestly at use time (ConfigMissing).
-        from .tools.vision_control import VisionControl, WindowsPointerBackend
+        from .tools.vision_control import UiaTextFinder, VisionControl, WindowsPointerBackend
 
         def _vision_call(png: bytes, prompt: str) -> str:
             if ex.router is None:
                 raise RuntimeError("no AI provider is configured")
             return ex.router.describe_image(png, prompt)
 
+        # v13.1 — the text fast path: when the target's own label is visible in
+        # the foreground window's UIA tree, locate uses its real rectangle —
+        # exact pixels, no AI call, nothing leaves the machine. Missing UIA or a
+        # miss just skips the rung; the vision ladder still runs.
+        uia_finder = None
+        if ex.uia is not None and ex.uia.backend is not None:
+            uia_finder = UiaTextFinder(backend=ex.uia.backend,
+                                       foreground_title=windows_foreground)
+
         ex.vision_control = VisionControl(frames=ex.screen, vision=_vision_call,
-                                          pointer=WindowsPointerBackend())
+                                          pointer=WindowsPointerBackend(),
+                                          uia_find=(uia_finder.find if uia_finder else None))
         report.vision_control = True
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"vision control: {exc}")

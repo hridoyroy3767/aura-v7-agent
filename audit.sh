@@ -85,6 +85,15 @@ if 'ALTER TABLE tasks ADD COLUMN goal TEXT' not in db:
     sys.exit(1)
 PYV13
 [ $? -eq 0 ] && ok "v13 vision control is R2-gated and the task list is real (contract + migration)" || no "v13 vision/task surface drifted"
+# v13.1 — the research round: the locate ladder has all three rungs (UIA text
+# fast path, vision in thousandths, labelled-grid fallback) and the pointer
+# click respects the captured virtual screen's origin (multi-monitor drift).
+grep -q 'vision-grid' runtime/myagent/tools/vision_control.py \
+  && grep -q 'UiaTextFinder' runtime/myagent/tools/vision_control.py \
+  && grep -q 'draw_grid' runtime/myagent/tools/vision_control.py \
+  && grep -q 'self.origin = (int(mon.get("left", 0)), int(mon.get("top", 0)))' runtime/myagent/tools/screen.py \
+  && ok "v13.1 locate ladder (uia text → vision → grid) and multi-monitor click origin are in place" \
+  || no "v13.1 research upgrades drifted"
 grep -q 'def path_allowed' runtime/myagent/policy/policy.py && ok "file verbs are allow-listed" || no "no path allow-list"
 grep -q '_redact' runtime/myagent/storage/db.py && ok "traces redact secrets" || no "trace redaction missing"
 if grep -qE "^\s*['\"]run_shell['\"]\s*:" runtime/myagent/tools/*.py; then

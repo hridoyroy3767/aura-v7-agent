@@ -19,6 +19,53 @@ commands in `README.md`.
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
   editing, and 14 curated voice-to-PC tools (R0/R1 only, approval-gated actions excluded).
 
+## v13.1 — the research round (this pass)
+
+The user gave four sources and asked for deep study, keeping whatever makes AURA
+better: the JARVIS PC-assistant repo, the Self-Operating Computer framework,
+current vision-based-screen-control practice, and the Web Speech API. What was
+studied, and what was kept:
+
+1. **The locate ladder** (from Self-Operating Computer's OCR hash-map + Matt
+   Shumer's grid overlay + published computer-use accuracy guidance). `screen_click`
+   now finds its target cheapest-and-most-exact first:
+   - **UIA text fast path** — if the target's own visible label is in the
+     foreground window's accessibility tree, its real rectangle is used directly:
+     exact pixels, **no AI call, nothing leaves the machine**. Deterministic match
+     rule (exact wins, else smallest containing enabled element); any miss or
+     failure just steps down the ladder, logged honestly in `attempts`.
+   - **Vision in thousandths** (as before), now with the exact frame size stated
+     in the prompt for better grounding.
+   - **Labelled A1–H6 grid overlay fallback** (pure stdlib drawing, no new
+     dependency): when the model cannot localise from raw pixels, the same frame is
+     redrawn with a grid and the model names a cell — converted to that cell's real
+     center. An empty cell answer is an honest "not visible"; a malformed answer
+     fails loudly. Nothing ever guess-clicks.
+   The result reports `method` (uia / vision / vision-grid) and the full attempt
+   trail.
+2. **Screenshot space == click space** (the documented multi-monitor coordinate-drift
+   bug). The real capture backend now records the virtual screen's origin — which
+   is negative when a monitor sits left of the primary — and the pointer click is
+   offset by it. Previously a click on such a desk landed one monitor away.
+3. **Live voice captions** (the Web Speech API's interim-results idea — AURA's
+   WebView2 cannot use that API, so the same behavior was built on its own Gemini
+   Live engine): while the user speaks — Bangla or English — the core panel shows
+   "Heard: “…”" in real time, and AURA's spoken reply as "Speaking: “…”", bounded
+   to 140 characters, rendered in the existing caption slot (layout unchanged).
+4. **Bangla/Banglish voice understanding** strengthened in the live system prompt
+   ("gan chalao", "volume barao" understood; answer in the same language and
+   script the user used).
+
+Studied and deliberately NOT taken (honest): JARVIS's face-recognition login
+(privacy-invasive), its keyword-only vocabulary (AURA's bilingual local intents
+already exceed it); Self-Operating Computer's free multi-step operate loop (would
+bypass AURA's per-action approval gate — a supervised version is future work);
+SoM/YOLO element detection (heavy dependency for marginal gain over the grid).
+
+Gates after v13.1: pytest 537 passed / 9 skipped (16 new); vitest 113/113 (5 new);
+tsc clean; build clean, shipped bundle Bangla 0 / legacy-name 0; audit 92 passed /
+0 failed (new ladder + origin pin); dev_bridge_check 13/13 over the real socket.
+
 ## v13.0 — the gaps closed (this round)
 
 Requested by the user: work through the honest gap list and fix it.

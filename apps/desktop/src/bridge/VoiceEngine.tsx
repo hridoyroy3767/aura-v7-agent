@@ -23,37 +23,56 @@ interface NativeVoiceToken {
   websocketUrl: string;
 }
 
+/** v13.1 — what one Live event means for the UI. Pure and exported so the
+ *  captions are unit-testable. The live transcript captions ("Heard: …" /
+ *  "Speaking: …") follow the Web Speech API's interim-results idea (one of the
+ *  sources the user asked AURA to study): while you speak — in Bangla or
+ *  English — you SEE your own words being understood in real time. */
+export function describeVoiceEvent(event: LiveEvent): {
+  patch: Partial<Parameters<typeof reportVoiceState>[0]>;
+  level?: [number, number];
+} | null {
+  const serverContent = event.serverContent;
+  const caption = (prefix: string, text: string) => `${prefix}: “${text.trim().slice(0, 140)}”`;
+  if (event.type === 'app.connected') {
+    return { patch: { running: true, muted: false, detail: 'Listening.', state: 'listening' }, level: [0.15, 0] };
+  } else if (event.type === 'app.stopping') {
+    return { patch: { detail: 'Stopping…', state: 'connecting' } };
+  } else if (event.type === 'app.closed') {
+    return { patch: { running: false, muted: false, detail: 'Voice is off.', state: 'off' }, level: [0, 0] };
+  } else if (event.type === 'app.error') {
+    const message = event.error?.message ?? 'Voice request failed.';
+    return { patch: { running: false, detail: `Voice: ${message}`, state: 'error' } };
+  } else if (event.type === 'app.playback.blocked') {
+    return { patch: { detail: 'Tap the microphone, then tap once to allow audio.', state: 'error' } };
+  } else if (event.type === 'app.playback.finish') {
+    return { patch: { detail: 'Listening.', state: 'listening' }, level: [0.15, 0] };
+  } else if (serverContent?.outputTranscription?.text || serverContent?.modelTurn?.parts) {
+    const spoken = serverContent?.outputTranscription?.text;
+    return {
+      patch: { detail: spoken ? caption('Speaking', spoken) : 'Speaking.', state: 'speaking' },
+      level: [0, 0.5],
+    };
+  } else if (serverContent?.inputTranscription?.text) {
+    return {
+      patch: { detail: caption('Heard', serverContent.inputTranscription.text), state: 'listening' },
+      level: [0.4, 0],
+    };
+  } else if (event.type === 'toolCall') {
+    return { patch: { detail: 'Working on it…', state: 'thinking' } };
+  }
+  return null;
+}
+
 export function VoiceEngine() {
   const voice = useLiveVoice({
     invokeTool: async (verb, args) =>
       await invoke('ipc_call', { op: 'ToolInvoke', payload: { verb, args } }),
     onEvent(event: LiveEvent) {
-      const serverContent = event.serverContent;
-      if (event.type === 'app.connected') {
-        reportVoiceState({ running: true, muted: false, detail: 'Listening.', state: 'listening' });
-        emitVoiceLevel(0.15, 0);
-      } else if (event.type === 'app.stopping') {
-        reportVoiceState({ detail: 'Stopping…', state: 'connecting' });
-      } else if (event.type === 'app.closed') {
-        reportVoiceState({ running: false, muted: false, detail: 'Voice is off.', state: 'off' });
-        emitVoiceLevel(0, 0);
-      } else if (event.type === 'app.error') {
-        const message = event.error?.message ?? 'Voice request failed.';
-        reportVoiceState({ running: false, detail: `Voice: ${message}`, state: 'error' });
-      } else if (event.type === 'app.playback.blocked') {
-        reportVoiceState({ detail: 'Tap the microphone, then tap once to allow audio.', state: 'error' });
-      } else if (event.type === 'app.playback.finish') {
-        reportVoiceState({ detail: 'Listening.', state: 'listening' });
-        emitVoiceLevel(0.15, 0);
-      } else if (serverContent?.outputTranscription?.text || serverContent?.modelTurn?.parts) {
-        reportVoiceState({ detail: 'Speaking.', state: 'speaking' });
-        emitVoiceLevel(0, 0.5);
-      } else if (serverContent?.inputTranscription?.text) {
-        reportVoiceState({ detail: 'Listening.', state: 'listening' });
-        emitVoiceLevel(0.4, 0);
-      } else if (event.type === 'toolCall') {
-        reportVoiceState({ detail: 'Working on it…', state: 'thinking' });
-      }
+      const described = describeVoiceEvent(event);
+      if (!described) return;
+      reportVoiceState(described.patch);
+      if (described.level) emitVoiceLevel(described.level[0], described.level[1]);
     },
   });
 

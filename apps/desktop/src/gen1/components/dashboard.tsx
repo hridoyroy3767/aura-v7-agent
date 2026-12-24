@@ -53,7 +53,10 @@ export function CoreCard() {
   useEffect(() => cv.current ? startOrb(cv.current, () => stRef.current, () => redRef.current) : undefined, []);
   const st = agent.state; const busy = st === "STARTING" || st === "STOPPING"; const running = !["STOPPED", "ERROR", "STOPPING", "STARTING"].includes(st); const down = svc !== "ready";
   const click = () => { if (busy || down) return; running ? stopAgent() : startAgent(); };
-  const reason = st === "ERROR" ? agent.reason : st === "READY" || st === "DEGRADED" || st === "RECONNECTING" || st === "STARTING" ? agent.reason : null;
+  // v13.1 — live voice captions ("Heard: …" / "Speaking: …") render in the same
+  // reason slot; the panel is otherwise pixel-identical (STONIC-faithful).
+  const caption = ["LISTENING", "SPEAKING", "THINKING", "EXECUTING"].includes(st) && agent.reason && /^(Heard|Speaking): /.test(agent.reason) ? agent.reason : null;
+  const reason = st === "ERROR" ? agent.reason : st === "READY" || st === "DEGRADED" || st === "RECONNECTING" || st === "STARTING" ? agent.reason : caption;
   return <div className="panel core">
     <canvas ref={cv} aria-label={`Orb, ${LABEL[st]}`} />
     <button className="state" onClick={() => go("status")} title="Open System Status (Ctrl+Shift+D)">• {LABEL[st]} •</button>
