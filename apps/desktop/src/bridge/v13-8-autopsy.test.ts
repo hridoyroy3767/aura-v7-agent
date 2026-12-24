@@ -84,3 +84,21 @@ describe('v13.8 — mapErr never rewrites honest messages', () => {
     expect(mapErr('allow cloud voice first').message).toContain('Enable voice');
   });
 });
+
+describe('v13.9 — the approval reply names the action being asked for', () => {
+  it('the chat itself says what AURA wants to run and where to answer', () => {
+    const text = formatReply({
+      state: 'AWAITING_APPROVAL',
+      approvals: [{ approval_id: 'a1', verb: 'screen_type', args: { text: 'hello' }, risk_class: 'write' }],
+    } as never);
+    expect(text).toContain('needs your approval');
+    expect(text).toContain('screen_type');            // the action is named in the chat
+    expect(text).toContain('"text":"hello"');         // with its arguments
+    expect(text).toContain('Allow or Deny in the banner');
+  });
+  it('a plain content answer still renders the essay, no approval line', () => {
+    const text = formatReply({ state: 'completed', plan: { question: 'OpenAI is an AI company.', steps: [] } } as never);
+    expect(text).toContain('OpenAI is an AI company.');
+    expect(text).not.toContain('approval');
+  });
+});

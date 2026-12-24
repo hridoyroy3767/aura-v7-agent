@@ -286,7 +286,10 @@ async function syncVoiceConsent(): Promise<void> {
 
 async function chatStartIfNeeded(): Promise<void> {
   const s = load('settings', DEFAULT_SETTINGS) as typeof DEFAULT_SETTINGS;
-  if (s.ui.autoConnectOnSend && ['STOPPED', 'ERROR'].includes(agentState)) {
+  // v13.9: auto-connect only when the user has actually enabled voice — with
+  // voice disabled this path still fired /voice/start, the start errored, and
+  // the agent state flipped to ERROR on every single chat send.
+  if (s.ui.autoConnectOnSend && s.voice?.enabled === true && ['STOPPED', 'ERROR'].includes(agentState)) {
     await syncVoiceConsent();
     await bridgeCall('POST', '/voice/start', { session_id: 'gen1' });
   }

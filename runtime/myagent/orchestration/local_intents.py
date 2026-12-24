@@ -166,9 +166,16 @@ _CHATTER_OK = _GREET_ROOTS | {"কেমন", "আছো", "আছেন", "আ�
                               "koro", "korchi", "korcho", "bolo", "ar", "kono",
                               "dorkar", "hobe", "khobor", "ki", "obossoi", "ami",
                               "tumi", "apni", "tomake", "amake"}
+# v13.9: the product's OWN error hints tell the user to say "run diagnostics"
+# (ipc.ts E_TOOL_FAILED / E_NO_BACKEND) — but "diagnostics" (plural) was not in
+# the roots, so the exact phrase we teach people to say fell through to the
+# model… which is unavailable in exactly the situations that show those hints.
+# The plural, "diagnosis" and the little words in "run a/the diagnostic(s)" are
+# now part of the offline phrase set.
 _DIAG_ROOTS = {"ডায়াগনস্টিক", "ডাগনস্টিক", "ডায়াগনোস্টিক", "diagnostic",
+               "diagnostics", "diagnosis",
                "diagnose", "doctor", "ডাক্তার", "সেলফটেস্ট", "selftest", "self-test"}
-_DIAG_OK = _DIAG_ROOTS | {"চালাও", "করো", "run", "check", "দেখাও", "কর"}
+_DIAG_OK = _DIAG_ROOTS | {"চালাও", "করো", "run", "check", "দেখাও", "কর", "a", "the", "সিস্টেম"}
 
 
 def _say(text: str) -> Plan:
@@ -436,7 +443,15 @@ def _click_intent(tokens: list[str]) -> Plan | None:
 # "type hello world" / "টাইপ করো hello world" → screen_type (R2 card follows).
 # Strict on purpose: English "type" must OPEN the utterance ("type of music" is not a
 # command); the native-script keyword may appear anywhere. The text is kept verbatim.
-_TYPE_WORDS = {"টাইপ", "টাইপটা", "type", "write", "লিখে"}
+# v13.9 field fix (user screenshot 2026-12-24): "write about Open Ai" and
+# "write about bangladesh" were routed to screen_type — AURA asked for approval
+# to TYPE "about open ai" ONTO THE SCREEN instead of writing the text the user
+# asked for. "write …" is a request for CONTENT (an essay, a letter, an answer)
+# and belongs to the model, never to a typing action. Only the explicit "type …"
+# lead (and the native টাইপ) may plan screen_type; a content request that needs
+# typing ("write this into the search box") still reaches the model, which has
+# screen_type in its own tool list.
+_TYPE_WORDS = {"টাইপ", "টাইপটা", "type", "লিখে"}
 _TYPE_LEAD_NOISE = {"টাইপ", "টাইপটা", "করো", "কর", "করে", "দাও", "দে", "please", "the", "এ", "তে"}
 
 
@@ -444,7 +459,9 @@ def _type_intent(tokens: list[str]) -> Plan | None:
     if not tokens:
         return None
     native = any(t.startswith("টাইপ") for t in tokens)
-    english = tokens[0] in ("type", "write") and len(tokens) >= 2
+    english = tokens[0] == "type" and len(tokens) >= 2
+    if english and tokens[1] in ("of", "about"):
+        return None        # "type of file is this" is a question, not a typing command
     if not (native or english):
         return None
     rest = [t for t in tokens if t not in _TYPE_LEAD_NOISE]

@@ -66,7 +66,13 @@ export function initBridge() {
     if (ev.type === "hello") { store.set({ agent: ev.state }); return; } if (ev.type === "heartbeat") return;
     if (ev.type === "voice.level") { signal.level = ev.payload.level; signal.dir = ev.payload.direction; signal.at = performance.now(); return; }
     if (ev.type === "agent.state_changed") store.set({ agent: { ...store.get().agent, state: ev.payload.to, reason: ev.payload.reason, error: ev.payload.error, voice_active: ev.payload.voice_active, can_start: ["STOPPED", "ERROR"].includes(ev.payload.to), can_stop: !["STOPPED", "STOPPING", "ERROR"].includes(ev.payload.to) } });
-      if (["STOPPED", "ERROR"].includes(ev.payload.to)) store.set({ confirm: null });
+      // v13.9 field fix (user screenshot 2026-12-24: "review the Allow / Deny banner"
+      // with NO banner on screen): the agent state above is the VOICE agent's — every
+      // chat send auto-connects voice ("Auto-connect on send"), a failed Gemini Live
+      // start lands in ERROR, and this line used to wipe the pending CHAT approval
+      // banner at the same moment. A chat approval belongs to its task: it clears only
+      // on task.completed / task.failed / task.cancelled (the line below) or when the
+      // user answers it — never because a voice session changed state.
     if (ev.type === "chat.delta") { const { message_id, delta, conversation_id } = ev.payload; store.set((s) => { if (s.conversationId && conversation_id !== s.conversationId) return {}; const m = s.messages.slice(); const i = m.findIndex((x) => x.id === message_id); if (i >= 0 && m[i]) m[i] = { ...(m[i] as ChatMsg), content: (m[i] as ChatMsg).content + delta }; else m.push({ id: message_id, role: "assistant", content: delta, streaming: true }); return { messages: m }; }); return; }
     if (ev.type === "chat.message_complete") { const p = ev.payload; store.set((s) => { if (s.conversationId && p.conversation_id !== s.conversationId) return {}; const m = s.messages.filter((x) => x.id !== p.message_id); m.push({ id: p.message_id, role: "assistant", content: p.content, tools: p.tools }); return { messages: m }; }); return; }
     if (ev.type === "task.confirmation") store.set({ confirm: { task_id: ev.payload.task_id || ev.task_id, question: String(ev.payload.question || "Allow this action?") } });

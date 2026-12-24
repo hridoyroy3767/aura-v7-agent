@@ -19,6 +19,44 @@ commands in `README.md`.
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
   editing, and 14 curated voice-to-PC tools (R0/R1 only, approval-gated actions excluded).
 
+## v13.9 — user-screenshot round: "write about X" and the vanishing Allow/Deny banner (2026-12-24)
+
+The user sent a screenshot from the installed build: typing "write about Open Ai" and
+"write about bangladesh" in chat produced ONLY the reply "⏳ This action needs your approval —
+review the Allow / Deny banner at the top of the window." — four times — and no banner was
+visible anywhere. "এই সমস্যাটা চেক করো নাই, এটা তোমার চোখে পড়ে নাই." Root-caused to FOUR
+real defects, all fixed and regression-pinned:
+
+1. **"write …" was a screen-typing command** — `_type_intent` accepted `write` as an English
+   lead word, so a request for TEXT became a `screen_type` plan ("type 'about open ai' onto
+   your screen") and the policy gate correctly asked for approval — for an action the user
+   never wanted. `write …` now always goes to the model (content answer); explicit
+   `type …` / `টাইপ করো …` still plan `screen_type` unchanged. Bonus false positive fixed:
+   "type of file is this" is a question, not a typing command.
+2. **The banner was wiped by the voice agent** — the gen1 store cleared a pending confirm
+   whenever `agent.state_changed` landed on STOPPED/ERROR. With "Auto-connect on send" (ON by
+   default) every chat send starts a Gemini Live session; when that start fails — exactly the
+   user's machine — the state flips to ERROR milliseconds after the banner appears and the
+   banner vanishes. A chat approval now clears ONLY on its own task.completed/failed/cancelled
+   or when the user answers. Five new vitest pins cover the full banner life cycle.
+3. **The planner was never told how to answer content requests** — SECURITY_PREAMBLE now
+   instructs: essays/stories/explanations go in the "question" field with "steps": [] and the
+   exact JSON shape is spelled out, so "write about Open Ai" deterministically yields the text
+   in chat instead of an improvised tool plan.
+4. **Our own hints taught a phrase that did not work** — error hints say 'say "run diagnostics"',
+   but only singular "diagnostic" was in the local-intent roots, so the exact phrase fell
+   through to the model — unavailable in exactly the situations that show those hints.
+   "run diagnostics" / "run a diagnostic" / "diagnostics" now run system_doctor offline;
+   negation still disarms. The approval reply text now also names the requested action and its
+   arguments in the chat itself, so a user always understands what is being asked even before
+   finding the banner; and voice auto-connect on send only fires when voice is actually enabled.
+
+New tests: tests/test_v13_9_user_screenshot_bugs.py (9, incl. the user's exact sentences run
+end-to-end through the real runtime with a recorded content answer, and a 23-phrase Bangla/
+English routing battery) + v13-9-approval-banner.test.ts (5) + 2 formatReply pins.
+Gates: pytest 596 passed / 9 skipped; vitest 134/134 (19 files); tsc + production build clean;
+audit.sh 92/0/1; dev_bridge 13/13.
+
 ## v13.8 — code-by-code autopsy round: five real bugs found and fixed (2026-12-24)
 
 The user asked for another full code autopsy ("code by code autopsy chalao, bug pele fix koro, report
