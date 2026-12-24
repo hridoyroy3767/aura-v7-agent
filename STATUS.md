@@ -19,6 +19,27 @@ commands in `README.md`.
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
   editing, and 14 curated voice-to-PC tools (R0/R1 only, approval-gated actions excluded).
 
+## v13.2 — light theme (this pass)
+
+The user asked for a light theme. The dark theme is the original STONIC look and
+stays the default, untouched byte-for-byte; the light theme is opt-in:
+
+- **Settings → Interface → Theme**: Dark / Light. Persisted in the settings store
+  (`ui.theme`, sanitised — anything that is not "light" is "dark"), applied
+  instantly through one attribute on `<html>`, and re-applied from storage at
+  launch so there is never a flash of the wrong scheme.
+- **Full light palette** in the stylesheet: every panel, the title bar, chat
+  bubbles, inputs, popups, cards, task badges, logs, toasts, banners and the modal
+  get explicit light colours with readable contrast. Layout, sizes and positions
+  never change.
+- **Orb stays visible**: bright particle looks (near-white SPEAKING, light-cyan
+  LISTENING/STARTING) are deepened on the light theme; darker hues (STOPPED grey,
+  ERROR red, EXECUTING blue) stay as they are. The dark theme renders identically
+  to before.
+- Gates: vitest 119/119 (6 new theme tests), tsc clean, build clean with the light
+  block inside the shipped CSS (Bangla 0 / legacy-name 0); pytest 537/9, audit
+  92/0, dev_bridge 13/13 unchanged and green.
+
 ## v13.1 — the research round (this pass)
 
 The user gave four sources and asked for deep study, keeping whatever makes AURA

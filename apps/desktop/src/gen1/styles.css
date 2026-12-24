@@ -119,3 +119,95 @@ select.smallin{appearance:none;background-image:none}.tog{width:42px;height:24px
 .modal{position:absolute;inset:0;z-index:40;background:rgba(2,4,6,.78);display:flex;align-items:center;justify-content:center}.modal .box{width:min(1500px,92%);height:min(860px,88%);border-radius:36px;background:var(--card);border:1px solid var(--line-chip);padding:30px;position:relative;overflow:auto}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .spin{animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
+
+/* ── v13.2 — light theme ────────────────────────────────────────────────────
+   The dark theme above is the original STONIC look and stays the default,
+   byte-for-byte. The light theme is opt-in (Settings → Interface → Theme) and
+   redefines the variables plus every hard-coded dark surface, so all text keeps
+   a readable contrast. The layout, sizes and positions never change. */
+.mini.onseg{background:rgba(132,221,223,.16);border-color:var(--accent);color:var(--accent)}
+[data-theme="light"]{
+  --bg-app:#eef3f5; --bg-void:#e3ebee; --card:#ffffff; --left-top:#f4faf9; --left-bot:#eef4f6; --dock:#f7fafb; --node:#ffffff; --input:#e7edf0;
+  --btn-start:#dff0f1; --accent:#0f6f78; --accent-mid:#0d7d86; --accent-dim:#0a5f66; --accent-label:#0b6a74; --chip-bg:#dff0f2;
+  --text-active:#0e1a1f; --text-mid:#3d4a51; --text-dim:#5b6a72; --text-faint:#6d7d85; --skeleton:#d4dee3;
+  --green:#1e7d46; --grey:#5f6b73; --blue:#3d51a8; --red:#a33744; --red-bright:#b02f3d;
+  --line:rgba(15,111,120,.16); --line-chip:rgba(15,111,120,.30);
+}
+[data-theme="light"] .titlebar{border-bottom-color:rgba(10,40,50,.10)}
+[data-theme="light"] .titlebar .ttl{color:#132229}
+[data-theme="light"] .titlebar .ttl svg{color:#3d4a51}
+[data-theme="light"] .wbtns button{color:#24343c}
+[data-theme="light"] .wbtns button:hover{background:rgba(10,40,50,.08)}
+[data-theme="light"] .panel.left{background:linear-gradient(170deg,var(--left-top) 0%,var(--left-bot) 42%,#e9f1f3 100%)}
+[data-theme="light"] .panel.core{background:radial-gradient(120% 90% at 50% 0%,#f2f9fa 0%,var(--card) 60%)}
+[data-theme="light"] .panel.dock{border-color:rgba(15,111,120,.14)}
+[data-theme="light"] .ml-card{background:linear-gradient(180deg,#f2f8f9,#eef4f6)}
+[data-theme="light"] .pill{background:#e2f0f1;color:#0d6a72}
+[data-theme="light"] .ml-ico button{border-color:rgba(10,40,50,.12);background:#f2f7f8;color:#54636b}
+[data-theme="light"] .feed .fh{color:#0d6a72;background:linear-gradient(180deg,#eef4f5,#e7eef0);border-bottom-color:rgba(10,40,50,.08)}
+[data-theme="light"] .feed .fb{color:#3f5a4c}
+[data-theme="light"] .hl-item{color:#3d4a51;border-bottom-color:#dde6ea}
+[data-theme="light"] .skel i:nth-child(1){background:#bfd9dd}
+[data-theme="light"] .hl-note{color:#54636b}
+[data-theme="light"] .node{border-color:rgba(10,40,50,.12);color:#24343c}
+[data-theme="light"] .node:hover{border-color:rgba(15,111,120,.4);background:#f2f8f9}
+[data-theme="light"] .node .tile{background:#e6f1f2!important}
+[data-theme="light"] .node .cv{background:#8b979e}
+[data-theme="light"] .core .state{color:#54636b}
+[data-theme="light"] .core .reason{color:#54636b}
+[data-theme="light"] .startbtn{border-color:rgba(15,111,120,.4);box-shadow:0 0 14px rgba(15,111,120,.14)}
+[data-theme="light"] .startbtn.stop{color:#a33744;border-color:rgba(163,55,68,.5);background:#fbeef0}
+[data-theme="light"] .hub-ico{background:rgba(10,40,50,.04);color:#54636b}
+[data-theme="light"] .hub-title{color:#24343c}
+[data-theme="light"] .hub-hint{color:#54636b}
+[data-theme="light"] .hub-chips button{border-color:rgba(10,40,50,.14);background:rgba(10,40,50,.03);color:#54636b}
+[data-theme="light"] .hub-foot{color:#0d6a72}
+[data-theme="light"] .sa{background:#f2f7f8;color:#3d4a51}
+[data-theme="light"] .msg{color:#24343c}
+[data-theme="light"] .msg.user{background:#dcedf0;color:#132229}
+[data-theme="light"] .msg.assistant{background:#f1f6f7}
+[data-theme="light"] .msg.error{background:#fbeef0;color:#8f2833;border-color:rgba(163,55,68,.4)}
+[data-theme="light"] .msg small{color:#5b6a72}
+[data-theme="light"] .inputwrap input{color:#132229}
+[data-theme="light"] .inputwrap input::placeholder{color:#7d8a91}
+[data-theme="light"] .inputwrap .send{background:#dbe5e9;color:#54636b}
+[data-theme="light"] .agentsel{color:#54636b}
+[data-theme="light"] .agentsel .av{background:#e6eef1;border-color:rgba(10,40,50,.10)}
+[data-theme="light"] .autoc{background:#dff0f1;border-color:rgba(15,111,120,.4);color:#0d6a72}
+[data-theme="light"] .autoc.off{background:#eef3f5;border-color:rgba(10,40,50,.12);color:#54636b}
+[data-theme="light"] .childchip{border-color:rgba(10,40,50,.14);background:#eef3f5;color:#54636b}
+[data-theme="light"] .popup{background:#ffffff;box-shadow:0 12px 40px rgba(10,40,50,.18)}
+[data-theme="light"] .popup button{color:#24343c}
+[data-theme="light"] .popup button:hover{background:rgba(15,111,120,.08)}
+[data-theme="light"] .popup .ph{color:#5b6a72}
+[data-theme="light"] .row-item{background:#f1f6f7;color:#24343c}
+[data-theme="light"] .row-item .meta{color:#5b6a72}
+[data-theme="light"] .st{background:#dff0f2}
+[data-theme="light"] .st.COMPLETED,[data-theme="light"] .st.VERIFIED{background:#dcf0e3;color:#15693a}
+[data-theme="light"] .st.FAILED,[data-theme="light"] .st.PARTIAL,[data-theme="light"] .st.UNCERTAIN{background:#fbe4e8;color:#a33744}
+[data-theme="light"] .st.PAUSED,[data-theme="light"] .st.QUEUED,[data-theme="light"] .st.PENDING,[data-theme="light"] .st.DONE_UNVERIFIED,[data-theme="light"] .st.CANCELLED,[data-theme="light"] .st.SKIPPED{background:#e7edf0;color:#54636b}
+[data-theme="light"] .mini.danger{color:#a33744;border-color:rgba(163,55,68,.4)}
+[data-theme="light"] .logline{color:#3d4a51;border-bottom-color:#dde6ea}
+[data-theme="light"] .logline .lv{color:#0d6a72}
+[data-theme="light"] .logline .lv.ERROR,[data-theme="light"] .logline .lv.CRITICAL{color:#a33744}
+[data-theme="light"] .logline .lv.WARNING{color:#8a6420}
+[data-theme="light"] .smallin{border-color:rgba(10,40,50,.16);background:#ffffff;color:#132229}
+[data-theme="light"] .pagebody{color:#3d4a51}
+[data-theme="light"] .card{background:#ffffff}
+[data-theme="light"] .card .big{color:#132229}
+[data-theme="light"] .card .sub{color:#5b6a72}
+[data-theme="light"] .bar{background:#e2eaee}
+[data-theme="light"] .set-nav button{color:#54636b}
+[data-theme="light"] .field label{color:#3d4a51}
+[data-theme="light"] .field .hint{color:#5b6a72}
+[data-theme="light"] .tog{background:#dbe5e9;border-color:rgba(10,40,50,.14)}
+[data-theme="light"] .tog:after{background:#8b979e}
+[data-theme="light"] .tog.on{background:#cfe8ea;border-color:rgba(15,111,120,.5)}
+[data-theme="light"] .badge-ok{color:#15693a}
+[data-theme="light"] .badge-bad{color:#a33744}
+[data-theme="light"] .badge-dim{color:#5b6a72}
+[data-theme="light"] .toast{background:#ffffff;color:#24343c;box-shadow:0 10px 30px rgba(10,40,50,.2)}
+[data-theme="light"] .toast.err{border-color:rgba(163,55,68,.5);color:#8f2833}
+[data-theme="light"] .banner{background:#fbeef0;border-color:rgba(163,55,68,.45);color:#8f2833}
+[data-theme="light"] .modal{background:rgba(20,40,50,.45)}
+[data-theme="light"] .mini.onseg{background:rgba(15,111,120,.12);border-color:var(--accent);color:var(--accent)}

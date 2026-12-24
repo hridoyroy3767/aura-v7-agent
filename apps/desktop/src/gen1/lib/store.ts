@@ -27,8 +27,23 @@ export const errText = (e: unknown) => (e instanceof ApiError ? e.message + (e.h
 
 let tTimer: any;
 export const refreshTasks = () => { clearTimeout(tTimer); tTimer = setTimeout(async () => { try { const [t, s] = await Promise.all([get("/v1/tasks?limit=60"), get("/v1/subagents")]); store.set({ tasks: t.tasks, subagents: s.agents }); } catch {} }, 150); };
-export async function loadSettings() { try { const r = await get("/v1/settings"); store.set({ settings: r.settings, secrets: r.secrets, dataRoot: r.data_root, secretProtection: r.secret_protection }); } catch {} }
-export async function saveSettings(patch: any) { try { const r = await put("/v1/settings", patch); store.set({ settings: r.settings }); return true; } catch (e) { toast(errText(e), true); return false; } }
+/** v13.2 — appearance: 'dark' is the original STONIC look, 'light' is the
+ *  light theme. One attribute on <html> drives every CSS override; applying it
+ *  is instant and never touches the layout. */
+export function applyTheme(theme: unknown): void {
+  if (typeof document === "undefined") return;
+  document.documentElement.dataset.theme = theme === "light" ? "light" : "dark";
+}
+/** Apply the persisted theme before the first settings fetch so the app never
+ *  flashes the wrong colour scheme on launch. */
+export function initTheme(): void {
+  try {
+    const raw = JSON.parse(localStorage.getItem("aura.gen1.v1") ?? "{}");
+    applyTheme(raw?.settings?.ui?.theme);
+  } catch { applyTheme("dark"); }
+}
+export async function loadSettings() { try { const r = await get("/v1/settings"); store.set({ settings: r.settings, secrets: r.secrets, dataRoot: r.data_root, secretProtection: r.secret_protection }); applyTheme(r.settings?.ui?.theme); } catch {} }
+export async function saveSettings(patch: any) { try { const r = await put("/v1/settings", patch); store.set({ settings: r.settings }); applyTheme(r.settings?.ui?.theme); return true; } catch (e) { toast(errText(e), true); return false; } }
 export async function loadVisual() { try { const r = await get("/v1/visual/latest"); if (r.visual) store.set({ visual: r.visual }); } catch {} }
 
 const FEED_SKIP = /^(voice\.level|chat\.delta|heartbeat|hello)$/;

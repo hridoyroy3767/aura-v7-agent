@@ -15,6 +15,14 @@ export const LOOKS: Record<AgentState, Look> = {
   STOPPING: { rgb: [110, 118, 125], speed: 0, react: 0, pulse: 0, alpha: .55, colour: false },
   ERROR: { rgb: [149, 68, 77], speed: 0, react: 0, pulse: 0, alpha: .75, colour: true },
 };
+/** v13.2 — on the light theme the orb must stay visible: near-white particle
+ *  colours (SPEAKING) would vanish on a light panel, so any very bright look is
+ *  deepened while the theme is light. Dark theme is untouched, bit for bit. */
+export function orbRgbForTheme(rgb: [number, number, number], light: boolean): [number, number, number] {
+  if (!light) return rgb;
+  const lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+  return lum > 0.62 ? [22, 52, 60] : rgb;
+}
 const pts: { x: number; y: number; z: number; s: number }[] = []; const g = Math.PI * (3 - Math.sqrt(5));
 for (let i = 0; i < N; i++) { const y = 1 - (i / (N - 1)) * 2, r = Math.sqrt(1 - y * y), t = g * i; pts.push({ x: Math.cos(t) * r, y, z: Math.sin(t) * r, s: 0.5 + ((i * 9301 + 49297) % 233280) / 233280 }); }
 
@@ -24,7 +32,8 @@ export function startOrb(canvas: HTMLCanvasElement, getState: () => AgentState, 
   canvas.width = W * dpr; canvas.height = W * dpr; let angle = 0.6, last = performance.now(), raf = 0, lastKey = "", disposed = false;
   const draw = (t: number, look: Look, level: number) => {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, W);
-    const R = 93 * (1 + 0.04 * level + (look.pulse ? Math.sin(t / 420) * 0.012 * look.pulse * 4 : 0)); const ca = Math.cos(angle), sa = Math.sin(angle); const [r, g2, b] = look.rgb;
+    const light = typeof document !== "undefined" && document.documentElement.dataset.theme === "light";
+    const R = 93 * (1 + 0.04 * level + (look.pulse ? Math.sin(t / 420) * 0.012 * look.pulse * 4 : 0)); const ca = Math.cos(angle), sa = Math.sin(angle); const [r, g2, b] = orbRgbForTheme(look.rgb, light);
     for (const p of pts) {
       const x = p.x * ca + p.z * sa, z = -p.x * sa + p.z * ca, d = (z + 1) / 2; const jit = 1 + level * 0.06 * Math.sin(t / 90 + p.s * 20);
       const a = look.alpha * (0.08 + 0.92 * d) * (look.colour ? 1 : 0.85); const sz = (0.45 + d * 0.9) * p.s * 1.15;
@@ -35,7 +44,8 @@ export function startOrb(canvas: HTMLCanvasElement, getState: () => AgentState, 
     if (disposed) return; const st = getState(), look = LOOKS[st]; const animated = !reduced() && (look.speed > 0 || look.react > 0 || look.pulse > 0);
     const lvl = look.react ? (performance.now() - signal.at < 400 ? signal.level : 0) * look.react : 0; const dt = (t - last) / 1000; last = t;
     if (animated) angle += dt * look.speed * (1 + lvl * 2);
-    const key = st + "|" + reduced(); if (animated || key !== lastKey) { draw(t, look, lvl); lastKey = key; }
+    const themeKey = typeof document !== "undefined" ? document.documentElement.dataset.theme ?? "dark" : "dark";
+    const key = st + "|" + reduced() + "|" + themeKey; if (animated || key !== lastKey) { draw(t, look, lvl); lastKey = key; }
     raf = requestAnimationFrame(frame);  // light polling loop; paints only when something changes (stopped = a single static paint)
   };
   raf = requestAnimationFrame(frame); return () => { disposed = true; cancelAnimationFrame(raf); };

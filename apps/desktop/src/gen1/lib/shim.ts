@@ -70,6 +70,10 @@ function normalizeSettings(input: unknown): typeof DEFAULT_SETTINGS {
       }
     }
   }
+  // v13.2 — the appearance setting is exactly 'dark' (the original STONIC look)
+  // or 'light'. Anything else — an old profile, a hand-edited store — is 'dark'.
+  const ui = s.ui as unknown as Record<string, unknown>;
+  if (ui.theme !== 'light') ui.theme = 'dark';
   return s;
 }
 
@@ -110,7 +114,7 @@ export const DEFAULT_SETTINGS = {
   },
   limits: { maxConcurrentTasks: 3, maxConcurrentSubagents: 2, maxReplans: 2 },
   startup: { launchAtLogin: false, startAgentOnLaunch: false },
-  ui: { reducedMotion: false, autoConnectOnSend: true },
+  ui: { reducedMotion: false, autoConnectOnSend: true, theme: 'dark' as 'dark' | 'light' },
 };
 export const DEFAULT_SOUL = {
   name: 'AURA',
