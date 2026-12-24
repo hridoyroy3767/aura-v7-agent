@@ -233,6 +233,16 @@
     "args": "exe_id (allow-list key); profile?: browser profile name as the user sees it (chrome/edge/firefox)"
   },
   {
+    "verb": "open_folder",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Other",
+    "description": "opened + the real path/pid + the activation verdict (foreground, or the honest blocked reason)",
+    "args": "path: a known folder name (downloads/documents/desktop/pictures/music/videos) or an existing directory (1..260)"
+  },
+  {
     "verb": "open_url",
     "risk_class": "R1",
     "requires_approval": false,

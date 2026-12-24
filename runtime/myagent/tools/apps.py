@@ -16,11 +16,13 @@ lives here — anything else (file:, javascript:, a UNC path) never reaches Shel
 from __future__ import annotations
 
 from dataclasses import dataclass
+import pathlib
 import re
 from typing import Protocol
 from urllib.parse import urlparse
 
 from ..errors import AuraError, Code, ToolFailed
+from .window_manager import WindowManager
 
 # System-wide locations first so both Program Files layouts work, then the per-user
 # install locations through environment variables (`%LOCALAPPDATA%`) — never a
@@ -250,6 +252,44 @@ def installed_path(spec: dict) -> str:
                      + ", ".join(candidates(spec)) + ")")
 
 
+#: well-known folder NAMES the model/voice may say out loud (spec §5F:
+#: "Open Downloads") — resolved against the real user profile, never guessed.
+KNOWN_FOLDERS = {
+    "downloads": "Downloads", "documents": "Documents", "desktop": "Desktop",
+    "pictures": "Pictures", "music": "Music", "videos": "Videos",
+    "home": "", "user": "",
+}
+
+
+def resolve_folder(raw: str) -> str:
+    """A known folder name or an absolute path → a REAL existing directory, or
+    a loud ToolFailed. Nothing launches until this passes: user text can only
+    name a directory that already exists (no injection, no shell)."""
+    import os
+    import re as _re
+    import pathlib as _pathlib
+    s = (raw or "").strip().strip('"')
+    if not s:
+        raise ToolFailed("folder is empty — say a name like 'downloads' or a full path")
+    key = s.casefold().rstrip("\\/")
+    if key in KNOWN_FOLDERS:
+        base = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+        if not base:
+            raise ToolFailed("cannot resolve the user profile folder on this machine")
+        cand = _pathlib.Path(base) / KNOWN_FOLDERS[key] if KNOWN_FOLDERS[key] else _pathlib.Path(base)
+    else:
+        s2 = os.path.expandvars(s)
+        s2 = _re.sub(r"%([^%]+)%",
+                     lambda m: os.environ.get(m.group(1), m.group(0)), s2)
+        cand = _pathlib.Path(s2)
+    try:
+        if not cand.is_dir():
+            raise ToolFailed(f"no such folder: {cand} (it must exist as a directory)")
+    except OSError as exc:
+        raise ToolFailed(f"cannot read folder {cand}: {exc}") from exc
+    return str(cand)
+
+
 #: the only URI shapes the shell door will ever see (v7.1: ms-settings + the web)
 SAFE_URI_PREFIXES = ("ms-settings:", "http://", "https://")
 
@@ -279,6 +319,7 @@ def validate_web_url(url: str) -> str:
 class LauncherBackend(Protocol):
     def launch(self, exe_id: str, spec: dict) -> dict: ...
     def start_uri(self, uri: str) -> dict: ...
+    def open_folder(self, path: str) -> dict: ...  # v13.12 P0 (spec §5F)
 
 
 @dataclass
@@ -303,6 +344,9 @@ class AppLauncher:
     def start_uri(self, uri: str) -> dict:
         return self._require().start_uri(uri)
 
+    def open_folder(self, path: str) -> dict:
+        return self._require().open_folder(path)
+
 
 class WindowsLauncher:
     """Real OS calls. Windows only; every import happens inside the method that needs it."""
@@ -319,73 +363,50 @@ class WindowsLauncher:
         except OSError as exc:
             raise ToolFailed(f"could not start {path}: {exc}") from exc
         title = self._wait_window(proc.pid, timeout=3.0)
-        # v13.12 — bring what we opened to the FRONT (the user's directive:
-        # opened things must show on the display; nothing else is minimized).
-        # Chrome hands off to an existing instance (no window on this pid) —
-        # then fall back to the app's own title token.
+        # v13.12 P0 — the central WindowManager's verdict rides in the evidence:
+        # pid first (this process), then the app's title token for Chrome-style
+        # single-instance handoffs. A started process is NOT success —
+        # `activation` says whether the user can actually SEE the window.
         token = title or self._app_title_token(path, exe_id)
-        activated = self.activate_title(token) if token else ""
+        act = (self.activate_window(proc.pid, token) if token
+               else self._activation_unavailable("no window token for this app"))
         return {"exe_id": exe_id, "pid": proc.pid, "path": path,
                 "window_title": title, "launched": True,
-                "activated_window": activated or None,
+                "activated_window": act.get("activated_title") or None,
+                "activation": act,
                 **({"profile": profile} if profile else {})}
 
-    #: v13.12 — the user's directive: what AURA opens must actually SHOW on the
-    #: display ("open kore bose thake kintu display te show kore na"), and no
-    #: other window is ever minimized by AURA — the target is restored only if
-    #: IT is iconic, then brought to the front.
+    #: v13.12 P0 — the ONE activation entry point: the central WindowManager
+    #: (find by pid then token → restore → activate → VERIFY GetForegroundWindow
+    #: → bounded retry) and its structured §7 verdict. AURA's own window is
+    #: never a target; Windows blocking activation is an honest
+    #: `foreground: false`, never a claimed success.
+    def activate_window(self, pid: int | None, token: str, timeout: float = 1.5) -> dict:
+        try:
+            return WindowManager().activate(pid=pid, token=token or None,
+                                           timeout=timeout)
+        except Exception as exc:  # noqa: BLE001 — activation never breaks the launch
+            return {"success": False, "window_found": False, "foreground": False,
+                    "error": f"activation failed: {type(exc).__name__}: {exc}"[:200],
+                    "note": "the window was opened, but it could not be activated"}
+
+    @staticmethod
+    def _activation_unavailable(reason: str) -> dict:
+        return {"success": False, "window_found": False, "foreground": False,
+                "error": reason, "note": None}
+
     @staticmethod
     def activate_title(token: str, timeout: float = 1.5) -> str:
-        """Bring the visible top-level window whose title contains `token`
-        (casefold) to the front. Returns the activated title, '' when nothing
-        matched — honest, never a guess. Windows only; on any other platform
-        (or without user32) this is a no-op returning ''."""
-        token = (token or "").strip().casefold()
-        if not token:
+        """Compat wrapper (v13.12 round 2 interface): the activated window's
+        title, or '' when nothing matched or Windows is unavailable. New code
+        reads `activation` from `activate_window`'s structured result."""
+        if not (token or "").strip():
             return ""
         try:
-            import ctypes
-            from ctypes import wintypes
-            if not hasattr(ctypes, "windll"):
-                return ""
-            user32 = ctypes.windll.user32
-        except Exception:  # noqa: BLE001 — non-Windows: no activation, no crash
+            res = WindowManager().activate(token=token, timeout=timeout)
+        except Exception:  # noqa: BLE001
             return ""
-        import time
-        enum_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-        match: list[tuple[int, str]] = []
-        deadline = time.monotonic() + max(0.0, timeout)
-        while True:
-            match.clear()
-
-            def cb(hwnd, _lparam):
-                if not user32.IsWindowVisible(hwnd):
-                    return True
-                buf = ctypes.create_unicode_buffer(512)
-                if user32.GetWindowTextW(hwnd, buf, 512) and token in buf.value.casefold():
-                    match.append((int(hwnd), buf.value))
-                return True
-
-            try:
-                user32.EnumWindows(enum_type(cb), 0)
-            except Exception:  # noqa: BLE001
-                return ""
-            if match or time.monotonic() >= deadline:
-                break
-            time.sleep(0.15)
-        if not match:
-            return ""
-        hwnd, title = match[0]
-        try:
-            if user32.IsIconic(hwnd):
-                user32.ShowWindow(hwnd, 9)          # SW_RESTORE — only the TARGET
-            # SwitchToThisWindow works from a background process where
-            # SetForegroundWindow alone is refused; both, best effort.
-            user32.SwitchToThisWindow(hwnd, True)
-            user32.SetForegroundWindow(hwnd)
-        except Exception:  # noqa: BLE001 — activation is best effort, never fatal
-            return title
-        return title
+        return str(res.get("activated_title") or "")
 
     @staticmethod
     def _uri_window_token(uri: str) -> str:
@@ -448,6 +469,28 @@ class WindowsLauncher:
         user32.EnumWindows(enum_type(cb), 0)
         return found[0] if found else ""
 
+    def open_folder(self, path: str) -> dict:
+        """v13.12 P0 (spec §5F): File Explorer AT a validated directory. The
+        path passed `resolve_folder` before this runs — an existing directory
+        only, argv only, no shell. The window is then activated through the
+        central WindowManager like every other launch."""
+        import subprocess
+        explorer = installed_path(ALLOW["explorer"])
+        resolved = str(path)
+        try:
+            proc = subprocess.Popen([explorer, resolved], shell=False)
+        except OSError as exc:
+            raise ToolFailed(f"could not open {resolved}: {exc}") from exc
+        title = self._wait_window(proc.pid, timeout=3.0)
+        # Explorer often reuses its shell process — fall back to the folder's
+        # own name, then the generic 'File Explorer' title token.
+        token = title or pathlib.PureWindowsPath(resolved).name or "explorer"
+        act = self.activate_window(proc.pid, token)
+        return {"opened": True, "path": resolved, "pid": proc.pid,
+                "window_title": title or None,
+                "activated_window": act.get("activated_title") or None,
+                "activation": act}
+
     def start_uri(self, uri: str) -> dict:
         if not uri.startswith(SAFE_URI_PREFIXES):
             raise ToolFailed(f"refusing unsafe uri: {uri}")
@@ -459,9 +502,14 @@ class WindowsLauncher:
                 raise ToolFailed(f"could not open {uri!r}: {exc}") from exc
         except OSError as exc:
             raise ToolFailed(f"Windows shell refused {uri}: {exc}") from exc
-        # v13.12 — os.startfile hands the URL to the browser's EXISTING window,
-        # which stays behind everything. Bring the target window to the front so
-        # the user actually SEES what opened (and nothing is ever minimized).
+        # v13.12 P0 — os.startfile hands the URL to the browser's EXISTING
+        # window, which stays behind everything. The central WindowManager
+        # brings the target to the front AND verifies it (spec §4); the full
+        # verdict rides in the evidence so the reply reflects what really
+        # happened — and nothing else is ever minimized.
         token = self._uri_window_token(uri)
-        activated = self.activate_title(token) if token else ""
-        return {"uri": uri, "shell_accepted": True, "activated_window": activated or None}
+        act = (self.activate_window(None, token) if token
+               else self._activation_unavailable(f"no window token for {uri!r}"))
+        return {"uri": uri, "shell_accepted": True,
+                "activated_window": act.get("activated_title") or None,
+                "activation": act}

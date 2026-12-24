@@ -96,19 +96,20 @@ def test_start_uri_activates_the_window_it_opened(monkeypatch):
     opened: dict[str, str] = {}
     monkeypatch.setattr(os, "startfile", lambda uri: opened.update(uri=str(uri)),
                         raising=False)
-    tokens: list[str] = []
+    calls: list[tuple] = []
 
-    def fake_activate(token: str, timeout: float = 1.5) -> str:
-        tokens.append(token)
-        return "YouTube - Google Chrome"
+    def fake_activate(self, pid, token, timeout: float = 1.5) -> dict:
+        calls.append((pid, token))
+        return {"success": True, "foreground": True,
+                "activated_title": "YouTube - Google Chrome"}
 
-    monkeypatch.setattr(apps.WindowsLauncher, "activate_title",
-                        staticmethod(fake_activate))
+    monkeypatch.setattr(apps.WindowsLauncher, "activate_window", fake_activate)
     out = apps.WindowsLauncher().start_uri("https://www.youtube.com/watch?v=abc")
     assert opened["uri"].startswith("https://www.youtube.com/")
-    assert tokens == ["youtube"]          # derived from the URI it just opened
+    assert calls == [(None, "youtube")]    # derived from the URI it just opened
     assert out["shell_accepted"] is True
     assert out["activated_window"] == "YouTube - Google Chrome"
+    assert out["activation"]["foreground"] is True
 
 
 def test_start_uri_activation_failure_still_opens(monkeypatch):
@@ -116,8 +117,11 @@ def test_start_uri_activation_failure_still_opens(monkeypatch):
     import myagent.tools.apps as apps
 
     monkeypatch.setattr(os, "startfile", lambda uri: None, raising=False)
-    monkeypatch.setattr(apps.WindowsLauncher, "activate_title",
-                        staticmethod(lambda token, timeout=1.5: ""))
+    monkeypatch.setattr(apps.WindowsLauncher, "activate_window",
+                        lambda self, pid, token, timeout=1.5: {
+                            "success": False, "foreground": False,
+                            "activated_title": None, "error": "blocked"})
     out = apps.WindowsLauncher().start_uri("ms-settings:privacy")
     assert out["shell_accepted"] is True
     assert out["activated_window"] is None   # honest: nothing matched
+    assert out["activation"]["foreground"] is False

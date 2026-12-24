@@ -1,6 +1,6 @@
 # AURA — build status (final-version cleanup round)
 
-Last updated: 2026-12-24 · v13.12.0 round · every number below is reproducible with the
+Last updated: 2026-12-24 · v13.13.0 round · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -25,6 +25,64 @@ commands in `README.md`.
   fallback; R1 — the user's directive: the click they asked for runs directly,
   no approval card), `verify_action` (re-read the screen; `checked:false`
   is never a pass).
+
+## v13.13.0 — P0 foreground window activation & focus management (2026-12-24)
+
+The user's master fix: AURA opens apps but they stay BEHIND the active window —
+what AURA opens must become visible/foreground whenever Windows permits, and a
+started process must NEVER be reported as success without verifying the window.
+
+**Source audit first** (per the spec): `apps.py` already had `activate_title`
+(round-2), the executor's `_open_*` spread the launcher's evidence, `media.py`
+merges `start_uri`'s output into play evidence — so the fix EXTENDED those seams
+instead of adding a second launcher (spec §2.1). One capability genuinely did
+not exist anywhere: File Explorer **at a path** (spec §5F).
+
+- `runtime/myagent/tools/window_manager.py` (NEW): the central **WindowManager**
+  — pid-first then title-token identification (never a similar-word guess; AURA's
+  own pid/title window is never a target), bounded readiness wait, `IsIconic` →
+  `SW_RESTORE` (9) on the TARGET only, activation sequence (switch →
+  SetForegroundWindow → BringWindowToTop → switch → foreground check, bounded
+  re-enumeration retries with 0.2 s sleeps — no focus-stealing loops), final
+  **verification via `GetForegroundWindow`**, and the §12 WINDOW ACTIVATION
+  DIAGNOSTICS report naming the real failing stage. No AttachThreadInput, no
+  thread hijack (§6). Real user32 answers on Windows; off-Windows the verdict is
+  `windows_api: unavailable` — honest, never a fake foreground.
+- `apps.py`: `WindowsLauncher.activate_window(pid, token)` is THE seam — every
+  launch path (`launch`, `start_uri`) returns `activation` + `activated_window`
+  in its evidence (Chrome's single-instance handoff falls back to the title
+  token; `activate_title` stays as a compat wrapper); new `open_folder` (argv-
+  only Popen to explorer.exe at a validated directory) + module-level
+  `resolve_folder` (known names → the real `%USERPROFILE%` folders, %VAR%
+  expansion, existing-directory check, loud ToolFailed otherwise).
+- `executor`: `_open_folder` handler + TOOLS entry; `gen_contracts`: `open_folder`
+  R1/ALLOW (no card — the policy table supplies scope/timeout); voice 27 →
+  **28** — chat registry + voice now both reach open_app / open_url /
+  open_windows_settings / play_youtube / open_folder (spec §9, proven by test).
+- **§26 own-UI guard**: `WindowManager.own_window_rect()` + `ComputerUse.own_rect`
+  — analyze drops AURA's own elements from the inventory, find returns an honest
+  miss when the only match sits inside AURA's window, click's vision rung
+  refuses coordinates there (screen_click remains the intentional path for
+  AURA's own UI); wired in `wiring.py`.
+- **Tests**: `tests/test_v13_12_window_manager.py` (24 — the spec's §11
+  scenarios: launch/restore/background/denial-with-bounded-retries/missing
+  window/exited pid/multi-window-per-process/own-never-targeted, the §7 result
+  shape with runtime values, the §12 report lines, §9 reachability) and
+  `tests/test_window_activation_win11.py` (3 REAL Windows integration tests:
+  skip unless win32 AND `AURA_WIN_IT=1` — they open one benign window, assert
+  the verdict's structure and honesty, touch no system settings, and never
+  force a success).
+
+Gates: pytest **668 passed / 12 skipped** (9 → 12: +3 real-Windows, skipped off
+Windows), vitest **151/151**, tsc + build clean, audit **92/0/1**, dev_bridge
+**13/13**. Version 13.13.0 across the pinned files.
+
+**Honest limits (unchanged):** this sandbox is Linux — the REAL Windows
+integration tests and the installed-app checks (spec §14) can only run on the
+user's PC with `AURA_WIN_IT=1`; mock tests prove the workflow, not the OS. The
+exe build hold (2026-12-24: "exe file akhon build koro na. ami bolle tarpor
+koro.") stands — no installer was produced this round, per that instruction
+(spec §14's installer step is deliberately NOT executed).
 
 ## v13.12.0 — the Computer Use Engine + live dual-side transcription (2026-12-24)
 

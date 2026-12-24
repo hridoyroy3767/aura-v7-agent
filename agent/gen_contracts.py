@@ -52,6 +52,10 @@ EXTRA_VERBS = [
      "returns": "typed: character count + whether the target was clicked first",
      "why": "type into the focused control, or into a vision-located target"},
     # v13.12 — the Computer Use Engine (the user's spec): one loop, five verbs.
+    {"verb": "open_folder", "cls": "R1",
+     "args": "path: a known folder name (downloads/documents/desktop/pictures/music/videos) or an existing directory (1..260)",
+     "returns": "opened + the real path/pid + the activation verdict (foreground, or the honest blocked reason)",
+     "why": "spec §5F: open File Explorer AT a location ('Open Downloads') and actually show the window"},
     {"verb": "capture_screen", "cls": "R1",
      "args": "none",
      "returns": "captured + path/width/height/bytes of the screenshot",
@@ -156,6 +160,10 @@ ARGS = {
                     'description': 'optional: where to type (clicked first, found by vision)'}}),
     'click_element': dict(required=['window', 'name'], properties={'window': WIN, 'name': {**WIN, 'description': 'accessible name of the element'}, 'control_type': CTRL}),
     # v13.12 — the Computer Use Engine's five verbs (capture → verify).
+    'open_folder': dict(required=['path'], properties={
+        'path': {'type': 'string', 'minLength': 1, 'maxLength': 260,
+                 'description': "known folder name (downloads, documents, desktop, pictures, "
+                                "music, videos) or an existing absolute directory"}}),
     'capture_screen': dict(required=[], properties={}),
     'analyze_screen': dict(required=[], properties={'window': WIN}),
     'find_ui_element': dict(required=['name'], properties={
@@ -421,6 +429,14 @@ VOICE_TOOLS = [
              text=dict(type="string", description="the text to type (1..500 chars)"),
              target=dict(type="string", description="optional: where to type (clicked first, found by vision)")),
              required=["text"])),
+    dict(name="open_folder",
+         description=("Open File Explorer AT a real folder: path = a known name (downloads, "
+                      "documents, desktop, pictures, music, videos) or an existing directory. "
+                      "The folder must already exist. Brings the Explorer window to the "
+                      "front and reports honestly if Windows blocked the switch."),
+         parameters=dict(type="object", properties=dict(
+             path=dict(type="string", description="known folder name or existing directory path")),
+             required=["path"])),
     dict(name="analyze_screen",
          description=("Read the current screen's text (OCR) and its UI elements (Windows UI "
                       "Automation). STRICTLY ON-DEVICE: the screenshot never leaves this machine. "

@@ -370,6 +370,22 @@
     }
   },
   {
+    "name": "open_folder",
+    "description": "Open File Explorer AT a real folder: path = a known name (downloads, documents, desktop, pictures, music, videos) or an existing directory. The folder must already exist. Brings the Explorer window to the front and reports honestly if Windows blocked the switch.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "known folder name or existing directory path"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  {
     "name": "analyze_screen",
     "description": "Read the current screen's text (OCR) and its UI elements (Windows UI Automation). STRICTLY ON-DEVICE: the screenshot never leaves this machine. Use before acting on the screen, or when the user asks what is on it. window = optional title substring; omit for the foreground window. Reports which channels were actually checked.",
     "parameters": {

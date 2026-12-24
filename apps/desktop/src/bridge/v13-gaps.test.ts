@@ -1,6 +1,6 @@
 /**
  * v13.0 gap-wiring, pinned at the bridge:
- *  - the Skills page's registry is the REAL generated contract (54 verbs),
+ *  - the Skills page's registry is the REAL generated contract (55 verbs),
  *  - the device self-test runs real ToolInvoke checks and reports honestly,
  *  - task detail for an unknown id is an honest 404.
  */
@@ -42,15 +42,15 @@ beforeEach(() => {
 });
 
 describe('the real capability registry (Skills page source)', () => {
-  it('serves the generated contract: 54 verbs, categories, risk classes, voice flags', async () => {
+  it('serves the generated contract: 55 verbs, categories, risk classes, voice flags', async () => {
     const res = await handleApi('GET', '/registry');
     const body = res.body as { tools: Array<Record<string, unknown>>; voice: string[] };
-    expect(body.tools.length).toBe(54);  // 49 model + 5 Computer Use Engine
+    expect(body.tools.length).toBe(55);  // 49 model + 5 Computer Use Engine + open_folder
     const click = body.tools.find((t) => t.verb === 'screen_click');
     expect(click?.risk_class).toBe('R2');
     expect(click?.requires_approval).toBe(true);
     expect(click?.category).toBe('Screen & vision');
-    expect(body.voice.length).toBe(27);
+    expect(body.voice.length).toBe(28);
     // v13.11: the three R2 screen verbs ride the voice path as approval-mediated
     // requests — they park on the Allow/Deny banner and run only after Allow.
     expect(body.voice).toContain('screen_click');
@@ -62,6 +62,7 @@ describe('the real capability registry (Skills page source)', () => {
     expect(body.voice).toContain('find_ui_element');
     expect(body.voice).toContain('click_ui_element');
     expect(body.voice).toContain('verify_action');
+    expect(body.voice).toContain('open_folder');
     const shell = body.tools.find((t) => t.verb === 'run_shell');
     expect(shell?.verdict).toBe('DENY');
   });
@@ -69,7 +70,7 @@ describe('the real capability registry (Skills page source)', () => {
   it('the legacy /skills answer is derived from the same registry', async () => {
     const res = await handleApi('GET', '/skills');
     const skills = res.body as Array<{ name: string; permission_level: number }>;
-    expect(skills.length).toBe(54);
+    expect(skills.length).toBe(55);
     expect(skills.find((s) => s.name === 'screen_click')?.permission_level).toBe(2);   // needs approval
     expect(skills.find((s) => s.name === 'set_volume')?.permission_level).toBe(1);     // reversible
     expect(skills.find((s) => s.name === 'get_volume')?.permission_level).toBe(0);     // read-only

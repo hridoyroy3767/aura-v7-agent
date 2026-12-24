@@ -193,6 +193,7 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
             _cue_ocr = WindowsOcrBackend()
         except Exception:  # noqa: BLE001 — analyze degrades to UIA-only
             _cue_ocr = None
+        from .tools.window_manager import WindowManager
         ex.cue = ComputerUse(
             frames=ex.screen,
             ocr=_cue_ocr,
@@ -201,6 +202,8 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
             foreground=windows_foreground,
             vision_fallback=(ex.vision_control.click_target
                              if ex.vision_control is not None else None),
+            # P0 §26: never let find/click/analyze target AURA's own window
+            own_rect=(lambda: WindowManager().own_window_rect()),
         )
     except Exception as exc:  # noqa: BLE001 — honest gap at use time
         ex.cue = None

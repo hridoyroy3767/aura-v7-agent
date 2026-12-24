@@ -48,6 +48,29 @@ class ComputerUse:
     #: VisionControl.click_target). None → a UIA miss fails honestly with the
     #: hint to use screen_click, never a blind click.
     vision_fallback: Callable[[str], dict] | None = None
+    #: v13.12 P0 (spec §26): `() -> (l, t, r, b) | None` — AURA's OWN window
+    #: rect. find/click/analyze skip anything whose center sits inside it, so
+    #: the engine never accidentally targets AURA's own application UI (the
+    #: intentional path for AURA's own buttons stays screen_click).
+    own_rect: Callable[[], tuple | None] | None = None
+
+    def _is_own_hit(self, rect) -> bool:
+        """True when the element's CENTER falls inside AURA's own window."""
+        if self.own_rect is None or not rect or len(rect) != 4:
+            return False
+        try:
+            own = self.own_rect()
+        except Exception:  # noqa: BLE001 — an unknown own rect excludes nothing
+            return False
+        if not own or len(own) != 4:
+            return False
+        try:
+            l, t, r, b = (int(v) for v in rect)
+            ol, ot, orr, ob = (int(v) for v in own)
+        except (TypeError, ValueError):
+            return False
+        cx, cy = (l + r) // 2, (t + b) // 2
+        return ol <= cx <= orr and ot <= cy <= ob
 
     # ── 1. capture ─────────────────────────────────────────────────────────
     def capture(self) -> dict:
@@ -91,6 +114,10 @@ class ComputerUse:
         if self.uia is not None and title:
             try:
                 elements = list(self.uia.snapshot(title) or [])[:MAX_ELEMENTS]
+                if self.own_rect is not None:
+                    # spec §26: AURA's own UI is not part of the app's inventory
+                    elements = [e for e in elements
+                                if not self._is_own_hit(e.get("rect") or [])]
                 uia_ok = True
             except Exception:  # noqa: BLE001 — OCR-only analysis is still real
                 elements = []
@@ -138,6 +165,14 @@ class ComputerUse:
                                     "control_type", "") or "")
             except Exception:  # noqa: BLE001 — an unreadable node has no rect to click
                 rect, label, ctype = (), name, ""
+        if self._is_own_hit(rect):
+            # spec §26: never let the CUE act on AURA's own application UI —
+            # an honest miss with the reason (screen_click is the intentional
+            # path when the user really means AURA's own window).
+            return {"found": False, "name": name, "window": title,
+                    "reason": ("the match sits inside AURA's own window — the "
+                               "CUE will not act on AURA's own UI; use "
+                               "screen_click if that is really the target")[:MAX_REASON]}
         return {"found": True, "name": name, "window": title,
                 "label": label, "control_type": ctype,
                 "rect": [int(v) for v in rect] if len(rect) == 4 else [],
@@ -169,6 +204,13 @@ class ComputerUse:
         # rung 2 — the vision locate ladder (same one screen_click uses).
         if self.vision_fallback is not None:
             out = dict(self.vision_fallback(name))
+            if out.get("x") is not None and out.get("y") is not None and \
+                    self._is_own_hit([out["x"] - 1, out["y"] - 1,
+                                      out["x"] + 1, out["y"] + 1]):
+                raise ToolFailed(
+                    "the vision locate for that name lands on AURA's own window "
+                    "— the CUE will not click AURA's own UI (use screen_click "
+                    "if that is really the target)")
             out.setdefault("clicked", True)
             out.setdefault("method", "vision")
             out.setdefault("name", name)

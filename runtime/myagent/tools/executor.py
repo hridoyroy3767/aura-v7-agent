@@ -173,6 +173,19 @@ def _open_app(ex: Executor, a: dict) -> dict:
     return launcher.launch(a["exe_id"], spec)
 
 
+def _open_folder(ex: Executor, a: dict) -> dict:
+    """v13.12 P0 (spec §5F): File Explorer AT a real directory — 'Open
+    Downloads' opens the actual Explorer window at that folder. The path is
+    resolved and existence-checked first (known name → the real user profile
+    folder), then the launcher opens it argv-only and the central
+    WindowManager brings the window to the front with a verified verdict."""
+    from .apps import AppLauncher, resolve_folder
+    resolved = resolve_folder(a["path"])   # existing directory, or a loud refusal
+    launcher = ex.launcher if ex.launcher is not None else AppLauncher()
+    out = launcher.open_folder(resolved)
+    return {"folder": a["path"], **out}
+
+
 def _open_url(ex: Executor, a: dict) -> dict:
     """Open a website. v13.11 default: **the system browser — the user's own
     default Chrome** (the user's directive 2026-12-24: "নিজস্ব ব্রাউজারটা বাদ
@@ -704,6 +717,7 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "write_file": _write_file,
     "trash": _trash,
     "open_app": _open_app,
+    "open_folder": _open_folder,
     "open_url": _open_url,
     # P5 — Windows UIA, capture broker, messaging (ADR-007). Backends are injected; with none
     # installed these raise E_TOOL_FAILED and say what is missing, they never fake success.

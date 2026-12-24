@@ -38,7 +38,8 @@ print(f"  model_verbs={len(expected)} missing={missing} extra={extra}")
 # vision + the Computer Use Engine's five verbs). Any other difference in
 # either direction is still drift.
 allowed_extra = ['analyze_screen', 'capture_screen', 'click_ui_element',
-                 'find_ui_element', 'screen_click', 'screen_type', 'verify_action']
+                 'find_ui_element', 'open_folder', 'screen_click', 'screen_type',
+                 'verify_action']
 sys.exit(0 if not missing and extra == allowed_extra and len(typed) == len(verbs) and len(rows) == 0 else 1)
 PY
 [ $? -eq 0 ] && ok "model and generated contract match; all verbs typed; no unapproved side effect" || no "contract drift"
@@ -343,7 +344,7 @@ vt = json.loads(pathlib.Path('contracts/voice_tools.json').read_text())
 ts_copy = json.loads(pathlib.Path('apps/desktop/src/lib/voice-tools.json').read_text())
 assert vt == ts_copy
 names = [t['name'] for t in vt]
-assert len(names) == 27 and len(set(names)) == 27  # v13.12: + analyze/find/click/verify (capture = take_screenshot)
+assert len(names) == 28 and len(set(names)) == 28  # v13.12: + CUE four (capture = take_screenshot) + open_folder
 schema = json.loads(pathlib.Path('contracts/tools.schema.json').read_text())
 def _walk(d):
     if isinstance(d, dict):

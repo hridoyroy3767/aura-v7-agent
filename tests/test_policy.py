@@ -31,6 +31,7 @@ VALID_ARGS = {
     'send_message': {'draft_id': 'd1', 'approval_token': 'x' * 40},
     'set_volume': {'level': 30},
     'focus_window': {'window': 'Notepad'},
+    'open_folder': {'path': 'downloads'},
     'screen_click': {'target': 'the Settings gear'},
     'screen_type': {'text': 'hello'},
     # v13.12 — the Computer Use Engine's five verbs, with the shapes they carry

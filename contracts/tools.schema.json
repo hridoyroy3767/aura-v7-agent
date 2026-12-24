@@ -47,6 +47,7 @@
         "media_control",
         "move_window",
         "open_app",
+        "open_folder",
         "open_url",
         "open_windows_settings",
         "play_youtube",
@@ -1517,6 +1518,32 @@
             "minLength": 1,
             "maxLength": 200,
             "description": "optional: where to type (clicked first, found by vision)"
+          }
+        }
+      }
+    },
+    "open_folder": {
+      "verb": "open_folder",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "opened + the real path/pid + the activation verdict (foreground, or the honest blocked reason)",
+      "argsSpec": "path: a known folder name (downloads/documents/desktop/pictures/music/videos) or an existing directory (1..260)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 260,
+            "description": "known folder name (downloads, documents, desktop, pictures, music, videos) or an existing absolute directory"
           }
         }
       }
