@@ -35,6 +35,12 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     _browser_path_setup()
+    # v13.10: announce who is starting, with which version and which pid — the
+    # user's runtime.log interleaved lines from several builds with no way to
+    # tell which was which ("is this line from today or three versions ago?").
+    from myagent import __version__
+    logging.info("AURA runtime v%s starting (pid %d, Python %s)",
+                 __version__, os.getpid(), sys.version.split()[0])
     runtime, report = build_runtime()
     print(f"wiring: {report.summary()}", flush=True)
     bridge = runtime.wire(bridge_for_host())

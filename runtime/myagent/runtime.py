@@ -14,6 +14,7 @@ import os
 import pathlib
 import sys
 import time
+import asyncio
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -87,7 +88,9 @@ class Runtime:
 
         @bridge.op("ConfirmResult")
         async def confirm_result(payload: dict) -> dict:
-            return self.handle_confirm(payload["approval_id"], payload["decision"])
+            # v13.10: approving a step RUNS it — off the loop thread, same as above
+            return await asyncio.to_thread(
+                self.handle_confirm, payload["approval_id"], payload["decision"])
 
         @bridge.op("TaskList")
         async def task_list(payload: dict) -> dict:
@@ -116,7 +119,8 @@ class Runtime:
 
         @bridge.op("IntakeFrame")
         async def intake_frame(payload: dict) -> dict:
-            return self.handle_intake(payload)
+            # v13.10: frame OCR is synchronous and can take seconds — off the loop
+            return await asyncio.to_thread(self.handle_intake, payload)
 
         @bridge.op("UpdateOffer")
         async def update_offer(payload: dict) -> dict:
@@ -363,7 +367,15 @@ class Runtime:
                     **({"memory": {"auto": [m["text"] for m in auto_memories]}} if auto_memories else {}),
                     "approvals": approvals}
 
-        result = self._execute(task, plan)
+        # v13.10 field fix (user runtime-3.log 2026-12-24: six runtime restarts in
+        # a row, a 51 s ToolInvoke, "exceeded 90.0s" while the engine was healthy):
+        # the executor is SYNCHRONOUS and used to run right here, on the IPC
+        # event-loop thread — one slow tool (a vision click, a provider call)
+        # froze every other request, including the host's health probes, so the
+        # desktop shell concluded "the engine is down" and restarted a perfectly
+        # healthy runtime. The executor now runs on a worker thread (the store's
+        # sqlite connection is shared safely — see storage/db.py).
+        result = await asyncio.to_thread(self._execute, task, plan)
         result["session_id"] = sid
         # The plan travels with every completed result too — a local chatter answer
         # (plan.question) or a model clarifying question must reach the UI, and the
@@ -414,8 +426,9 @@ class Runtime:
         task.to(State.PLANNING)
         task.to(State.POLICY_CHECK)
         task.to(State.EXECUTING)
-        ev, err = self._run_with_recovery(task, verb, args,
-                                          risk_class=decision.risk_class or "")
+        ev, err = await asyncio.to_thread(
+            self._run_with_recovery, task, verb, args,
+            risk_class=decision.risk_class or "")
         if err is not None:
             task.to(State.FAILED)
             self.store.trace(task.id, 4, "tool_failed", {"verb": verb, **err})

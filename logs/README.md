@@ -12,6 +12,19 @@ AURA-র লগ ফাইলগুলো এখানে রাখা হয় 
   - 10 UserCommand ok=False (পুরনো 15s/60s ডেডলাইনের সেশন — v9.7-এ 240s ফিক্সড)
   - বর্তমান v9.7 সেশন সুস্থ (সব ok=True)
 
+- `user-runtime-2026-12-24-b.log` — একই ক্রমবর্ধমান `runtime.log`-এর নতুন স্ন্যাপশট
+  (121,291 লাইন, 2026-12-24 সন্ধ্যা)। v13.10 রাউন্ডের ডায়াগনোসিসের উৎস:
+  - 97,522 × named-pipe OSError — সবই পুরনো যুগের (আগের স্ন্যাপশটের একই লাইন);
+    বর্তমান বিল্ডের অংশে শূন্য
+  - **3 × `coroutine 'WindowsOcrBackend._recognize' was never awaited`** (শেষটা আজ) —
+    "স্ক্রিনে কী লেখা আছে" কখনোই কাজ করেনি; asyncio.run() লুপের ভেতরে ফেল করত → **v13.10-এ ফিক্সড**
+  - **2 × `AttributeError: 'AudioDevice' object has no attribute 'Activate'`** —
+    ভলিউম ক্র্যাশ (v13.2 বিল্ড; সোর্সে v13.4-এ ফিক্সড, বিল্ডে নেই)
+  - 1 × `dispatch op=UserCommand exceeded 90.0s — replying E_TIMEOUT` (v13.2; সোর্সে v13.4-এ ফিক্সড)
+  - 10 × `degraded=whatsapp: whatsapp backend not configured` — ঐচ্ছিক ব্যাকএন্ডকে "ভাঙা" বলা হত → **v13.10-এ আলাদা করা হয়েছে**
+  - 10 × `runtime listening` এক ছোট অংশে — রানটাইম বারবার রিস্টার্ট; ধীর টুল ইভেন্ট-লুপ আটকে দিলে
+    হেলথ প্রোব জমে যেত → **v13.10-এ এক্সিকিউটর আলাদা থ্রেডে**
+
 ## ইনস্টল করা অ্যাপ লগ কোথায় রাখে
 
 ইনস্টল করা AURA রানটাইম লগ রাখে `C:\Users\<নাম>\.aura\runtime.log`-এ

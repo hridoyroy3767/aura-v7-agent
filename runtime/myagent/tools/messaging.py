@@ -37,6 +37,17 @@ from urllib import request as urlrequest
 
 from ..errors import AuraError, Code, ToolFailed
 
+
+class NotConfigured(ToolFailed):
+    """An OPTIONAL backend the user simply never set up.
+
+    v13.10 field fix (user runtime-3.log 2026-12-24): every single start logged
+    "degraded=whatsapp: whatsapp backend not configured (needs WHATSAPP_TOKEN…)"
+    — ten times in one session — and a non-technical user reading their log
+    reasonably counted that as one of "the many problems". A backend nobody
+    asked for is not degraded; it is optional and unconfigured, and the report
+    now says exactly that."""
+
 CHANNELS = ("mail", "whatsapp", "telegram", "sms", "messenger")
 
 #: which transport ADR-007 says to use first, and whether it is wired in this build
@@ -115,7 +126,7 @@ class CloudApiBackend:
         self._token = os.environ.get("WHATSAPP_TOKEN", "").strip()
         self._phone_id = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "").strip()
         if not self._token or not self._phone_id:
-            raise ToolFailed("whatsapp backend not configured (needs WHATSAPP_TOKEN "
+            raise NotConfigured("whatsapp backend not configured (needs WHATSAPP_TOKEN "
                              "and WHATSAPP_PHONE_NUMBER_ID environment variables)")
 
     def available(self, channel: str) -> bool:

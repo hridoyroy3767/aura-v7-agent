@@ -179,7 +179,7 @@ export function tauriTransport(): Transport | null {
  * instead of a blank. Null means: use the caller's default copy.
  */
 export function errorHint(code: string): string | null {
-  if (code === 'E_TIMEOUT') return 'The AI model did not answer in time — the network may be slow. Set Settings → Providers → Timeout (s) to 60 or more and try again. Commands like "volume down", "brightness down" and "open YouTube" run without any network.'
+  if (code === 'E_TIMEOUT') return 'The AI model did not answer in time — your network is very slow or the provider is busy. Please try again — AURA waits up to 4 minutes for an answer. Commands like "volume down", "brightness down" and "open YouTube" run without any network.'
   if (code === 'E_RUNTIME_DOWN') return 'The runtime is not running — close and reopen the app'
   if (code === 'E_TOOL_FAILED') return 'The task could not be done — say "run diagnostics" and AURA will find the problem itself'
   if (code === 'E_POLICY_DENY') return 'A safety policy blocked this action — ask for another way to do it'

@@ -68,13 +68,17 @@ class WiringReport:
     brightness: bool = False   # v9.9 — screen brightness (WMI)
     vision_control: bool = False  # v13.0 — see the screen, then click/type
     degraded: list[str] = field(default_factory=list)
+    optional: list[str] = field(default_factory=list)  # v13.10: not set up ≠ broken
 
     def summary(self) -> str:
         on = [n for n in ("uia", "foreground", "capture", "ocr", "browser", "inputs",
                           "launcher", "audio", "status", "radio", "whatsapp", "brightness",
                           "vision_control")
               if getattr(self, n)]
-        return f"wired={','.join(on) or 'none'}; degraded={'; '.join(self.degraded) or 'none'}"
+        base = f"wired={','.join(on) or 'none'}; degraded={'; '.join(self.degraded) or 'none'}"
+        if self.optional:
+            base += f"; optional (not configured): {'; '.join(self.optional)}"
+        return base
 
 
 def build_executor(engine) -> tuple[Executor, WiringReport]:
@@ -86,8 +90,15 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
         from .tools.messaging import CloudApiBackend
         ex.outbox.backend = CloudApiBackend()   # raises when the env creds are absent
         report.whatsapp = True
-    except Exception as exc:  # noqa: BLE001 — unconfigured is a documented degradation
-        report.degraded.append(f"whatsapp: {exc}")
+    except Exception as exc:  # noqa: BLE001 — optional backend, named honestly
+        # v13.10: an OPTIONAL backend the user never configured is not "degraded"
+        # (broken) — it is simply not set up. Real setup failures still land in
+        # degraded with their reason.
+        if type(exc).__name__ == "NotConfigured":
+            report.optional.append("whatsapp (send/receive WhatsApp messages — needs "
+                                   "WHATSAPP_TOKEN and WHATSAPP_PHONE_NUMBER_ID)")
+        else:
+            report.degraded.append(f"whatsapp: {exc}")
     # v7.3 — live weather is keyless and platform-agnostic: available everywhere.
     try:
         from .tools.weather import WeatherProbe

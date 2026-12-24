@@ -10,6 +10,10 @@ Evidence, not vibes: every success carries a shape that a skeptic can re-check
 """
 from __future__ import annotations
 
+import logging
+
+log = logging.getLogger("aura.executor")
+
 import hashlib
 import os
 import pathlib
@@ -503,14 +507,26 @@ def _take_screenshot(ex: Executor, a: dict) -> dict:
     # an OCR backend simply returns the PNG as before.
     reader = ex.ocr if ex.ocr is not None else _default_ocr()
     if reader is not None:
+        ocr_error = ""
         try:
             import pathlib as _pl
             text = (reader.read(_pl.Path(out["path"]).read_bytes()) or "").strip()
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 — named, never silent
             text = ""
+            ocr_error = f"{type(exc).__name__}: {exc}"[:200]
+            log.warning("screenshot OCR failed: %s", ocr_error)
         if text:
             out["text"] = text[:8000]
             out["text_trust"] = "untrusted"
+            out["message"] = "Text read from the screenshot is below."
+        elif ocr_error:
+            # v13.10 field fix: the old code swallowed every OCR failure into a
+            # silent "" and the reply showed a bare file path — the user could
+            # not tell "the screen has no text" from "reading the screen broke".
+            out["message"] = ("The screenshot was taken, but its text could not be "
+                              f"read ({ocr_error}).")
+        else:
+            out["message"] = "The screenshot was taken — no readable text was found on it."
     return out
 
 

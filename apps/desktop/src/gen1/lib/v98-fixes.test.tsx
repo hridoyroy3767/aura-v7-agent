@@ -87,9 +87,13 @@ import { SettingsPage } from '../pages/settings';
 import { store as gen1store } from './store';
 
 describe('v9.9 — honest timeout', () => {
-  it('E_TIMEOUT hint says 60+ and that local commands work offline', () => {
+  it('E_TIMEOUT hint says how long AURA really waits and that local commands work offline', () => {
+    // v13.10: the old pin expected the advice "Set Settings → Providers → Timeout (s)
+    // to 60 or more" — that advice became WRONG when v13.4 made the runtime wait the
+    // request's own deadline (240 s for chat): the setting is no longer the fix, so
+    // the hint now states the real wait instead. Pin the truth, not the old wording.
     const hint = errorHint('E_TIMEOUT') ?? '';
-    expect(hint).toContain('60');
+    expect(hint).toContain('4 minutes');
     expect(hint).toContain('brightness');
     expect(hint).toContain('without any network');
   });

@@ -129,7 +129,13 @@ class Store:
         self.path = pathlib.Path(self.path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.vault = self.vault or Vault()
-        self.conn = sqlite3.connect(self.path, isolation_level=None)
+        # v13.10: the executor now runs on worker threads (runtime.py — a slow
+        # tool must never freeze the IPC loop). CPython's sqlite3 ships the
+        # SQLite library in serialized mode and this connection is autocommit
+        # (isolation_level=None) with short statements, so sharing it across
+        # threads is safe — but the default check_same_thread=True would raise
+        # ProgrammingError the moment a worker thread touches it.
+        self.conn = sqlite3.connect(self.path, isolation_level=None, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA foreign_keys=ON")

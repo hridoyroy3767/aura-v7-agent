@@ -19,6 +19,53 @@ commands in `README.md`.
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
   editing, and 14 curated voice-to-PC tools (R0/R1 only, approval-gated actions excluded).
 
+## v13.10 — runtime-3.log audit: screen-OCR root cause, event-loop starvation, honest logs (2026-12-24)
+
+The user sent their cumulative `runtime.log` again ("আবারো অনেক সমস্যা ধরা পড়েছে — সমাধান করো
+এবং অটোক্সি করো"). Deep pass over all 121,291 lines (preserved as
+`logs/user-runtime-2026-12-24-b.log`) plus a code autopsy of every path the log touched.
+Real defects found and fixed — several had NEVER worked in any packaged build:
+
+1. **Screen OCR never worked in the product (still live in current source!)** — the log's
+   `RuntimeWarning: coroutine 'WindowsOcrBackend._recognize' was never awaited` ×3, last one
+   TODAY. The packaged runtime dispatches every op ON its own asyncio loop; `asyncio.run()`
+   inside a running loop raises BEFORE the coroutine is awaited, the executor's
+   `except Exception` swallowed it into `text = ""` — so "স্ক্রিনে কী লেখা আছে" ALWAYS
+   answered nothing on the user's PC. `read()` now runs the coroutine on a private thread
+   with its own loop (the pattern radio.py already used), bounded by a 60 s timeout; and
+   take_screenshot now says honestly which of three things happened — text below / no
+   readable text on the screen / text could not be read (with the real reason logged).
+2. **The executor ran ON the IPC event-loop thread** — a 51 s vision click froze every other
+   request, health probes included; the desktop shell concluded "engine down" and restarted a
+   healthy runtime (six `runtime listening` in a row in the log). Execution now happens on
+   worker threads (`asyncio.to_thread` for _execute / _run_with_recovery / handle_confirm /
+   handle_intake; the sqlite connection opened with `check_same_thread=False`, safe in
+   CPython's serialized mode with autocommit). Regression-proven: the new test fails on the
+   old code and passes on the new.
+3. **An optional backend nobody configured was reported as "degraded"** — every start logged
+   `degraded=whatsapp: whatsapp backend not configured (needs WHATSAPP_TOKEN…)`. Unconfigured
+   optional backends now land in their own `optional (not configured)` list; "degraded" is
+   reserved for something that was set up and broke (a real fault still lands there).
+4. **The E_TIMEOUT hint taught stale advice** — "Set Settings → Providers → Timeout (s) to
+   60 or more" is no longer the fix (v13.4 made the runtime honour the request's own 240 s
+   deadline); the hint now states the real wait ("try again — AURA waits up to 4 minutes")
+   and keeps the offline-commands guidance. The v9.9 test that pinned the old wording was
+   updated to pin the truth, with the reason in the test.
+5. **Every runtime start now announces itself** — `AURA runtime v0.1.0 starting (pid N,
+   Python X)` in the log. The old log interleaved lines from several builds with no version,
+   pid or (pre-v13.4) timestamps — diagnosing which line belonged to which build was guesswork.
+
+Already fixed in source but MISSING from the user's installed v13.2 (explains today's log, no
+new work needed): the volume crash `'AudioDevice' object has no attribute 'Activate'` (v13.4,
+verified end-to-end this round against the new pycaw wrapper shape), the 90 s dispatch
+E_TIMEOUT (v13.4 envelope deadline), and timestamped log lines (v13.4).
+
+New tests: tests/test_v13_10_log_audit.py (9 — in-loop OCR reproduction, honest screenshot
+messages, slow-tool-doesn't-starve-the-loop with old-code failure proof, optional-vs-degraded
+wiring both ways, startup marker) + updated v98 timeout-hint pin. Gates: pytest 605 passed /
+9 skipped; vitest 134/134 (19 files); tsc + production build clean; audit.sh 92/0/1;
+dev_bridge 13/13.
+
 ## v13.9 — user-screenshot round: "write about X" and the vanishing Allow/Deny banner (2026-12-24)
 
 The user sent a screenshot from the installed build: typing "write about Open Ai" and
