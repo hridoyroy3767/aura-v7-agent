@@ -179,6 +179,32 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
         report.vision_control = True
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"vision control: {exc}")
+    try:
+        # v13.12 — the Computer Use Engine (capture → analyze → find → click →
+        # verify): local OCR + UIA understanding; the UIA rectangle is the first
+        # click rung and VisionControl's locate ladder the second; the same
+        # Windows pointer/foreground backends. Any failure → cue stays None and
+        # the verb fails honestly at use time (never a fabricated screen result).
+        from .tools.computer_use import ComputerUse
+
+        _cue_ocr = None
+        try:
+            from .perception.ocr import WindowsOcrBackend
+            _cue_ocr = WindowsOcrBackend()
+        except Exception:  # noqa: BLE001 — analyze degrades to UIA-only
+            _cue_ocr = None
+        ex.cue = ComputerUse(
+            frames=ex.screen,
+            ocr=_cue_ocr,
+            uia=ex.uia.backend if ex.uia is not None else None,
+            pointer=WindowsPointerBackend(),
+            foreground=windows_foreground,
+            vision_fallback=(ex.vision_control.click_target
+                             if ex.vision_control is not None else None),
+        )
+    except Exception as exc:  # noqa: BLE001 — honest gap at use time
+        ex.cue = None
+        report.degraded.append(f"computer use engine: {exc}")
     # ── v7.1 gap backends: launcher / audio / status / radios (ADR-011 pattern) ──
     try:
         ex.launcher = AppLauncher(backend=WindowsLauncher())

@@ -85,6 +85,12 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     # v13.0 — a vision click/type must carry where it acted and what it found.
     "screen_click": ("clicked", "target", "x", "y", "label"),
     "screen_type": ("typed", "chars", "clicked_first"),
+    # v13.12 — the Computer Use Engine (capture → verify).
+    "capture_screen": ("captured", "path", "width", "height", "bytes"),
+    "analyze_screen": ("window", "text", "elements", "ocr_checked", "uia_checked"),
+    "find_ui_element": ("found", "name", "window"),
+    "click_ui_element": ("clicked", "method", "name"),
+    "verify_action": ("checked", "verified", "reason"),
 }
 
 

@@ -3,15 +3,15 @@ import { ApiError, bridge, get, post, put } from "./api";
 
 export type AgentState = "STOPPED" | "STARTING" | "LISTENING" | "READY" | "THINKING" | "SPEAKING" | "EXECUTING" | "RECONNECTING" | "DEGRADED" | "STOPPING" | "ERROR";
 export interface AgentSnap { state: AgentState; reason: string | null; error: any; voice_active: boolean; can_start: boolean; can_stop: boolean; active_tasks: number }
-export interface ChatMsg { id: string; role: "user" | "assistant" | "error"; content: string; streaming?: boolean; tools?: any[]; link?: string }
+export interface ChatMsg { id: string; role: "user" | "assistant" | "error"; content: string; streaming?: boolean; tools?: any[]; link?: string; voice?: boolean }
 export interface State {
   service: { state: "starting" | "ready" | "crashed" | "stopped" | "unavailable"; detail: string | null };
   agent: AgentSnap; settings: any | null; secrets: Record<string, { set: boolean; masked: string | null }>; dataRoot: string; secretProtection: string;
   tasks: any[]; subagents: any[]; feed: { t: string; type: string; text: string }[]; visual: any | null; route: string; routeArg: string | null;
-  conversationId: string | null; messages: ChatMsg[]; sending: boolean; toast: { text: string; err?: boolean; id: number } | null; chatDraft: string; shortcut: { accelerator: string | null; requested: string } | null; tab: "CHATS" | "LOGS" | "NOTES" | "TASKS"; confirm: { task_id: string; question: string } | null;
+  conversationId: string | null; messages: ChatMsg[]; sending: boolean; toast: { text: string; err?: boolean; id: number } | null; chatDraft: string; voiceStreaming: boolean; shortcut: { accelerator: string | null; requested: string } | null; tab: "CHATS" | "LOGS" | "NOTES" | "TASKS"; confirm: { task_id: string; question: string } | null;
 }
 const initial: State = { service: { state: "starting", detail: null }, agent: { state: "STOPPED", reason: null, error: null, voice_active: false, can_start: true, can_stop: false, active_tasks: 0 }, settings: null, secrets: {}, dataRoot: "", secretProtection: "",
-  tasks: [], subagents: [], feed: [], visual: null, route: "home", routeArg: null, conversationId: null, messages: [], sending: false, toast: null, chatDraft: "", shortcut: null, tab: "CHATS", confirm: null };
+  tasks: [], subagents: [], feed: [], visual: null, route: "home", routeArg: null, conversationId: null, messages: [], sending: false, toast: null, chatDraft: "", voiceStreaming: false, shortcut: null, tab: "CHATS", confirm: null };
 let state = initial; const subs = new Set<() => void>();
 export const store = { get: () => state, set(p: Partial<State> | ((s: State) => Partial<State>)) { state = { ...state, ...(typeof p === "function" ? p(state) : p) }; subs.forEach((f) => f()); }, subscribe: (f: () => void) => { subs.add(f); return () => subs.delete(f); } };
 export function useStore<T>(sel: (s: State) => T): T { return useSyncExternalStore(store.subscribe, () => sel(store.get())); }
@@ -93,6 +93,33 @@ export async function sendChat(text: string) {
   const um: ChatMsg = { id: "u" + Date.now(), role: "user", content: text }; store.set({ messages: [...s.messages, um], sending: true, chatDraft: "" });
   try { const r = await post("/v1/chat", { text, conversation_id: s.conversationId }); store.set((st) => ({ conversationId: r.conversation_id, sending: false, messages: st.messages.some((m) => m.id === r.message_id) ? st.messages : [...st.messages, { id: r.message_id, role: "assistant", content: r.content, tools: r.tools }] })); refreshTasks(); }
   catch (e) { store.set((st) => ({ sending: false, messages: [...st.messages.filter((m) => !m.streaming), { id: "e" + Date.now(), role: "error", content: errText(e), link: e instanceof ApiError ? e.settingsLink : undefined }] })); }
+}
+/** v13.12 — the Transcript Manager's writes into the SAME messages array.
+ *  `streamVoice` replaces the tail voice-assistant bubble (Live deltas are
+ *  cumulative); `finalizeVoice` freezes it with exactly what was spoken. */
+export function streamVoice(text: string): void {
+  if (!text) return;
+  store.set((s) => {
+    const msgs = [...s.messages];
+    let i = -1;
+    for (let k = msgs.length - 1; k >= 0; k--) { const m = msgs[k]; if (m && m.role === "assistant" && m.voice) { i = k; break; } }
+    const cur = i >= 0 ? msgs[i] : undefined;
+    if (cur) msgs[i] = { ...cur, content: text };
+    else msgs.push({ id: "a" + Date.now(), role: "assistant", content: text, voice: true });
+    return { messages: msgs, voiceStreaming: true };
+  });
+}
+export function finalizeVoice(text: string, interrupted: boolean): void {
+  void interrupted; // the bubble keeps the spoken text either way (spec: interruption keeps what was heard)
+  store.set((s) => {
+    const msgs = [...s.messages];
+    let i = -1;
+    for (let k = msgs.length - 1; k >= 0; k--) { const m = msgs[k]; if (m && m.role === "assistant" && m.voice) { i = k; break; } }
+    const cur = i >= 0 ? msgs[i] : undefined;
+    if (cur) msgs[i] = { ...cur, content: text || cur.content };
+    else if (text) msgs.push({ id: "a" + Date.now(), role: "assistant", content: text, voice: true });
+    return { messages: msgs, voiceStreaming: false };
+  });
 }
 export const newChat = () => store.set({ conversationId: null, messages: [], sending: false });
 export async function openConversation(id: string) { try { const r = await get(`/v1/conversations/${id}/messages`); store.set({ conversationId: id, messages: r.messages.map((m: any) => ({ id: m.id, role: m.role, content: m.content })), tab: "CHATS" }); } catch (e) { toast(errText(e), true); } }

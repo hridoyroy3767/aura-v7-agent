@@ -23,15 +23,19 @@
     "verb": {
       "enum": [
         "adjust_volume",
+        "analyze_screen",
+        "capture_screen",
         "capture_window",
         "click_at",
         "click_element",
+        "click_ui_element",
         "close_browser_tab",
         "close_window",
         "connect_wifi",
         "draft_message",
         "explain_screenshot",
         "fill_form",
+        "find_ui_element",
         "focus_window",
         "forget_memory",
         "get_latest_news",
@@ -70,6 +74,7 @@
         "take_screenshot",
         "trash",
         "type_keys",
+        "verify_action",
         "write_file"
       ]
     },
@@ -1512,6 +1517,183 @@
             "minLength": 1,
             "maxLength": 200,
             "description": "optional: where to type (clicked first, found by vision)"
+          }
+        }
+      }
+    },
+    "capture_screen": {
+      "verb": "capture_screen",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "captured + path/width/height/bytes of the screenshot",
+      "argsSpec": "none",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "analyze_screen": {
+      "verb": "analyze_screen",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "text (local OCR) + elements (bounded UIA snapshot) + which channels were checked",
+      "argsSpec": "window?: title substring (default: the foreground window)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "window title substring, exactly as the OS reports it"
+          }
+        }
+      }
+    },
+    "find_ui_element": {
+      "verb": "find_ui_element",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "found + the UIA rectangle/label, or found=false with the honest reason",
+      "argsSpec": "name: exact accessible element name (1..120); window?: title substring; control_type?",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "the accessible name of the element to find"
+          },
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "window title substring, exactly as the OS reports it"
+          },
+          "control_type": {
+            "type": "string",
+            "enum": [
+              "button",
+              "edit",
+              "checkbox",
+              "radio",
+              "combobox",
+              "listitem",
+              "menuitem",
+              "tab",
+              "link"
+            ],
+            "description": "UI Automation control type — never a pixel coordinate"
+          }
+        }
+      }
+    },
+    "click_ui_element": {
+      "verb": "click_ui_element",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "clicked + method (uia rect / vision fallback) + the real x/y used",
+      "argsSpec": "name: exact element name from find_ui_element/analyze_screen (1..120); window?; control_type?",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "the exact element name from find_ui_element/analyze_screen — never coordinates"
+          },
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "window title substring, exactly as the OS reports it"
+          },
+          "control_type": {
+            "type": "string",
+            "enum": [
+              "button",
+              "edit",
+              "checkbox",
+              "radio",
+              "combobox",
+              "listitem",
+              "menuitem",
+              "tab",
+              "link"
+            ],
+            "description": "UI Automation control type — never a pixel coordinate"
+          }
+        }
+      }
+    },
+    "verify_action": {
+      "verb": "verify_action",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "checked + verified + the reason (never a pass when a needed backend is missing)",
+      "argsSpec": "expect_text?: OCR text that must now show (1..160); expect_element?: UIA name that must now exist; expect_gone?: thing that must no longer show; window?",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "expect_text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "description": "OCR: this text must now be on screen"
+          },
+          "expect_element": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "UIA: this element must now exist"
+          },
+          "expect_gone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "neither OCR nor UIA may still show this"
+          },
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "window title substring, exactly as the OS reports it"
           }
         }
       }

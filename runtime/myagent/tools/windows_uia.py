@@ -71,6 +71,7 @@ class UiaBackend(Protocol):
     def describe(self, element: Any) -> Snapshot: ...
     def get_text(self, element: Any) -> str: ...
     def list_tabs(self, window_title: str) -> list[tuple[str, list[str]]]: ...  # (window, tab titles)
+    def snapshot(self, window_title: str) -> list[dict]: ...  # v13.12 bounded element inventory
 
 
 #: a control whose name or automation id matches this is treated as a password field
@@ -290,6 +291,34 @@ class WindowsUiaBackend:
             raise
         except Exception as exc:  # noqa: BLE001
             raise ToolFailed(f"text lookup failed: {exc}") from exc
+
+    def snapshot(self, window_title: str) -> list[dict]:  # pragma: no cover - Windows only
+        """v13.12 — bounded, NAMED element inventory for analyze_screen: the
+        Computer Use Engine reads the window's structure locally. Depth-bounded
+        (MAX_TEXT_SCAN) and size-bounded (MAX_ELEMENTS) — never a tree dump."""
+        from .computer_use import MAX_ELEMENTS
+        win = self._app(window_title)
+        out: list[dict] = []
+        try:
+            for i, el in enumerate(win.descendants()):
+                if i >= self.MAX_TEXT_SCAN or len(out) >= MAX_ELEMENTS:
+                    break
+                try:
+                    label = el.window_text() or ""
+                    if not label.strip():
+                        continue
+                    r = el.rectangle()
+                    out.append({
+                        "name": label,
+                        "control_type": str(el.element_info.control_type).lower(),
+                        "rect": [r.left, r.top, r.right, r.bottom],
+                        "enabled": bool(el.is_enabled()),
+                    })
+                except Exception:  # noqa: BLE001 — one broken node never stops the scan
+                    continue
+        except Exception as exc:  # noqa: BLE001
+            raise ToolFailed(f"UIA snapshot failed: {exc}") from exc
+        return out
 
     def list_tabs(self, window_title: str) -> list[tuple[str, list[str]]]:  # pragma: no cover
         try:

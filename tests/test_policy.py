@@ -33,6 +33,12 @@ VALID_ARGS = {
     'focus_window': {'window': 'Notepad'},
     'screen_click': {'target': 'the Settings gear'},
     'screen_type': {'text': 'hello'},
+    # v13.12 — the Computer Use Engine's five verbs, with the shapes they carry
+    'capture_screen': {},
+    'analyze_screen': {},
+    'find_ui_element': {'name': 'Save'},
+    'click_ui_element': {'name': 'Save'},
+    'verify_action': {'expect_text': 'Saved'},
     'close_window': {'window': 'Notepad'},
     'move_window': {'window': 'Notepad', 'x': 10, 'y': 20, 'width': 800, 'height': 600},
     'type_keys': {'window': 'Notepad', 'keys': 'hello{ENTER}'},

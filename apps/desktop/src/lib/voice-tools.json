@@ -368,5 +368,85 @@
         "text"
       ]
     }
+  },
+  {
+    "name": "analyze_screen",
+    "description": "Read the current screen's text (OCR) and its UI elements (Windows UI Automation). STRICTLY ON-DEVICE: the screenshot never leaves this machine. Use before acting on the screen, or when the user asks what is on it. window = optional title substring; omit for the foreground window. Reports which channels were actually checked.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring; omit for the foreground window"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "find_ui_element",
+    "description": "Locate one named element (button, field, tab) in the window's UI Automation tree — read-only. Returns found=false with an honest reason when it is not there; never returns guessed coordinates. Use its result as the name for click_ui_element.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "exact accessible element name from analyze_screen"
+        },
+        "window": {
+          "type": "string",
+          "description": "window title substring; omit for the foreground window"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  {
+    "name": "click_ui_element",
+    "description": "REALLY click a named element on the user's screen: the UI Automation tree's exact rectangle first, the vision locate ladder as fallback. Use after find_ui_element when the user asked to press something. Needs the user's approval in the banner (it shows the exact name). Report what actually happened — the method used and the real position, or the honest failure — then verify with verify_action.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "exact element name from find_ui_element (never coordinates)"
+        },
+        "window": {
+          "type": "string",
+          "description": "window title substring; omit for the foreground window"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  {
+    "name": "verify_action",
+    "description": "Re-read the screen AFTER an action and report honestly: expect_text = text that must now be on screen (OCR), expect_element = element that must now exist (UIA), expect_gone = thing that must no longer be visible. checked=false means a needed backend was missing — never treat that as a pass. Use the reason to decide the retry.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "expect_text": {
+          "type": "string",
+          "description": "text that must now be on screen (OCR)"
+        },
+        "expect_element": {
+          "type": "string",
+          "description": "element that must now exist (UIA)"
+        },
+        "expect_gone": {
+          "type": "string",
+          "description": "thing that must no longer be visible"
+        },
+        "window": {
+          "type": "string",
+          "description": "window title substring; omit for the foreground window"
+        }
+      },
+      "required": []
+    }
   }
 ]

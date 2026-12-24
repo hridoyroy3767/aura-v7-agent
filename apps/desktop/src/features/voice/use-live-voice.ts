@@ -9,6 +9,8 @@ export type LiveEvent = {
     outputTranscription?: { text?: string };
     modelTurn?: { parts?: Array<{ inlineData?: { data?: string; mimeType?: string } }> };
     interrupted?: boolean;
+    /** v13.12 — the Live turn boundary: finalize both transcription sides. */
+    turnComplete?: boolean;
   };
   toolCall?: { functionCalls?: Array<{ id?: string; name?: string; args?: Record<string, unknown> }> };
   toolCallCancellation?: { ids?: string[] };

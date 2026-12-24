@@ -1,6 +1,6 @@
 # AURA — build status (final-version cleanup round)
 
-Last updated: 2026-12-24 · v12.0 working round · every number below is reproducible with the
+Last updated: 2026-12-24 · v13.12.0 round · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -17,8 +17,57 @@ commands in `README.md`.
   encrypted consented memory, self-healing sidecar. 521 pytest passed, 9 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
-  editing, and 23 curated voice-to-PC tools (R0/R1 + the three R2 screen verbs since
-  v13.11, each approval-mediated — see below).
+  editing, and 27 curated voice-to-PC tools (R0/R1 + the four R2 screen verbs —
+  v13.11's three plus `click_ui_element` since v13.12, each approval-mediated).
+- **Computer Use Engine (v13.12):** five verbs — `capture_screen`, `analyze_screen`
+  (local OCR + UIA, pixels never leave the machine), `find_ui_element` (exact UIA
+  rect or an honest `found:false`), `click_ui_element` (UIA rect → vision-ladder
+  fallback, R2 approval card), `verify_action` (re-read the screen; `checked:false`
+  is never a pass).
+
+## v13.12.0 — the Computer Use Engine + live dual-side transcription (2026-12-24)
+
+Two features from the user's spec, one shared principle: AURA sees, acts and
+re-checks on the real screen, and every word spoken on both sides of the
+conversation lands in the ONE existing chat — never a second system.
+
+**1. Computer Use Engine (`runtime/myagent/tools/computer_use.py`)** — the
+five-verb loop the user asked for: `capture_screen` (a real screenshot),
+`analyze_screen` (local OCR + a bounded Windows UI-Automation snapshot of the
+foreground window — pixels never leave the machine), `find_ui_element` (exact
+UIA rectangle, or `found:false` with the honest reason — coordinates are never
+guessed), `click_ui_element` (R2: the approval card shows the exact element
+name; the click uses the UIA rectangle first and VisionControl's locate ladder
+as the fallback; the real x/y is reported), `verify_action` (re-reads the
+screen after acting — `checked:false` when a backend is missing is never a
+pass, and the `reason` names the cause so the planner retries). Wiring builds
+the engine from injected backends; every missing backend is a named honest
+failure at use time. Voice reaches the loop: 23 → 27 curated tools
+(`analyze_screen`, `find_ui_element`, `click_ui_element`, `verify_action`;
+`capture_screen` reuses `take_screenshot`'s entry), with `click_ui_element`
+joining the approval-mediated R2 set.
+
+**2. Live dual-side transcription (`gen1/lib/transcript.ts` + the voice
+pipeline)** — one event pipeline for STT + chat + TTS: Gemini Live
+`inputTranscription` partials stream into the SAME chat draft box typed chat
+uses; on the turn boundary the user's final words become ONE `voice:true`
+bubble and the draft clears. `outputTranscription` (the text being spoken by
+the native Live audio — the repo audit confirmed this engine IS the TTS)
+streams into ONE assistant bubble and freezes at the final with exactly what
+was spoken. Turn guards land each side exactly once; barge-in/interruption
+finalizes the partials as-is. Persistence is a save-only `POST /v1/transcript`
+into the SAME bridge message store `/chat` writes (no model call — the reply
+was already spoken), so history, the sidebar and the model's context all see
+one conversation. Bubbles carry a small "voice" tag; the input placeholder
+shows `Speaking…` while the reply streams.
+
+**Gates:** pytest **637 passed / 9 skipped** (+18 Computer-Use tests), vitest
+**149 passed** (22 files, +7 Transcript-Manager tests), `tsc --noEmit` clean,
+production build clean, `audit.sh` **92 passed / 0 failed / 1 skipped**
+(voice allow-list pins now 27; contract-drift allow-list now the seven
+EXTRA_VERBS), `scripts/dev_bridge_check.py` **13/13**. Version 13.12.0 bumped
+across the 11 pinned files. No installer was produced (user hold on exe
+builds — trigger `windows-installer.yml` only on explicit request).
 
 ## v13.11.0 — voice can SEE the screen; everything opens in the user's Chrome (2026-12-24)
 

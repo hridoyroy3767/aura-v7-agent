@@ -51,6 +51,27 @@ EXTRA_VERBS = [
      "args": "text: what to type (1..500); target?: where to type (clicked first)",
      "returns": "typed: character count + whether the target was clicked first",
      "why": "type into the focused control, or into a vision-located target"},
+    # v13.12 — the Computer Use Engine (the user's spec): one loop, five verbs.
+    {"verb": "capture_screen", "cls": "R1",
+     "args": "none",
+     "returns": "captured + path/width/height/bytes of the screenshot",
+     "why": "step 1 of the loop: a real picture of the current Windows screen"},
+    {"verb": "analyze_screen", "cls": "R1",
+     "args": "window?: title substring (default: the foreground window)",
+     "returns": "text (local OCR) + elements (bounded UIA snapshot) + which channels were checked",
+     "why": "step 2: read the screen's text and UI structure locally — pixels never leave the machine"},
+    {"verb": "find_ui_element", "cls": "R1",
+     "args": "name: exact accessible element name (1..120); window?: title substring; control_type?",
+     "returns": "found + the UIA rectangle/label, or found=false with the honest reason",
+     "why": "step 3: locate one named element read-only — no coordinates are ever guessed"},
+    {"verb": "click_ui_element", "cls": "R2",
+     "args": "name: exact element name from find_ui_element/analyze_screen (1..120); window?; control_type?",
+     "returns": "clicked + method (uia rect / vision fallback) + the real x/y used",
+     "why": "step 4: the executable click — UIA rectangle first, vision ladder second; approval card before pressing"},
+    {"verb": "verify_action", "cls": "R1",
+     "args": "expect_text?: OCR text that must now show (1..160); expect_element?: UIA name that must now exist; expect_gone?: thing that must no longer show; window?",
+     "returns": "checked + verified + the reason (never a pass when a needed backend is missing)",
+     "why": "step 5: re-read the screen after acting; the reason names the cause so the planner can retry"},
 ]
 
 
@@ -133,6 +154,25 @@ ARGS = {
         'target': {'type': 'string', 'minLength': 1, 'maxLength': 200,
                     'description': 'optional: where to type (clicked first, found by vision)'}}),
     'click_element': dict(required=['window', 'name'], properties={'window': WIN, 'name': {**WIN, 'description': 'accessible name of the element'}, 'control_type': CTRL}),
+    # v13.12 — the Computer Use Engine's five verbs (capture → verify).
+    'capture_screen': dict(required=[], properties={}),
+    'analyze_screen': dict(required=[], properties={'window': WIN}),
+    'find_ui_element': dict(required=['name'], properties={
+        'name': {'type': 'string', 'minLength': 1, 'maxLength': 120,
+                 'description': 'the accessible name of the element to find'},
+        'window': WIN, 'control_type': CTRL}),
+    'click_ui_element': dict(required=['name'], properties={
+        'name': {'type': 'string', 'minLength': 1, 'maxLength': 120,
+                 'description': "the exact element name from find_ui_element/analyze_screen — never coordinates"},
+        'window': WIN, 'control_type': CTRL}),
+    'verify_action': dict(required=[], properties={
+        'expect_text': {'type': 'string', 'minLength': 1, 'maxLength': 160,
+                        'description': 'OCR: this text must now be on screen'},
+        'expect_element': {'type': 'string', 'minLength': 1, 'maxLength': 120,
+                           'description': 'UIA: this element must now exist'},
+        'expect_gone': {'type': 'string', 'minLength': 1, 'maxLength': 120,
+                        'description': 'neither OCR nor UIA may still show this'},
+        'window': WIN}),
     'set_value': dict(required=['window', 'name', 'text'], properties={
         'window': WIN, 'name': WIN, 'text': {'type': 'string', 'maxLength': 4000}}),
     'read_page': dict(required=['url'], properties={
@@ -248,8 +288,9 @@ ARGS = {
 # The curated set the dev relay proved against Gemini Live. Generated to
 # contracts/voice_tools.json (Rust include_str, LOCKED into the one-use token
 # setup) and apps/desktop/src/lib/voice-tools.json (TS relay import).
-# The safety rule these must keep (v13.11): voice reaches R0/R1 directly, plus
-# exactly the three R2 SCREEN verbs — which never execute on the audio path:
+# The safety rule these must keep (v13.11/v13.12): voice reaches R0/R1 directly,
+# plus exactly the four R2 SCREEN verbs (click_ui_element joined in v13.12) —
+# which never execute on the audio path:
 # they park on the same Allow/Deny approval card as typed chat (the human's
 # decision on the exact payload is the trust boundary). R3+ stays out by
 # construction; voice_tools() fails loudly on anything else.
@@ -379,13 +420,54 @@ VOICE_TOOLS = [
              text=dict(type="string", description="the text to type (1..500 chars)"),
              target=dict(type="string", description="optional: where to type (clicked first, found by vision)")),
              required=["text"])),
+    dict(name="analyze_screen",
+         description=("Read the current screen's text (OCR) and its UI elements (Windows UI "
+                      "Automation). STRICTLY ON-DEVICE: the screenshot never leaves this machine. "
+                      "Use before acting on the screen, or when the user asks what is on it. "
+                      "window = optional title substring; omit for the foreground window. "
+                      "Reports which channels were actually checked."),
+         parameters=dict(type="object", properties=dict(
+             window=dict(type="string", description="window title substring; omit for the foreground window")),
+             required=[])),
+    dict(name="find_ui_element",
+         description=("Locate one named element (button, field, tab) in the window's UI "
+                      "Automation tree — read-only. Returns found=false with an honest reason "
+                      "when it is not there; never returns guessed coordinates. Use its result "
+                      "as the name for click_ui_element."),
+         parameters=dict(type="object", properties=dict(
+             name=dict(type="string", description="exact accessible element name from analyze_screen"),
+             window=dict(type="string", description="window title substring; omit for the foreground window")),
+             required=["name"])),
+    dict(name="click_ui_element",
+         description=("REALLY click a named element on the user's screen: the UI Automation "
+                      "tree's exact rectangle first, the vision locate ladder as fallback. Use "
+                      "after find_ui_element when the user asked to press something. Needs the "
+                      "user's approval in the banner (it shows the exact name). Report what "
+                      "actually happened — the method used and the real position, or the honest "
+                      "failure — then verify with verify_action."),
+         parameters=dict(type="object", properties=dict(
+             name=dict(type="string", description="exact element name from find_ui_element (never coordinates)"),
+             window=dict(type="string", description="window title substring; omit for the foreground window")),
+             required=["name"])),
+    dict(name="verify_action",
+         description=("Re-read the screen AFTER an action and report honestly: expect_text = "
+                      "text that must now be on screen (OCR), expect_element = element that must "
+                      "now exist (UIA), expect_gone = thing that must no longer be visible. "
+                      "checked=false means a needed backend was missing — never treat that as a "
+                      "pass. Use the reason to decide the retry."),
+         parameters=dict(type="object", properties=dict(
+             expect_text=dict(type="string", description="text that must now be on screen (OCR)"),
+             expect_element=dict(type="string", description="element that must now exist (UIA)"),
+             expect_gone=dict(type="string", description="thing that must no longer be visible"),
+             window=dict(type="string", description="window title substring; omit for the foreground window")),
+             required=[])),
 ]
 
 
-# v13.11 — the ONLY R2 verbs allowed on the audio path, and only because they
+# v13.11/v13.12 — the ONLY R2 verbs allowed on the audio path, and only because they
 # never execute unattended: handle_tool_invoke parks each one on the approval
 # card (see runtime._park_voice_approval) and the human's Allow runs it.
-VOICE_R2_OK = frozenset({"explain_screenshot", "screen_click", "screen_type"})
+VOICE_R2_OK = frozenset({"explain_screenshot", "screen_click", "screen_type", "click_ui_element"})
 
 
 def voice_tools(m):
@@ -602,7 +684,9 @@ def ipc_schema(m):
 def _category(verb: str, cls: str) -> str:
     v = verb
     if v in ("screen_click", "screen_type", "explain_screenshot", "take_screenshot",
-             "record_screen", "capture_window"):
+             "record_screen", "capture_window",
+             "capture_screen", "analyze_screen", "find_ui_element", "click_ui_element",
+             "verify_action"):
         return "Screen & vision"
     if v in ("get_volume", "set_volume", "adjust_volume", "set_mute", "set_brightness",
              "media_control"):
@@ -664,7 +748,7 @@ def main():
     print(f"tools.schema.json     {len(all_tools(m))} verbs")
     print(f"ipc.schema.json       {len(IPC_OPS)} ops on {len(m['ipc'])} channels")
     print(f"permission_matrix.md  {sum(1 for t in m['tools'] if POLICY[t['cls']]['approval'])} need approval")
-    print(f"voice_tools.json      {len(vt)} curated voice tools: R0/R1 + 3 approval-mediated screen verbs")
+    print(f"voice_tools.json      {len(vt)} curated voice tools: R0/R1 + 4 approval-mediated screen verbs (click_ui_element joined v13.12)")
 
 if __name__ == '__main__':
     main()

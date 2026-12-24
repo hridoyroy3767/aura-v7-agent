@@ -130,7 +130,7 @@ async function buildStatus(): Promise<Status> {
   };
   checks = [llm, memoryCheck, toolCheck];
   return {
-    version: '13.11.0', health,
+    version: '13.12.0', health,
     activity,
     metrics,
     checks,
@@ -438,6 +438,23 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
   }
   if (path === '/chat/cancel' && m === 'POST') {
     return { status: 200, body: { ok: true } };
+  }
+  // v13.12 — save-only: persist ONE live voice turn into the same message
+  // store `/chat` writes (messageResponse), so history, the sidebar and the
+  // model's context see one conversation. No model call: the reply was
+  // already spoken by the Live voice — this only records it.
+  if (path === '/v1/transcript' && m === 'POST') {
+    const role = String((body as { role?: string }).role ?? '');
+    const content = String((body as { content?: string }).content ?? '').trim();
+    const session = String((body as { conversation_id?: string }).conversation_id
+      ?? (body as { session_id?: string }).session_id ?? 'main');
+    if ((role !== 'user' && role !== 'assistant') || !content) {
+      return fail(422, 'role (user|assistant) and non-empty content are required.');
+    }
+    const msg: Message = { id: store.uid(), session_id: session, role, content, created_at: nowIso() };
+    store.saveMessages(session, [...store.listMessages(session), msg]);
+    setTimeout(() => emitConversation(), 25);
+    return { status: 200, body: msg };
   }
   const chatMatch = /^\/chat\/([^/]+)$/.exec(path);
   if (chatMatch && m === 'GET') {

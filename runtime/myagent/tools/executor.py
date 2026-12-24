@@ -82,6 +82,7 @@ class Executor:
     tabview: Any = None        # TabView (tabview.py) — Aura's own readable browser tabs
     router: Any = None         # Router (providers/router.py) — screenshot explanation (R2)
     vision_control: Any = None  # v13.0 VisionControl (vision_control.py) — see the screen, then click/type (R2)
+    cue: Any = None             # v13.12 Computer Use Engine (computer_use.py) — capture → analyze → find → click → verify
 
     # ── the single entry point ─────────────────────────────────────────────
     def execute(self, verb: str, args: dict, *, approval: Approval | None = None,
@@ -661,6 +662,43 @@ def _screen_type(ex: Executor, a: dict) -> dict:
     return _require_vision_control(ex).type_text(a["text"], a.get("target"))
 
 
+# ── v13.12 — the Computer Use Engine (the user's spec): capture → analyze →
+# find → click → verify. `capture_screen` shares take_screenshot's handler
+# (same backend, same evidence keys); the rest need the injected engine and
+# fail honestly when it is absent — never a fabricated screen result.
+def _require_cue(ex: Executor):
+    if ex.cue is None:
+        raise ToolFailed(
+            "the Computer Use Engine is not available (needs Windows: screen "
+            "capture, OCR and UIA backends) — nothing was read or clicked")
+    return ex.cue
+
+
+def _capture_screen(ex: Executor, a: dict) -> dict:
+    return _take_screenshot(ex, a)
+
+
+def _analyze_screen(ex: Executor, a: dict) -> dict:
+    return _require_cue(ex).analyze(a.get("window"))
+
+
+def _find_ui_element(ex: Executor, a: dict) -> dict:
+    return _require_cue(ex).find(a["name"], a.get("window"), a.get("control_type"))
+
+
+def _click_ui_element(ex: Executor, a: dict) -> dict:
+    return _require_cue(ex).click(a["name"], a.get("window"), a.get("control_type"))
+
+
+def _verify_action(ex: Executor, a: dict) -> dict:
+    return _require_cue(ex).verify(
+        expect_text=a.get("expect_text"),
+        expect_element=a.get("expect_element"),
+        expect_gone=a.get("expect_gone"),
+        window=a.get("window"),
+    )
+
+
 TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "read_file": _read_file,
     "write_file": _write_file,
@@ -690,6 +728,12 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     # v13.0 — vision-based screen control: locate by looking, then act (R2).
     "screen_click": _screen_click,
     "screen_type": _screen_type,
+    # v13.12 — the Computer Use Engine (5 verbs; click is CONFIRM).
+    "capture_screen": _capture_screen,
+    "analyze_screen": _analyze_screen,
+    "find_ui_element": _find_ui_element,
+    "click_ui_element": _click_ui_element,
+    "verify_action": _verify_action,
     "media_control": _media_control,
     "close_browser_tab": _close_browser_tab,
     "switch_browser_tab": _switch_browser_tab,

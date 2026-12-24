@@ -33,10 +33,12 @@ expected = {item['verb'] for item in model['tools']}
 actual = set(verbs)
 missing, extra = sorted(expected - actual), sorted(actual - expected)
 print(f"  model_verbs={len(expected)} missing={missing} extra={extra}")
-# v13.0 — the contract may exceed the v7 model export ONLY by the documented
-# EXTRA_VERBS list in agent/gen_contracts.py (screen control by vision). Any
-# other difference in either direction is still drift.
-allowed_extra = ['screen_click', 'screen_type']
+# v13.0/v13.12 — the contract may exceed the v7 model export ONLY by the
+# documented EXTRA_VERBS list in agent/gen_contracts.py (screen control by
+# vision + the Computer Use Engine's five verbs). Any other difference in
+# either direction is still drift.
+allowed_extra = ['analyze_screen', 'capture_screen', 'click_ui_element',
+                 'find_ui_element', 'screen_click', 'screen_type', 'verify_action']
 sys.exit(0 if not missing and extra == allowed_extra and len(typed) == len(verbs) and len(rows) == 0 else 1)
 PY
 [ $? -eq 0 ] && ok "model and generated contract match; all verbs typed; no unapproved side effect" || no "contract drift"
@@ -331,16 +333,17 @@ assert 'keyring::Entry' in credentials and 'credential_entry' in native and 'set
 assert 'bidiGenerateContentSetup' in native and '"uses": 1' in native and '"fieldMask": ""' in native
 assert 'BidiGenerateContentConstrained' in native and 'x-goog-api-key' in native
 assert 'wss://generativelanguage.googleapis.com' in config and 'ws://localhost:5180' in config
-# v7.5/v13.11 boundary: the locked token setup carries exactly the generated
-# allow-list (voice_tools.json) — never an open tool surface: R0/R1 directly,
-# plus ONLY the three R2 screen verbs, each of which parks on the approval card
-# (the human's Allow runs it) — never R3+/deny, never an unattended R2.
+# v7.5/v13.11/v13.12 boundary: the locked token setup carries exactly the
+# generated allow-list (voice_tools.json) — never an open tool surface: R0/R1
+# directly, plus ONLY the four R2 screen verbs (click_ui_element joined
+# v13.12), each of which parks on the approval card (the human's Allow runs
+# it) — never R3+/deny, never an unattended R2.
 assert 'voice_declarations' in native and 'functionDeclarations' in native
 vt = json.loads(pathlib.Path('contracts/voice_tools.json').read_text())
 ts_copy = json.loads(pathlib.Path('apps/desktop/src/lib/voice-tools.json').read_text())
 assert vt == ts_copy
 names = [t['name'] for t in vt]
-assert len(names) == 23 and len(set(names)) == 23
+assert len(names) == 27 and len(set(names)) == 27  # v13.12: + analyze/find/click/verify (capture = take_screenshot)
 schema = json.loads(pathlib.Path('contracts/tools.schema.json').read_text())
 def _walk(d):
     if isinstance(d, dict):
@@ -352,11 +355,11 @@ def _walk(d):
         for v in d:
             yield from _walk(v)
 risk = dict(_walk(schema))
-screen_r2 = {'explain_screenshot', 'screen_click', 'screen_type'}
+screen_r2 = {'explain_screenshot', 'screen_click', 'screen_type', 'click_ui_element'}
 assert all(risk.get(n) in ('R0', 'R1') or (risk.get(n) == 'R2' and n in screen_r2)
            for n in names), names
 PY2
-[ $? -eq 0 ] && ok "voice key is server/native-only; Gemini token is one-use, setup-locked to the audited allow-list (R0/R1 + 3 approval-mediated screen verbs)" || no "voice relay security boundary drift"
+[ $? -eq 0 ] && ok "voice key is server/native-only; Gemini token is one-use, setup-locked to the audited allow-list (R0/R1 + 4 approval-mediated screen verbs)" || no "voice relay security boundary drift"
 grep -q 'voice_cloud_consent' apps/desktop/src/bridge/backend.ts && grep -q 'save_gemini_api_key' apps/desktop/src/bridge/backend.ts && grep -q 'syncVoiceConsent' apps/desktop/src/gen1/lib/shim.ts && ok "voice UI requires explicit consent and OS key storage" || no "voice consent or key storage UI missing"
 python3 - <<'PY2'
 import pathlib

@@ -15,6 +15,7 @@
  */
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { handleApi } from '../../bridge/backend';
+import { handleTranscript, resetTranscriptTurn } from './transcript';
 import { subscribe } from '../../bridge/events';
 import type { AuraBridge } from './api';
 import { toast } from './store';
@@ -200,9 +201,26 @@ function wireVoice(): void {
       eventCh.emit({ type: 'voice.level', payload: { level: Math.max(inn, out), direction: out > inn ? 'out' : 'in' } });
       return;
     }
+    if (data.type === 'transcript') {
+      // v13.12 — the Transcript Manager: voice STT/TTS text lands in the SAME
+      // chat draft + messages array typed chat uses (never a second system).
+      handleTranscript({
+        type: 'transcript',
+        role: data.role === 'assistant' ? 'assistant' : 'user',
+        text: String(data.text ?? ''),
+        final: Boolean(data.final),
+        interrupted: Boolean(data.interrupted),
+      });
+      if (data.final) {
+        eventCh.emit({ type: 'voice.transcript', timestamp: nowIso(),
+                       payload: { role: String(data.role ?? 'user'), text: String(data.text ?? '').slice(0, 120) } });
+      }
+      return;
+    }
     if (data.type === 'state') {
       const st = String(data.state ?? 'off');
       const detail = data.detail ? String(data.detail) : null;
+      if (st === 'connecting') resetTranscriptTurn();
       if (st === 'off') emitAgent('STOPPED');
       else if (st === 'connecting') emitAgent('STARTING', detail);
       else if (st === 'listening') emitAgent('LISTENING', detail);
@@ -301,6 +319,26 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
   const p = q ? path.slice(0, path.indexOf('?')) : path;
   const params = new URLSearchParams(q);
   logLine('INFO', 'api', `${m} ${path}`);
+
+  /* v13.12 — save-only voice turns: persist into the SAME bridge message
+     store /chat writes, register the conversation title like /v1/chat does.
+     No model call — the answer was already spoken by the Live voice. */
+  if (p === '/v1/transcript' && m === 'POST') {
+    const b = (body ?? {}) as Rec;
+    const content = String(b.content ?? '');
+    const conversationId = String(b.conversation_id ?? '') || 'c' + uid();
+    const r = await bridgeCall('POST', '/v1/transcript',
+      { role: String(b.role ?? 'user'), content, conversation_id: conversationId });
+    if (r.status < 300) {
+      const convos = load<any[]>('conversations', []);
+      if (String(b.role ?? 'user') === 'user' && content &&
+          !convos.some((c) => c.id === conversationId)) {
+        convos.unshift({ id: conversationId, title: content.slice(0, 48) || 'Voice turn', created_at: nowIso() });
+        save('conversations', convos.slice(0, 60));
+      }
+    }
+    return r as { status: number; data: any };
+  }
 
   /* chat — real AURA replies */
   if (p === '/v1/chat' && m === 'POST') {
@@ -577,7 +615,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
           items: load<any[]>('memory', []).length,
           vectors: { available: false, indexed: 0, model: null, reason: 'Vector index is not enabled in this version.' },
         },
-        app: { version: '13.11.0', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
+        app: { version: '13.12.0', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
         secret_protection: 'os-keyring',
       },
     };
@@ -926,7 +964,7 @@ export function installGen1Bridge(): void {
     },
     info: async () => ({
       service: 'ready',
-      version: '13.11.0', platform: navigator.platform || 'windows',
+      version: '13.12.0', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       shell: 'Tauri 2 (WebView2)',
     }),

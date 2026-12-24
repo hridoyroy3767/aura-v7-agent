@@ -16,6 +16,7 @@ import { useLiveVoice, type LiveEvent } from '../features/voice/use-live-voice';
 import { emit, emitVoiceLevel, subscribe } from './events';
 import { reportVoiceState } from './backend';
 import { registerVoiceApproval } from './voice-approvals';
+import { feedVoiceTranscript, finalizeVoiceTranscripts, resetVoiceTranscripts } from './transcripts';
 
 interface NativeVoiceToken {
   token: string;
@@ -106,6 +107,12 @@ export function VoiceEngine() {
       return await awaitVoiceApproval(result);
     },
     onEvent(event: LiveEvent) {
+      // v13.12 — dual-side live transcription: every Live event first feeds the
+      // Transcript Manager (partials → chat draft / streaming bubble; the turn
+      // boundary finalizes both sides exactly once). A fresh session resets it.
+      if (event.type === 'app.connected') resetVoiceTranscripts();
+      feedVoiceTranscript(event);
+      if (event.type === 'app.closed') finalizeVoiceTranscripts(true);
       const described = describeVoiceEvent(event);
       if (!described) return;
       reportVoiceState(described.patch);
