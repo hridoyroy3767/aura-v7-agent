@@ -685,5 +685,598 @@
         "path"
       ]
     }
+  },
+  {
+    "name": "read_document",
+    "description": "Read a PDF, Word or Excel file inside the user's folders and report its text. Use when they ask what a document says. Report the text (note when only the first part is shown).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "path of the .pdf/.docx/.xlsx file"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  {
+    "name": "read_page",
+    "description": "Fetch a web page by its http/https address and read its text. Use when the user gives a link to read. Report the page content, honestly if it could not be fetched.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "the http/https page address"
+        }
+      },
+      "required": [
+        "url"
+      ]
+    }
+  },
+  {
+    "name": "search_contact",
+    "description": "Look up a contact by name (optionally on one platform). Use when the user asks for someone's details. Report exactly what was found — never invent a contact.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "the person's name to look up"
+        },
+        "platform": {
+          "type": "string",
+          "description": "whatsapp, messenger, telegram, sms or mail (optional)"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  {
+    "name": "browser_key",
+    "description": "Send a browser navigation key to the open Chrome window: back, forward or reload. Use when the user says 'পেজটা refresh করো' or 'আগের পেজে যাও'. Report what was sent.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "back, forward or reload"
+        }
+      },
+      "required": [
+        "action"
+      ]
+    }
+  },
+  {
+    "name": "cancel_shutdown",
+    "description": "Cancel a timed PC shutdown that was scheduled earlier. Use when the user says 'shutdown cancel করো'. Report whether Windows accepted the cancellation.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "shutdown_pc",
+    "description": "Schedule the PC to power off after the given minutes (minimum 1). Use only when the user explicitly asks for a timed shutdown. Report the delay set and that cancel_shutdown can call it off.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "in_minutes": {
+          "type": "integer",
+          "description": "minutes from now (1..1440)"
+        }
+      },
+      "required": [
+        "in_minutes"
+      ]
+    }
+  },
+  {
+    "name": "empty_recycle_bin",
+    "description": "Permanently empty the Windows Recycle Bin. Use only when the user explicitly asks. Report that it is emptied — files are gone for good, not staged.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "capture_screen",
+    "description": "Capture the current screen (image + UI element tree). Use before analyzing or finding elements. Report that the screen was captured.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "capture_window",
+    "description": "Capture one named window's image. Needs the session token returned by capture_screen. Use when the user asks to look at a specific window closely.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring"
+        },
+        "session_token": {
+          "type": "string",
+          "description": "the token from the capture_screen result"
+        }
+      },
+      "required": [
+        "window",
+        "session_token"
+      ]
+    }
+  },
+  {
+    "name": "record_screen",
+    "description": "Record a short screen video (2..10 seconds) and report the file. Use when the user asks to record what is happening on screen.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "seconds": {
+          "type": "integer",
+          "description": "how long to record, 2..10"
+        }
+      },
+      "required": [
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "trash",
+    "description": "Move a file or folder inside the user's allowed folders to the Recycle Bin (recoverable). Use when the user asks to delete something. Report the path moved.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "the file or folder to move to the Recycle Bin"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  {
+    "name": "rename_file",
+    "description": "Rename a file or folder inside the user's allowed folders (refuses to overwrite). Use when the user asks to rename something. Report from → to.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "the file or folder to rename"
+        },
+        "new_name": {
+          "type": "string",
+          "description": "the new name only, no path"
+        }
+      },
+      "required": [
+        "path",
+        "new_name"
+      ]
+    }
+  },
+  {
+    "name": "copy_file",
+    "description": "Copy a file to a destination path or into a folder (refuses to overwrite). Use when the user asks to copy something. Report from → to and size.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "the source file"
+        },
+        "dest": {
+          "type": "string",
+          "description": "destination path, or an existing folder"
+        }
+      },
+      "required": [
+        "path",
+        "dest"
+      ]
+    }
+  },
+  {
+    "name": "move_file",
+    "description": "Move a file or folder to a destination path or into a folder (refuses to overwrite). Use when the user asks to move something. Report from → to.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "the source file or folder"
+        },
+        "dest": {
+          "type": "string",
+          "description": "destination path, or an existing folder"
+        }
+      },
+      "required": [
+        "path",
+        "dest"
+      ]
+    }
+  },
+  {
+    "name": "zip_folder",
+    "description": "Zip a folder (default archive beside it). Use when the user asks to zip or compress a folder. Report the archive path and file count.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "the folder to archive"
+        },
+        "dest": {
+          "type": "string",
+          "description": "the .zip path (optional)"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  {
+    "name": "unzip_archive",
+    "description": "Extract a .zip file into a folder beside it (or dest). Use when the user asks to unzip/extract. Report where it went and how many files.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "the .zip file"
+        },
+        "dest": {
+          "type": "string",
+          "description": "folder to extract into (optional)"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  {
+    "name": "draft_message",
+    "description": "Draft a message on a channel (mail/whatsapp/telegram/sms/messenger) to a target, without sending. Use when the user asks to write a message. Report the draft id.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "channel": {
+          "type": "string",
+          "description": "mail, whatsapp, telegram, sms or messenger"
+        },
+        "target": {
+          "type": "string",
+          "description": "who it is for"
+        },
+        "body": {
+          "type": "string",
+          "description": "the message text"
+        }
+      },
+      "required": [
+        "channel",
+        "target",
+        "body"
+      ]
+    }
+  },
+  {
+    "name": "send_message",
+    "description": "Send a previously saved draft by its draft_id. Use when the user confirms 'ওই draft-টা পাঠিয়ে দাও'. Report exactly what was sent.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "draft_id": {
+          "type": "string",
+          "description": "the saved draft to send"
+        }
+      },
+      "required": [
+        "draft_id"
+      ]
+    }
+  },
+  {
+    "name": "fill_form",
+    "description": "Fill a web form's fields by selector without submitting. Use when the user asks to fill a form. Report what was filled.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "selector": {
+          "type": "string",
+          "description": "the form's selector"
+        },
+        "values": {
+          "type": "object",
+          "description": "field name → value text"
+        }
+      },
+      "required": [
+        "selector",
+        "values"
+      ]
+    }
+  },
+  {
+    "name": "submit_form",
+    "description": "Submit a previously filled form by its form_id. Use when the user asks to submit. Report the submission result honestly.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "form_id": {
+          "type": "string",
+          "description": "the filled form to submit"
+        }
+      },
+      "required": [
+        "form_id"
+      ]
+    }
+  },
+  {
+    "name": "focus_window",
+    "description": "Bring a named window to the front. Use when the user asks to focus or switch to a window. Report whether it actually came to the front.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring"
+        }
+      },
+      "required": [
+        "window"
+      ]
+    }
+  },
+  {
+    "name": "move_window",
+    "description": "Move/resize a named window to exact pixel x, y, width, height. Use when the user asks to place a window somewhere. Report the new geometry.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring"
+        },
+        "x": {
+          "type": "integer",
+          "description": "left edge, screen pixels"
+        },
+        "y": {
+          "type": "integer",
+          "description": "top edge, screen pixels"
+        },
+        "width": {
+          "type": "integer",
+          "description": "width in pixels"
+        },
+        "height": {
+          "type": "integer",
+          "description": "height in pixels"
+        }
+      },
+      "required": [
+        "window",
+        "x",
+        "y",
+        "width",
+        "height"
+      ]
+    }
+  },
+  {
+    "name": "click_at",
+    "description": "Click exact pixel coordinates inside a named window (offset from its top-left corner). Use only for coordinates the user or a previous analysis gave. Report the point clicked.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring"
+        },
+        "x": {
+          "type": "integer",
+          "description": "pixels from the window's left edge"
+        },
+        "y": {
+          "type": "integer",
+          "description": "pixels from the window's top edge"
+        }
+      },
+      "required": [
+        "window",
+        "x",
+        "y"
+      ]
+    }
+  },
+  {
+    "name": "click_element",
+    "description": "Click a named UI element (button, link, tab…) inside a named window by its accessible name — never coordinates. Report what was clicked.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring"
+        },
+        "name": {
+          "type": "string",
+          "description": "the element's accessible name"
+        },
+        "control_type": {
+          "type": "string",
+          "description": "button, edit, checkbox, link, tab… (optional)"
+        }
+      },
+      "required": [
+        "window",
+        "name"
+      ]
+    }
+  },
+  {
+    "name": "close_window",
+    "description": "Close a named window. Use when the user asks to close an app window. Report honestly whether it closed.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring"
+        }
+      },
+      "required": [
+        "window"
+      ]
+    }
+  },
+  {
+    "name": "set_value",
+    "description": "Set the text/value of a named field inside a named window. Use when the user asks to type something into a specific field. Report what was set.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring"
+        },
+        "name": {
+          "type": "string",
+          "description": "the field's accessible name"
+        },
+        "text": {
+          "type": "string",
+          "description": "the text to set"
+        }
+      },
+      "required": [
+        "window",
+        "name",
+        "text"
+      ]
+    }
+  },
+  {
+    "name": "type_keys",
+    "description": "Send keystrokes (including {ENTER}, {TAB} style keys) to a named window. Use when the user asks to type into the open app. Report the keys sent.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring"
+        },
+        "keys": {
+          "type": "string",
+          "description": "the keys/text to send"
+        }
+      },
+      "required": [
+        "window",
+        "keys"
+      ]
+    }
+  },
+  {
+    "name": "switch_browser_tab",
+    "description": "Switch to the next or previous tab in the browser window. Use when the user says 'পরের ট্যাবে যাও'. Report the direction switched.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "browser window title substring"
+        },
+        "direction": {
+          "type": "string",
+          "description": "next or previous (optional)"
+        }
+      },
+      "required": [
+        "window"
+      ]
+    }
+  },
+  {
+    "name": "close_browser_tab",
+    "description": "Close a browser tab by its title text. Use when the user asks to close a tab. Report honestly whether it closed.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "tab": {
+          "type": "string",
+          "description": "the tab's title text"
+        }
+      },
+      "required": [
+        "tab"
+      ]
+    }
+  },
+  {
+    "name": "connect_wifi",
+    "description": "Connect to a saved Wi-Fi network by its name (ssid). Use when the user asks to join a known network. Report the result honestly.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "ssid": {
+          "type": "string",
+          "description": "the saved network name"
+        }
+      },
+      "required": [
+        "ssid"
+      ]
+    }
+  },
+  {
+    "name": "set_wifi_state",
+    "description": "Turn Wi-Fi on or off. Use when the user asks to switch Wi-Fi. Report the new state.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "true = on, false = off"
+        }
+      },
+      "required": [
+        "enabled"
+      ]
+    }
+  },
+  {
+    "name": "set_bluetooth_state",
+    "description": "Turn Bluetooth on or off. Use when the user asks to switch Bluetooth. Report the new state.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "true = on, false = off"
+        }
+      },
+      "required": [
+        "enabled"
+      ]
+    }
   }
 ]

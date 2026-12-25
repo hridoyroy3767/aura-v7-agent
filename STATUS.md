@@ -17,7 +17,7 @@ commands in `README.md`.
   encrypted consented memory, self-healing sidecar. 521 pytest passed, 9 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
-  editing, and 42 curated voice-to-PC tools (R0/R1 + the six named R2 verbs;
+  editing, and 74 curated voice-to-PC tools (every ALLOW verb since v13.16;
   no approval card exists anywhere — the user's instruction is the consent).
 - **Computer Use Engine (v13.12):** five verbs — `capture_screen`, `analyze_screen`
   (local OCR + UIA, pixels never leave the machine), `find_ui_element` (exact UIA
@@ -25,6 +25,19 @@ commands in `README.md`.
   fallback; R1 — the user's directive: the click they asked for runs directly,
   no approval card), `verify_action` (re-read the screen; `checked:false`
   is never a pass).
+
+## v13.16.0 — every skill by voice (2026-12-25)
+
+User directive ("আমিই তো বলব": the user speaks the instruction himself, so
+voice gets exactly the chat rule — the instruction is the consent). The
+32 verbs that were chat-only (file ops, messaging/forms, shutdown/recycle,
+window geometry, screen capture/record, Wi-Fi/Bluetooth switches, document
+and page reading…) are now declared for voice: **74 voice tools = every
+contract-ALLOW verb**. `VOICE_R2_OK` becomes `VOICE_RISK_OK` (27 names:
+the R2/R3/R4 verbs). The one verb still never declared is `run_shell` —
+R5 DENY in the contract on every path, voice included; that is a contract
+constant, not a voice restriction. Skills page derives it live:
+75 things · 74 run instantly · 74 by voice.
 
 ## v13.15.1 — the tail of the 14: Recycle Bin + timed shutdown (2026-12-25)
 

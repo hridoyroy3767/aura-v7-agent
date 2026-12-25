@@ -7,7 +7,8 @@ play_media (+ voice-enable for write_file/read_file/remember/forget).
 
 Standing rules pinned here:
   * 72 verbs total; ZERO need approval; only run_shell is DENY (R5).
-  * Voice list grows 28 -> 42 (the four chat-only verbs join, plus ten new).
+  * Voice list: 28 -> 42 (v13.15) -> 74 (v13.16: EVERY ALLOW verb rides
+    voice by the user's directive; run_shell R5/DENY is never declared).
   * New path verbs sit under the same filesystem allow-list guard as
     read_file/write_file/trash.
   * Missing backends fail LOUDLY (no fake clipboard text, no fake lock, no
@@ -68,15 +69,18 @@ def test_registry_growth_and_no_approval_anywhere():
     assert [v for v, s in reg.items() if s["verdict"] == "DENY"] == ["run_shell"]
 
 
-def test_voice_list_grew_28_to_42():
+def test_voice_list_covers_every_allow_verb():
     raw = json.load(open(ROOT / "apps/desktop/src/lib/voice-tools.json"))
     names = raw if isinstance(raw, list) else raw["tools"]
     names = [t["name"] if isinstance(t, dict) else t for t in names]
-    assert len(names) == 42
+    assert len(names) == 74 and len(set(names)) == 74   # v13.16: all ALLOW verbs
+    assert "run_shell" not in names                     # R5 DENY — never declared
     for joined in ("write_file", "read_file", "remember_memory", "forget_memory",
                    "search_files", "get_clipboard", "set_clipboard", "calculate",
                    "list_windows", "lock_pc", "play_media", "search_browser",
-                   "set_reminder", "read_image_file"):
+                   "set_reminder", "read_image_file",
+                   "empty_recycle_bin", "shutdown_pc", "cancel_shutdown",
+                   "rename_file", "trash", "send_message", "read_document"):
         assert joined in names, joined
 
 
@@ -417,12 +421,14 @@ def test_recycle_and_shutdown_fail_loudly_off_windows(tmp_path):
         ex_mod._cancel_shutdown(ex, {})
 
 
-def test_recycle_shutdown_are_chat_only(tmp_path):
+def test_recycle_shutdown_now_ride_voice_by_user_directive(tmp_path):
+    # v13.15.1 kept these chat-only; v13.16 the user overruled that himself
+    # ("আমিই তো বলব — আমার ভয়েসই যাবে"): his spoken instruction is the consent.
     raw = json.load(open(ROOT / "apps/desktop/src/lib/voice-tools.json"))
     names = raw if isinstance(raw, list) else raw["tools"]
     names = [t["name"] if isinstance(t, dict) else t for t in names]
     for v in ("empty_recycle_bin", "shutdown_pc", "cancel_shutdown"):
-        assert v not in names, v        # a misheard word must never run these
+        assert v in names, v
 
 
 @pytest.mark.skipif(WIN32, reason="LockWorkStation is Windows-only")

@@ -231,12 +231,13 @@ def test_voice_tools_are_generated_r0r1_and_identical_everywhere():
                 yield from find(v)
     risk = dict(find(schema))
     sys.path.insert(0, str(ROOT.parent / "agent"))
-    from gen_contracts import VOICE_R2_OK as screen_r2  # v13.15: the generator's own set (was hardcoded)
+    from gen_contracts import VOICE_RISK_OK as screen_r2  # v13.16: renamed (was VOICE_R2_OK)
     names = [t["name"] for t in rust_side]
-    assert len(names) == 42 and len(set(names)) == 42   # v13.15: +14 everyday verbs (was 28)
+    assert len(names) == 74 and len(set(names)) == 74   # v13.16: every ALLOW verb (was 42)
     for name in names:
         assert name in risk, f"{name} missing from the contract"
-        assert risk[name] in ("R0", "R1") or (risk[name] == "R2" and name in screen_r2), \
-            f"{name} is {risk[name]} — voice may only reach R0/R1 or the named R2 verbs (VOICE_R2_OK)"
+        assert risk[name] in ("R0", "R1") or name in screen_r2, \
+            f"{name} is {risk[name]} — voice reaches R0/R1 + VOICE_RISK_OK only, never R5"
+        assert risk[name] != "R5"
     for tool in rust_side:
         assert tool["parameters"]["type"] == "object"

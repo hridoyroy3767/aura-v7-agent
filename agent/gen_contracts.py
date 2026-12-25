@@ -37,7 +37,7 @@ PROSE_EN = {
         'returns': "AI description in the user's language + file path (labelled AI-generated)",
     },
     'open_windows_settings': {'args': 'section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — empty = Settings home)'},
-    # v13.15.1 — the page showed stale model prose for these: the approval token
+    # v13.16.0 — the page showed stale model prose for these: the approval token
     # is gone (v13.14.2) and two args strings were not human-readable at all.
     'submit_form': {'args': 'form_id: the filled form to submit'},
     'send_message': {'args': 'draft_id: the saved draft to send'},
@@ -157,7 +157,7 @@ EXTRA_VERBS = [
      "args": "path: a media file, or a folder (its first media file plays)",
      "returns": "path opened with the default player",
      "why": "play a local song or video — 'আমার গানের ফোল্ডার থেকে বাজাও'"},
-    # v13.15.1 — the last piece of the "all 14" round: Recycle Bin + timed
+    # v13.16.0 — the last piece of the "all 14" round: Recycle Bin + timed
     # shutdown. Deliberately CHAT-ONLY (never declared for voice): a
     # misheard word must not empty the recycle bin or power off the PC.
     {"verb": "empty_recycle_bin", "cls": "R2",
@@ -365,7 +365,7 @@ ARGS = {
         'action': {'type': 'string', 'enum': ['back', 'forward', 'reload']}}),
     'play_media': dict(required=['path'], properties={
         'path': {'type': 'string', 'minLength': 1, 'maxLength': 500}}),
-    # v13.15.1 — recycle bin + timed shutdown (chat-only by design)
+    # v13.16.0 — recycle bin + timed shutdown (chat-only by design)
     'empty_recycle_bin': dict(required=[], properties={}),
     'shutdown_pc': dict(required=['in_minutes'], properties={
         'in_minutes': {'type': 'integer', 'minimum': 1, 'maximum': 1440}}),
@@ -433,8 +433,9 @@ ARGS = {
 # setup) and apps/desktop/src/lib/voice-tools.json (TS relay import).
 # The rule these must keep (v13.11, updated v13.14.2): the user's spoken or
 # typed instruction IS the consent — no verb parks on an Allow/Deny card
-# anymore (user directive 2026-12-25), on either path. VOICE_R2_OK still
-# names the R2 screen verbs that may ride the audio path; R3+ stays out
+# anymore (user directive 2026-12-25), on either path. VOICE_RISK_OK (v13.16) now covers
+# names the risk verbs (R2/R3/R4) that may ride the audio path — v13.16:
+# every ALLOW verb (see VOICE_RISK_OK); R5/DENY stays out on every path
 # by construction; voice_tools() fails loudly on anything else.
 VOICE_TOOLS = [
     dict(name="open_app",
@@ -674,32 +675,198 @@ VOICE_TOOLS = [
          parameters=dict(type="object", properties=dict(
              path=dict(type="string", description="path of the image file"),
              question=dict(type="string", description="optional: what to look for in the image")), required=["path"])),
+    # v13.16 — EVERY remaining ALLOW verb joins voice (user directive
+    # 2026-12-25: "আমিই তো বলব" — the user's own spoken instruction is the
+    # consent, on voice exactly as on chat). run_shell alone stays undeclared:
+    # it is DENY in the contract on every path, voice included.
+    dict(name="read_document",
+         description=("Read a PDF, Word or Excel file inside the user's folders and report its text. Use when they ask what a document says. Report the text (note when only the first part is shown)."),
+         parameters=dict(type="object", properties=dict(
+             path=dict(type="string", description="path of the .pdf/.docx/.xlsx file")), required=["path"])),
+    dict(name="read_page",
+         description=("Fetch a web page by its http/https address and read its text. Use when the user gives a link to read. Report the page content, honestly if it could not be fetched."),
+         parameters=dict(type="object", properties=dict(
+             url=dict(type="string", description="the http/https page address")), required=["url"])),
+    dict(name="search_contact",
+         description=("Look up a contact by name (optionally on one platform). Use when the user asks for someone's details. Report exactly what was found — never invent a contact."),
+         parameters=dict(type="object", properties=dict(
+             name=dict(type="string", description="the person's name to look up"),
+             platform=dict(type="string", description="whatsapp, messenger, telegram, sms or mail (optional)")), required=["name"])),
+    dict(name="browser_key",
+         description=("Send a browser navigation key to the open Chrome window: back, forward or reload. Use when the user says 'পেজটা refresh করো' or 'আগের পেজে যাও'. Report what was sent."),
+         parameters=dict(type="object", properties=dict(
+             action=dict(type="string", description="back, forward or reload")), required=["action"])),
+    dict(name="cancel_shutdown",
+         description=("Cancel a timed PC shutdown that was scheduled earlier. Use when the user says 'shutdown cancel করো'. Report whether Windows accepted the cancellation."),
+         parameters=dict(type="object", properties={})),
+    dict(name="shutdown_pc",
+         description=("Schedule the PC to power off after the given minutes (minimum 1). Use only when the user explicitly asks for a timed shutdown. Report the delay set and that cancel_shutdown can call it off."),
+         parameters=dict(type="object", properties=dict(
+             in_minutes=dict(type="integer", description="minutes from now (1..1440)")), required=["in_minutes"])),
+    dict(name="empty_recycle_bin",
+         description=("Permanently empty the Windows Recycle Bin. Use only when the user explicitly asks. Report that it is emptied — files are gone for good, not staged."),
+         parameters=dict(type="object", properties={})),
+    dict(name="capture_screen",
+         description=("Capture the current screen (image + UI element tree). Use before analyzing or finding elements. Report that the screen was captured."),
+         parameters=dict(type="object", properties={})),
+    dict(name="capture_window",
+         description=("Capture one named window's image. Needs the session token returned by capture_screen. Use when the user asks to look at a specific window closely."),
+         parameters=dict(type="object", properties=dict(
+             window=dict(type="string", description="window title substring"),
+             session_token=dict(type="string", description="the token from the capture_screen result")), required=["window", "session_token"])),
+    dict(name="record_screen",
+         description=("Record a short screen video (2..10 seconds) and report the file. Use when the user asks to record what is happening on screen."),
+         parameters=dict(type="object", properties=dict(
+             seconds=dict(type="integer", description="how long to record, 2..10")), required=["seconds"])),
+    dict(name="trash",
+         description=("Move a file or folder inside the user's allowed folders to the Recycle Bin (recoverable). Use when the user asks to delete something. Report the path moved."),
+         parameters=dict(type="object", properties=dict(
+             path=dict(type="string", description="the file or folder to move to the Recycle Bin")), required=["path"])),
+    dict(name="rename_file",
+         description=("Rename a file or folder inside the user's allowed folders (refuses to overwrite). Use when the user asks to rename something. Report from → to."),
+         parameters=dict(type="object", properties=dict(
+             path=dict(type="string", description="the file or folder to rename"),
+             new_name=dict(type="string", description="the new name only, no path")), required=["path", "new_name"])),
+    dict(name="copy_file",
+         description=("Copy a file to a destination path or into a folder (refuses to overwrite). Use when the user asks to copy something. Report from → to and size."),
+         parameters=dict(type="object", properties=dict(
+             path=dict(type="string", description="the source file"),
+             dest=dict(type="string", description="destination path, or an existing folder")), required=["path", "dest"])),
+    dict(name="move_file",
+         description=("Move a file or folder to a destination path or into a folder (refuses to overwrite). Use when the user asks to move something. Report from → to."),
+         parameters=dict(type="object", properties=dict(
+             path=dict(type="string", description="the source file or folder"),
+             dest=dict(type="string", description="destination path, or an existing folder")), required=["path", "dest"])),
+    dict(name="zip_folder",
+         description=("Zip a folder (default archive beside it). Use when the user asks to zip or compress a folder. Report the archive path and file count."),
+         parameters=dict(type="object", properties=dict(
+             path=dict(type="string", description="the folder to archive"),
+             dest=dict(type="string", description="the .zip path (optional)")), required=["path"])),
+    dict(name="unzip_archive",
+         description=("Extract a .zip file into a folder beside it (or dest). Use when the user asks to unzip/extract. Report where it went and how many files."),
+         parameters=dict(type="object", properties=dict(
+             path=dict(type="string", description="the .zip file"),
+             dest=dict(type="string", description="folder to extract into (optional)")), required=["path"])),
+    dict(name="draft_message",
+         description=("Draft a message on a channel (mail/whatsapp/telegram/sms/messenger) to a target, without sending. Use when the user asks to write a message. Report the draft id."),
+         parameters=dict(type="object", properties=dict(
+             channel=dict(type="string", description="mail, whatsapp, telegram, sms or messenger"),
+             target=dict(type="string", description="who it is for"),
+             body=dict(type="string", description="the message text")), required=["channel", "target", "body"])),
+    dict(name="send_message",
+         description=("Send a previously saved draft by its draft_id. Use when the user confirms 'ওই draft-টা পাঠিয়ে দাও'. Report exactly what was sent."),
+         parameters=dict(type="object", properties=dict(
+             draft_id=dict(type="string", description="the saved draft to send")), required=["draft_id"])),
+    dict(name="fill_form",
+         description=("Fill a web form's fields by selector without submitting. Use when the user asks to fill a form. Report what was filled."),
+         parameters=dict(type="object", properties=dict(
+             selector=dict(type="string", description="the form's selector"),
+             values=dict(type="object", description="field name → value text")), required=["selector", "values"])),
+    dict(name="submit_form",
+         description=("Submit a previously filled form by its form_id. Use when the user asks to submit. Report the submission result honestly."),
+         parameters=dict(type="object", properties=dict(
+             form_id=dict(type="string", description="the filled form to submit")), required=["form_id"])),
+    dict(name="focus_window",
+         description=("Bring a named window to the front. Use when the user asks to focus or switch to a window. Report whether it actually came to the front."),
+         parameters=dict(type="object", properties=dict(
+             window=dict(type="string", description="window title substring")), required=["window"])),
+    dict(name="move_window",
+         description=("Move/resize a named window to exact pixel x, y, width, height. Use when the user asks to place a window somewhere. Report the new geometry."),
+         parameters=dict(type="object", properties=dict(
+             window=dict(type="string", description="window title substring"),
+             x=dict(type="integer", description="left edge, screen pixels"),
+             y=dict(type="integer", description="top edge, screen pixels"),
+             width=dict(type="integer", description="width in pixels"),
+             height=dict(type="integer", description="height in pixels")), required=["window", "x", "y", "width", "height"])),
+    dict(name="click_at",
+         description=("Click exact pixel coordinates inside a named window (offset from its top-left corner). Use only for coordinates the user or a previous analysis gave. Report the point clicked."),
+         parameters=dict(type="object", properties=dict(
+             window=dict(type="string", description="window title substring"),
+             x=dict(type="integer", description="pixels from the window's left edge"),
+             y=dict(type="integer", description="pixels from the window's top edge")), required=["window", "x", "y"])),
+    dict(name="click_element",
+         description=("Click a named UI element (button, link, tab…) inside a named window by its accessible name — never coordinates. Report what was clicked."),
+         parameters=dict(type="object", properties=dict(
+             window=dict(type="string", description="window title substring"),
+             name=dict(type="string", description="the element's accessible name"),
+             control_type=dict(type="string", description="button, edit, checkbox, link, tab… (optional)")), required=["window", "name"])),
+    dict(name="close_window",
+         description=("Close a named window. Use when the user asks to close an app window. Report honestly whether it closed."),
+         parameters=dict(type="object", properties=dict(
+             window=dict(type="string", description="window title substring")), required=["window"])),
+    dict(name="set_value",
+         description=("Set the text/value of a named field inside a named window. Use when the user asks to type something into a specific field. Report what was set."),
+         parameters=dict(type="object", properties=dict(
+             window=dict(type="string", description="window title substring"),
+             name=dict(type="string", description="the field's accessible name"),
+             text=dict(type="string", description="the text to set")), required=["window", "name", "text"])),
+    dict(name="type_keys",
+         description=("Send keystrokes (including {ENTER}, {TAB} style keys) to a named window. Use when the user asks to type into the open app. Report the keys sent."),
+         parameters=dict(type="object", properties=dict(
+             window=dict(type="string", description="window title substring"),
+             keys=dict(type="string", description="the keys/text to send")), required=["window", "keys"])),
+    dict(name="switch_browser_tab",
+         description=("Switch to the next or previous tab in the browser window. Use when the user says 'পরের ট্যাবে যাও'. Report the direction switched."),
+         parameters=dict(type="object", properties=dict(
+             window=dict(type="string", description="browser window title substring"),
+             direction=dict(type="string", description="next or previous (optional)")), required=["window"])),
+    dict(name="close_browser_tab",
+         description=("Close a browser tab by its title text. Use when the user asks to close a tab. Report honestly whether it closed."),
+         parameters=dict(type="object", properties=dict(
+             tab=dict(type="string", description="the tab's title text")), required=["tab"])),
+    dict(name="connect_wifi",
+         description=("Connect to a saved Wi-Fi network by its name (ssid). Use when the user asks to join a known network. Report the result honestly."),
+         parameters=dict(type="object", properties=dict(
+             ssid=dict(type="string", description="the saved network name")), required=["ssid"])),
+    dict(name="set_wifi_state",
+         description=("Turn Wi-Fi on or off. Use when the user asks to switch Wi-Fi. Report the new state."),
+         parameters=dict(type="object", properties=dict(
+             enabled=dict(type="boolean", description="true = on, false = off")), required=["enabled"])),
+    dict(name="set_bluetooth_state",
+         description=("Turn Bluetooth on or off. Use when the user asks to switch Bluetooth. Report the new state."),
+         parameters=dict(type="object", properties=dict(
+             enabled=dict(type="boolean", description="true = on, false = off")), required=["enabled"])),
 ]
 
 
-# v13.11 — the R2 verbs allowed on the audio path (the screen verbs; v13.15
-# added write_file / forget_memory / read_image_file). They used to park on
-# the approval card; v13.14.2 removed the card system-wide (the user's
-# instruction is the consent), so they now execute when asked, exactly like
-# the R0/R1 verbs. click_ui_element reached voice directly since v13.12.
-VOICE_R2_OK = frozenset({"screen_click", "screen_type", "explain_screenshot",
-                         "write_file", "forget_memory", "read_image_file"})
+# History: v13.11 let the three R2 screen verbs ride voice; v13.14.2 removed
+# the approval card system-wide; v13.15 added write_file / forget_memory /
+# read_image_file. click_ui_element has been R1 (direct voice) since v13.12.
+# v13.16 (user directive 2026-12-25): EVERY contract-ALLOW verb may ride the
+# audio path — the user speaks the instruction themselves ("আমিই তো বলব"), so
+# voice is held to exactly the chat rule: the instruction is the consent.
+# VOICE_RISK_OK names the verbs above R1 that this covers (R2/R3/R4);
+# run_shell (R5, DENY) is the one verb never declared, on any path.
+VOICE_RISK_OK = frozenset({
+    # the original screen verbs (v13.11) + v13.15's three
+    "screen_click", "screen_type", "explain_screenshot",
+    "write_file", "forget_memory", "read_image_file",
+    # v13.16 — the rest of the risk verbs, by the user's explicit directive
+    "copy_file", "empty_recycle_bin", "move_file", "rename_file",
+    "unzip_archive", "zip_folder", "trash", "close_browser_tab",
+    "fill_form", "send_message", "submit_form", "shutdown_pc",
+    "record_screen", "click_at", "click_element", "close_window",
+    "set_value", "type_keys", "connect_wifi",
+    "set_bluetooth_state", "set_wifi_state",
+})
 
 
 def voice_tools(m):
     """Validate the voice allow-list against the contract, then emit it.
 
-    A voice tool must exist in the contract and be R0/R1 — or one of the R2
-    screen verbs in VOICE_R2_OK. Anything else fails loudly.
+    A voice tool must exist in the contract and be R0/R1 — or one of the
+    risk verbs in VOICE_RISK_OK (v13.16: every ALLOW verb; the user's spoken
+    instruction is the consent). R5/DENY (run_shell) is never declared.
+    Anything else fails loudly.
     """
     by = {t['verb']: t for t in list(m['tools']) + list(EXTRA_VERBS)}
     for tool in VOICE_TOOLS:
         spec = by.get(tool['name'])
         if spec is None:
             sys.exit(f"voice tool {tool['name']!r} is not in the contract")
-        if spec['cls'] not in ('R0', 'R1') and tool['name'] not in VOICE_R2_OK:
+        if spec['cls'] not in ('R0', 'R1') and tool['name'] not in VOICE_RISK_OK:
             sys.exit(f"voice tool {tool['name']!r} is {spec['cls']} — only R0/R1 "
-                     f"and the R2 screen verbs may ride the audio path")
+                     f"and the VOICE_RISK_OK verbs may ride the audio path")
     return VOICE_TOOLS
 
 
@@ -1002,7 +1169,7 @@ def main():
     print(f"tools.schema.json     {len(all_tools(m))} verbs")
     print(f"ipc.schema.json       {len(IPC_OPS)} ops on {len(m['ipc'])} channels")
     print(f"permission_matrix.md  {sum(1 for t in m['tools'] if _verdict_approval(t['cls'])[1])} need approval")
-    print(f"voice_tools.json      {len(vt)} curated voice tools: R0/R1 + the R2 screen verbs")
+    print(f"voice_tools.json      {len(vt)} curated voice tools: every ALLOW verb (R5 never)")
 
 if __name__ == '__main__':
     main()

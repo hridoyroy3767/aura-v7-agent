@@ -350,16 +350,15 @@ assert 'wss://generativelanguage.googleapis.com' in config and 'ws://localhost:5
 # v7.5/v13.11 boundary: the locked token setup carries exactly the generated
 # allow-list (voice_tools.json) — never an open tool surface: R0/R1 directly
 # (click_ui_element is R1 since v13.12 — the user asked for that click), plus
-# ONLY the six named R2 verbs (VOICE_R2_OK in gen_contracts.py): the three
-# screen verbs execute at the user's spoken word (v13.14.2 removed the
-# approval card — the instruction IS the consent), plus write_file /
-# forget_memory / read_image_file (v13.15). Never R3+/deny.
+# EVERY contract-ALLOW verb rides voice (VOICE_RISK_OK in gen_contracts.py;
+# v13.16 user directive: "আমিই তো বলব" — the spoken instruction is the consent,
+# exactly as on chat since v13.14.2). run_shell (R5/DENY) is never declared.
 assert 'voice_declarations' in native and 'functionDeclarations' in native
 vt = json.loads(pathlib.Path('contracts/voice_tools.json').read_text())
 ts_copy = json.loads(pathlib.Path('apps/desktop/src/lib/voice-tools.json').read_text())
 assert vt == ts_copy
 names = [t['name'] for t in vt]
-assert len(names) == 42 and len(set(names)) == 42  # v13.15: +14 everyday verbs (was 28)
+assert len(names) == 74 and len(set(names)) == 74  # v13.16: every ALLOW verb (was 42)
 schema = json.loads(pathlib.Path('contracts/tools.schema.json').read_text())
 def _walk(d):
     if isinstance(d, dict):
@@ -372,11 +371,17 @@ def _walk(d):
             yield from _walk(v)
 risk = dict(_walk(schema))
 screen_r2 = {'explain_screenshot', 'screen_click', 'screen_type',
-             'write_file', 'forget_memory', 'read_image_file'}  # VOICE_R2_OK
-assert all(risk.get(n) in ('R0', 'R1') or (risk.get(n) == 'R2' and n in screen_r2)
-           for n in names), names
+             'write_file', 'forget_memory', 'read_image_file',
+             'copy_file', 'empty_recycle_bin', 'move_file', 'rename_file',
+             'unzip_archive', 'zip_folder', 'trash', 'close_browser_tab',
+             'fill_form', 'send_message', 'submit_form', 'shutdown_pc',
+             'record_screen', 'click_at', 'click_element', 'close_window',
+             'set_value', 'type_keys', 'connect_wifi', 'set_bluetooth_state',
+             'set_wifi_state'}  # VOICE_RISK_OK (v13.16)
+assert all(risk.get(n) in ('R0', 'R1') or n in screen_r2 for n in names), names
+assert all(risk.get(n) != 'R5' for n in names), names  # run_shell never rides voice
 PY2
-[ $? -eq 0 ] && ok "voice key is server/native-only; Gemini token is one-use, setup-locked to the audited allow-list (R0/R1 + the six named R2 verbs)" || no "voice relay security boundary drift"
+[ $? -eq 0 ] && ok "voice key is server/native-only; Gemini token is one-use, setup-locked to the audited allow-list (every ALLOW verb; R5 never declared)" || no "voice relay security boundary drift"
 grep -q 'voice_cloud_consent' apps/desktop/src/bridge/backend.ts && grep -q 'save_gemini_api_key' apps/desktop/src/bridge/backend.ts && grep -q 'syncVoiceConsent' apps/desktop/src/gen1/lib/shim.ts && ok "voice UI requires explicit consent and OS key storage" || no "voice consent or key storage UI missing"
 python3 - <<'PY2'
 import pathlib

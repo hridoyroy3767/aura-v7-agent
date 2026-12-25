@@ -50,7 +50,7 @@ describe('the real capability registry (Skills page source)', () => {
     expect(click?.risk_class).toBe('R2');
     expect(click?.requires_approval).toBe(false);   // v13.14.2: no approval card anywhere
     expect(click?.category).toBe('Screen & vision');
-    expect(body.voice.length).toBe(42);  // v13.15: +14
+    expect(body.voice.length).toBe(74);  // v13.16: every ALLOW verb rides voice
     // v13.11 -> v13.14.2: the R2 screen verbs ride the voice path, and the
     // approval card is gone system-wide (user directive: the instruction is
     // the consent). Every verb is ALLOW/needs-no-approval; run_shell stays

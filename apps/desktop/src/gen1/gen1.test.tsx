@@ -127,7 +127,7 @@ describe('Skills page (capability registry)', () => {
   it('shows friendly counts: runs instantly + not allowed = 75, plus by voice (v13.15)', async () => {
     render(<SkillsPage />);
     expect(await screen.findByText('75 things AURA can do')).toBeTruthy();
-    expect(screen.getByText('74 run instantly · 1 not allowed · 42 by voice')).toBeTruthy();
+    expect(screen.getByText('74 run instantly · 1 not allowed · 74 by voice')).toBeTruthy();
     // human titles first, technical verb id small beside them
     expect(screen.getByText('Run shell')).toBeTruthy();
     expect(screen.getByText('not allowed')).toBeTruthy();
