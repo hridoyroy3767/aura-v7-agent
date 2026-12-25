@@ -702,7 +702,10 @@
         },
         "paragraphs": {
           "type": "array",
-          "description": "paragraph texts, one per item"
+          "description": "paragraph texts, one per item",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -801,7 +804,8 @@
         },
         "cells": {
           "type": "object",
-          "description": "map of cell address to value, e.g. {A1: Name, B2: 42}"
+          "description": "map of cell address to value, e.g. {A1: Name, B2: 42}",
+          "properties": {}
         }
       },
       "required": [
@@ -1128,7 +1132,8 @@
         },
         "values": {
           "type": "object",
-          "description": "field name → value text"
+          "description": "field name → value text",
+          "properties": {}
         }
       },
       "required": [

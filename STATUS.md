@@ -14,7 +14,7 @@ commands in `README.md`.
   clean (bundle contains zero non-English UI text and zero legacy product names).
 - **Runtime:** 83 verbs (incl. vision screen control + Office + recipe memory), 14 IPC ops, deny-by-default policy engine, offline local intents
   (Bangla + English input), OpenRouter-first web research with DuckDuckGo/Bing fallback,
-  encrypted consented memory, self-healing sidecar. 830 pytest passed, 19 skipped
+  encrypted consented memory, self-healing sidecar. 835 pytest passed, 19 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
   editing, and 82 curated voice-to-PC tools (every ALLOW verb since v13.16;
@@ -29,6 +29,22 @@ commands in `README.md`.
   Window verbs: `set_window_state` (minimize/maximize/restore, HWND-verified),
   `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
   user's Chrome).
+
+## v13.22.2 — voice setup schema fix: the missing `items` (2026-12-25)
+
+Google's Live server closed every session with code 1007:
+`function_declarations[42].parameters.properties[paragraphs].items:
+missing f...` — the Rust `include_str!` embeds `contracts/voice_tools.json`
+verbatim as the session tools, and `write_document.paragraphs` was an
+`array` with no `items`. The API key was fine (mint succeeded); the SETUP
+was rejected, so voice could not start at all. Fixed at the source:
+`paragraphs` gains `items: {type: string}`; `edit_spreadsheet.cells` and
+`fill_form.values` declare `properties: {}` (free-form maps). The
+generator now validates every voice declaration at generation time
+(`_validate_voice_params`, Google-strict rules) so this class fails in
+CI, never on the user's microphone. 5 pins in
+`tests/test_v13_22_2_voice_schema.py`. Gates: pytest 835/19, vitest
+162/162, tsc clean, audit 93/0/1. Installer rebuilt (v13.22.2).
 
 ## v13.22.1 — field fixes: window-callback crash + voice token start (2026-12-25)
 

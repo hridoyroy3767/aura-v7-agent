@@ -37,7 +37,7 @@ PROSE_EN = {
         'returns': "AI description in the user's language + file path (labelled AI-generated)",
     },
     'open_windows_settings': {'args': 'section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — empty = Settings home)'},
-    # v13.22.1 — the page showed stale model prose for these: the approval token
+    # v13.22.2 — the page showed stale model prose for these: the approval token
     # is gone (v13.14.2) and two args strings were not human-readable at all.
     'submit_form': {'args': 'form_id: the filled form to submit'},
     'send_message': {'args': 'draft_id: the saved draft to send'},
@@ -189,7 +189,7 @@ EXTRA_VERBS = [
      "args": "path: a media file, or a folder (its first media file plays)",
      "returns": "path opened with the default player",
      "why": "play a local song or video — 'আমার গানের ফোল্ডার থেকে বাজাও'"},
-    # v13.22.1 — the last piece of the "all 14" round: Recycle Bin + timed
+    # v13.22.2 — the last piece of the "all 14" round: Recycle Bin + timed
     # shutdown. Deliberately CHAT-ONLY (never declared for voice): a
     # misheard word must not empty the recycle bin or power off the PC.
     {"verb": "empty_recycle_bin", "cls": "R2",
@@ -419,7 +419,7 @@ ARGS = {
         'action': {'type': 'string', 'enum': ['back', 'forward', 'reload']}}),
     'play_media': dict(required=['path'], properties={
         'path': {'type': 'string', 'minLength': 1, 'maxLength': 500}}),
-    # v13.22.1 — recycle bin + timed shutdown (chat-only by design)
+    # v13.22.2 — recycle bin + timed shutdown (chat-only by design)
     'empty_recycle_bin': dict(required=[], properties={}),
     'shutdown_pc': dict(required=['in_minutes'], properties={
         'in_minutes': {'type': 'integer', 'minimum': 1, 'maximum': 1440}}),
@@ -740,7 +740,8 @@ VOICE_TOOLS = [
          parameters=dict(type="object", properties=dict(
              path=dict(type="string", description="path of the new .docx file"),
              title=dict(type="string", description="optional document title (heading)"),
-             paragraphs=dict(type="array", description="paragraph texts, one per item")), required=["path", "paragraphs"])),
+             paragraphs=dict(type="array", description="paragraph texts, one per item",
+                               items=dict(type="string"))), required=["path", "paragraphs"])),
     dict(name="list_app_recipes",
          description=("List AURA's remembered app recipes: successful multi-step sequences per goal/app. Use when the user asks what AURA remembers about how it solved tasks before."),
          parameters=dict(type="object", properties=dict())),
@@ -767,7 +768,8 @@ VOICE_TOOLS = [
          parameters=dict(type="object", properties=dict(
              path=dict(type="string", description="path of the .xlsx file"),
              sheet=dict(type="string", description="optional sheet name"),
-             cells=dict(type="object", description="map of cell address to value, e.g. {A1: Name, B2: 42}")), required=["path", "cells"])),
+             cells=dict(type="object", description="map of cell address to value, e.g. {A1: Name, B2: 42}",
+                        properties=dict())), required=["path", "cells"])),
     dict(name="read_document",
          description=("Read a PDF, Word or Excel file inside the user's folders and report its text. Use when they ask what a document says. Report the text (note when only the first part is shown)."),
          parameters=dict(type="object", properties=dict(
@@ -850,7 +852,8 @@ VOICE_TOOLS = [
          description=("Fill a web form's fields by selector without submitting. Use when the user asks to fill a form. Report what was filled."),
          parameters=dict(type="object", properties=dict(
              selector=dict(type="string", description="the form's selector"),
-             values=dict(type="object", description="field name → value text")), required=["selector", "values"])),
+             values=dict(type="object", description="field name → value text",
+                         properties=dict())), required=["selector", "values"])),
     dict(name="submit_form",
          description=("Submit a previously filled form by its form_id. Use when the user asks to submit. Report the submission result honestly."),
          parameters=dict(type="object", properties=dict(
@@ -946,6 +949,42 @@ VOICE_RISK_OK = frozenset({
 })
 
 
+def _validate_voice_params(params, where):
+    """Google's Live validator is strict about declaration schemas — an
+    array without `items` (or a property without `type`) gets the WHOLE
+    session closed with code 1007 (field, 2026-12-25: write_document
+    paragraphs lacked items; voice could not start at all). Fail HERE, at
+    generation time, instead of on the user's microphone."""
+    allowed = {"string", "number", "integer", "boolean", "array", "object"}
+
+    def walk(schema, path):
+        if not isinstance(schema, dict):
+            raise ValueError(f"{path}: schema is not an object")
+        t = schema.get("type")
+        if t is None:
+            raise ValueError(f"{path}: missing 'type'")
+        if not isinstance(t, str) or t not in allowed:
+            raise ValueError(f"{path}: unsupported type {t!r} (want one of {sorted(allowed)})")
+        if t == "array":
+            if "items" not in schema:
+                raise ValueError(f"{path}: array without 'items' — Google closes the session")
+            walk(schema["items"], f"{path}.items")
+        elif t == "object":
+            props = schema.get("properties")
+            if not isinstance(props, dict):
+                raise ValueError(f"{path}: object without 'properties'")
+            for k, v in props.items():
+                walk(v, f"{path}.{k}")
+
+    if not isinstance(params, dict) or params.get("type") != "object":
+        raise ValueError(f"{where}: parameters must be type 'object'")
+    walk(params, where)
+    props = params.get("properties") or {}
+    for r in params.get("required") or []:
+        if r not in props:
+            raise ValueError(f"{where}: required {r!r} is not a declared property")
+
+
 def voice_tools(m):
     """Validate the voice allow-list against the contract, then emit it.
 
@@ -962,6 +1001,11 @@ def voice_tools(m):
         if spec['cls'] not in ('R0', 'R1') and tool['name'] not in VOICE_RISK_OK:
             sys.exit(f"voice tool {tool['name']!r} is {spec['cls']} — only R0/R1 "
                      f"and the VOICE_RISK_OK verbs may ride the audio path")
+    for tool in VOICE_TOOLS:
+        try:
+            _validate_voice_params(tool.get("parameters") or {}, f"voice tool {tool['name']!r}")
+        except ValueError as exc:
+            sys.exit(f"invalid voice declaration: {exc}")
     return VOICE_TOOLS
 
 
