@@ -44,11 +44,13 @@
         "find_ui_element",
         "focus_window",
         "forget_memory",
+        "forget_recipe",
         "get_clipboard",
         "get_latest_news",
         "get_system_status",
         "get_volume",
         "get_weather",
+        "list_app_recipes",
         "list_browser_tabs",
         "list_wifi_networks",
         "list_windows",
@@ -2301,6 +2303,51 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 31
+          }
+        }
+      }
+    },
+    "list_app_recipes": {
+      "verb": "list_app_recipes",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "count + recipes (app, goal, step verbs, success_count, last_used)",
+      "argsSpec": "(no arguments)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "forget_recipe": {
+      "verb": "forget_recipe",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "forgotten (rows deleted)",
+      "argsSpec": "app?: app/window name; goal?: the remembered goal text (at least one)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "app": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "goal": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
           }
         }
       }

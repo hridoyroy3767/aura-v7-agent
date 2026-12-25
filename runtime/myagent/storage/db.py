@@ -24,7 +24,7 @@ try:
 except ImportError:  # pragma: no cover
     _HAVE_FERNET = False
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 MIGRATIONS: list[str] = [
     # v1 — the tables the contract names, plus the FTS index
@@ -60,6 +60,11 @@ MIGRATIONS: list[str] = [
     CREATE TABLE IF NOT EXISTS reminders(
       id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL,
       due_ts REAL NOT NULL, fired INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS recipes(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, app_hint TEXT NOT NULL DEFAULT '',
+      goal TEXT NOT NULL, goal_norm TEXT NOT NULL, steps_json TEXT NOT NULL,
+      success_count INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL,
+      last_used REAL NOT NULL);
     """,
     # v2 — old turns lack provenance, so fail closed as untrusted; new turns set an explicit bit.
     "ALTER TABLE turns ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0;",
@@ -71,6 +76,17 @@ MIGRATIONS: list[str] = [
     # v13.0 — the user's own goal text travels with each task record (Tasks page).
     # Appended last on purpose: migration order is the list order.
     "ALTER TABLE tasks ADD COLUMN goal TEXT;",
+    # v13.20 — app-recipe memory table. Also re-states reminders: that table
+    # only ever lived in the v1 block above, so databases created before
+    # v13.15 never got it; IF NOT EXISTS makes this a safe no-op there.
+    "CREATE TABLE IF NOT EXISTS reminders("
+    "id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL,"
+    "due_ts REAL NOT NULL, fired INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL);"
+    "CREATE TABLE IF NOT EXISTS recipes("
+    "id INTEGER PRIMARY KEY AUTOINCREMENT, app_hint TEXT NOT NULL DEFAULT '',"
+    "goal TEXT NOT NULL, goal_norm TEXT NOT NULL, steps_json TEXT NOT NULL,"
+    "success_count INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL,"
+    "last_used REAL NOT NULL);",
 ]
 
 
@@ -452,3 +468,88 @@ class ReminderStore:
         row = self.conn.execute(
             "SELECT COUNT(*) FROM reminders WHERE fired = 0").fetchone()
         return int(row[0]) if row else 0
+
+
+class RecipeStore:
+    """v13.20 — app-recipe memory (orchestration/recipes.py does matching).
+
+    save() upserts on (goal_norm, app_hint): the same job succeeding again
+    refreshes the proven steps and bumps success_count instead of piling
+    up duplicates. find_match() scans the most recent rows and applies
+    the deterministic Jaccard rule — no embeddings, no guessing."""
+
+    def __init__(self, store):
+        self.conn = store.conn
+
+    def save(self, app_hint: str, goal: str, goal_norm: str, steps: list) -> int:
+        import json as _json
+        import time as _time
+        now = _time.time()
+        blob = _json.dumps(steps, ensure_ascii=False)
+        row = self.conn.execute(
+            "SELECT id FROM recipes WHERE goal_norm = ? AND app_hint = ?",
+            (goal_norm, app_hint)).fetchone()
+        if row:
+            self.conn.execute(
+                "UPDATE recipes SET steps_json = ?, goal = ?, "
+                "success_count = success_count + 1, last_used = ? WHERE id = ?",
+                (blob, goal, now, int(row[0])))
+            return int(row[0])
+        cur = self.conn.execute(
+            "INSERT INTO recipes(app_hint, goal, goal_norm, steps_json, "
+            "success_count, created, last_used) VALUES (?, ?, ?, ?, 1, ?, ?)",
+            (app_hint, goal, goal_norm, blob, now, now))
+        return int(cur.lastrowid)
+
+    @staticmethod
+    def _row(row) -> dict:
+        import json as _json
+        return {"id": int(row[0]), "app_hint": row[1], "goal": row[2],
+                "goal_norm": row[3],
+                "steps": _json.loads(row[4] or "[]"),
+                "success_count": int(row[5]), "created": float(row[6]),
+                "last_used": float(row[7])}
+
+    _COLS = ("id, app_hint, goal, goal_norm, steps_json, success_count, "
+             "created, last_used")
+
+    def find_match(self, goal_norm: str) -> dict | None:
+        from ..orchestration.recipes import MATCH_THRESHOLD, similarity
+        rows = self.conn.execute(
+            f"SELECT {self._COLS} FROM recipes ORDER BY last_used DESC LIMIT 50"
+        ).fetchall()
+        best, best_key = None, None
+        for row in rows:
+            recipe = self._row(row)
+            score = similarity(goal_norm, recipe["goal_norm"])
+            if score < MATCH_THRESHOLD:
+                continue
+            key = (round(score, 4), recipe["success_count"], recipe["last_used"])
+            if best_key is None or key > best_key:
+                best, best_key = recipe, key
+        return best
+
+    def list_recipes(self, limit: int = 50) -> list[dict]:
+        import json as _json  # noqa: F401 (kept for symmetry with _row)
+        rows = self.conn.execute(
+            f"SELECT {self._COLS} FROM recipes ORDER BY last_used DESC LIMIT ?",
+            (int(limit),)).fetchall()
+        return [self._row(r) for r in rows]
+
+    def forget(self, app_hint: str | None = None,
+               goal_norm: str | None = None) -> int:
+        """Delete by app and/or normalized goal. Returns rows deleted.
+        Both empty = caller error (the handler guards); here it deletes
+        nothing rather than everything."""
+        clauses, params = [], []
+        if app_hint:
+            clauses.append("app_hint = ?")
+            params.append(app_hint)
+        if goal_norm:
+            clauses.append("goal_norm = ?")
+            params.append(goal_norm)
+        if not clauses:
+            return 0
+        cur = self.conn.execute(
+            "DELETE FROM recipes WHERE " + " OR ".join(clauses), params)
+        return int(cur.rowcount or 0)

@@ -47,7 +47,11 @@ def test_on_windows_the_real_backends_are_wired(monkeypatch):
     assert isinstance(ex.uia.backend, WindowsUiaBackend)
     assert callable(ex.uia.foreground), "the real foreground check must be wired"
     assert ex.uia.foreground("any-title") in (True, False), "check must answer, not raise"
-    assert isinstance(ex.broker.backend, WindowsCaptureBackend)
+    # v13.20: Broker backend is the WGC-first selector; mss remains its fallback
+    from myagent.perception.wgc_capture import WgcWindowCapture, WindowCapture
+    assert isinstance(ex.broker.backend, WindowCapture)
+    assert isinstance(ex.broker.backend.wgc, WgcWindowCapture)
+    assert isinstance(ex.broker.backend.fallback, WindowsCaptureBackend)
     assert isinstance(ex.browser.backend, HttpFetchBackend)
     assert isinstance(ex.inputs.backend, WindowsInputBackend)
     assert report.uia and report.foreground and report.capture and report.browser

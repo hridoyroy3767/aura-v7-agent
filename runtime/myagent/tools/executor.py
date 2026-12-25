@@ -100,6 +100,7 @@ class Executor:
     vision_control: Any = None  # v13.0 VisionControl (vision_control.py) — see the screen, then click/type (R2)
     cue: Any = None             # v13.12 Computer Use Engine (computer_use.py) — capture → analyze → find → click → verify
     office: Any = None          # v13.19 live Office COM backend (office_live.py) — None → built lazily at use
+    recipes: Any = None         # v13.20 app-recipe memory (RecipeStore) — attached by Runtime; None fails loudly
 
     # ── the single entry point ─────────────────────────────────────────────
     def execute(self, verb: str, args: dict, *, approval: Approval | None = None,
@@ -264,7 +265,16 @@ def _set_value(ex: Executor, a: dict) -> dict:
 
 def _capture_window(ex: Executor, a: dict) -> dict:
     frame = ex.broker.capture(a["window"], a["session_token"])
-    return frame.evidence()
+    ev = frame.evidence()
+    # v13.20: say which backend took the picture (wgc surface vs mss rect) —
+    # on fallback the note names why WGC was not used. Honest evidence, always.
+    backend = getattr(ex.broker, "backend", None)
+    source = str(getattr(backend, "last_source", "") or "")
+    if source:
+        ev["capture_backend"] = source
+        if source == "mss" and getattr(backend, "last_note", ""):
+            ev["capture_note"] = str(backend.last_note)[:200]
+    return ev
 
 
 def _draft_message(ex: Executor, a: dict) -> dict:
@@ -1308,6 +1318,36 @@ def _office_set_cell(ex: Executor, a: dict) -> dict:
     return out
 
 
+def _list_app_recipes(ex: Executor, a: dict) -> dict:
+    # v13.20 app-recipe memory (read-only): what multi-step successes are
+    # remembered, so the user can see — and forget — them. Bounded list.
+    if ex.recipes is None:
+        raise ToolFailed("app-recipe memory is not attached here "
+                         "(the runtime store provides it)")
+    rows = ex.recipes.list_recipes(limit=50)
+    return {"count": len(rows), "recipes": [
+        {"id": r["id"], "app": r["app_hint"] or None, "goal": r["goal"],
+         "steps": [s.get("verb") for s in r["steps"]],
+         "success_count": r["success_count"], "last_used": r["last_used"]}
+        for r in rows]}
+
+
+def _forget_recipe(ex: Executor, a: dict) -> dict:
+    # v13.20: forget remembered recipes by app and/or goal text — memory is
+    # the user's, and forgettable (the house rule since v7.3).
+    if ex.recipes is None:
+        raise ToolFailed("app-recipe memory is not attached here "
+                         "(the runtime store provides it)")
+    from ..orchestration.recipes import normalize_goal
+    app = str(a.get("app") or "").strip()
+    goal = str(a.get("goal") or "").strip()
+    if not app and not goal:
+        raise ToolFailed("forget_recipe needs an app name and/or the goal text to forget")
+    n = ex.recipes.forget(app_hint=app or None,
+                          goal_norm=normalize_goal(goal) if goal else None)
+    return {"forgotten": n, "app": app or None, "goal": goal or None}
+
+
 def _search_browser(ex: Executor, a: dict) -> dict:
     from urllib.parse import quote_plus
     url = "https://www.google.com/search?q=" + quote_plus(a["query"])
@@ -1431,6 +1471,8 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "office_status": _office_status,
     "office_insert_text": _office_insert_text,
     "office_set_cell": _office_set_cell,
+    "list_app_recipes": _list_app_recipes,
+    "forget_recipe": _forget_recipe,
     "search_browser": _search_browser,
     "browser_key": _browser_key,
     "play_media": _play_media,

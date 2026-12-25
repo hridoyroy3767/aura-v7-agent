@@ -21,7 +21,8 @@ import os
 import pathlib
 from dataclasses import dataclass, field
 
-from .perception.capture import Broker, WindowsCaptureBackend
+from .perception.capture import Broker
+from .perception.wgc_capture import WindowCapture
 from .perception.events import windows_foreground
 from .perception.ocr import ContextExtractor, WindowsOcrBackend
 from .tools.apps import AppLauncher, WindowsLauncher
@@ -127,7 +128,7 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
     except Exception as exc:  # noqa: BLE001 — any construction failure degrades
         report.degraded.append(f"uia: {exc}")
     try:
-        ex.broker = Broker(backend=WindowsCaptureBackend())
+        ex.broker = Broker(backend=WindowCapture())   # v13.20: WGC first, mss fallback
         report.capture = True
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"capture: {exc}")

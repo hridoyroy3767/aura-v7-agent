@@ -12,12 +12,12 @@ commands in `README.md`.
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
   Logs & Diagnostics. 16 vitest files / 108 tests, `tsc --noEmit` clean, production build
   clean (bundle contains zero non-English UI text and zero legacy product names).
-- **Runtime:** 81 verbs (incl. vision screen control + Office file & live APIs), 12 IPC ops, deny-by-default policy engine, offline local intents
+- **Runtime:** 83 verbs (incl. vision screen control + Office + recipe memory), 12 IPC ops, deny-by-default policy engine, offline local intents
   (Bangla + English input), OpenRouter-first web research with DuckDuckGo/Bing fallback,
-  encrypted consented memory, self-healing sidecar. 776 pytest passed, 19 skipped
+  encrypted consented memory, self-healing sidecar. 790 pytest passed, 19 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
-  editing, and 80 curated voice-to-PC tools (every ALLOW verb since v13.16;
+  editing, and 82 curated voice-to-PC tools (every ALLOW verb since v13.16;
   no approval card exists anywhere — the user's instruction is the consent).
 - **Computer Use Engine (v13.12, upgraded v13.17):** five verbs — `capture_screen`,
   `analyze_screen` (local OCR + UIA + Set-of-Marks numbered overlay from UIA rects —
@@ -29,6 +29,34 @@ commands in `README.md`.
   Window verbs: `set_window_state` (minimize/maximize/restore, HWND-verified),
   `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
   user's Chrome).
+
+## v13.20.0 — Tier 3 pair: WGC window capture + app-recipe memory (2026-12-25)
+
+The two remaining Tier-3 items the user picked, both behind safe fallbacks:
+
+- **WGC window capture (`perception/wgc_capture.py`):** capture_window now
+  grabs through Windows.Graphics.Capture (the window's own surface — clean
+  even when occluded) via a `WindowCapture` selector wired in wiring.py.
+  ANY WGC failure falls back to the proven mss rectangle grab, and the
+  evidence says which path took the picture (`capture_backend: wgc|mss`,
+  plus `capture_note` naming the failure on fallback). Worst case on a
+  machine where the blind-written D3D11 readback misbehaves is exactly
+  the old behaviour, with the reason logged for the next fix round.
+- **App-recipe memory (`orchestration/recipes.py` + `RecipeStore`, schema
+  v6):** a COMPLETED multi-step run is remembered against its goal
+  (≥2 steps, session/approval slots stripped). A similar future goal
+  (Jaccard ≥ 0.8 on normalized tokens; the app word differing scores 0.6
+  and never matches) offers the proven sequence to the planner as an
+  untrusted-framed hint — reuse/adapt, still verified, never blind replay.
+  New verbs `list_app_recipes` (R0) and `forget_recipe` (R1) make the
+  memory visible and erasable. The v6 migration also backfills the
+  reminders table for pre-v13.15 databases (it only existed in the v1
+  block — a latent gap since v13.15, now closed).
+- 83 verbs / 82 voice tools (0 approval words). Pinned by
+  tests/test_v13_20_wgc_recipes.py (14 tests). Gates: pytest 790 passed /
+  19 skipped, vitest 162/162, tsc clean, audit 93/0/1, dev_bridge 13/13.
+  Installer still deferred per the user ("পরে") — release serves v13.18.0;
+  v13.19.0 + v13.20.0 ride the next build.
 
 ## v13.19.0 — Office hybrid GUI+API step 2: live COM (2026-12-25)
 

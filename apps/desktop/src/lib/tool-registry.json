@@ -60,6 +60,16 @@
     "args": "location?: 1..80 chars (omit = auto by IP)"
   },
   {
+    "verb": "list_app_recipes",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Memory",
+    "description": "count + recipes (app, goal, step verbs, success_count, last_used)",
+    "args": "(no arguments)"
+  },
+  {
     "verb": "list_browser_tabs",
     "risk_class": "R0",
     "requires_approval": false,
@@ -268,6 +278,16 @@
     "category": "Windows control",
     "description": "window + focused",
     "args": "window"
+  },
+  {
+    "verb": "forget_recipe",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Memory",
+    "description": "forgotten (rows deleted)",
+    "args": "app?: app/window name; goal?: the remembered goal text (at least one)"
   },
   {
     "verb": "lock_pc",

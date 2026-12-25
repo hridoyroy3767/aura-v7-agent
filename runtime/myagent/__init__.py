@@ -4,4 +4,4 @@ Layout follows `PHASES` in the AURA v7 contract. Two files are the source of tru
 everything in here: contracts/tools.schema.json and contracts/ipc.schema.json, both
 generated from the v7 HTML export by agent/gen_contracts.py.
 """
-__version__ = "13.19.0"
+__version__ = "13.20.0"

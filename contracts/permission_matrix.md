@@ -2,7 +2,7 @@
 
 Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.
 
-- verbs: **81**
+- verbs: **83**
 - approval-required: **0**
 - denied: **1**
 
@@ -14,6 +14,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `get_system_status` | R0 | ALLOW | no | 5s | yes | read |
 | `get_volume` | R0 | ALLOW | no | 5s | yes | read |
 | `get_weather` | R0 | ALLOW | no | 5s | yes | read |
+| `list_app_recipes` | R0 | ALLOW | no | 5s | yes | read |
 | `list_browser_tabs` | R0 | ALLOW | no | 5s | yes | read |
 | `list_wifi_networks` | R0 | ALLOW | no | 5s | yes | read |
 | `list_windows` | R0 | ALLOW | no | 5s | yes | read |
@@ -35,6 +36,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `draft_message` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `find_ui_element` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `focus_window` | R1 | ALLOW | no | 10s | no | local-reversible |
+| `forget_recipe` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `lock_pc` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `media_control` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `move_window` | R1 | ALLOW | no | 10s | no | local-reversible |

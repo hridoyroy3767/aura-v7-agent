@@ -712,6 +712,31 @@
     }
   },
   {
+    "name": "list_app_recipes",
+    "description": "List AURA's remembered app recipes: successful multi-step sequences per goal/app. Use when the user asks what AURA remembers about how it solved tasks before.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "forget_recipe",
+    "description": "Forget remembered app recipes by app name and/or goal text. Use when the user asks AURA to forget a remembered way of doing something.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string",
+          "description": "app/window name to forget recipes for"
+        },
+        "goal": {
+          "type": "string",
+          "description": "the remembered goal text to forget"
+        }
+      }
+    }
+  },
+  {
     "name": "office_status",
     "description": "Report whether Word and Excel are running and which documents/workbooks are open. Use before driving a live Office window, or when the user asks what is open in Word/Excel.",
     "parameters": {

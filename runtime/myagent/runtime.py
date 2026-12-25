@@ -67,9 +67,14 @@ class Runtime:
         self.sessions = self.sessions or SessionManager(self.store)
         self.memory_manager = self.memory_manager or MemoryManager(self.store)
         self.executor.memory = self.memory_manager   # v7.9: verbs reach user-owned memories
-        from .storage.db import ReminderStore        # v13.15: set_reminder backs onto the store
+        from .storage.db import RecipeStore, ReminderStore        # v13.15: set_reminder backs onto the store
         if getattr(self.executor, "reminders", None) is None:
             self.executor.reminders = ReminderStore(self.store)
+        # v13.20: app-recipe memory — successful multi-step runs are remembered
+        # and offered to the planner as hints on similar future goals.
+        self.recipes = RecipeStore(self.store)
+        if getattr(self.executor, "recipes", None) is None:
+            self.executor.recipes = self.recipes
         self.audit = self.audit or AuditLog(self.store.conn)
         self.planner = Planner(self.router, self.engine, load_registry())
 
@@ -347,6 +352,19 @@ class Runtime:
                         plan = PlanResult(steps=[], blocked=[], question=question, provider="local",
                                           needs_approval=0, denied=0)
             if plan is None:
+                # v13.20: offer the planner a proven recipe when this goal
+                # closely matches a past success (experience-memory hint,
+                # untrusted-framed like recalled memories; best-effort).
+                try:
+                    from .orchestration.recipes import format_hint, normalize_goal
+                    match = self.recipes.find_match(normalize_goal(text))
+                    if match is not None:
+                        hint = {"id": f"recipe-{match['id']}", "kind": "recipe",
+                                "provenance": "successful-run memory",
+                                "text": format_hint(match)}
+                        memory_context = [hint] + list(memory_context or [])
+                except Exception:  # noqa: BLE001 — a hint must never break planning
+                    pass
                 plan = await self.planner.plan(text, lang=lang, persona_id=persona_id,
                                                        context=history.messages if history else None,
                                                        untrusted_blocks=blocks or None,
@@ -621,6 +639,31 @@ class Runtime:
                 log.info("tool %s crashed %s: %s", verb, type(exc).__name__, str(exc)[:160])
                 return None, err.to_dict()
 
+    def _capture_recipe(self, task: Task, plan: PlanResult) -> None:
+        """v13.20 — remember a COMPLETED multi-step run as an app recipe.
+
+        Best-effort by design: any failure here (store closed, odd goal,
+        sanitization surprise) is logged and swallowed — a memory aid must
+        never break the task that just succeeded. The goal text comes from
+        the task's DB row (the same source _confirm_persist reads)."""
+        try:
+            from .orchestration.recipes import extract_recipe
+            row = self.store.conn.execute(
+                "SELECT goal FROM tasks WHERE id=?", (task.id,)).fetchone()
+            goal = (row["goal"] if row else "") or ""
+            steps = [{"verb": step.verb, "args": dict(step.args or {})}
+                     for step in plan.steps
+                     if step.decision.verdict is Verdict.ALLOW]
+            recipe = extract_recipe(goal, steps)
+            if recipe is None:
+                return
+            rid = self.recipes.save(recipe["app_hint"], recipe["goal"],
+                                    recipe["goal_norm"], recipe["steps"])
+            log.info("recipe saved id=%s app=%r steps=%d",
+                     rid, recipe["app_hint"], len(recipe["steps"]))
+        except Exception as exc:  # noqa: BLE001 — best-effort memory, never fatal
+            log.warning("recipe capture skipped: %s", exc)
+
     def _execute(self, task: Task, plan: PlanResult) -> dict:
         task.to(State.EXECUTING)
         results: list[dict] = []
@@ -653,6 +696,7 @@ class Runtime:
         task.to(State.VERIFYING)
         task.to(State.COMPLETED)
         self.store.trace(task.id, 5, "completed", {"steps": len(results)})
+        self._capture_recipe(task, plan)     # v13.20 — best-effort, never breaks the run
         return {"task_id": task.id, "state": task.state.value, "results": results}
 
     def _confirm_persist(self, task, decision_result: dict) -> None:

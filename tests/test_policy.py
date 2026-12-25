@@ -106,6 +106,9 @@ VALID_ARGS = {
     'office_status': {},
     'office_insert_text': {'text': 'hello'},
     'office_set_cell': {'address': 'A1', 'value': 1},
+    # v13.20 — app-recipe memory verbs
+    'list_app_recipes': {},
+    'forget_recipe': {'app': 'Notepad'},
 }
 def A(verb, **over):
     a = dict(VALID_ARGS.get(verb, {})); a.update(over); return a

@@ -37,7 +37,7 @@ PROSE_EN = {
         'returns': "AI description in the user's language + file path (labelled AI-generated)",
     },
     'open_windows_settings': {'args': 'section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — empty = Settings home)'},
-    # v13.19.0 — the page showed stale model prose for these: the approval token
+    # v13.20.0 — the page showed stale model prose for these: the approval token
     # is gone (v13.14.2) and two args strings were not human-readable at all.
     'submit_form': {'args': 'form_id: the filled form to submit'},
     'send_message': {'args': 'draft_id: the saved draft to send'},
@@ -169,6 +169,14 @@ EXTRA_VERBS = [
      "args": "address: A1-style cell (e.g. B3); value: string/number/boolean; sheet?: sheet name (default: the active sheet)",
      "returns": "workbook + sheet + address + value_set + verified (read back)",
      "why": "set a cell in the open Excel workbook, through Excel itself (hybrid step 2)"},
+    {"verb": "list_app_recipes", "cls": "R0",
+     "args": "(no arguments)",
+     "returns": "count + recipes (app, goal, step verbs, success_count, last_used)",
+     "why": "show what successful multi-step runs AURA remembers per app/goal (recipe memory)"},
+    {"verb": "forget_recipe", "cls": "R1",
+     "args": "app?: app/window name; goal?: the remembered goal text (at least one)",
+     "returns": "forgotten (rows deleted)",
+     "why": "forget remembered recipes — the user's memory is theirs to erase"},
     {"verb": "search_browser", "cls": "R1",
      "args": "query: what to search for (2..300 chars)",
      "returns": "the Google search url + shell_accepted + activation verdict",
@@ -181,7 +189,7 @@ EXTRA_VERBS = [
      "args": "path: a media file, or a folder (its first media file plays)",
      "returns": "path opened with the default player",
      "why": "play a local song or video — 'আমার গানের ফোল্ডার থেকে বাজাও'"},
-    # v13.19.0 — the last piece of the "all 14" round: Recycle Bin + timed
+    # v13.20.0 — the last piece of the "all 14" round: Recycle Bin + timed
     # shutdown. Deliberately CHAT-ONLY (never declared for voice): a
     # misheard word must not empty the recycle bin or power off the PC.
     {"verb": "empty_recycle_bin", "cls": "R2",
@@ -396,6 +404,10 @@ ARGS = {
     'office_status': dict(required=[], properties={}),
     'office_insert_text': dict(required=['text'], properties={
         'text': {'type': 'string', 'minLength': 1, 'maxLength': 5000}}),
+    'list_app_recipes': dict(required=[], properties={}),
+    'forget_recipe': dict(required=[], properties={
+        'app': {'type': 'string', 'minLength': 1, 'maxLength': 120},
+        'goal': {'type': 'string', 'minLength': 1, 'maxLength': 300}}),
     'office_set_cell': dict(required=['address', 'value'], properties={
         'address': {'type': 'string', 'minLength': 1, 'maxLength': 12,
                     'pattern': '^\\$?[A-Za-z]{1,3}\\$?[0-9]+$'},
@@ -407,7 +419,7 @@ ARGS = {
         'action': {'type': 'string', 'enum': ['back', 'forward', 'reload']}}),
     'play_media': dict(required=['path'], properties={
         'path': {'type': 'string', 'minLength': 1, 'maxLength': 500}}),
-    # v13.19.0 — recycle bin + timed shutdown (chat-only by design)
+    # v13.20.0 — recycle bin + timed shutdown (chat-only by design)
     'empty_recycle_bin': dict(required=[], properties={}),
     'shutdown_pc': dict(required=['in_minutes'], properties={
         'in_minutes': {'type': 'integer', 'minimum': 1, 'maximum': 1440}}),
@@ -729,6 +741,14 @@ VOICE_TOOLS = [
              path=dict(type="string", description="path of the new .docx file"),
              title=dict(type="string", description="optional document title (heading)"),
              paragraphs=dict(type="array", description="paragraph texts, one per item")), required=["path", "paragraphs"])),
+    dict(name="list_app_recipes",
+         description=("List AURA's remembered app recipes: successful multi-step sequences per goal/app. Use when the user asks what AURA remembers about how it solved tasks before."),
+         parameters=dict(type="object", properties=dict())),
+    dict(name="forget_recipe",
+         description=("Forget remembered app recipes by app name and/or goal text. Use when the user asks AURA to forget a remembered way of doing something."),
+         parameters=dict(type="object", properties=dict(
+             app=dict(type="string", description="app/window name to forget recipes for"),
+             goal=dict(type="string", description="the remembered goal text to forget")))),
     dict(name="office_status",
          description=("Report whether Word and Excel are running and which documents/workbooks are open. Use before driving a live Office window, or when the user asks what is open in Word/Excel."),
          parameters=dict(type="object", properties=dict())),
@@ -1189,7 +1209,8 @@ def _category(verb: str, cls: str) -> str:
         return "Network"
     if v in ("get_weather", "search_web", "get_latest_news"):
         return "Internet & research"
-    if v in ("remember_memory", "forget_memory", "recall_memory"):
+    if v in ("remember_memory", "forget_memory", "recall_memory",
+             "list_app_recipes", "forget_recipe"):
         return "Memory"
     if v in ("draft_message", "send_message", "search_contact", "fill_form", "submit_form"):
         return "Messaging & forms"
