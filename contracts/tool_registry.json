@@ -1,5 +1,25 @@
 [
   {
+    "verb": "calculate",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "System",
+    "description": "result (number)",
+    "args": "expression: arithmetic only, e.g. 45*12 or (3+4)/2 (1..200 chars)"
+  },
+  {
+    "verb": "get_clipboard",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "System",
+    "description": "text currently on the clipboard",
+    "args": "none"
+  },
+  {
     "verb": "get_latest_news",
     "risk_class": "R0",
     "requires_approval": false,
@@ -60,6 +80,26 @@
     "args": "none"
   },
   {
+    "verb": "list_windows",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Windows control",
+    "description": "windows[] (title, class, pid, visible) + count",
+    "args": "none"
+  },
+  {
+    "verb": "read_document",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Files & shell",
+    "description": "format + extracted text (capped, with a truncated flag)",
+    "args": "path: .pdf, .docx or .xlsx file inside the allowed folders"
+  },
+  {
     "verb": "read_file",
     "risk_class": "R0",
     "requires_approval": false,
@@ -100,6 +140,16 @@
     "args": "name: str, platform?: whatsapp|messenger|telegram|sms|mail"
   },
   {
+    "verb": "search_files",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Files & shell",
+    "description": "matches[] (path, is_dir, size) inside the user's allowed folders",
+    "args": "query: name text to look for (1..120); max_results?: 1..50"
+  },
+  {
     "verb": "search_web",
     "risk_class": "R0",
     "requires_approval": false,
@@ -138,6 +188,16 @@
     "category": "Screen & vision",
     "description": "text (local OCR) + elements (bounded UIA snapshot) + which channels were checked",
     "args": "window?: title substring (default: the foreground window)"
+  },
+  {
+    "verb": "browser_key",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Browser & media",
+    "description": "window + action + keys sent",
+    "args": "action: back | forward | reload"
   },
   {
     "verb": "capture_screen",
@@ -200,6 +260,16 @@
     "args": "window"
   },
   {
+    "verb": "lock_pc",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "System",
+    "description": "locked: whether Windows accepted the lock",
+    "args": "none"
+  },
+  {
     "verb": "media_control",
     "risk_class": "R1",
     "requires_approval": false,
@@ -260,6 +330,16 @@
     "args": "section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — empty = Settings home)"
   },
   {
+    "verb": "play_media",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Browser & media",
+    "description": "path opened with the default player",
+    "args": "path: a media file, or a folder (its first media file plays)"
+  },
+  {
     "verb": "play_youtube",
     "risk_class": "R1",
     "requires_approval": false,
@@ -290,6 +370,16 @@
     "args": "window, x, y, amount"
   },
   {
+    "verb": "search_browser",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Browser & media",
+    "description": "the Google search url + shell_accepted + activation verdict",
+    "args": "query: what to search for (2..300 chars)"
+  },
+  {
     "verb": "set_brightness",
     "risk_class": "R1",
     "requires_approval": false,
@@ -300,6 +390,16 @@
     "args": "level: 0..100 | delta: int -100..100 (nonzero)"
   },
   {
+    "verb": "set_clipboard",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "System",
+    "description": "characters placed on the clipboard",
+    "args": "text: what to put on the clipboard (1..10000 chars)"
+  },
+  {
     "verb": "set_mute",
     "risk_class": "R1",
     "requires_approval": false,
@@ -308,6 +408,16 @@
     "category": "Sound & display",
     "description": "muted (read back)",
     "args": "muted: bool"
+  },
+  {
+    "verb": "set_reminder",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "System",
+    "description": "id + the due time it was set for",
+    "args": "text: what to remind (1..200); in_minutes?: minutes from now (1..43200); at?: HH:MM local time"
   },
   {
     "verb": "set_volume",
@@ -400,6 +510,16 @@
     "args": "ssid: 1..32 chars (saved profile only)"
   },
   {
+    "verb": "copy_file",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "from + to + bytes + sha256",
+    "args": "path: source file; dest: destination path or an existing folder"
+  },
+  {
     "verb": "explain_screenshot",
     "risk_class": "R2",
     "requires_approval": false,
@@ -430,6 +550,26 @@
     "args": "query (1..200)"
   },
   {
+    "verb": "move_file",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "from + to + bytes",
+    "args": "path: source file or folder; dest: destination path or an existing folder"
+  },
+  {
+    "verb": "read_image_file",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Screen & vision",
+    "description": "AI description + all readable text in the image (labelled AI-generated)",
+    "args": "path: image file inside the allowed folders; question?: what to ask about it"
+  },
+  {
     "verb": "record_screen",
     "risk_class": "R2",
     "requires_approval": false,
@@ -438,6 +578,16 @@
     "category": "Screen & vision",
     "description": "saved video path (mp4; GIF if unavailable) + frames",
     "args": "seconds: how long to record (2..10)"
+  },
+  {
+    "verb": "rename_file",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "from + to + bytes",
+    "args": "path: file or folder to rename; new_name: the new name only (no path)"
   },
   {
     "verb": "screen_click",
@@ -500,6 +650,16 @@
     "args": "window, keys"
   },
   {
+    "verb": "unzip_archive",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "archive + destination + file count",
+    "args": "path: .zip file; dest?: folder to extract into (default: beside the archive)"
+  },
+  {
     "verb": "write_file",
     "risk_class": "R2",
     "requires_approval": false,
@@ -508,6 +668,16 @@
     "category": "Files & shell",
     "description": "path + new sha256 + diff",
     "args": "path, content, expect_sha256?"
+  },
+  {
+    "verb": "zip_folder",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "archive path + bytes + file count",
+    "args": "path: folder to archive; dest?: zip path (default: <folder>.zip beside it)"
   },
   {
     "verb": "trash",

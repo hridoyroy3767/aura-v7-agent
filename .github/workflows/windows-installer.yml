@@ -54,7 +54,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --disable-pip-version-check -r requirements.lock pyinstaller
-          python -m PyInstaller --noconfirm --clean --onefile --name aura-runtime --paths runtime --collect-submodules myagent --collect-all winsdk --collect-all comtypes --collect-all pycaw --collect-all imageio_ffmpeg --collect-all certifi --hidden-import mss --hidden-import PIL --hidden-import psutil --hidden-import pywinauto --hidden-import pygetwindow --add-data "contracts/ipc.schema.json;contracts" --add-data "contracts/tools.schema.json;contracts" --distpath apps/desktop/src-tauri/runtime runtime/packaged_entry.py
+          python -m PyInstaller --noconfirm --clean --onefile --name aura-runtime --paths runtime --collect-submodules myagent --collect-all winsdk --collect-all comtypes --collect-all pycaw --collect-all imageio_ffmpeg --collect-all certifi --collect-all fitz --collect-all docx --hidden-import openpyxl --hidden-import lxml --hidden-import mss --hidden-import PIL --hidden-import psutil --hidden-import pywinauto --hidden-import pygetwindow --add-data "contracts/ipc.schema.json;contracts" --add-data "contracts/tools.schema.json;contracts" --distpath apps/desktop/src-tauri/runtime runtime/packaged_entry.py
           if ($LASTEXITCODE -ne 0) { Write-Host "::error::PyInstaller freeze failed"; exit 1 }
           if (!(Test-Path apps/desktop/src-tauri/runtime/aura-runtime.exe)) { throw 'Frozen runtime executable was not created' }
 

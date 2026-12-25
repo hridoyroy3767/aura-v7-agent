@@ -581,6 +581,17 @@ class WindowsLauncher:
                 "activated_window": act.get("activated_title") or None,
                 "activation": act}
 
+    def start_file(self, path: str) -> dict:
+        """v13.15: open a local media file with its default player. Same
+        ShellExecute door as start_uri; the web-prefix check does not apply —
+        the path guard already confined this file to the user's folders."""
+        import os
+        try:
+            os.startfile(path)  # noqa: S606 — default player, same trust as start_uri
+        except OSError as exc:
+            raise ToolFailed(f"could not open {path!r}: {exc}") from exc
+        return {"path": path, "opened": True}
+
     def start_uri(self, uri: str) -> dict:
         if not uri.startswith(SAFE_URI_PREFIXES):
             raise ToolFailed(f"refusing unsafe uri: {uri}")

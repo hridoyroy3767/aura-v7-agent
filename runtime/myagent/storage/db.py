@@ -57,6 +57,9 @@ MIGRATIONS: list[str] = [
       data_json TEXT, ts REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS settings(
       key TEXT PRIMARY KEY, value_json TEXT, schema_version INTEGER, updated_at REAL);
+    CREATE TABLE IF NOT EXISTS reminders(
+      id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL,
+      due_ts REAL NOT NULL, fired INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL);
     """,
     # v2 — old turns lack provenance, so fail closed as untrusted; new turns set an explicit bit.
     "ALTER TABLE turns ADD COLUMN trusted INTEGER NOT NULL DEFAULT 0;",
@@ -416,3 +419,36 @@ def _redact(obj, depth: int = 0):
     if isinstance(obj, str) and len(obj) > 4000:
         return obj[:4000] + "…"
     return obj
+
+
+class ReminderStore:
+    """v13.15 — set_reminder's backing store. Autocommit connection (see
+    Store), so inserts are durable immediately; due() marks rows fired in the
+    same statement batch so a reminder is delivered exactly once."""
+
+    def __init__(self, store):
+        self.conn = store.conn
+
+    def add(self, text: str, due_ts: float) -> int:
+        import time as _time
+        cur = self.conn.execute(
+            "INSERT INTO reminders(text, due_ts, fired, created) VALUES (?, ?, 0, ?)",
+            (text, float(due_ts), _time.time()))
+        return int(cur.lastrowid)
+
+    def due(self, now: float | None = None) -> list[str]:
+        import time as _time
+        now = _time.time() if now is None else now
+        rows = self.conn.execute(
+            "SELECT id, text FROM reminders WHERE fired = 0 AND due_ts <= ? ORDER BY due_ts",
+            (now,)).fetchall()
+        if rows:
+            self.conn.execute(
+                "UPDATE reminders SET fired = 1 WHERE id IN (%s)"
+                % ",".join(str(int(r[0])) for r in rows))
+        return [r[1] for r in rows]
+
+    def pending(self) -> int:
+        row = self.conn.execute(
+            "SELECT COUNT(*) FROM reminders WHERE fired = 0").fetchone()
+        return int(row[0]) if row else 0

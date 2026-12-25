@@ -37,7 +37,7 @@ PROSE_EN = {
         'returns': "AI description in the user's language + file path (labelled AI-generated)",
     },
     'open_windows_settings': {'args': 'section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — empty = Settings home)'},
-    # v13.14.4 — the page showed stale model prose for these: the approval token
+    # v13.15.0 — the page showed stale model prose for these: the approval token
     # is gone (v13.14.2) and two args strings were not human-readable at all.
     'submit_form': {'args': 'form_id: the filled form to submit'},
     'send_message': {'args': 'draft_id: the saved draft to send'},
@@ -87,6 +87,76 @@ EXTRA_VERBS = [
      "args": "expect_text?: OCR text that must now show (1..160); expect_element?: UIA name that must now exist; expect_gone?: thing that must no longer show; window?",
      "returns": "checked + verified + the reason (never a pass when a needed backend is missing)",
      "why": "step 5: re-read the screen after acting; the reason names the cause so the planner can retry"},
+    # v13.15 — the user's "add all 14" round (2026-12-25): everyday verbs the
+    # existing backends already support. Same shape as the entries above.
+    {"verb": "search_files", "cls": "R0",
+     "args": "query: name text to look for (1..120); max_results?: 1..50",
+     "returns": "matches[] (path, is_dir, size) inside the user's allowed folders",
+     "why": "find a file or folder by (part of) its name"},
+    {"verb": "get_clipboard", "cls": "R0",
+     "args": "none",
+     "returns": "text currently on the clipboard",
+     "why": "read what the user just copied"},
+    {"verb": "set_clipboard", "cls": "R1",
+     "args": "text: what to put on the clipboard (1..10000 chars)",
+     "returns": "characters placed on the clipboard",
+     "why": "put text where the user can paste it"},
+    {"verb": "list_windows", "cls": "R0",
+     "args": "none",
+     "returns": "windows[] (title, class, pid, visible) + count",
+     "why": "see which windows are actually open"},
+    {"verb": "lock_pc", "cls": "R1",
+     "args": "none",
+     "returns": "locked: whether Windows accepted the lock",
+     "why": "lock the PC in one word"},
+    {"verb": "calculate", "cls": "R0",
+     "args": "expression: arithmetic only, e.g. 45*12 or (3+4)/2 (1..200 chars)",
+     "returns": "result (number)",
+     "why": "exact arithmetic, offline, nothing else can run inside it"},
+    {"verb": "set_reminder", "cls": "R1",
+     "args": "text: what to remind (1..200); in_minutes?: minutes from now (1..43200); at?: HH:MM local time",
+     "returns": "id + the due time it was set for",
+     "why": "remind later; surfaces on the user's next interaction once due (no background ticker)"},
+    {"verb": "read_image_file", "cls": "R2",
+     "args": "path: image file inside the allowed folders; question?: what to ask about it",
+     "returns": "AI description + all readable text in the image (labelled AI-generated)",
+     "why": "read a photo of a page or bill — 'এই ছবিটা পড়ো'"},
+    {"verb": "rename_file", "cls": "R2",
+     "args": "path: file or folder to rename; new_name: the new name only (no path)",
+     "returns": "from + to + bytes",
+     "why": "rename inside the allowed folders; refuses to overwrite"},
+    {"verb": "copy_file", "cls": "R2",
+     "args": "path: source file; dest: destination path or an existing folder",
+     "returns": "from + to + bytes + sha256",
+     "why": "copy a file; refuses to overwrite"},
+    {"verb": "move_file", "cls": "R2",
+     "args": "path: source file or folder; dest: destination path or an existing folder",
+     "returns": "from + to + bytes",
+     "why": "move a file or folder; refuses to overwrite"},
+    {"verb": "zip_folder", "cls": "R2",
+     "args": "path: folder to archive; dest?: zip path (default: <folder>.zip beside it)",
+     "returns": "archive path + bytes + file count",
+     "why": "zip a folder; refuses to overwrite an existing archive"},
+    {"verb": "unzip_archive", "cls": "R2",
+     "args": "path: .zip file; dest?: folder to extract into (default: beside the archive)",
+     "returns": "archive + destination + file count",
+     "why": "extract a zip; entries escaping the destination are refused"},
+    {"verb": "read_document", "cls": "R0",
+     "args": "path: .pdf, .docx or .xlsx file inside the allowed folders",
+     "returns": "format + extracted text (capped, with a truncated flag)",
+     "why": "read a document's text — 'report.pdf-টা পড়ে বলো'"},
+    {"verb": "search_browser", "cls": "R1",
+     "args": "query: what to search for (2..300 chars)",
+     "returns": "the Google search url + shell_accepted + activation verdict",
+     "why": "search the web in the user's own Chrome (system browser, like open_url)"},
+    {"verb": "browser_key", "cls": "R1",
+     "args": "action: back | forward | reload",
+     "returns": "window + action + keys sent",
+     "why": "drive the open browser window — 'পেজটা refresh করো'"},
+    {"verb": "play_media", "cls": "R1",
+     "args": "path: a media file, or a folder (its first media file plays)",
+     "returns": "path opened with the default player",
+     "why": "play a local song or video — 'আমার গানের ফোল্ডার থেকে বাজাও'"},
 ]
 
 
@@ -239,6 +309,47 @@ ARGS = {
     'record_screen': dict(required=['seconds'], properties={'seconds': {
         'type': 'integer', 'minimum': 2, 'maximum': 10,
         'description': 'how long to record in seconds (bounded 2..10)'}}),
+    # v13.15 everyday verbs (the user's "add all 14" round)
+    'search_files': dict(required=['query'], properties={
+        'query': {'type': 'string', 'minLength': 1, 'maxLength': 120},
+        'max_results': {'type': 'integer', 'minimum': 1, 'maximum': 50}}),
+    'get_clipboard': dict(required=[], properties={}),
+    'set_clipboard': dict(required=['text'], properties={
+        'text': {'type': 'string', 'minLength': 1, 'maxLength': 10000}}),
+    'list_windows': dict(required=[], properties={}),
+    'lock_pc': dict(required=[], properties={}),
+    'calculate': dict(required=['expression'], properties={
+        'expression': {'type': 'string', 'minLength': 1, 'maxLength': 200}}),
+    'set_reminder': dict(required=['text'], properties={
+        'text': {'type': 'string', 'minLength': 1, 'maxLength': 200},
+        'in_minutes': {'type': 'integer', 'minimum': 1, 'maximum': 43200},
+        'at': {'type': 'string', 'pattern': '^([01]\\d|2[0-3]):[0-5]\\d$'}}),
+    'read_image_file': dict(required=['path'], properties={
+        'path': {'type': 'string', 'minLength': 1, 'maxLength': 500},
+        'question': {'type': 'string', 'minLength': 1, 'maxLength': 300}}),
+    'rename_file': dict(required=['path', 'new_name'], properties={
+        'path': {'type': 'string', 'minLength': 1, 'maxLength': 500},
+        'new_name': {'type': 'string', 'minLength': 1, 'maxLength': 255}}),
+    'copy_file': dict(required=['path', 'dest'], properties={
+        'path': {'type': 'string', 'minLength': 1, 'maxLength': 500},
+        'dest': {'type': 'string', 'minLength': 1, 'maxLength': 500}}),
+    'move_file': dict(required=['path', 'dest'], properties={
+        'path': {'type': 'string', 'minLength': 1, 'maxLength': 500},
+        'dest': {'type': 'string', 'minLength': 1, 'maxLength': 500}}),
+    'zip_folder': dict(required=['path'], properties={
+        'path': {'type': 'string', 'minLength': 1, 'maxLength': 500},
+        'dest': {'type': 'string', 'minLength': 1, 'maxLength': 500}}),
+    'unzip_archive': dict(required=['path'], properties={
+        'path': {'type': 'string', 'minLength': 1, 'maxLength': 500},
+        'dest': {'type': 'string', 'minLength': 1, 'maxLength': 500}}),
+    'read_document': dict(required=['path'], properties={
+        'path': {'type': 'string', 'minLength': 1, 'maxLength': 500}}),
+    'search_browser': dict(required=['query'], properties={
+        'query': {'type': 'string', 'minLength': 2, 'maxLength': 300}}),
+    'browser_key': dict(required=['action'], properties={
+        'action': {'type': 'string', 'enum': ['back', 'forward', 'reload']}}),
+    'play_media': dict(required=['path'], properties={
+        'path': {'type': 'string', 'minLength': 1, 'maxLength': 500}}),
     # v7.1 — system status, settings navigation, audio read-back (all read-only or reversible).
     'get_volume': dict(required=[], properties={}),
     'set_mute': dict(required=['muted'], properties={'muted': {'type': 'boolean'}}),
@@ -482,14 +593,77 @@ VOICE_TOOLS = [
              expect_gone=dict(type="string", description="thing that must no longer be visible"),
              window=dict(type="string", description="window title substring; omit for the foreground window")),
              required=[])),
+    # v13.15 — the user's "add all 14" round: everyday verbs now ride voice too
+    # (write/read/remember/forget were chat-only; the rest are new this round).
+    dict(name="write_file",
+         description=("Write text to a file inside the user's folders (creates parent folders). Use when the user asks to save, note or write something down by voice. Report the path written and its size."),
+         parameters=dict(type="object", properties=dict(
+             path=dict(type="string", description="file path to write"),
+             content=dict(type="string", description="the text to write")), required=["path", "content"])),
+    dict(name="read_file",
+         description=("Read a text file inside the user's folders and report its contents. Use when the user asks what a file says."),
+         parameters=dict(type="object", properties=dict(
+             path=dict(type="string", description="path of the file to read")), required=["path"])),
+    dict(name="remember_memory",
+         description=("Save a durable fact about the user so it can be recalled later. Use only when the user asks you to remember something. Keep text short and in the user's own words."),
+         parameters=dict(type="object", properties=dict(
+             text=dict(type="string", description="the fact to remember, short and exact"),
+             kind=dict(type="string", description="fact, preference, goal or episode (default fact)")), required=["text"])),
+    dict(name="forget_memory",
+         description=("Forget a saved memory matching the query. Use when the user asks you to forget something they told you before. Report exactly what was forgotten."),
+         parameters=dict(type="object", properties=dict(
+             query=dict(type="string", description="what to look for in the saved memories")), required=["query"])),
+    dict(name="search_files",
+         description=("Find files or folders by (part of) their name inside the user's folders. Use when the user asks where something is. Report the matching paths."),
+         parameters=dict(type="object", properties=dict(
+             query=dict(type="string", description="name text to look for"),
+             max_results=dict(type="integer", description="how many matches at most (default 20)")), required=["query"])),
+    dict(name="get_clipboard",
+         description=("Read what is currently on the clipboard (what the user just copied). Use when they ask what they copied (for example 'copy করা লেখাটা কী?'). Report the text exactly."),
+         parameters=dict(type="object", properties={})),
+    dict(name="set_clipboard",
+         description=("Put text onto the clipboard so the user can paste it anywhere. Use when they say 'এই লেখাটা clipboard-এ রাখো'. Report how many characters were placed."),
+         parameters=dict(type="object", properties=dict(
+             text=dict(type="string", description="the text to copy")), required=["text"])),
+    dict(name="calculate",
+         description=("Do exact arithmetic: expression is math only (numbers, + - * / % ** and parentheses). Use when the user asks 'কত হয়?'. Report the result number."),
+         parameters=dict(type="object", properties=dict(
+             expression=dict(type="string", description="the arithmetic to evaluate")), required=["expression"])),
+    dict(name="list_windows",
+         description=("List the windows currently open on this PC (their titles). Use when the user asks which windows are open. Report the titles."),
+         parameters=dict(type="object", properties={})),
+    dict(name="lock_pc",
+         description=("Lock the Windows PC immediately. Use when the user says 'PC lock করো'. Report that it is locked."),
+         parameters=dict(type="object", properties={})),
+    dict(name="play_media",
+         description=("Play a local media file — or the first song/video inside a folder — with the default player. Use for local files, not YouTube. Report what was opened."),
+         parameters=dict(type="object", properties=dict(
+             path=dict(type="string", description="media file path, or a folder of media")), required=["path"])),
+    dict(name="search_browser",
+         description=("Search the web: opens Google results for the query in the user's own Chrome. Use when the user asks to search for something. Report the search url opened."),
+         parameters=dict(type="object", properties=dict(
+             query=dict(type="string", description="what to search for")), required=["query"])),
+    dict(name="set_reminder",
+         description=("Set a reminder: text plus when — in_minutes from now, or at HH:MM clock time. Use when the user says 'মনে করিয়ে দিও'. It surfaces on their next interaction once due. Confirm the due time you set."),
+         parameters=dict(type="object", properties=dict(
+             text=dict(type="string", description="what to remind about"),
+             in_minutes=dict(type="integer", description="minutes from now"),
+             at=dict(type="string", description="local time HH:MM")), required=["text"])),
+    dict(name="read_image_file",
+         description=("Read an image file inside the user's folders: describe it and read ALL text visible in it (pages, bills, receipts). Use when the user says 'এই ছবিটা পড়ো'. Report the text found plus a short description."),
+         parameters=dict(type="object", properties=dict(
+             path=dict(type="string", description="path of the image file"),
+             question=dict(type="string", description="optional: what to look for in the image")), required=["path"])),
 ]
 
 
-# v13.11 — the R2 SCREEN verbs allowed on the audio path. They used to park on
+# v13.11 — the R2 verbs allowed on the audio path (the screen verbs; v13.15
+# added write_file / forget_memory / read_image_file). They used to park on
 # the approval card; v13.14.2 removed the card system-wide (the user's
 # instruction is the consent), so they now execute when asked, exactly like
 # the R0/R1 verbs. click_ui_element reached voice directly since v13.12.
-VOICE_R2_OK = frozenset({"screen_click", "screen_type", "explain_screenshot"})
+VOICE_R2_OK = frozenset({"screen_click", "screen_type", "explain_screenshot",
+                         "write_file", "forget_memory", "read_image_file"})
 
 
 def voice_tools(m):
@@ -756,8 +930,18 @@ def _category(verb: str, cls: str) -> str:
         return "Memory"
     if v in ("draft_message", "send_message", "search_contact", "fill_form", "submit_form"):
         return "Messaging & forms"
-    if v in ("read_file", "write_file", "trash", "run_shell", "open_folder"):
+    if v in ("read_file", "write_file", "trash", "run_shell", "open_folder",
+             "search_files", "rename_file", "copy_file", "move_file",
+             "zip_folder", "unzip_archive", "read_document"):
         return "Files & shell"
+    if v in ("get_clipboard", "set_clipboard", "lock_pc", "calculate", "set_reminder"):
+        return "System"
+    if v in ("search_browser", "browser_key", "play_media"):
+        return "Browser & media"
+    if v == "list_windows":
+        return "Windows control"
+    if v == "read_image_file":
+        return "Screen & vision"
     return "Other"
 
 

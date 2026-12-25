@@ -24,6 +24,8 @@
       "enum": [
         "adjust_volume",
         "analyze_screen",
+        "browser_key",
+        "calculate",
         "capture_screen",
         "capture_window",
         "click_at",
@@ -32,40 +34,53 @@
         "close_browser_tab",
         "close_window",
         "connect_wifi",
+        "copy_file",
         "draft_message",
         "explain_screenshot",
         "fill_form",
         "find_ui_element",
         "focus_window",
         "forget_memory",
+        "get_clipboard",
         "get_latest_news",
         "get_system_status",
         "get_volume",
         "get_weather",
         "list_browser_tabs",
         "list_wifi_networks",
+        "list_windows",
+        "lock_pc",
         "media_control",
+        "move_file",
         "move_window",
         "open_app",
         "open_folder",
         "open_url",
         "open_windows_settings",
+        "play_media",
         "play_youtube",
+        "read_document",
         "read_file",
+        "read_image_file",
         "read_page",
         "recall_memory",
         "record_screen",
         "remember_memory",
+        "rename_file",
         "run_shell",
         "screen_click",
         "screen_type",
         "scroll",
+        "search_browser",
         "search_contact",
+        "search_files",
         "search_web",
         "send_message",
         "set_bluetooth_state",
         "set_brightness",
+        "set_clipboard",
         "set_mute",
+        "set_reminder",
         "set_value",
         "set_volume",
         "set_wifi_state",
@@ -75,8 +90,10 @@
         "take_screenshot",
         "trash",
         "type_keys",
+        "unzip_archive",
         "verify_action",
-        "write_file"
+        "write_file",
+        "zip_folder"
       ]
     },
     "args": {
@@ -1702,6 +1719,457 @@
             "minLength": 1,
             "maxLength": 120,
             "description": "window title substring, exactly as the OS reports it"
+          }
+        }
+      }
+    },
+    "search_files": {
+      "verb": "search_files",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "matches[] (path, is_dir, size) inside the user's allowed folders",
+      "argsSpec": "query: name text to look for (1..120); max_results?: 1..50",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "max_results": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      }
+    },
+    "get_clipboard": {
+      "verb": "get_clipboard",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "text currently on the clipboard",
+      "argsSpec": "none",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "set_clipboard": {
+      "verb": "set_clipboard",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "characters placed on the clipboard",
+      "argsSpec": "text: what to put on the clipboard (1..10000 chars)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          }
+        }
+      }
+    },
+    "list_windows": {
+      "verb": "list_windows",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "windows[] (title, class, pid, visible) + count",
+      "argsSpec": "none",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "lock_pc": {
+      "verb": "lock_pc",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "locked: whether Windows accepted the lock",
+      "argsSpec": "none",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "calculate": {
+      "verb": "calculate",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "result (number)",
+      "argsSpec": "expression: arithmetic only, e.g. 45*12 or (3+4)/2 (1..200 chars)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expression"
+        ],
+        "properties": {
+          "expression": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "set_reminder": {
+      "verb": "set_reminder",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "id + the due time it was set for",
+      "argsSpec": "text: what to remind (1..200); in_minutes?: minutes from now (1..43200); at?: HH:MM local time",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "in_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 43200
+          },
+          "at": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          }
+        }
+      }
+    },
+    "read_image_file": {
+      "verb": "read_image_file",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "AI description + all readable text in the image (labelled AI-generated)",
+      "argsSpec": "path: image file inside the allowed folders; question?: what to ask about it",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        }
+      }
+    },
+    "rename_file": {
+      "verb": "rename_file",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "from + to + bytes",
+      "argsSpec": "path: file or folder to rename; new_name: the new name only (no path)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "new_name"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "new_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        }
+      }
+    },
+    "copy_file": {
+      "verb": "copy_file",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "from + to + bytes + sha256",
+      "argsSpec": "path: source file; dest: destination path or an existing folder",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "dest"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "dest": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      }
+    },
+    "move_file": {
+      "verb": "move_file",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "from + to + bytes",
+      "argsSpec": "path: source file or folder; dest: destination path or an existing folder",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "dest"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "dest": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      }
+    },
+    "zip_folder": {
+      "verb": "zip_folder",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "archive path + bytes + file count",
+      "argsSpec": "path: folder to archive; dest?: zip path (default: <folder>.zip beside it)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "dest": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      }
+    },
+    "unzip_archive": {
+      "verb": "unzip_archive",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "archive + destination + file count",
+      "argsSpec": "path: .zip file; dest?: folder to extract into (default: beside the archive)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "dest": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      }
+    },
+    "read_document": {
+      "verb": "read_document",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "format + extracted text (capped, with a truncated flag)",
+      "argsSpec": "path: .pdf, .docx or .xlsx file inside the allowed folders",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      }
+    },
+    "search_browser": {
+      "verb": "search_browser",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "the Google search url + shell_accepted + activation verdict",
+      "argsSpec": "query: what to search for (2..300 chars)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 300
+          }
+        }
+      }
+    },
+    "browser_key": {
+      "verb": "browser_key",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "window + action + keys sent",
+      "argsSpec": "action: back | forward | reload",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "back",
+              "forward",
+              "reload"
+            ]
+          }
+        }
+      }
+    },
+    "play_media": {
+      "verb": "play_media",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "path opened with the default player",
+      "argsSpec": "path: a media file, or a folder (its first media file plays)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
           }
         }
       }

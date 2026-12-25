@@ -3,11 +3,11 @@
  "specVersion": "1.5",
  "version": 1,
  "metadata": {
-  "timestamp": "2026-12-25T04:24:07+00:00",
+  "timestamp": "2026-12-25T06:59:03+00:00",
   "component": {
    "type": "application",
    "name": "AURA",
-   "version": "13.14.4"
+   "version": "13.15.0"
   },
   "tools": [
    {
@@ -67,6 +67,30 @@
   },
   {
    "type": "library",
+   "name": "docx",
+   "group": "python",
+   "version": "unpinned",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/tools/executor.py"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "fitz",
+   "group": "python",
+   "version": "unpinned",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/tools/executor.py"
+    }
+   ]
+  },
+  {
+   "type": "library",
    "name": "imageio_ffmpeg",
    "group": "python",
    "version": "unpinned",
@@ -103,6 +127,18 @@
   },
   {
    "type": "library",
+   "name": "openpyxl",
+   "group": "python",
+   "version": "3.1.5",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/tools/executor.py"
+    }
+   ]
+  },
+  {
+   "type": "library",
    "name": "pycaw",
    "group": "python",
    "version": "20260927",
@@ -134,6 +170,18 @@
     {
      "name": "used_by",
      "value": "runtime/myagent/tools/vision_control.py, runtime/myagent/tools/windows_input.py, runtime/myagent/tools/windows_uia.py"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "win32clipboard",
+   "group": "python",
+   "version": "unpinned",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/tools/executor.py"
     }
    ]
   },
@@ -216,18 +264,25 @@
    "certifi",
    "comtypes",
    "cryptography",
+   "docx",
+   "fitz",
    "imageio_ffmpeg",
    "jsonschema",
    "mss",
+   "openpyxl",
    "pycaw",
    "pygetwindow",
    "pywinauto",
+   "win32clipboard",
    "win32com",
    "winsdk"
   ],
   "unpinned": [
    "PIL",
+   "docx",
+   "fitz",
    "imageio_ffmpeg",
+   "win32clipboard",
    "win32com"
   ],
   "generated_from": [

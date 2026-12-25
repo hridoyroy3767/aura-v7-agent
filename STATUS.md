@@ -12,19 +12,66 @@ commands in `README.md`.
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
   Logs & Diagnostics. 16 vitest files / 108 tests, `tsc --noEmit` clean, production build
   clean (bundle contains zero non-English UI text and zero legacy product names).
-- **Runtime:** 49 verbs (incl. vision screen control), 11 IPC ops, deny-by-default policy engine, offline local intents
+- **Runtime:** 72 verbs (incl. vision screen control), 12 IPC ops, deny-by-default policy engine, offline local intents
   (Bangla + English input), OpenRouter-first web research with DuckDuckGo/Bing fallback,
   encrypted consented memory, self-healing sidecar. 521 pytest passed, 9 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
-  editing, and 27 curated voice-to-PC tools (R0/R1 + the four R2 screen verbs —
-  v13.11's three plus `click_ui_element` since v13.12, each approval-mediated).
+  editing, and 42 curated voice-to-PC tools (R0/R1 + the six named R2 verbs;
+  no approval card exists anywhere — the user's instruction is the consent).
 - **Computer Use Engine (v13.12):** five verbs — `capture_screen`, `analyze_screen`
   (local OCR + UIA, pixels never leave the machine), `find_ui_element` (exact UIA
   rect or an honest `found:false`), `click_ui_element` (UIA rect → vision-ladder
   fallback; R1 — the user's directive: the click they asked for runs directly,
   no approval card), `verify_action` (re-read the screen; `checked:false`
   is never a pass).
+
+## v13.15.0 — "add all 14": seventeen everyday verbs + voice for the chat-only four (2026-12-25)
+
+The user's requested skill round (all 14 suggestions accepted in one go). The
+contract grows 55 → 72 verbs; 71 run instantly (0 approval — the instruction
+is the consent), only `run_shell` stays DENY. Voice grows 28 → 42.
+
+New verbs (all evidence-carrying, all failing loudly without a backend):
+- **Files:** `search_files` (name search inside Documents/Desktop/Downloads/
+  Pictures), `rename_file` / `copy_file` / `move_file` (refuse to overwrite),
+  `zip_folder`, `unzip_archive` (zip-slip entries refused), `read_document`
+  (PDF/Word/Excel text via PyMuPDF + python-docx + openpyxl — new lock pins,
+  collected by the installer).
+- **Everyday:** `get_clipboard` / `set_clipboard` (pywin32 clipboard),
+  `list_windows` (WindowManager enumeration), `lock_pc` (LockWorkStation),
+  `calculate` (AST-whitelisted arithmetic only — eval never sees an
+  unvetted tree), `set_reminder` (new `reminders` table + ReminderStore;
+  due texts ride the user's next interaction via `due_reminders`, each
+  delivered exactly once — there is no background ticker, and the reply
+  copy says so).
+- **Reading & media:** `read_image_file` (photo of a page/bill → vision
+  model transcript, labelled AI-generated), `play_media` (a media file, or
+  the first media file of a folder, via the default player),
+  `search_browser` (Google results in the user's own Chrome — the system
+  browser path, never AURA's own), `browser_key` (back/forward/reload keys
+  to the open Chrome window).
+- **Voice joins:** `write_file`, `read_file`, `remember_memory`,
+  `forget_memory` were chat-only; they now ride voice too (`VOICE_R2_OK`
+  grows 3 → 6: + write_file, forget_memory, read_image_file). New verbs
+  search_files/get_clipboard/set_clipboard/calculate/list_windows/lock_pc/
+  play_media/search_browser/set_reminder also declare for voice.
+- **Offline chat intents** (`local_intents.py`): lock ("পিসি লক করো"),
+  calculate ("45*12 কত হয়" — parses the raw goal so parentheses survive),
+  reminder ("৫ মিনিট পর … মনে করিয়ে দিও", clock times too — the reminder
+  intent runs before recall so it never steals "মনে রাখো"), window list,
+  clipboard read, find-file. "unlock" locks nothing.
+- **Frontend:** friendly `formatReply` lines for all new verbs (🧮 = result,
+  ⏰ reminder lines, window/file lists render as lines) + the ⏰ due-reminder
+  prefix. Skills page counts derive from the registry: 72 things, 71 run
+  instantly, 42 by voice. Categories stay at ten (no "Other").
+
+Verification: pytest 722 passed / 19 skipped (26 new in
+`tests/test_v13_15_new_skills.py`), vitest 162/162 (5 new reply pins),
+tsc clean, audit 92/0/1, dev_bridge 13/13. Installer remains on the user's
+hold — not re-run; the new deps are pinned in `requirements.lock` and
+collected (`--collect-all fitz/docx`, openpyxl/lxml hidden imports) ready
+for the next build.
 
 ## v13.14.4 — Skills prose truthfulness (2026-12-25)
 

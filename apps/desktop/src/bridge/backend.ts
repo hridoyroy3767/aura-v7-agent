@@ -130,7 +130,7 @@ async function buildStatus(): Promise<Status> {
   };
   checks = [llm, memoryCheck, toolCheck];
   return {
-    version: '13.14.4', health,
+    version: '13.15.0', health,
     activity,
     metrics,
     checks,
@@ -161,14 +161,20 @@ function log(subsystem: string, level: string, message: string): void {
 /** The same shape HomeChat composes: message + code block + 💡 hint. */
 export function formatReply(result: CommandResult): string {
   const parts: string[] = [];
+  // v13.15: set_reminder surfaces here — the runtime attaches due texts to the
+  // result of the user's next interaction (each delivered exactly once).
+  const dueReminders = ((result as unknown as { due_reminders?: string[] }).due_reminders ?? [])
+    .filter((t) => typeof t === 'string' && t.trim());
   if (result.error) {
     const hint = errorHint(result.error.code);
     parts.push(result.error.message || result.error.code);
     if (hint) parts.push(`💡 ${hint}`);
+    for (const t of dueReminders) parts.push(`⏰ ${t}`);
     return parts.join('\n');
   }
   const rows = result.results;
   const evidence = result.evidence ?? (rows?.length ? rows[rows.length - 1] : undefined);
+  for (const t of dueReminders) parts.push(`⏰ ${t}`);
   if (result.plan?.question) parts.push(result.plan.question);
   if (evidence) {
     const d = (evidence.data ?? {}) as Record<string, unknown>;
@@ -202,6 +208,40 @@ export function formatReply(result: CommandResult): string {
       }
       if (d.error_note) parts.push(String(d.error_note));
       return parts.join('\n\n');
+    }
+    // v13.15 — the "add all 14" verbs say something human instead of "verb → done".
+    const v15 = (line: string): string => {
+      parts.push(line);
+      if (actLine) parts.push(actLine);
+      return parts.join('\n\n');
+    };
+    switch (evidence.verb) {
+      case 'calculate':
+        return v15(`🧮 ${String(d.expression ?? '')} = ${String(d.result ?? '')}`);
+      case 'lock_pc':
+        return v15(d.locked ? '🔒 PC locked.' : '🔒 Lock requested — Windows did not confirm it.');
+      case 'set_reminder':
+        return v15(`⏰ Reminder set for ${String(d.due_at ?? '')}: ${String(d.text ?? '')}`);
+      case 'list_windows': {
+        const wins = Array.isArray(d.windows) ? d.windows as Array<Record<string, unknown>> : [];
+        const lines = wins.map((w) => `• ${String(w.title || '(no title)')}`).join('\n');
+        return v15(`🪟 ${String(d.count ?? wins.length)} open window(s):\n${lines || '(none)'}`);
+      }
+      case 'search_files': {
+        const ms = Array.isArray(d.matches) ? d.matches as Array<Record<string, unknown>> : [];
+        const lines = ms.map((m) => `• ${String(m.path || '')}`).join('\n');
+        return v15(ms.length ? `🔎 Found:\n${lines}` : '🔎 Nothing matched that name.');
+      }
+      case 'set_clipboard':
+        return v15(`📋 Copied ${String(d.characters ?? '')} character(s) to the clipboard.`);
+      case 'search_browser':
+        return v15(`🔎 Searching: ${String(d.url ?? '')}`);
+      case 'browser_key':
+        return v15(`🌐 ${String(d.action ?? '')} sent to ${String(d.window ?? 'the browser window')}.`);
+      case 'play_media':
+        return v15(`▶ Playing: ${String(d.path ?? '')}`);
+      case 'read_document':
+        return v15(`📄 ${String(d.format ?? 'Document')}${d.truncated ? ' (first part):' : ':'}\n${String(d.text ?? '').slice(0, 4000)}`);
     }
     const text = String(d.message ?? d.text ?? d.description ?? d.answer ?? '');
     const code = String(d.code ?? d.command ?? d.path ?? '');

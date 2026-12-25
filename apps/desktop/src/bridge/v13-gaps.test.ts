@@ -1,6 +1,6 @@
 /**
  * v13.0 gap-wiring, pinned at the bridge:
- *  - the Skills page's registry is the REAL generated contract (55 verbs),
+ *  - the Skills page's registry is the REAL generated contract (72 verbs since v13.15),
  *  - the device self-test runs real ToolInvoke checks and reports honestly,
  *  - task detail for an unknown id is an honest 404.
  */
@@ -42,15 +42,15 @@ beforeEach(() => {
 });
 
 describe('the real capability registry (Skills page source)', () => {
-  it('serves the generated contract: 55 verbs, categories, risk classes, voice flags', async () => {
+  it('serves the generated contract: 72 verbs, categories, risk classes, voice flags', async () => {
     const res = await handleApi('GET', '/registry');
     const body = res.body as { tools: Array<Record<string, unknown>>; voice: string[] };
-    expect(body.tools.length).toBe(55);  // 49 model + 5 Computer Use Engine + open_folder
+    expect(body.tools.length).toBe(72);  // 49 model + 5 CUE + open_folder + 17 everyday verbs (v13.15)
     const click = body.tools.find((t) => t.verb === 'screen_click');
     expect(click?.risk_class).toBe('R2');
     expect(click?.requires_approval).toBe(false);   // v13.14.2: no approval card anywhere
     expect(click?.category).toBe('Screen & vision');
-    expect(body.voice.length).toBe(28);
+    expect(body.voice.length).toBe(42);  // v13.15: +14
     // v13.11 -> v13.14.2: the R2 screen verbs ride the voice path, and the
     // approval card is gone system-wide (user directive: the instruction is
     // the consent). Every verb is ALLOW/needs-no-approval; run_shell stays
@@ -81,7 +81,7 @@ describe('the real capability registry (Skills page source)', () => {
   it('the legacy /skills answer is derived from the same registry', async () => {
     const res = await handleApi('GET', '/skills');
     const skills = res.body as Array<{ name: string; permission_level: number }>;
-    expect(skills.length).toBe(55);
+    expect(skills.length).toBe(72);
     expect(skills.find((s) => s.name === 'screen_click')?.permission_level).toBe(0);   // v13.14.2: runs instantly, no approval level
     expect(skills.find((s) => s.name === 'set_volume')?.permission_level).toBe(1);     // reversible
     expect(skills.find((s) => s.name === 'get_volume')?.permission_level).toBe(0);     // read-only

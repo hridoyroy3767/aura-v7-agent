@@ -85,6 +85,7 @@ class Executor:
     # v7.7: the memory store (only the runtime attaches it) — remember/forget
     # fail loudly without it; secrets are refused inside MemoryManager.
     memory: Any = None
+    reminders: Any = None    # v13.15 ReminderStore (set_reminder) — None fails loudly
     # v7.1 backends — None means "not installed here" and every verb below fails
     # loudly at use time with that exact reason (same honesty rule as `system`).
     launcher: Any = None       # AppLauncher (apps.py) — open_app / ms-settings door
@@ -717,10 +718,395 @@ def _verify_action(ex: Executor, a: dict) -> dict:
     )
 
 
+# ── v13.15 — the "add all 14" round ──────────────────────────────────────────
+# Everyday verbs on backends that already exist. Same rules as the rest of
+# this file: instant run (the user's instruction is the consent), evidence
+# in every success, and a loud honest failure when a backend is missing.
+
+
+def _clipboard_text(paste: bool) -> str:
+    """Read (paste=True) or clear+write (paste=False) the OS clipboard — the
+    explicit pywin32 clipboard (already bundled) so nothing new is needed."""
+    import win32clipboard as _cb
+    if paste:
+        _cb.OpenClipboard()
+        try:
+            return _cb.GetClipboardData(_cb.CF_UNICODETEXT) or ""
+        finally:
+            _cb.CloseClipboard()
+    _cb.OpenClipboard()
+    try:
+        _cb.EmptyClipboard()
+        _cb.SetClipboardData(_cb.CF_UNICODETEXT, "")
+    finally:
+        _cb.CloseClipboard()
+    return ""
+
+
+def _get_clipboard(ex: Executor, a: dict) -> dict:
+    try:
+        text = _clipboard_text(True)
+    except Exception as exc:  # noqa: BLE001 — honest failure, never fake text
+        raise ToolFailed(f"could not read the clipboard ({exc})") from exc
+    return {"text": text, "characters": len(text)}
+
+
+def _set_clipboard(ex: Executor, a: dict) -> dict:
+    text = a["text"]
+    try:
+        _clipboard_text(False)
+        import win32clipboard as _cb
+        _cb.OpenClipboard()
+        try:
+            _cb.SetClipboardData(_cb.CF_UNICODETEXT, text)
+        finally:
+            _cb.CloseClipboard()
+    except Exception as exc:  # noqa: BLE001
+        raise ToolFailed(f"could not write the clipboard ({exc})") from exc
+    return {"characters": len(text)}
+
+
+def _list_windows(ex: Executor, a: dict) -> dict:
+    from .window_manager import WindowManager
+    wins = WindowManager().enumerate_windows()   # ToolFailed off-Windows — honest
+    return {"count": len(wins),
+            "windows": [{"title": str(w.get("title") or ""),
+                         "class": str(w.get("class") or ""),
+                         "pid": w.get("pid"),
+                         "visible": bool(w.get("visible"))} for w in wins]}
+
+
+def _lock_pc(ex: Executor, a: dict) -> dict:
+    try:
+        import ctypes
+        ok = bool(ctypes.windll.user32.LockWorkStation())
+    except Exception as exc:  # noqa: BLE001
+        raise ToolFailed(f"could not lock the PC ({exc})") from exc
+    return {"locked": ok}
+
+
+def _calculate(ex: Executor, a: dict) -> dict:
+    import ast as _ast
+    expr = a["expression"].strip()
+    try:
+        tree = _ast.parse(expr, mode="eval")
+    except SyntaxError as exc:
+        raise ToolFailed(f"sorry, I could not read that as math: {expr!r}") from exc
+    _OPS = (_ast.Expression, _ast.BinOp, _ast.UnaryOp, _ast.Constant,
+            _ast.Add, _ast.Sub, _ast.Mult, _ast.Div, _ast.FloorDiv, _ast.Mod,
+            _ast.Pow, _ast.USub, _ast.UAdd, _ast.Load)
+    if any(not isinstance(n, _OPS) for n in _ast.walk(tree)):
+        raise ToolFailed("only plain arithmetic (+ - * / % ** and parentheses) is allowed")
+    try:
+        value = eval(compile(tree, "<calc>", "eval"), {"__builtins__": {}}, {})  # noqa: S307 — AST-whitelisted above
+    except (ArithmeticError, ValueError) as exc:  # division by zero, overflow, ...
+        raise ToolFailed(f"that math does not work: {exc}") from exc
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ToolFailed("that expression does not give a number")
+    if isinstance(value, float) and value.is_integer() and abs(value) < 1e15:
+        value = int(value)
+    return {"expression": expr, "result": value}
+
+
+def _require_reminders(ex: Executor):
+    if ex.reminders is None:
+        raise ToolFailed(
+            "reminders are not available in this session (no reminder store "
+            "attached) — try again from the desktop app")
+    return ex.reminders
+
+
+def _set_reminder(ex: Executor, a: dict) -> dict:
+    import datetime as _dt
+    store = _require_reminders(ex)
+    now = _dt.datetime.now()
+    if a.get("in_minutes") is not None:
+        due = now + _dt.timedelta(minutes=int(a["in_minutes"]))
+    elif a.get("at"):
+        hh, mm = (int(x) for x in a["at"].split(":"))
+        due = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        if due <= now:
+            due += _dt.timedelta(days=1)
+    else:
+        raise ToolFailed("say when: in_minutes (e.g. 30) or at (e.g. '09:30')")
+    rid = store.add(a["text"], due.timestamp())
+    return {"id": rid, "text": a["text"],
+            "due_at": due.strftime("%Y-%m-%d %H:%M"),
+            "pending": store.pending()}
+
+
+def _read_image_file(ex: Executor, a: dict) -> dict:
+    p = ex._p(a["path"])
+    if not p.is_file():
+        raise ToolError(f"not a file: {p}")
+    if p.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp", ".bmp"):
+        raise ToolFailed(f"{p.name} is not an image file I can read")
+    png = p.read_bytes()
+    if len(png) > 8_000_000:
+        raise ToolFailed("The image is too large (over 8 MB) to read")
+    if ex.router is None:
+        raise ToolFailed(
+            "No AI provider is configured — reading an image needs a Gemini or "
+            "OpenRouter API key. Add one in Settings → Providers, then try again.")
+    question = (a.get("question") or "").strip()
+    prompt = ("Read this image carefully for the user. First, transcribe ALL "
+              "text visible in it exactly (pages, bills, receipts, labels), "
+              "preserving line order. Then one short line describing what the "
+              "image shows. Say only what is actually visible; do not guess.")
+    if question:
+        prompt = f"The user asks about this image: {question}\n" + prompt
+    desc = ex.router.describe_image(png, prompt)
+    return {"path": str(p), "description": str(desc).strip(),
+            "label": "AI-generated reading of the image — small errors are possible"}
+
+
+def _search_files(ex: Executor, a: dict) -> dict:
+    cap = int(a.get("max_results") or 20)
+    needle = a["query"].strip().lower()
+    # "report pdf" (the local intent drops the dot) must still find report.pdf:
+    # try the full phrase, then its first word.
+    needles = [needle] + ([needle.split()[0]] if " " in needle else [])
+    import os as _os
+    roots = []
+    for cand in (pathlib.Path.home() / "Desktop", pathlib.Path.home() / "Documents",
+                 pathlib.Path.home() / "Downloads", pathlib.Path.home() / "Pictures"):
+        if cand.is_dir():
+            roots.append(cand)
+    matches = []
+    for root in roots:
+        for dirpath, dirnames, filenames in _os.walk(root):
+            dirnames[:] = [d for d in dirnames
+                           if not d.startswith(".") and d.lower() not in
+                           ("node_modules", "__pycache__", "appdata")]
+            for name in dirnames + filenames:
+                if any(n in name.lower() for n in needles):
+                    fp = pathlib.Path(dirpath, name)
+                    try:
+                        size = fp.stat().st_size if fp.is_file() else None
+                    except OSError:
+                        size = None
+                    matches.append({"path": str(fp), "is_dir": fp.is_dir(),
+                                    "size": size})
+                    if len(matches) >= cap:
+                        return {"query": a["query"], "count": len(matches),
+                                "matches": matches, "truncated": True}
+    return {"query": a["query"], "count": len(matches), "matches": matches,
+            "truncated": False}
+
+
+def _dest_for(ex: Executor, a: dict):
+    """(src, dest) for copy/move: dest is a path, or the source's name inside
+    an existing destination folder."""
+    src = ex._p(a["path"])
+    dest = ex._p(str(a["dest"]))
+    if dest.is_dir():
+        dest = dest / src.name
+    return src, dest
+
+
+def _rename_file(ex: Executor, a: dict) -> dict:
+    src = ex._p(a["path"])
+    if not src.exists():
+        raise ToolError(f"not found: {src}")
+    new_name = a["new_name"].strip()
+    if not new_name or "/" in new_name or "\\" in new_name:
+        raise ToolFailed("new_name must be a plain name, not a path")
+    dest = src.parent / new_name
+    if dest.exists():
+        raise ToolFailed(f"{dest} already exists — refusing to overwrite it")
+    src.rename(dest)
+    return {"from": str(src), "to": str(dest), "bytes": len(dest.read_bytes()) if dest.is_file() else None}
+
+
+def _copy_file(ex: Executor, a: dict) -> dict:
+    src, dest = _dest_for(ex, a)
+    if not src.is_file():
+        raise ToolError(f"not a file: {src}")
+    if dest.exists():
+        raise ToolFailed(f"{dest} already exists — refusing to overwrite it")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dest)
+    h = hashlib.sha256(dest.read_bytes()).hexdigest()
+    return {"from": str(src), "to": str(dest), "bytes": dest.stat().st_size, "sha256": h}
+
+
+def _move_file(ex: Executor, a: dict) -> dict:
+    src, dest = _dest_for(ex, a)
+    if not src.exists():
+        raise ToolError(f"not found: {src}")
+    if dest.exists():
+        raise ToolFailed(f"{dest} already exists — refusing to overwrite it")
+    if dest.is_dir() and dest.parent == src.parent and dest.name == src.name:
+        raise ToolFailed("the destination is the source itself")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(src), str(dest))
+    size = dest.stat().st_size if dest.is_file() else None
+    return {"from": str(src), "to": str(dest), "bytes": size}
+
+
+def _zip_folder(ex: Executor, a: dict) -> dict:
+    import zipfile as _zip
+    src = ex._p(a["path"])
+    if not src.is_dir():
+        raise ToolError(f"not a folder: {src}")
+    dest = ex._p(str(a["dest"])) if a.get("dest") else (src.parent / (src.name + ".zip"))
+    if dest.exists():
+        raise ToolFailed(f"{dest} already exists — refusing to overwrite it")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    files = [p for p in src.rglob("*") if p.is_file()]
+    with _zip.ZipFile(dest, "w", _zip.ZIP_DEFLATED) as zf:
+        for p in files:
+            zf.write(p, p.relative_to(src))
+    return {"archive": str(dest), "bytes": dest.stat().st_size, "files": len(files)}
+
+
+def _unzip_archive(ex: Executor, a: dict) -> dict:
+    import zipfile as _zip
+    src = ex._p(a["path"])
+    if not src.is_file() or src.suffix.lower() != ".zip":
+        raise ToolError(f"not a zip file: {src}")
+    dest = ex._p(str(a["dest"])) if a.get("dest") else (src.parent / src.stem)
+    dest.mkdir(parents=True, exist_ok=True)
+    with _zip.ZipFile(src) as zf:
+        base = dest.resolve()
+        for member in zf.namelist():
+            target = (base / member).resolve()
+            if not str(target).startswith(str(base) + os.sep) and target != base:
+                raise ToolFailed(f"zip entry {member!r} would escape the destination — refused")
+        zf.extractall(base)
+        count = len([m for m in zf.namelist() if not m.endswith("/")])
+    return {"archive": str(src), "to": str(dest), "files": count}
+
+
+def _read_document(ex: Executor, a: dict) -> dict:
+    p = ex._p(a["path"])
+    if not p.is_file():
+        raise ToolError(f"not a file: {p}")
+    ext = p.suffix.lower()
+    if ext == ".pdf":
+        try:
+            import fitz  # pymupdf (v13.15 dependency)
+        except ImportError as exc:
+            raise ToolFailed("reading PDF needs the pymupdf package, which is not installed here") from exc
+        doc = fitz.open(p)
+        try:
+            text = "\n".join(page.get_text() for page in doc)
+        finally:
+            doc.close()
+        fmt = "PDF"
+    elif ext == ".docx":
+        try:
+            import docx  # python-docx (v13.15 dependency)
+        except ImportError as exc:
+            raise ToolFailed("reading Word files needs the python-docx package, which is not installed here") from exc
+        d = docx.Document(str(p))
+        text = "\n".join(par.text for par in d.paragraphs)
+        fmt = "Word"
+    elif ext in (".xlsx", ".xlsm"):
+        try:
+            import openpyxl  # (v13.15 dependency)
+        except ImportError as exc:
+            raise ToolFailed("reading Excel files needs the openpyxl package, which is not installed here") from exc
+        wb = openpyxl.load_workbook(str(p), data_only=True, read_only=True)
+        try:
+            lines = []
+            for ws in wb.worksheets:
+                lines.append(f"[sheet: {ws.title}]")
+                for row in ws.iter_rows(values_only=True):
+                    cells = ["" if c is None else str(c) for c in row]
+                    if any(cells):
+                        lines.append(" | ".join(cells))
+            text = "\n".join(lines)
+        finally:
+            wb.close()
+        fmt = "Excel"
+    else:
+        raise ToolFailed(f"{p.name} is not a PDF, Word or Excel file I can read")
+    cap = 20000
+    return {"path": str(p), "format": fmt, "characters": len(text),
+            "text": text[:cap], "truncated": len(text) > cap}
+
+
+def _search_browser(ex: Executor, a: dict) -> dict:
+    from urllib.parse import quote_plus
+    url = "https://www.google.com/search?q=" + quote_plus(a["query"])
+    return _open_url(ex, {"url": url})
+
+
+def _windows_named(ex: Executor, name: str) -> list[str]:
+    """Window titles matching a name substring (shared by browser_key)."""
+    from .window_manager import WindowManager
+    titles = []
+    for w in WindowManager().enumerate_windows():
+        title = str(w.get("title") or "")
+        if title.strip() and name.lower() in title.lower():
+            titles.append(title)
+    return titles
+
+
+def _browser_key(ex: Executor, a: dict) -> dict:
+    action = a["action"]
+    if ex.inputs is None:
+        raise ToolFailed("no keyboard backend is installed here — browser navigation keys need one")
+    wins = _windows_named(ex, "Chrome")
+    if not wins:
+        raise ToolFailed("no Chrome window is open to send that key to")
+    fg = wins[0]
+    keys = {"back": "{Browser_Back}", "forward": "{Browser_Forward}",
+            "reload": "{F5}"}[action]
+    ex.inputs.type_keys(fg, keys)
+    return {"window": fg, "action": action, "keys_sent": keys}
+
+
+_MEDIA_EXTS = frozenset({".mp3", ".wav", ".flac", ".m4a", ".ogg", ".wma",
+                         ".mp4", ".mkv", ".webm", ".avi", ".mov"})
+
+
+def _play_media(ex: Executor, a: dict) -> dict:
+    if ex.launcher is None:
+        raise ToolFailed(
+            "no app launcher is installed here — open_app / play_media need one")
+    p = ex._p(a["path"])
+    target = p
+    if p.is_dir():
+        songs = sorted(f for f in p.iterdir()
+                       if f.is_file() and f.suffix.lower() in _MEDIA_EXTS)
+        if not songs:
+            raise ToolFailed(f"no music or video file found in {p}")
+        target = songs[0]
+    if not target.is_file():
+        raise ToolError(f"not found: {p}")
+    if target.suffix.lower() not in _MEDIA_EXTS:
+        raise ToolFailed(f"{target.name} does not look like a media file")
+    ex.launcher.start_file(str(target))  # raises ToolFailed if the player refuses
+    return {"path": str(target), "opened": True, "from_folder": p.is_dir(),
+            "note": "opened with the default player (no player tracking)"}
+
+
+
 TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "read_file": _read_file,
     "write_file": _write_file,
     "trash": _trash,
+    # v13.15 — the "add all 14" round (R0/R1 run instantly; R2 are the file
+    # operations + reading an image with the vision model).
+    "search_files": _search_files,
+    "get_clipboard": _get_clipboard,
+    "set_clipboard": _set_clipboard,
+    "list_windows": _list_windows,
+    "lock_pc": _lock_pc,
+    "calculate": _calculate,
+    "set_reminder": _set_reminder,
+    "read_image_file": _read_image_file,
+    "rename_file": _rename_file,
+    "copy_file": _copy_file,
+    "move_file": _move_file,
+    "zip_folder": _zip_folder,
+    "unzip_archive": _unzip_archive,
+    "read_document": _read_document,
+    "search_browser": _search_browser,
+    "browser_key": _browser_key,
+    "play_media": _play_media,
     "open_app": _open_app,
     "open_folder": _open_folder,
     "open_url": _open_url,

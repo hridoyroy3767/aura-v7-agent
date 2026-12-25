@@ -460,5 +460,230 @@
       },
       "required": []
     }
+  },
+  {
+    "name": "write_file",
+    "description": "Write text to a file inside the user's folders (creates parent folders). Use when the user asks to save, note or write something down by voice. Report the path written and its size.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "file path to write"
+        },
+        "content": {
+          "type": "string",
+          "description": "the text to write"
+        }
+      },
+      "required": [
+        "path",
+        "content"
+      ]
+    }
+  },
+  {
+    "name": "read_file",
+    "description": "Read a text file inside the user's folders and report its contents. Use when the user asks what a file says.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "path of the file to read"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  {
+    "name": "remember_memory",
+    "description": "Save a durable fact about the user so it can be recalled later. Use only when the user asks you to remember something. Keep text short and in the user's own words.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "the fact to remember, short and exact"
+        },
+        "kind": {
+          "type": "string",
+          "description": "fact, preference, goal or episode (default fact)"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  },
+  {
+    "name": "forget_memory",
+    "description": "Forget a saved memory matching the query. Use when the user asks you to forget something they told you before. Report exactly what was forgotten.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "what to look for in the saved memories"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  },
+  {
+    "name": "search_files",
+    "description": "Find files or folders by (part of) their name inside the user's folders. Use when the user asks where something is. Report the matching paths.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "name text to look for"
+        },
+        "max_results": {
+          "type": "integer",
+          "description": "how many matches at most (default 20)"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  },
+  {
+    "name": "get_clipboard",
+    "description": "Read what is currently on the clipboard (what the user just copied). Use when they ask what they copied (for example 'copy করা লেখাটা কী?'). Report the text exactly.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "set_clipboard",
+    "description": "Put text onto the clipboard so the user can paste it anywhere. Use when they say 'এই লেখাটা clipboard-এ রাখো'. Report how many characters were placed.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "the text to copy"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  },
+  {
+    "name": "calculate",
+    "description": "Do exact arithmetic: expression is math only (numbers, + - * / % ** and parentheses). Use when the user asks 'কত হয়?'. Report the result number.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "expression": {
+          "type": "string",
+          "description": "the arithmetic to evaluate"
+        }
+      },
+      "required": [
+        "expression"
+      ]
+    }
+  },
+  {
+    "name": "list_windows",
+    "description": "List the windows currently open on this PC (their titles). Use when the user asks which windows are open. Report the titles.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "lock_pc",
+    "description": "Lock the Windows PC immediately. Use when the user says 'PC lock করো'. Report that it is locked.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "play_media",
+    "description": "Play a local media file — or the first song/video inside a folder — with the default player. Use for local files, not YouTube. Report what was opened.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "media file path, or a folder of media"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  {
+    "name": "search_browser",
+    "description": "Search the web: opens Google results for the query in the user's own Chrome. Use when the user asks to search for something. Report the search url opened.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "what to search for"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  },
+  {
+    "name": "set_reminder",
+    "description": "Set a reminder: text plus when — in_minutes from now, or at HH:MM clock time. Use when the user says 'মনে করিয়ে দিও'. It surfaces on their next interaction once due. Confirm the due time you set.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "what to remind about"
+        },
+        "in_minutes": {
+          "type": "integer",
+          "description": "minutes from now"
+        },
+        "at": {
+          "type": "string",
+          "description": "local time HH:MM"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  },
+  {
+    "name": "read_image_file",
+    "description": "Read an image file inside the user's folders: describe it and read ALL text visible in it (pages, bills, receipts). Use when the user says 'এই ছবিটা পড়ো'. Report the text found plus a short description.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "path of the image file"
+        },
+        "question": {
+          "type": "string",
+          "description": "optional: what to look for in the image"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
   }
 ]

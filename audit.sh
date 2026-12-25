@@ -38,14 +38,20 @@ expected = {item['verb'] for item in model['tools']}
 actual = set(verbs)
 missing, extra = sorted(expected - actual), sorted(actual - expected)
 print(f"  model_verbs={len(expected)} missing={missing} extra={extra}")
-# v13.0/v13.12 — the contract may exceed the v7 model export ONLY by the
-# documented EXTRA_VERBS list in agent/gen_contracts.py (screen control by
-# vision + the Computer Use Engine's five verbs). Any other difference in
-# either direction is still drift.
+# v13.0/v13.12/v13.15 — the contract may exceed the v7 model export ONLY by
+# the documented EXTRA_VERBS list in agent/gen_contracts.py (screen control
+# by vision + the Computer Use Engine's five + the "add all 14" everyday
+# verbs). Any other difference in either direction is still drift.
 allowed_extra = ['analyze_screen', 'capture_screen', 'click_ui_element',
                  'find_ui_element', 'open_folder', 'screen_click', 'screen_type',
-                 'verify_action']
-sys.exit(0 if not missing and extra == allowed_extra and len(typed) == len(verbs) and not appr and not not_allowed and not r5_not_denied else 1)
+                 'verify_action',
+                 # v13.15 everyday verbs
+                 'browser_key', 'calculate', 'copy_file', 'get_clipboard',
+                 'list_windows', 'lock_pc', 'move_file', 'play_media',
+                 'read_document', 'read_image_file', 'rename_file',
+                 'search_browser', 'search_files', 'set_clipboard',
+                 'set_reminder', 'unzip_archive', 'zip_folder']
+sys.exit(0 if not missing and extra == sorted(allowed_extra) and len(typed) == len(verbs) and not appr and not not_allowed and not r5_not_denied else 1)
 PY
 [ $? -eq 0 ] && ok "model and generated contract match; all verbs typed; approval gates gone (v13.14.2), R5 denied" || no "contract drift"
 
@@ -342,14 +348,16 @@ assert 'wss://generativelanguage.googleapis.com' in config and 'ws://localhost:5
 # v7.5/v13.11 boundary: the locked token setup carries exactly the generated
 # allow-list (voice_tools.json) — never an open tool surface: R0/R1 directly
 # (click_ui_element is R1 since v13.12 — the user asked for that click), plus
-# ONLY the three R2 screen verbs, each of which parks on the approval card
-# (the human's Allow runs it) — never R3+/deny, never an unattended R2.
+# ONLY the six named R2 verbs (VOICE_R2_OK in gen_contracts.py): the three
+# screen verbs execute at the user's spoken word (v13.14.2 removed the
+# approval card — the instruction IS the consent), plus write_file /
+# forget_memory / read_image_file (v13.15). Never R3+/deny.
 assert 'voice_declarations' in native and 'functionDeclarations' in native
 vt = json.loads(pathlib.Path('contracts/voice_tools.json').read_text())
 ts_copy = json.loads(pathlib.Path('apps/desktop/src/lib/voice-tools.json').read_text())
 assert vt == ts_copy
 names = [t['name'] for t in vt]
-assert len(names) == 28 and len(set(names)) == 28  # v13.12: + CUE four (capture = take_screenshot) + open_folder
+assert len(names) == 42 and len(set(names)) == 42  # v13.15: +14 everyday verbs (was 28)
 schema = json.loads(pathlib.Path('contracts/tools.schema.json').read_text())
 def _walk(d):
     if isinstance(d, dict):
@@ -361,11 +369,12 @@ def _walk(d):
         for v in d:
             yield from _walk(v)
 risk = dict(_walk(schema))
-screen_r2 = {'explain_screenshot', 'screen_click', 'screen_type'}
+screen_r2 = {'explain_screenshot', 'screen_click', 'screen_type',
+             'write_file', 'forget_memory', 'read_image_file'}  # VOICE_R2_OK
 assert all(risk.get(n) in ('R0', 'R1') or (risk.get(n) == 'R2' and n in screen_r2)
            for n in names), names
 PY2
-[ $? -eq 0 ] && ok "voice key is server/native-only; Gemini token is one-use, setup-locked to the audited allow-list (R0/R1 + 3 approval-mediated screen verbs)" || no "voice relay security boundary drift"
+[ $? -eq 0 ] && ok "voice key is server/native-only; Gemini token is one-use, setup-locked to the audited allow-list (R0/R1 + the six named R2 verbs)" || no "voice relay security boundary drift"
 grep -q 'voice_cloud_consent' apps/desktop/src/bridge/backend.ts && grep -q 'save_gemini_api_key' apps/desktop/src/bridge/backend.ts && grep -q 'syncVoiceConsent' apps/desktop/src/gen1/lib/shim.ts && ok "voice UI requires explicit consent and OS key storage" || no "voice consent or key storage UI missing"
 python3 - <<'PY2'
 import pathlib

@@ -731,6 +731,119 @@ def _google_intent(tokens: list[str]) -> Plan | None:
     return _plan("open_url", {"url": url}, "local intent: Google search")
 
 
+
+
+# ── v13.15 everyday intents (the "add all 14" round) ────────────────────────
+# Deterministic, offline, each demanding its own explicit keyword — the model
+# planner still handles everything fancier. Runs travel the same policy gate.
+
+_LOCK_WORDS = {"লক", "লকটা", "লকটি", "lock"}
+_WINDOW_WORDS = {"window", "windows", "উইন্ডো", "উইন্ডোজ", "উইন্ডোটা", "windowটা"}
+_WINDOW_LIST = {"কোন", "লিস্ট", "list", "দেখাও", "show", "খোলা", "আছে"}
+
+
+def _lock_intent(tokens: list[str]) -> Plan | None:
+    """ "pc lock করো" → lock_pc. Exact word only — "unlock"/"unblock" never match."""
+    if any(t in _LOCK_WORDS for t in tokens):
+        return _plan("lock_pc", {}, "local intent: lock the PC now")
+    return None
+
+
+def _windows_list_intent(tokens: list[str]) -> Plan | None:
+    """ "কোন কোন window খোলা আছে?" → list_windows (browser tabs have their own family)."""
+    if any(t in _TAB_HINTS for t in tokens):
+        return None
+    if any(t in _WINDOW_WORDS for t in tokens) and any(t in _WINDOW_LIST for t in tokens):
+        return _plan("list_windows", {}, "local intent: list the open windows")
+    return None
+
+
+_CLIP_READ = {"কী", "কি", "আছে", "বলো", "দেখাও", "পড়ো", "read", "show", "what"}
+
+
+def _clipboard_read_intent(tokens: list[str]) -> Plan | None:
+    """ "clipboard-এ কী আছে?" → get_clipboard."""
+    if "clipboard" in tokens and any(t in _CLIP_READ for t in tokens):
+        return _plan("get_clipboard", {}, "local intent: read the clipboard")
+    return None
+
+
+_FIND_TRIGGERS = {"খুঁজে", "খুঁজো", "খোঁজ", "find", "খুঁজ"}
+
+
+def _find_file_intent(tokens: list[str]) -> Plan | None:
+    """ "report.pdf খুঁজে দাও" → search_files. The query is what remains after
+    the trigger and dressing words; nothing left → the model decides."""
+    if not any(t in _FIND_TRIGGERS for t in tokens):
+        return None
+    query = [t for t in tokens if t not in _FIND_TRIGGERS
+             and t not in _FILLER and t not in _DRESS and t != "আমার"]
+    if not query:
+        return None
+    return _plan("search_files", {"query": " ".join(query)[:120]},
+                 "local intent: find a file by name")
+
+
+_MATH_STRIP = ("কত হয়", "কত", "হয়", "calculate", "ক্যালকুলেট", "হিসাব", "করো",
+               "করেন", "বলো", "বল", "প্লিজ", "please", "বের", "করে", "দাও")
+_MATH_RE = re.compile(r"^[0-9\s\.\+\-\*/%\(\)]+$")
+
+
+def _calculate_goal(goal: str) -> Plan | None:
+    """Pure-math utterances ("45*12 কত হয়?", "calculate (3+4)/2") → calculate.
+
+    Parses the RAW goal (not _tokens, which strips parentheses). Only fires
+    when, after removing the question dressing, nothing but arithmetic is
+    left — digits plus at least one operator."""
+    s = goal.translate(_BN_DIGITS).lower()
+    s = s.replace("×", "*").replace("÷", "/").replace("−", "-")
+    for w in _MATH_STRIP:
+        s = s.replace(w, " ")
+    s = s.strip().strip("?।.! ")
+    expr = " ".join(s.split())
+    if len(expr) < 3 or not _MATH_RE.match(expr):
+        return None
+    if not any(c.isdigit() for c in expr) or not any(c in "+-*/%" for c in expr):
+        return None
+    return _plan("calculate", {"expression": expr[:200]},
+                 "local intent: exact arithmetic, offline")
+
+
+_REMIND_MARKERS = ("মনে করিয়ে", "মনে করিয়ে", "মনে করায়ে", "mone koriye",
+                   "mone koray", "remind")
+_REMIND_NOISE = {"মনে", "করিয়ে", "করিয়ে", "করায়ে", "দিও", "দাও", "একটু", "জরা",
+                 "আমাকে", "আমায়", "করো", "করেন", "প্লিজ", "please", "remind",
+                 "me", "to", "mone", "koriye", "koray", "dio", "dao", "por", "পর"}
+_MIN_RE = re.compile(r"(\d{1,5})\s*(মিনিট|minutes|minute|mins|min)")
+_CLOCK_RE = re.compile(r"\b([01]?\d|2[0-3]):([0-5]\d)\b")
+
+
+def _reminder_goal(goal: str) -> Plan | None:
+    """ "৫ মিনিট পর ওষুধ খেতে মনে করিয়ে দিও" / "remind me in 10 minutes to call" /
+    "সকাল ৯:৩০-এ মনে করিয়ে দিও" → set_reminder. Needs an explicit reminder
+    marker AND a time (minutes or a clock); the leftover words are the text."""
+    s = goal.translate(_BN_DIGITS).lower()
+    if not any(m in s for m in _REMIND_MARKERS):
+        return None
+    args: dict = {}
+    m = _MIN_RE.search(s)
+    if m:
+        args["in_minutes"] = int(m.group(1))
+        s = s[:m.start()] + " " + s[m.end():]
+    else:
+        c = _CLOCK_RE.search(s)
+        if not c:
+            return None
+        args["at"] = f"{int(c.group(1)):02d}:{c.group(2)}"
+        s = s[:c.start()] + " " + s[c.end():]
+    text = " ".join(t for t in s.split() if t not in _REMIND_NOISE
+                    and t not in _DRESS and t not in ("in", "at", "minutes", "minute"))
+    if not text:
+        return None
+    return _plan("set_reminder", {"text": text[:200], **args},
+                 "local intent: set a reminder")
+
+
 def local_plan(goal: str) -> Plan | None:
     """A one-step plan for a pure local command, or None → the model decides."""
     if not isinstance(goal, str) or not goal.strip():
@@ -770,10 +883,20 @@ def local_plan(goal: str) -> Plan | None:
     # 2) pattern families — each demands its own explicit keyword + action word.
     # Google first: an explicit "search" request wins over the weather/song reading of
     # the same words ("google search weather dhaka" is a search, not a forecast).
+    # v13.15: goal-string intents first — parentheses (math) and clock times
+    # do not survive _tokens, so calculate/reminder parse the raw goal.
+    calc = _calculate_goal(goal)
+    if calc is not None:
+        return calc
+    rem = _reminder_goal(goal)
+    if rem is not None:
+        return rem
     for intent in (_remember_intent, _forget_intent, _recall_intent, _song_intent, _media_intent, _volume_intent,
-                   _brightness_intent, _tabs_intent, _click_intent, _type_intent,
+                   _brightness_intent, _tabs_intent, _windows_list_intent, _clipboard_read_intent,
+                   _lock_intent, _click_intent, _type_intent,
                    _google_intent, _weather_intent, _screenshot_intent, _explain_intent,
-                   _record_intent, _wifi_connect_intent, _radio_intent, _wifi_list_intent):
+                   _record_intent, _wifi_connect_intent, _radio_intent, _wifi_list_intent,
+                   _find_file_intent):
         plan = intent(tokens)
         if plan is not None:
             return plan

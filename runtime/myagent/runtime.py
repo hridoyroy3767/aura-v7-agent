@@ -67,6 +67,9 @@ class Runtime:
         self.sessions = self.sessions or SessionManager(self.store)
         self.memory_manager = self.memory_manager or MemoryManager(self.store)
         self.executor.memory = self.memory_manager   # v7.9: verbs reach user-owned memories
+        from .storage.db import ReminderStore        # v13.15: set_reminder backs onto the store
+        if getattr(self.executor, "reminders", None) is None:
+            self.executor.reminders = ReminderStore(self.store)
         self.audit = self.audit or AuditLog(self.store.conn)
         self.planner = Planner(self.router, self.engine, load_registry())
 
@@ -426,11 +429,29 @@ class Runtime:
         research = await self._summarize_search(plan, result)
         if research is not None:
             result["research"] = research
+        due = self._collect_due_reminders()   # v13.15: surface anything now owed to the user
+        if due:
+            result["due_reminders"] = due
         self.store.save_task(task.id, session_id=sid, goal=text,
                              state=str(result.get("state", task.state.value)),
                              error_code=(result.get("error") or {}).get("code"),
                              ended=task.terminal)
         return result
+
+    def _collect_due_reminders(self) -> list[str]:
+        """v13.15: reminder texts whose time has come (each delivered once).
+
+        Checked at the end of a command and after a voice tool runs — AURA has
+        no background ticker, so a due reminder surfaces on the user's next
+        interaction rather than interrupting silence. Never raises.
+        """
+        store = getattr(getattr(self, "executor", None), "reminders", None)
+        if store is None:
+            return []
+        try:
+            return store.due()
+        except Exception:  # noqa: BLE001 — a reminder must never break a reply
+            return []
 
     async def handle_tool_invoke(self, payload: dict) -> dict:
         """Live voice's tool bridge: a model `toolCall` arrives here as IPC `ToolInvoke`.
@@ -494,6 +515,9 @@ class Runtime:
             self.store.trace(task.id, 4, "tool_failed", {"verb": verb, **err})
             return {"ok": False, "verb": verb, "task_id": task.id, "error": err}
         verified, verdict = self._verified_evidence(ev)
+        due = self._collect_due_reminders()
+        if due:
+            verified["due_reminders"] = due
         if verdict.ok:
             task.to(State.VERIFYING)
             task.to(State.COMPLETED)
