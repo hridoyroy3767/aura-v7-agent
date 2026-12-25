@@ -12,12 +12,12 @@ commands in `README.md`.
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
   Logs & Diagnostics. 16 vitest files / 108 tests, `tsc --noEmit` clean, production build
   clean (bundle contains zero non-English UI text and zero legacy product names).
-- **Runtime:** 76 verbs (incl. vision screen control), 12 IPC ops, deny-by-default policy engine, offline local intents
+- **Runtime:** 78 verbs (incl. vision screen control + Office file APIs), 12 IPC ops, deny-by-default policy engine, offline local intents
   (Bangla + English input), OpenRouter-first web research with DuckDuckGo/Bing fallback,
-  encrypted consented memory, self-healing sidecar. 755 pytest passed, 19 skipped
+  encrypted consented memory, self-healing sidecar. 766 pytest passed, 19 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
-  editing, and 75 curated voice-to-PC tools (every ALLOW verb since v13.16;
+  editing, and 77 curated voice-to-PC tools (every ALLOW verb since v13.16;
   no approval card exists anywhere — the user's instruction is the consent).
 - **Computer Use Engine (v13.12, upgraded v13.17):** five verbs — `capture_screen`,
   `analyze_screen` (local OCR + UIA + Set-of-Marks numbered overlay from UIA rects —
@@ -29,6 +29,31 @@ commands in `README.md`.
   Window verbs: `set_window_state` (minimize/maximize/restore, HWND-verified),
   `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
   user's Chrome).
+
+## v13.18.0 — Office hybrid GUI+API step 1: native file APIs (2026-12-25)
+
+The stepwise screen-control programme reaches Tier 3's first slice. Office
+work was GUI-only before (and file *writing* didn't exist at all —
+`read_document` only reads). Hybrid step 1 uses each app's native file API
+with the GUI path untouched as fallback, verified read-back on every write:
+
+- **`write_document` (NEW, R2, voice):** create a NEW .docx via python-docx
+  (title + paragraphs) instead of typing into Word's GUI. Refuses overwrite
+  (house rule); re-opens the file and compares every line before claiming
+  success.
+- **`edit_spreadsheet` (NEW, R2, voice):** set cells by address via openpyxl
+  (creates the workbook/sheet when missing, edits in place otherwise).
+  Read-back verification; formulas are written but honestly reported as
+  unverified (openpyxl cannot recompute cached values). A file Excel holds
+  open fails naming the lock — then the GUI path is the fallback.
+- Both obey the allowed-folders path guard (FILE_VERBS — dest is `path`).
+  Step 2 (live COM against the already-open Word/Excel window) and
+  PowerPoint (python-pptx decision) are explicitly next slices, not here.
+- 78 verbs / 77 voice tools (0 approval words). Pinned by
+  tests/test_v13_18_office_hybrid.py (11 tests). Gates: pytest 766 passed /
+  19 skipped, vitest 162/162, tsc clean, audit 93/0/1, dev_bridge 13/13.
+  Installer rebuilt at the user's "বানাও" — this release is the first to
+  carry v13.16.1 + v13.16.2 + v13.17.0 + v13.18.0 in one EXE.
 
 ## v13.17.0 — screen-control upgrade: window/tab verbs fixed (2026-12-25)
 

@@ -50,7 +50,8 @@ MAX_PAYLOAD_BYTES = 64 * 1024
 VERB_RE = re.compile(r"^[a-z][a-z0-9_]{1,40}$")
 FILE_VERBS = frozenset({"read_file", "write_file", "trash",
                         "rename_file", "copy_file", "move_file", "zip_folder",
-                        "unzip_archive", "read_document", "read_image_file"})
+                        "unzip_archive", "read_document", "read_image_file",
+                        "write_document", "edit_spreadsheet"})
 # v13.16.2 autopsy: verbs that also WRITE at `dest` — the same allow-list
 # guard must cover the destination, or `path` inside the folders could aim
 # the write anywhere on disk (Startup folder persistence, other apps' dirs).

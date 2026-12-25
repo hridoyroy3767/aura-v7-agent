@@ -1141,6 +1141,133 @@ def _read_document(ex: Executor, a: dict) -> dict:
             "text": text[:cap], "truncated": len(text) > cap}
 
 
+def _write_document(ex: Executor, a: dict) -> dict:
+    # v13.18 hybrid GUI+API step 1: the native Word API (python-docx) — create
+    # a NEW .docx directly instead of typing into Word's GUI click by click.
+    # Refuses to overwrite (house no-overwrite rule) and verifies by re-opening.
+    p = ex._p(a["path"])
+    if p.suffix.lower() != ".docx":
+        raise ToolFailed("write_document creates Word .docx files — for "
+                         "spreadsheets use edit_spreadsheet, for text files write_file")
+    if p.exists():
+        raise ToolFailed(f"{p} already exists — refusing to overwrite it "
+                         "(pick a new name, or trash the old one first)")
+    title = str(a.get("title") or "").strip()
+    paras = [str(t) for t in (a.get("paragraphs") or []) if str(t).strip()]
+    if not title and not paras:
+        raise ToolFailed("write_document needs a title and/or at least one paragraph")
+    try:
+        import docx  # python-docx (v13.15 dependency)
+    except ImportError as exc:
+        raise ToolFailed("creating Word files needs the python-docx package, "
+                         "which is not installed here") from exc
+    d = docx.Document()
+    if title:
+        d.add_heading(title, level=0)
+    for t in paras:
+        d.add_paragraph(t)
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        d.save(str(p))
+    except OSError as exc:
+        raise ToolFailed(f"could not save {p}: {exc}") from exc
+    # verify: re-open and read every line back — a created file that does not
+    # contain what was asked for is a defect, reported, never a silent pass.
+    try:
+        back = docx.Document(str(p))
+        texts = [par.text for par in back.paragraphs]
+    except Exception as exc:  # noqa: BLE001
+        raise ToolFailed(f"saved {p} but could not re-open it to verify: {exc}") from exc
+    want = ([title] if title else []) + paras
+    if texts != want:
+        raise ToolFailed(
+            f"{p} was written but verification failed: expected {len(want)} "
+            f"paragraph(s) ({want[:2]!r}…), read back {len(texts)} ({texts[:2]!r}…)")
+    return {"path": str(p), "created": True, "verified": True,
+            "title": title or None, "paragraphs": len(paras),
+            "via": "word-api (python-docx) — no GUI typing"}
+
+
+def _edit_spreadsheet(ex: Executor, a: dict) -> dict:
+    # v13.18 hybrid GUI+API step 1: the native Excel API (openpyxl) — set cells
+    # by address directly. Creates the workbook when missing; edits in place
+    # when present. A file Excel currently holds open fails honestly with the
+    # lock named (PermissionError on save) — then the GUI path is the fallback.
+    p = ex._p(a["path"])
+    if p.suffix.lower() != ".xlsx":
+        raise ToolFailed("edit_spreadsheet works on Excel .xlsx files — for "
+                         "Word documents use write_document")
+    cells = a.get("cells") or {}
+    if not isinstance(cells, dict) or not cells:
+        raise ToolFailed('edit_spreadsheet needs at least one cell, like {"A1": "value"}')
+    try:
+        import openpyxl  # (v13.15 dependency)
+        from openpyxl.utils.cell import coordinate_from_string
+    except ImportError as exc:
+        raise ToolFailed("editing spreadsheets needs the openpyxl package, "
+                         "which is not installed here") from exc
+    norm: dict[str, object] = {}
+    for addr, value in cells.items():
+        key = str(addr).strip().upper().replace("$", "")
+        try:
+            _col, row = coordinate_from_string(key)
+        except Exception:  # noqa: BLE001 — a bad address is the caller's typo, named
+            raise ToolFailed(f"invalid cell address {addr!r} — use a letter+number like B3") from None
+        if row < 1:
+            raise ToolFailed(f"invalid cell address {addr!r} — rows start at 1")
+        norm[key] = value
+    sheet_name = str(a.get("sheet") or "").strip()
+    if sheet_name and (len(sheet_name) > 31 or any(c in sheet_name for c in "[]:*?/\\")):
+        raise ToolFailed(f"invalid sheet name {sheet_name!r} (Excel: max 31 chars, "
+                         "none of []:*?/\\)")
+    created_file = not p.exists()
+    try:
+        wb = openpyxl.Workbook() if created_file else openpyxl.load_workbook(str(p))
+    except OSError as exc:
+        raise ToolFailed(f"could not open {p}: {exc}") from exc
+    try:
+        if sheet_name:
+            ws = wb[sheet_name] if sheet_name in wb.sheetnames else wb.create_sheet(sheet_name)
+        else:
+            ws = wb.active
+        for key, value in norm.items():
+            ws[key] = value
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            wb.save(str(p))
+        except PermissionError as exc:
+            raise ToolFailed(
+                f"{p.name} is open in Excel right now (file lock) — close it "
+                "there first, then ask me again; or ask me to edit through the "
+                "open Excel window instead") from exc
+        except OSError as exc:
+            raise ToolFailed(f"could not save {p}: {exc}") from exc
+        sheet_used = ws.title
+    finally:
+        wb.close()
+    # verify: re-open read-only and read every cell back (formulas skipped —
+    # Excel computes their cached value, which openpyxl cannot recompute).
+    wb2 = openpyxl.load_workbook(str(p), data_only=True, read_only=True)
+    try:
+        ws2 = wb2[sheet_name] if sheet_name and sheet_name in wb2.sheetnames else wb2.active
+        mismatches, skipped = [], []
+        for key, value in norm.items():
+            if isinstance(value, str) and value.startswith("="):
+                skipped.append(key)
+                continue
+            got = ws2[key].value
+            if got != value:
+                mismatches.append(f"{key}: expected {value!r}, read back {got!r}")
+    finally:
+        wb2.close()
+    if mismatches:
+        raise ToolFailed(f"{p} was saved but verification failed — " + "; ".join(mismatches[:5]))
+    return {"path": str(p), "created_file": created_file, "sheet": sheet_used,
+            "cells_set": len(norm), "cells_verified": len(norm) - len(skipped),
+            "formulas_unverified": skipped, "verified": True,
+            "via": "excel-api (openpyxl) — no GUI clicking"}
+
+
 def _search_browser(ex: Executor, a: dict) -> dict:
     from urllib.parse import quote_plus
     url = "https://www.google.com/search?q=" + quote_plus(a["query"])
@@ -1259,6 +1386,8 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "zip_folder": _zip_folder,
     "unzip_archive": _unzip_archive,
     "read_document": _read_document,
+    "write_document": _write_document,
+    "edit_spreadsheet": _edit_spreadsheet,
     "search_browser": _search_browser,
     "browser_key": _browser_key,
     "play_media": _play_media,

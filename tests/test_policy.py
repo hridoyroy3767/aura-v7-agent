@@ -99,6 +99,9 @@ VALID_ARGS = {
     'connect_wifi': {'ssid': 'home-wifi'},
     # v13.17 — window state verb (minimize/maximize/restore)
     'set_window_state': {'window': 'Notepad', 'state': 'minimized'},
+    # v13.18 — Office hybrid step 1 (native file APIs)
+    'write_document': {'path': str(ROOT / 'note.docx'), 'paragraphs': ['hello']},
+    'edit_spreadsheet': {'path': str(ROOT / 'data.xlsx'), 'cells': {'A1': 'x'}},
 }
 def A(verb, **over):
     a = dict(VALID_ARGS.get(verb, {})); a.update(over); return a

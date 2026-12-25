@@ -530,6 +530,16 @@
     "args": "path: source file; dest: destination path or an existing folder"
   },
   {
+    "verb": "edit_spreadsheet",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "path + sheet + cells_set + verified (read back; formulas reported unverified)",
+    "args": "path: .xlsx inside the allowed folders (created when missing); sheet?: name (created when missing); cells: {address: value} like {\"A1\": \"Name\", \"B2\": 42}"
+  },
+  {
     "verb": "empty_recycle_bin",
     "risk_class": "R2",
     "requires_approval": false,
@@ -698,6 +708,16 @@
     "category": "Files & shell",
     "description": "archive + destination + file count",
     "args": "path: .zip file; dest?: folder to extract into (default: beside the archive)"
+  },
+  {
+    "verb": "write_document",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "path + created + verified (re-opened and read back)",
+    "args": "path: NEW .docx inside the allowed folders; title?; paragraphs: 1..200 lines of text"
   },
   {
     "verb": "write_file",

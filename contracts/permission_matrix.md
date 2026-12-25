@@ -2,7 +2,7 @@
 
 Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.
 
-- verbs: **76**
+- verbs: **78**
 - approval-required: **0**
 - denied: **1**
 
@@ -61,6 +61,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `close_window` | R2 | ALLOW | no | 15s | no | local-modify |
 | `connect_wifi` | R2 | ALLOW | no | 15s | no | local-modify |
 | `copy_file` | R2 | ALLOW | no | 15s | no | local-modify |
+| `edit_spreadsheet` | R2 | ALLOW | no | 15s | no | local-modify |
 | `empty_recycle_bin` | R2 | ALLOW | no | 15s | no | local-modify |
 | `explain_screenshot` | R2 | ALLOW | no | 15s | no | local-modify |
 | `fill_form` | R2 | ALLOW | no | 15s | no | local-modify |
@@ -78,6 +79,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `shutdown_pc` | R2 | ALLOW | no | 15s | no | local-modify |
 | `type_keys` | R2 | ALLOW | no | 15s | no | local-modify |
 | `unzip_archive` | R2 | ALLOW | no | 15s | no | local-modify |
+| `write_document` | R2 | ALLOW | no | 15s | no | local-modify |
 | `write_file` | R2 | ALLOW | no | 15s | no | local-modify |
 | `zip_folder` | R2 | ALLOW | no | 15s | no | local-modify |
 | `trash` | R3 | ALLOW | no | 30s | no | local-destructive |

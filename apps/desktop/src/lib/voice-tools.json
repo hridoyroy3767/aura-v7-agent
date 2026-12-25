@@ -687,6 +687,56 @@
     }
   },
   {
+    "name": "write_document",
+    "description": "Create a NEW Word .docx file with a title and paragraphs, through Word's native API. Use when the user asks to create/write a Word document. Refuses to overwrite an existing file. Report that it was created and verified.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "path of the new .docx file"
+        },
+        "title": {
+          "type": "string",
+          "description": "optional document title (heading)"
+        },
+        "paragraphs": {
+          "type": "array",
+          "description": "paragraph texts, one per item"
+        }
+      },
+      "required": [
+        "path",
+        "paragraphs"
+      ]
+    }
+  },
+  {
+    "name": "edit_spreadsheet",
+    "description": "Set cells in an Excel .xlsx file by address (e.g. A1, B2), through Excel's native API — creates the file/sheet when missing. Use when the user asks to put values into a spreadsheet. If the file is open in Excel it will fail honestly; then close it there or use the GUI. Report the cells set and verified.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "path of the .xlsx file"
+        },
+        "sheet": {
+          "type": "string",
+          "description": "optional sheet name"
+        },
+        "cells": {
+          "type": "object",
+          "description": "map of cell address to value, e.g. {A1: Name, B2: 42}"
+        }
+      },
+      "required": [
+        "path",
+        "cells"
+      ]
+    }
+  },
+  {
     "name": "read_document",
     "description": "Read a PDF, Word or Excel file inside the user's folders and report its text. Use when they ask what a document says. Report the text (note when only the first part is shown).",
     "parameters": {

@@ -37,7 +37,7 @@ PROSE_EN = {
         'returns': "AI description in the user's language + file path (labelled AI-generated)",
     },
     'open_windows_settings': {'args': 'section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — empty = Settings home)'},
-    # v13.17.0 — the page showed stale model prose for these: the approval token
+    # v13.18.0 — the page showed stale model prose for these: the approval token
     # is gone (v13.14.2) and two args strings were not human-readable at all.
     'submit_form': {'args': 'form_id: the filled form to submit'},
     'send_message': {'args': 'draft_id: the saved draft to send'},
@@ -149,6 +149,14 @@ EXTRA_VERBS = [
      "args": "path: .pdf, .docx or .xlsx file inside the allowed folders",
      "returns": "format + extracted text (capped, with a truncated flag)",
      "why": "read a document's text — 'report.pdf-টা পড়ে বলো'"},
+    {"verb": "write_document", "cls": "R2",
+     "args": "path: NEW .docx inside the allowed folders; title?; paragraphs: 1..200 lines of text",
+     "returns": "path + created + verified (re-opened and read back)",
+     "why": "create a Word file through its native API (hybrid GUI+API step 1) — no GUI typing"},
+    {"verb": "edit_spreadsheet", "cls": "R2",
+     "args": "path: .xlsx inside the allowed folders (created when missing); sheet?: name (created when missing); cells: {address: value} like {\"A1\": \"Name\", \"B2\": 42}",
+     "returns": "path + sheet + cells_set + verified (read back; formulas reported unverified)",
+     "why": "set Excel cells through its native API (hybrid GUI+API step 1) — no GUI clicking"},
     {"verb": "search_browser", "cls": "R1",
      "args": "query: what to search for (2..300 chars)",
      "returns": "the Google search url + shell_accepted + activation verdict",
@@ -161,7 +169,7 @@ EXTRA_VERBS = [
      "args": "path: a media file, or a folder (its first media file plays)",
      "returns": "path opened with the default player",
      "why": "play a local song or video — 'আমার গানের ফোল্ডার থেকে বাজাও'"},
-    # v13.17.0 — the last piece of the "all 14" round: Recycle Bin + timed
+    # v13.18.0 — the last piece of the "all 14" round: Recycle Bin + timed
     # shutdown. Deliberately CHAT-ONLY (never declared for voice): a
     # misheard word must not empty the recycle bin or power off the PC.
     {"verb": "empty_recycle_bin", "cls": "R2",
@@ -363,13 +371,23 @@ ARGS = {
         'dest': {'type': 'string', 'minLength': 1, 'maxLength': 500}}),
     'read_document': dict(required=['path'], properties={
         'path': {'type': 'string', 'minLength': 1, 'maxLength': 500}}),
+    'write_document': dict(required=['path', 'paragraphs'], properties={
+        'path': {'type': 'string', 'minLength': 1, 'maxLength': 500},
+        'title': {'type': 'string', 'minLength': 1, 'maxLength': 200},
+        'paragraphs': {'type': 'array', 'minItems': 1, 'maxItems': 200,
+                       'items': {'type': 'string', 'minLength': 1, 'maxLength': 5000}}}),
+    'edit_spreadsheet': dict(required=['path', 'cells'], properties={
+        'path': {'type': 'string', 'minLength': 1, 'maxLength': 500},
+        'sheet': {'type': 'string', 'minLength': 1, 'maxLength': 31},
+        'cells': {'type': 'object', 'minProperties': 1, 'maxProperties': 500,
+                  'additionalProperties': {'type': ['string', 'number', 'boolean']}}}),
     'search_browser': dict(required=['query'], properties={
         'query': {'type': 'string', 'minLength': 2, 'maxLength': 300}}),
     'browser_key': dict(required=['action'], properties={
         'action': {'type': 'string', 'enum': ['back', 'forward', 'reload']}}),
     'play_media': dict(required=['path'], properties={
         'path': {'type': 'string', 'minLength': 1, 'maxLength': 500}}),
-    # v13.17.0 — recycle bin + timed shutdown (chat-only by design)
+    # v13.18.0 — recycle bin + timed shutdown (chat-only by design)
     'empty_recycle_bin': dict(required=[], properties={}),
     'shutdown_pc': dict(required=['in_minutes'], properties={
         'in_minutes': {'type': 'integer', 'minimum': 1, 'maximum': 1440}}),
@@ -685,6 +703,18 @@ VOICE_TOOLS = [
     # 2026-12-25: "আমিই তো বলব" — the user's own spoken instruction is the
     # consent, on voice exactly as on chat). run_shell alone stays undeclared:
     # it is DENY in the contract on every path, voice included.
+    dict(name="write_document",
+         description=("Create a NEW Word .docx file with a title and paragraphs, through Word\'s native API. Use when the user asks to create/write a Word document. Refuses to overwrite an existing file. Report that it was created and verified."),
+         parameters=dict(type="object", properties=dict(
+             path=dict(type="string", description="path of the new .docx file"),
+             title=dict(type="string", description="optional document title (heading)"),
+             paragraphs=dict(type="array", description="paragraph texts, one per item")), required=["path", "paragraphs"])),
+    dict(name="edit_spreadsheet",
+         description=("Set cells in an Excel .xlsx file by address (e.g. A1, B2), through Excel\'s native API — creates the file/sheet when missing. Use when the user asks to put values into a spreadsheet. If the file is open in Excel it will fail honestly; then close it there or use the GUI. Report the cells set and verified."),
+         parameters=dict(type="object", properties=dict(
+             path=dict(type="string", description="path of the .xlsx file"),
+             sheet=dict(type="string", description="optional sheet name"),
+             cells=dict(type="object", description="map of cell address to value, e.g. {A1: Name, B2: 42}")), required=["path", "cells"])),
     dict(name="read_document",
          description=("Read a PDF, Word or Excel file inside the user's folders and report its text. Use when they ask what a document says. Report the text (note when only the first part is shown)."),
          parameters=dict(type="object", properties=dict(
@@ -857,6 +887,7 @@ VOICE_RISK_OK = frozenset({
     "unzip_archive", "zip_folder", "trash", "close_browser_tab",
     "fill_form", "send_message", "submit_form", "shutdown_pc",
     "record_screen", "click_at", "click_element", "close_window", "set_window_state",
+    "write_document", "edit_spreadsheet",
     "set_value", "type_keys", "connect_wifi",
     "set_bluetooth_state", "set_wifi_state",
 })
@@ -1131,7 +1162,8 @@ def _category(verb: str, cls: str) -> str:
         return "Messaging & forms"
     if v in ("read_file", "write_file", "trash", "run_shell", "open_folder",
              "search_files", "rename_file", "copy_file", "move_file",
-             "zip_folder", "unzip_archive", "read_document", "empty_recycle_bin"):
+             "zip_folder", "unzip_archive", "read_document", "empty_recycle_bin",
+             "write_document", "edit_spreadsheet"):
         return "Files & shell"
     if v in ("get_clipboard", "set_clipboard", "lock_pc", "calculate", "set_reminder",
              "shutdown_pc", "cancel_shutdown"):
