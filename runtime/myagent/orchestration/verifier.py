@@ -295,7 +295,7 @@ class Verifier:
         # activation verdict that did not succeed, the result can never be
         # "ok" — however complete the launch shape looks. (The executor now
         # also marks such evidence verified=False; this catches any other
-        # producer.) Absent activation (managed browser, older backends) is
+        # producer.) Absent activation (older backends without a verdict) is
         # the executor's verified flag's business, not decided here.
         if verb in ("open_app", "open_url", "open_windows_settings",
                     "play_youtube", "open_folder"):

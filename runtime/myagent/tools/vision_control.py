@@ -338,7 +338,14 @@ class VisionControl:
         return 0, 0
 
     def _grab_frame(self) -> tuple[bytes, int, int]:
-        rgb, width, height = self._require_frames().grab()
+        # P0.2: wiring hands VisionControl the ScreenCapture (not a raw
+        # FrameBackend) — accept its protocol-shaped grab_rgb() as well as a
+        # bare backend's grab(). (runtime-5.log showed the AttributeError.)
+        src = self._require_frames()
+        if hasattr(src, "grab_rgb"):
+            rgb, width, height = src.grab_rgb()
+        else:
+            rgb, width, height = src.grab()
         if not rgb or width <= 0 or height <= 0:
             raise ToolFailed("the screen capture returned no pixels — nothing was done")
         return rgb, int(width), int(height)

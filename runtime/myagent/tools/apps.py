@@ -534,7 +534,10 @@ class WindowsLauncher:
         from .window_manager import _configure_user32   # P0.1 FIX 2: same pinned signatures
         user32 = _configure_user32(ctypes.windll.user32, ctypes)
         found: list[str] = []
-        enum_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        # P0.2: same factory-call discipline as _configure_user32 (getattr
+        # fallback, then CALL it — never the bare factory as a type).
+        _winfunc = getattr(ctypes, "WINFUNCTYPE", None) or ctypes.CFUNCTYPE
+        enum_type = _winfunc(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
         def cb(hwnd, _lparam):
             if not user32.IsWindowVisible(hwnd):
@@ -547,7 +550,10 @@ class WindowsLauncher:
                     found.append(buf.value)
             return True
 
-        user32.EnumWindows(enum_type(cb), 0)
+        try:
+            user32.EnumWindows(enum_type(cb), 0)
+        except Exception:  # noqa: BLE001 — a polling helper must never crash a launch
+            return found[0] if found else ""
         return found[0] if found else ""
 
     def open_folder(self, path: str) -> dict:

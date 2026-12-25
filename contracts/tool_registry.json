@@ -76,7 +76,7 @@
     "verdict": "ALLOW",
     "scope": "read",
     "category": "Browser & media",
-    "description": "text (untrusted) — from the page or the AURA tab",
+    "description": "text (untrusted) — fetched from the URL",
     "args": "url or tab ref (\"current\", tab id, title fragment)"
   },
   {
@@ -183,6 +183,16 @@
     "args": "channel, target, body"
   },
   {
+    "verb": "explain_screenshot",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Screen & vision",
+    "description": "AI description in the user's language + file path (labelled AI-generated)",
+    "args": "path?: .png under AURA_HOME (omit = take a screenshot now and explain it)"
+  },
+  {
     "verb": "find_ui_element",
     "risk_class": "R1",
     "requires_approval": false,
@@ -250,7 +260,7 @@
     "scope": "local-reversible",
     "category": "Browser & media",
     "description": "url + shell_accepted",
-    "args": "url: http|https (10..2048); managed?: false = the system browser (the user's default Chrome) — the default; true = AURA's own browser (its tab text can be read later)"
+    "args": "url: http|https (10..2048) — always opens in the system default browser (the user's own Chrome)"
   },
   {
     "verb": "open_windows_settings",
@@ -401,16 +411,6 @@
     "category": "Network",
     "description": "ssid + Windows' own connected read-back",
     "args": "ssid: 1..32 chars (saved profile only)"
-  },
-  {
-    "verb": "explain_screenshot",
-    "risk_class": "R2",
-    "requires_approval": true,
-    "verdict": "CONFIRM",
-    "scope": "local-modify",
-    "category": "Screen & vision",
-    "description": "AI description in the user's language + file path (labelled AI-generated)",
-    "args": "path?: .png under AURA_HOME (omit = take a screenshot now and explain it)"
   },
   {
     "verb": "fill_form",

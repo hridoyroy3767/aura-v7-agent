@@ -17,7 +17,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "runtime"))
 
 from myagent.perception.capture import WindowsCaptureBackend  # noqa: E402
 from myagent.perception.ocr import ContextExtractor, WindowsOcrBackend  # noqa: E402
-from myagent.tools.browser import PlaywrightBackend  # noqa: E402
+from myagent.tools.browser import HttpFetchBackend  # noqa: E402
 from myagent.tools.windows_input import WindowsInputBackend  # noqa: E402
 from myagent.tools.windows_uia import Uia, WindowsUiaBackend  # noqa: E402
 from myagent.wiring import WiringReport, build_executor, build_extractor, build_runtime  # noqa: E402
@@ -48,7 +48,7 @@ def test_on_windows_the_real_backends_are_wired(monkeypatch):
     assert callable(ex.uia.foreground), "the real foreground check must be wired"
     assert ex.uia.foreground("any-title") in (True, False), "check must answer, not raise"
     assert isinstance(ex.broker.backend, WindowsCaptureBackend)
-    assert isinstance(ex.browser.backend, PlaywrightBackend)
+    assert isinstance(ex.browser.backend, HttpFetchBackend)
     assert isinstance(ex.inputs.backend, WindowsInputBackend)
     assert report.uia and report.foreground and report.capture and report.browser
     assert report.inputs is True

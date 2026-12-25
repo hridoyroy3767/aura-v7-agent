@@ -3,7 +3,7 @@
 Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.
 
 - verbs: **55**
-- approval-required: **19**
+- approval-required: **18**
 - denied: **1**
 
 | verb | class | verdict | approval | timeout | idempotent | scope |
@@ -26,6 +26,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `capture_window` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `click_ui_element` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `draft_message` | R1 | ALLOW | no | 10s | no | local-reversible |
+| `explain_screenshot` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `find_ui_element` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `focus_window` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `media_control` | R1 | ALLOW | no | 10s | no | local-reversible |
@@ -48,7 +49,6 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `close_browser_tab` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `close_window` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `connect_wifi` | R2 | CONFIRM | yes | 15s | no | local-modify |
-| `explain_screenshot` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `fill_form` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `forget_memory` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `record_screen` | R2 | CONFIRM | yes | 15s | no | local-modify |

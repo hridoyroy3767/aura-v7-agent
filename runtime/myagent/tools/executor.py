@@ -95,7 +95,6 @@ class Executor:
     weather: Any = None        # WeatherProbe (weather.py) — None → loud failure at use
     screen: Any = None         # ScreenCapture (screen.py) — None → loud failure at use
     ocr: Any = None            # OcrBackend.read(png)->str (perception/ocr) — scan text
-    tabview: Any = None        # TabView (tabview.py) — Aura's own readable browser tabs
     router: Any = None         # Router (providers/router.py) — screenshot explanation (R2)
     vision_control: Any = None  # v13.0 VisionControl (vision_control.py) — see the screen, then click/type (R2)
     cue: Any = None             # v13.12 Computer Use Engine (computer_use.py) — capture → analyze → find → click → verify
@@ -149,10 +148,6 @@ class Executor:
                     note = str(act.get("note")
                                or "the window was opened, but bringing it to "
                                   "the foreground was not verified")[:300]
-            elif data.get("managed") is True:
-                # AURA's own managed browser tab: the visible tab IS the
-                # evidence (no WindowManager activation applies to it).
-                verified = True
             else:
                 # No activation verdict came back at all — foreground is
                 # UNVERIFIED, and unverified is never reported as success.
@@ -238,44 +233,23 @@ def _open_folder(ex: Executor, a: dict) -> dict:
 
 
 def _open_url(ex: Executor, a: dict) -> dict:
-    """Open a website. v13.11 default: **the system browser — the user's own
-    default Chrome** (the user's directive 2026-12-24: "নিজস্ব ব্রাউজারটা বাদ
-    দেওয়া উচিত … আমার যে ক্রোম ব্রাউজার আছে ডিফর যেটা সে সবসময় ওইটার ভিতরে
-    কাজ করবে" — AURA's own browser window is gone from this path; links open
-    in the browser the user already uses, instantly, with their own profile).
-    managed:true opts into AURA's own visible browser (its tab text can be read
-    later) — used by read-page flows, never the default. When the owned browser
-    is unavailable the system browser opens WITH an honest fallback note.
+    """Open a website — ALWAYS in the system default browser (the user's own
+    Chrome). The scheme check runs before any backend: only http/https ever
+    reaches anything that launches; `file:`, `javascript:` and friends are
+    E_SCHEMA_INVALID.
 
-    The scheme check runs before any backend: only http/https ever reaches
-    anything that launches; `file:`, `javascript:` and friends are E_SCHEMA_INVALID.
+    v13.14 (user directive 2026-12-25): AURA's own managed browser is REMOVED
+    — there is no `managed` opt-in anymore. The old path (TabView/Playwright,
+    its own Chromium window + tab reading) is gone from the executor, the
+    wiring and the installer; every link opens where the user already browses,
+    with their profile, and the WindowManager activation verdict (P0/P0.1)
+    rides in the evidence of that system-browser launch.
     """
     from .apps import AppLauncher, validate_web_url
     url = validate_web_url(a["url"])
-    if a.get("managed", False):
-        from ..net import classify_network_error
-        last_exc: Exception | None = None
-        for attempt in (1, 2):        # v9.8 — one retry: cold browser + slow network
-            try:
-                from .tabview import TabView
-                tv = ex.tabview if ex.tabview is not None else TabView()
-                ex.tabview = tv
-                out = tv.open(url)
-                return {"url": url, "managed": True, "backend": "aura-browser",
-                        "shell_accepted": True, **out}
-            except Exception as exc:
-                last_exc = exc
-        launcher = ex.launcher if ex.launcher is not None else AppLauncher()
-        out = launcher.start_uri(url)
-        why = classify_network_error(last_exc) if last_exc else "unknown"
-        return {"url": url, "managed": False, "backend": "system",
-                "fallback_note": f"The AURA browser could not start ({why}) — "
-                                 f"the link was opened in the system browser instead.",
-                "network_reason": why,
-                **out}
     launcher = ex.launcher if ex.launcher is not None else AppLauncher()
     out = launcher.start_uri(url)
-    return {"url": url, "managed": False, **out}
+    return {"url": url, "managed": False, "backend": "system", **out}
 
 
 def _click_element(ex: Executor, a: dict) -> dict:
@@ -416,33 +390,23 @@ def _play_youtube(ex: Executor, a: dict) -> dict:
             self.ex = ex
 
         def start_uri(self, url: str) -> dict:
-            return _open_url(self.ex, {"url": url, "managed": False})
+            return _open_url(self.ex, {"url": url})
 
     out = MediaLauncher(researcher=ex.research,
                         launcher=_SystemFirstLauncher(ex)).play_youtube(
                             a["query"], index=a.get("index"))
-    # v13.0 — confirm the playback when possible: the started video's title (or
-    # its watch URL) showing up in a real managed tab is evidence the player
-    # opened on the right song. v13.11 — the system browser has no tabs we can
-    # read, so the fallback evidence is the FOREGROUND window title after the
-    # launch: Chrome shows "<video title> - YouTube - Google Chrome" for the
-    # tab it just opened. Either way the reply is honest when nothing matches.
+    # v13.14 — confirm playback from the FOREGROUND WINDOW TITLE only: after
+    # the P0 activation the system Chrome window is in front showing
+    # "<video title> - YouTube - Google Chrome" for the tab it just opened.
+    # The old AURA-tab confirmation died with the managed browser (removed).
+    # Either way the reply is honest when nothing matches.
     confirmed = False
     tab_title = ""
     try:
-        tabs = ex.tabview.list() if ex.tabview is not None else []
         want_title = str(out.get("title") or "")
         want_url = str(out.get("url") or "")
         tokens = [w.casefold() for w in want_title.split() if len(w) >= 4]
-        for tab in tabs:
-            title = str(tab.get("title", ""))
-            url = str(tab.get("url", ""))
-            low = title.casefold()
-            if (want_url and want_url in url) or (tokens and any(w in low for w in tokens)):
-                confirmed = True
-                tab_title = title
-                break
-        if not confirmed and (tokens or want_url):
+        if tokens or want_url:
             import time as _time
             _time.sleep(1.5)            # the window needs a moment to focus
             from ..perception.events import windows_foreground
@@ -459,17 +423,13 @@ def _play_youtube(ex: Executor, a: dict) -> dict:
         out["playing_tab_title"] = tab_title
     else:
         out["playback_note"] = ("the player was started; playback could not be confirmed "
-                                "from the browser tabs yet (the page may still be loading)")
+                                "from the browser window title yet (the page may still be loading)")
     return out
 
 
 def _list_browser_tabs(ex: Executor, a: dict) -> dict:
-    out = dict(ex.uia.list_tabs(a.get("window")))
-    if ex.tabview is not None:
-        aura = ex.tabview.list()
-        if aura:
-            out["aura_tabs"] = aura
-    return out
+    # v13.14: only the SYSTEM browser's windows (UIA) — AURA has no own tabs.
+    return dict(ex.uia.list_tabs(a.get("window")))
 
 
 def _get_weather(ex: Executor, a: dict) -> dict:
@@ -487,10 +447,12 @@ def _media_control(ex: Executor, a: dict) -> dict:
 
 
 def _close_browser_tab(ex: Executor, a: dict) -> dict:
-    from .tabview import TabView
-    tv = ex.tabview if ex.tabview is not None else TabView()
-    ex.tabview = tv
-    return tv.close(str(a.get("tab", "")))
+    # v13.14: AURA's own browser (and its tabs) were removed on the user's
+    # directive — there is nothing of AURA's to close inside the user's
+    # Chrome. Saying so beats pretending a tab was closed.
+    raise ToolFailed(
+        "AURA no longer has its own browser tabs — close the tab in your "
+        "Chrome (the system browser) yourself")
 
 
 def _switch_browser_tab(ex: Executor, a: dict) -> dict:
@@ -500,19 +462,8 @@ def _switch_browser_tab(ex: Executor, a: dict) -> dict:
     direction = str(a.get("direction") or "next")
     if direction not in {"next", "previous"}:
         raise ToolFailed(f"unknown direction {direction!r} — use next/previous")
-    # v9.3 — AURA's own tabs first: `window` doubles as a managed-tab ref (id,
-    # title substring, or 'current'). The keyboard path below stays for the
-    # user's own browser windows and is exactly what the tests pin.
-    try:
-        from .tabview import TabView
-        tv = ex.tabview if ex.tabview is not None else TabView()
-        ex.tabview = tv
-        if tv.list():
-            out = tv.activate(window)
-            return {"window": window, "direction": direction,
-                    "keys": "managed:activate", "switched": True, **out}
-    except ToolFailed:
-        pass
+    # v13.14: the managed-tab path is gone with AURA's own browser; the
+    # keyboard path drives the user's OWN browser window (their Chrome).
     keys = "^+{TAB}" if direction == "previous" else "^{TAB}"
     ex.inputs.focus(window)                # loud without a backend
     ex.inputs.type_keys(window, keys)
@@ -642,20 +593,23 @@ def _scroll(ex: Executor, a: dict) -> dict:
 
 
 def _read_page(ex: Executor, a: dict) -> dict:
-    """v7.4: a real URL fetches page text as always. Anything else — "current",
-    a tab id like "tab-2", a title fragment — is read from **Aura's own browser**
-    tab list (tabview). Text from a page is untrusted evidence, never a plan."""
+    """A real URL fetches page text (untrusted evidence, never a plan).
+
+    v13.14: AURA's own browser is removed, so tab references ("current",
+    "tab-2") no longer resolve anywhere — read_page takes a full http(s)
+    URL now, period. A non-URL ref fails loudly saying so instead of
+    pretending to read the user's Chrome tab (which AURA cannot see)."""
     ref = (a.get("url") or "").strip()
-    if ref.lower().startswith(("http://", "https://", "about:")):
+    if ref.lower().startswith(("http://", "https://")):
         return ex.browser.read_page(ref)
-    if ex.tabview is None:
-        from .tabview import TabView
-        ex.tabview = TabView()
-    return ex.tabview.read_text(ref)
+    raise ToolFailed(
+        "read_page needs a full http(s) URL — say the link (open it with "
+        "open_url first if needed); AURA has no own browser tabs to read")
 
 
 def _explain_screenshot(ex: Executor, a: dict) -> dict:
-    """R2: describe a screenshot with the configured AI. Fresh capture when no
+    """R1 since v13.14 (user directive — no approval card for "what is on the
+    screen?"): describe a screenshot with the configured AI. Fresh capture when no
     path is given. The pixels leave the machine ONLY here, ONLY after the user's
     approval card, and only if the path is a .png under AURA_HOME (no arbitrary
     file ever reaches the provider). The description is labelled AI-generated."""

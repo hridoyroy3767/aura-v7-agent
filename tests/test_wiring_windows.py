@@ -16,7 +16,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "runtime"))
 
 from myagent.perception.capture import WindowsCaptureBackend  # noqa: E402
 from myagent.perception.ocr import WindowsOcrBackend  # noqa: E402
-from myagent.tools.browser import PlaywrightBackend  # noqa: E402
+from myagent.tools.browser import HttpFetchBackend  # noqa: E402
 from myagent.tools.windows_input import WindowsInputBackend  # noqa: E402
 from myagent.tools.windows_uia import WindowsUiaBackend  # noqa: E402
 from myagent.wiring import build_runtime  # noqa: E402
@@ -46,7 +46,7 @@ def test_packaged_runtime_wires_the_real_backends_on_windows(tmp_path, monkeypat
     assert isinstance(ex.radio, RadioControl) and isinstance(ex.radio.backend, WindowsRadioBackend)
     assert isinstance(runtime.executor.uia.backend, WindowsUiaBackend)
     assert isinstance(runtime.executor.broker.backend, WindowsCaptureBackend)
-    assert isinstance(runtime.executor.browser.backend, PlaywrightBackend)
+    assert isinstance(runtime.executor.browser.backend, HttpFetchBackend)
     assert isinstance(runtime.executor.inputs.backend, WindowsInputBackend)
     assert isinstance(runtime.extractor.ocr, WindowsOcrBackend)
     assert runtime.executor.engine is runtime.engine

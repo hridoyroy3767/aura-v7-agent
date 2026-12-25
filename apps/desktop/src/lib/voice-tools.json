@@ -250,10 +250,6 @@
         "url": {
           "type": "string",
           "description": "https://… link"
-        },
-        "managed": {
-          "type": "boolean",
-          "description": "omit (default) = the user's default browser; true = AURA's own browser window"
         }
       },
       "required": [
@@ -327,7 +323,7 @@
   },
   {
     "name": "explain_screenshot",
-    "description": "Look at the user's current screen and describe what is ACTUALLY on it. Use when the user asks what is on the screen, asks to read/see the screen (e.g. 'screen ta dekho', 'screen e ki ache'), or you need to know what they are looking at before acting. It needs the user's approval in the banner first; after Allow, read the returned description aloud in the user's language. Never claim you can see the screen without this tool's result — if it fails, say the honest error.",
+    "description": "Look at the user's current screen and describe what is ACTUALLY on it. Use when the user asks what is on the screen, asks to read/see the screen (e.g. 'screen ta dekho', 'screen e ki ache'), or you need to know what they are looking at before acting. It runs immediately when the user asks — read the returned description aloud in the user's language. Never claim you can see the screen without this tool's result — if it fails, say the honest error.",
     "parameters": {
       "type": "object",
       "properties": {}

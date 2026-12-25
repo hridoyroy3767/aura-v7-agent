@@ -55,8 +55,13 @@ def doctor_report(ex, router=None) -> dict:
         ok, why = _module("mss")
         if not ok:
             return False, why
-        out = screen.grab(clip=(0, 0, 64, 64))
-        return bool(out.get("png_base64")), f"capture works (clip probe, {out.get('bytes')} bytes)"
+        # P0.2: ScreenCapture has no `.grab(clip=...) -> dict` (that call
+        # crashed the probe on the real app). Probe through the public
+        # grab_rgb() + the stdlib PNG encoder instead — no file is written.
+        from .screen import png_bytes
+        rgb, w, h = screen.grab_rgb()
+        data = png_bytes(rgb, w, h)
+        return bool(data), f"capture works (frame probe, {len(data)} bytes)"
 
     def input_stack() -> tuple[bool, str]:
         a, la = _module("pywinauto")
@@ -64,7 +69,9 @@ def doctor_report(ex, router=None) -> dict:
         return a and b, "; ".join((la, lb))
 
     def browser_stack() -> tuple[bool, str]:
-        a, la = _module("playwright")
+        # v13.14: AURA's own browser is gone — read_page rides on a bounded
+        # stdlib HTTP fetch, so "available" is about urllib, not playwright.
+        a, la = _module("urllib.request")
         ffmpeg = ""
         try:
             import imageio_ffmpeg

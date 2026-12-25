@@ -104,6 +104,22 @@ class ScreenCapture:
         folder.mkdir(parents=True, exist_ok=True)
         return folder
 
+    def grab_rgb(self) -> tuple[bytes, int, int]:
+        """Public raw-frame grab: (rgb24 bytes, width, height).
+
+        P0.2 FIELD BUG (runtime-5.log: "screen_click crashed AttributeError:
+        'ScreenCapture' object has no attribute 'grab'"): wiring hands the
+        ScreenCapture itself to VisionControl/CUE as their frame source, and
+        VisionControl calls `.grab()` (the FrameBackend protocol). ScreenCapture
+        only had the private `_grab_frame` (a PIL Image) — so screen_click
+        crashed on the real app while mock tests (fake frames with .grab())
+        passed. grab_rgb() is the protocol-shaped public surface; the PIL
+        variant below stays for recording."""
+        rgb, w, h = self._require().grab()
+        if not rgb or w <= 0 or h <= 0:
+            raise ToolFailed("capture backend returned an empty frame")
+        return bytes(rgb), int(w), int(h)
+
     def _grab_frame(self) -> tuple[Any, int, int]:
         backend = self._require()
         rgb, w, h = backend.grab()

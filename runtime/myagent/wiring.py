@@ -25,7 +25,7 @@ from .perception.capture import Broker, WindowsCaptureBackend
 from .perception.events import windows_foreground
 from .perception.ocr import ContextExtractor, WindowsOcrBackend
 from .tools.apps import AppLauncher, WindowsLauncher
-from .tools.browser import Browser, PlaywrightBackend
+from .tools.browser import Browser, HttpFetchBackend
 from .tools.executor import Executor
 from .tools.radio import RadioControl, WindowsRadioBackend
 from .tools.status import StatusProbe, WindowsStatusBackend
@@ -113,11 +113,9 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
         ex.router = Router(build_providers())
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"vision: {exc}")
-    try:
-        from .tools.tabview import PlaywrightTabBackend, TabView
-        ex.tabview = TabView(backend=PlaywrightTabBackend())
-    except Exception as exc:  # noqa: BLE001
-        report.degraded.append(f"tabview: {exc}")
+    # v13.14: AURA's own browser is REMOVED (user directive 2026-12-25) — no
+    # tabview injection; links open in the user's default Chrome and
+    # read_page fetches over HTTP (HttpFetchBackend below).
     if not _is_windows():
         report.degraded.extend(["uia", "foreground", "capture", "browser (not Windows)",
                                 "input (not Windows)",
@@ -140,9 +138,8 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"screen: {exc}")
     try:
-        # Constructing is free (playwright imports on first use); in a build
-        # without it the verb fails closed with a worker-side import error.
-        ex.browser = Browser(backend=PlaywrightBackend())
+        # v13.14 — plain HTTP fetch backend (no browser of AURA's own).
+        ex.browser = Browser(backend=HttpFetchBackend())
         report.browser = True
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"browser: {exc}")

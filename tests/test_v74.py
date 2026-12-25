@@ -22,7 +22,6 @@ from myagent.errors import AuraError, Code, ToolFailed          # noqa: E402
 from myagent.providers.router import Router                      # noqa: E402
 from myagent.tools.executor import Executor                      # noqa: E402
 from myagent.tools.screen import ScreenCapture                   # noqa: E402
-from myagent.tools.tabview import MAX_TEXT_CHARS, TabView        # noqa: E402
 
 WORK = ROOT / "work-v74"
 
@@ -72,73 +71,25 @@ def test_record_screen_gif_fallback_is_labelled(monkeypatch):
 
 # ── tab text (Aura's own browser) ───────────────────────────────────────────
 
-class FakeTabBackend:
-    def __init__(self):
-        self.opened = []
-        self._tabs = []
-
-    def open(self, url):
-        t = {"tab_id": f"tab-{len(self._tabs)+1}", "title": f"Page {len(self._tabs)+1}", "url": url}
-        self._tabs.append(t)
-        self.opened.append(url)
-        return dict(t)
-
-    def tabs(self):
-        return [dict(t) for t in self._tabs]
-
-    def read_text(self, tab_id):
-        return "  শিরোনাম\n  এটি ট্যাবের ভেতরের লেখা। " + "x" * (MAX_TEXT_CHARS + 50)
-
-    def close(self, tab_id):
-        self._tabs = [t for t in self._tabs if t["tab_id"] != tab_id]
-
-
-def test_tabview_reads_the_current_tab_and_matches_by_title():
-    tv = TabView(backend=FakeTabBackend())
-    t1 = tv.open("https://example.com/a")
-    tv.open("https://example.com/b")
-    by_current = tv.read_text("current")
-    assert by_current["tab_id"] == "tab-2"
-    by_title = tv.read_text("page 1")
-    assert by_title["tab_id"] == t1["tab_id"]
-    assert by_title["text"].startswith("শিরোনাম")
-    assert by_title["truncated"] is True and by_title["chars"] == MAX_TEXT_CHARS
-    assert tv.list()[0]["url"] == "https://example.com/a"
-
-
-def test_tabview_fails_loudly_without_a_browser_or_a_tab():
-    try:
-        TabView(backend=None).read_text("current")
-    except ToolFailed as exc:
-        assert "read_page" in str(exc) or "URL" in str(exc)
-    else:
-        raise AssertionError("no backend must fail with a hint, never invent text")
-    try:
-        TabView(backend=FakeTabBackend()).read_text("current")
-    except ToolFailed as exc:
-        assert "No AURA tab is open" in str(exc)
-    else:
-        raise AssertionError("no open tabs must fail, never invent text")
-
-
-def test_read_page_routes_tab_refs_to_the_tabview_and_urls_to_the_fetcher():
+def test_read_page_fetches_urls_and_refuses_tab_refs_loudly():
+    # v13.14: AURA's own browser is removed — read_page takes a URL, period.
+    # Tab references ("current") fail loudly instead of reading a phantom tab.
     class FakeBrowser:
         def read_page(self, url):
             return {"url": url, "text": "fetched"}
 
-    class FakeTabView(TabView):
-        pass
-
-    tv = TabView(backend=FakeTabBackend())
-    tv.open("https://example.com/x")
-    ex = Executor(browser=FakeBrowser(), tabview=tv)          # type: ignore[arg-type]
+    ex = Executor(browser=FakeBrowser())          # type: ignore[arg-type]
     from myagent.tools.executor import TOOLS
     assert TOOLS["read_page"](ex, {"url": "https://example.com/y"})["text"] == "fetched"
-    got = TOOLS["read_page"](ex, {"url": "current"})
-    assert got["tab_id"] == "tab-1" and "ট্যাবের" in got["text"]
+    try:
+        TOOLS["read_page"](ex, {"url": "current"})
+    except ToolFailed as exc:
+        assert "http(s) URL" in str(exc)
+    else:
+        raise AssertionError("a tab ref must fail loudly, never invent text")
 
 
-# ── AI screen description (R2) ──────────────────────────────────────────────
+# ── AI screen description (R1 since v13.14 — no approval card) ─────────────
 
 class FakeRouter:
     def __init__(self, text="পর্দায় একটি ইউটিউব পাতা খোলা আছে।"):

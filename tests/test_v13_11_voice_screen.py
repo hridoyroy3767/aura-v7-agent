@@ -55,17 +55,31 @@ def test_voice_screen_click_parks_on_the_approval_card(tmp_path):
     assert task.state.value == "awaiting_approval"
 
 
-def test_voice_explain_screenshot_parks_and_deny_cancels(tmp_path):
+def test_voice_explain_screenshot_runs_immediately_no_approval(tmp_path):
+    """v13.14 (user directive): explaining the screen is R1 — the voice
+    request executes at once, no Allow/Deny card."""
     rt = _runtime(tmp_path)
+    shot = tmp_path / "shot.png"
+    shot.write_bytes(b"\x89PNG\r\n\x1a\n" + b"x" * 32)
+
+    class FakeScreen:
+        def take_screenshot(self):
+            return {"path": str(shot), "width": 4, "height": 4,
+                    "bytes": len(shot.read_bytes())}
+
+    class FakeRouter:
+        def describe_image(self, data, prompt):
+            return "A calm desktop."
+
+    rt.executor.screen = FakeScreen()
+    rt.executor.router = FakeRouter()
     out = asyncio.run(rt.handle_tool_invoke({"verb": "explain_screenshot", "args": {}}))
-    assert out["pending_approval"] is True
-    aid = out["approvals"][0]["approval_id"]
-    res = rt.handle_confirm(aid, "deny")
-    assert res["state"] in ("cancelled", "canceled")
-    assert aid not in rt.pending
-    row = rt.store.conn.execute(
-        "SELECT decision FROM approvals WHERE id=?", (aid,)).fetchone()
-    assert row["decision"] == "deny"
+    assert out.get("pending_approval") is not True
+    assert out["ok"] is True
+    assert "result" in out
+    assert out["result"]["ok"] is True
+    assert out["result"]["verified"] is True
+    assert "calm desktop" in out["result"]["data"]["description"]
 
 
 def test_voice_r2_never_executes_without_the_human(tmp_path):

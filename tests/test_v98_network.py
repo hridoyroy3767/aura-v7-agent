@@ -225,38 +225,25 @@ def test_native_gemini_calls_go_through_certifi_and_config_timeout(monkeypatch, 
 
 
 # ── 3. honest tool results ──────────────────────────────────────────────────
-def test_open_url_retries_once_then_reports_classified_reason(monkeypatch, tmp_path):
+def test_open_url_always_uses_the_system_browser_now():
+    # v13.14: the managed/AURA-browser path (incl. its retry-then-fallback) is
+    # REMOVED on the user's directive — open_url always goes to the system
+    # browser, exactly once, whatever a stale `managed` arg says.
     from myagent.tools import executor as ex_mod
 
-    class _TV:
-        def __init__(self): self.calls = 0
-        def open(self, url):
-            self.calls += 1
-            if self.calls == 1:
-                raise OSError("goto failed: getaddrinfo ENOTFOUND www.example.com")
-            return {"tab_id": "t1"}
+    seen: list[str] = []
 
     class _Launcher:
-        def start_uri(self, url): return {"shell_accepted": True}
+        def start_uri(self, url):
+            seen.append(url)
+            return {"shell_accepted": True,
+                    "activation": {"success": True, "foreground": True}}
 
-    ex = ex_mod.Executor.__new__(ex_mod.Executor)   # minimal shell
-    ex.tabview = _TV()
+    ex = ex_mod.Executor.__new__(ex_mod.Executor)
     ex.launcher = _Launcher()
-    # v13.11: the default is the system browser — the retry path needs managed
-    # asked for explicitly (it serves read-page flows, never the default).
     out = ex_mod._open_url(ex, {"url": "https://www.example.com", "managed": True})
-    assert out["managed"] is True                    # the retry succeeded
-    assert ex.tabview.calls == 2
-
-    class _DeadTV:
-        def open(self, url): raise ssl.SSLCertVerificationError("CERTIFICATE_VERIFY_FAILED")
-    ex2 = ex_mod.Executor.__new__(ex_mod.Executor)
-    ex2.tabview = _DeadTV()
-    ex2.launcher = _Launcher()
-    out2 = ex_mod._open_url(ex2, {"url": "https://www.example.com", "managed": True})
-    assert out2["managed"] is False and out2["backend"] == "system"
-    assert "SSL certificate check failed" in out2["network_reason"]
-    assert "The AURA browser could not start" in out2["fallback_note"]
+    assert out["backend"] == "system" and out["managed"] is False
+    assert seen == ["https://www.example.com"]
 
 
 def test_play_youtube_search_failure_carries_plain_reason(monkeypatch):

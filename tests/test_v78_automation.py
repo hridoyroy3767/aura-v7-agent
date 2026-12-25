@@ -20,7 +20,6 @@ from myagent.errors import ToolFailed                                    # noqa:
 from myagent.orchestration.local_intents import local_plan              # noqa: E402
 from myagent.tools.executor import Executor, TOOLS                      # noqa: E402
 from myagent.tools.screen import ScreenCapture                          # noqa: E402
-from myagent.tools.tabview import TabView                               # noqa: E402
 
 WORK = pathlib.Path(tempfile.gettempdir()) / "aura_v78"
 WORK.mkdir(parents=True, exist_ok=True)
@@ -116,18 +115,16 @@ def test_media_control_uses_the_backend_and_fails_loudly():
         raise AssertionError("an unknown action must fail")
 
 
-def test_close_browser_tab_closes_the_named_tab_and_refuses_to_guess():
-    tv = TabView(home=WORK / "tv")
-    tv.backend = FakeTabBackend()
-    ex = Executor(tabview=tv)
-    out = TOOLS["close_browser_tab"](ex, {"tab": "Gmail"})
-    assert out["closed"] is True and out["tab_id"] == "t2"
+def test_close_browser_tab_refuses_honestly_without_own_browser():
+    # v13.14: AURA's managed browser was removed (user directive) — there are
+    # no AURA tabs to close; the refusal says so instead of pretending.
+    ex = Executor()
     try:
-        TOOLS["close_browser_tab"](ex, {"tab": "পুরোপুরি অন্য কিছু"})
+        TOOLS["close_browser_tab"](ex, {"tab": "Gmail"})
     except ToolFailed as exc:
-        assert "Tab not found" in str(exc)
+        assert "no longer has its own browser" in str(exc)
     else:
-        raise AssertionError("an unknown tab must fail, never close a random one")
+        raise AssertionError("close_browser_tab must fail honestly, never fake a close")
 
 
 def test_switch_browser_tab_sends_exactly_the_right_keys():

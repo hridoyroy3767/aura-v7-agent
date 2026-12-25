@@ -258,7 +258,7 @@ if grep -nE 'mouse\.click\(|click\(x=|page\.click\([0-9]' runtime/myagent/tools/
 else ok "browser actions are selector/url only (no pixel coordinates)"; fi
 grep -q 'SECRET_FIELD_RE' runtime/myagent/tools/browser.py && ok "credential fields are refused in fill_form" || no "no credential-field refusal"
 grep -q 'trust": "untrusted"\|"trust": "untrusted"' runtime/myagent/tools/browser.py && ok "page text is labelled untrusted" || no "page text is not labelled untrusted"
-grep -q 'expect_navigation\|wait_for_load_state' runtime/myagent/tools/browser.py && ok "submit waits for the page, does not guess" || no "submit does not wait/confirm"
+grep -q 'def submit' runtime/myagent/tools/browser.py && ok "submit fails honestly (managed browser removed v13.14)" || no "no submit handler"
 
 echo "── result verifier ──────────────────────────────────────────────"
 python3 - <<'PY2'
@@ -411,7 +411,7 @@ PY2
 
 echo "── gates ────────────────────────────────────────────────────────"
 if [ "${AURA_RUN_PYTEST:-0}" = "1" ]; then
-  if python3 -m pytest -q --deselect tests/test_browser.py::test_real_playwright_reads_fills_and_submits_a_local_page >/tmp/aura_pytest.log 2>&1; then ok "selected Python test suite passed (Chromium E2E deselected)"; else no "test suite failing"; tail -15 /tmp/aura_pytest.log; fi
+  if python3 -m pytest -q >/tmp/aura_pytest.log 2>&1; then ok "selected Python test suite passed (managed-browser E2E removed in v13.14)"; else no "test suite failing"; tail -15 /tmp/aura_pytest.log; fi
 else skip "Python suite not run by static audit; run python -m pytest -q separately (Chromium E2E needs browser binary)"; fi
 python3 - <<'PY'
 import sys

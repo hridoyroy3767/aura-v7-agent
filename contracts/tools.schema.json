@@ -220,7 +220,7 @@
       "idempotent": false,
       "scope": "local-reversible",
       "returns": "url + shell_accepted",
-      "argsSpec": "url: http|https (10..2048); managed?: false = the system browser (the user's default Chrome) — the default; true = AURA's own browser (its tab text can be read later)",
+      "argsSpec": "url: http|https (10..2048) — always opens in the system default browser (the user's own Chrome)",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -233,10 +233,6 @@
             "minLength": 10,
             "maxLength": 2048,
             "description": "http/https url, e.g. https://www.youtube.com"
-          },
-          "managed": {
-            "type": "boolean",
-            "description": "default false = the system browser (the user's default Chrome); true = AURA's own visible browser window (tab text can be read later)"
           }
         }
       }
@@ -335,7 +331,7 @@
       "timeoutMs": 5000,
       "idempotent": true,
       "scope": "read",
-      "returns": "text (untrusted) — from the page or the AURA tab",
+      "returns": "text (untrusted) — fetched from the URL",
       "argsSpec": "url or tab ref (\"current\", tab id, title fragment)",
       "argsSchema": {
         "type": "object",
@@ -703,12 +699,12 @@
     },
     "explain_screenshot": {
       "verb": "explain_screenshot",
-      "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
-      "timeoutMs": 15000,
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
       "idempotent": false,
-      "scope": "local-modify",
+      "scope": "local-reversible",
       "returns": "AI description in the user's language + file path (labelled AI-generated)",
       "argsSpec": "path?: .png under AURA_HOME (omit = take a screenshot now and explain it)",
       "argsSchema": {
@@ -1375,7 +1371,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
-            "description": "a managed tab: id, title substring, or 'current'"
+            "description": "the tab to close (title substring)"
           }
         }
       }
@@ -1401,7 +1397,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 120,
-            "description": "an AURA owned-tab id/title substring first; else a system browser window title"
+            "description": "a system browser window title (your Chrome window)"
           },
           "direction": {
             "type": "string",

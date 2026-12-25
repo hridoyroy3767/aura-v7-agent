@@ -23,13 +23,17 @@ Two refusals worth naming:
   * **A page's own words never become a plan.** `read_page` output is untrusted; the policy
     gate refuses any R2+ action authored by it (see perception/untrusted.py).
 
-The browser is an injected `BrowserBackend`. `PlaywrightBackend` is the real one and runs on
-this machine; the tests also drive a deterministic fake to test the refusals without a browser.
+The page source is an injected `BrowserBackend`. v13.14: the real one is `HttpFetchBackend`
+— a plain bounded HTTP fetch + tag-strip. AURA ships NO browser of its own anymore (the
+Playwright/Chromium managed browser was removed on the user's directive); links open in
+the user's default Chrome, and read_page reads the page over HTTP. Form fill/submit die
+honestly in that backend (they needed a browser window). Tests also drive fakes.
 """
 from __future__ import annotations
 
 import hashlib
 import re
+from html.parser import HTMLParser
 from dataclasses import dataclass, field
 from typing import Any, Callable, Protocol
 
@@ -115,7 +119,7 @@ class Browser:
 
     def _require(self) -> BrowserBackend:
         if self.backend is None:
-            raise ToolFailed("no browser backend installed (needs Playwright)")
+            raise ToolFailed("no page-fetch backend installed")
         return self.backend
 
     def read_page(self, url: str) -> dict:
@@ -165,157 +169,84 @@ class Browser:
                 "fields": sorted(fm.fields), "snapshot": fm.digest()}
 
 
-# ── the real backend: Playwright, one page on one worker thread ─────────────
+# ── the real backend (v13.14): a plain HTTP fetch — NO browser of AURA's own ──
+class _TextExtractor(HTMLParser):
+    """Visible-text extraction: script/style/noscript never contribute."""
+
+    _SKIP = ("script", "style", "noscript")
+    _BREAK = ("p", "div", "br", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr")
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.title_parts: list[str] = []
+        self.chunks: list[str] = []
+        self._skip = 0
+        self._in_title = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self._SKIP:
+            self._skip += 1
+        elif tag == "title":
+            self._in_title = True
+        elif tag in self._BREAK:
+            self.chunks.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in self._SKIP and self._skip:
+            self._skip -= 1
+        elif tag == "title":
+            self._in_title = False
+
+    def handle_data(self, data):
+        if self._skip:
+            return
+        if self._in_title:
+            self.title_parts.append(data)
+        elif data.strip():
+            self.chunks.append(data)
+
+
+def _html_to_text(html: str) -> tuple[str, str]:
+    ex = _TextExtractor()
+    try:
+        ex.feed(html)
+    except Exception:  # noqa: BLE001 — a broken page still yields what parsed
+        pass
+    text = re.sub(r"[ \t]+", " ", "\n".join(ex.chunks))
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    return "".join(ex.title_parts).strip(), text
+
+
 @dataclass
-class PlaywrightBackend:
-    """A single Chromium page kept open for the session.
+class HttpFetchBackend:
+    """read_page's backend after the managed browser's removal: one bounded
+    HTTPS GET + tag-strip. Honest limits: no JavaScript rendering (JS-heavy
+    pages yield their server-rendered text only), no cookies or session."""
 
-    **Thread affinity.** `ToolFailed` is raised from the worker; the caller's thread never
-    touches Playwright. The worker thread owns `sync_playwright`, the browser and the page;
-    every call is a job on a queue. Why: the runtime calls tools from inside an asyncio loop
-    and Playwright's sync API refuses to run there ("It looks like you are using Playwright
-    Sync API inside the asyncio loop"). Running the sync API on its own thread keeps the
-    simpler API and removes the error.
-    """
-    headless: bool = True
-    timeout_ms: int = 15_000
-    _worker: Any = None
-    _jobs: Any = None
-    _done: Any = None
+    timeout_s: float = 15.0
+    max_bytes: int = 2_000_000
 
-    # ── worker thread ────────────────────────────────────────────────────────
-    def _worker_loop(self, jobs, done) -> None:
-        pw = browser = page = None
-        while True:
-            job = jobs.get()
-            if job is None:
-                break
-            fn, args, out = job
-            try:
-                if fn == "start":
-                    from playwright.sync_api import sync_playwright  # type: ignore
-                    pw = sync_playwright().start()
-                    # v9.5 — channel='chromium' = the full browser's own
-                    # headless mode; the separate headless-shell (~110MB) no
-                    # longer ships. Same engine, same capability.
-                    browser = pw.chromium.launch(
-                        headless=self.headless,
-                        **({"channel": "chromium"} if self.headless else {}))
-                    page = browser.new_page()
-                    page.set_default_timeout(self.timeout_ms)
-                    done.put((True, None))
-                elif fn == "read":
-                    self._do_read(page, args[0], out); done.put((True, out))
-                elif fn == "fill":
-                    self._do_fill(page, args[0], args[1], out); done.put((True, out))
-                elif fn == "submit":
-                    self._do_submit(page, args[0], out); done.put((True, out))
-                elif fn == "close":
-                    try:
-                        if browser is not None:
-                            browser.close()
-                    finally:
-                        if pw is not None:
-                            pw.stop()
-                    done.put((True, None))
-                    break
-            except BaseException as exc:
-                done.put((False, exc))
-
-    def _run(self, fn: str, *args) -> dict:
-        import queue
-        import threading
-        if self._worker is None:
-            self._jobs, self._done = queue.Queue(), queue.Queue()
-            t = threading.Thread(target=self._worker_loop, args=(self._jobs, self._done),
-                                 daemon=True, name="aura-playwright")
-            t.start()
-            self._worker = t
-            self._jobs.put(("start", (), {}))
-            ok, payload = self._done.get(timeout=60)
-            if not ok:
-                self._worker = None
-                raise ToolFailed(f"browser failed to start: {payload}")
-        out: dict = {}
-        self._jobs.put((fn, args, out))
-        ok, payload = self._done.get(timeout=self.timeout_ms / 1000 + 60)
-        if not ok:
-            if isinstance(payload, ToolFailed):
-                raise payload
-            raise ToolFailed(f"browser {fn} failed: {payload}")
-        return payload if isinstance(payload, dict) else {}
-
-    # ── public surface (same three methods as the Protocol) ─────────────────
     def read(self, url: str) -> PageText:
-        out = self._run("read", url)
-        return PageText(url=out["url"], title=out["title"], text=out["text"])
+        import urllib.request
+        req = urllib.request.Request(url, headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AURA-reader",
+            "Accept": "text/html,application/xhtml+xml"})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+                raw = resp.read(self.max_bytes + 1)
+                charset = resp.headers.get_content_charset() or "utf-8"
+        except Exception as exc:  # noqa: BLE001 — named, classified, never silent
+            from ..net import classify_network_error
+            raise ToolFailed(f"could not fetch {url}: {classify_network_error(exc)}") from exc
+        title, text = _html_to_text(raw[:self.max_bytes].decode(charset, errors="replace"))
+        return PageText(url=url, title=title, text=text)
 
     def fill(self, selector: str, values: dict[str, str]) -> dict[str, str]:
-        return self._run("fill", selector, values)["readback"]
+        raise ToolFailed(
+            "form filling needs a browser window — AURA ships no browser of "
+            "its own anymore (removed v13.14); fill the form in your Chrome")
 
     def submit(self, selector: str) -> str:
-        return self._run("submit", selector)["confirmation"]
-
-    def close(self) -> None:
-        if self._worker is None:
-            return
-        try:
-            self._jobs.put(("close", (), {}))
-            self._done.get(timeout=30)
-        except Exception:
-            pass
-        finally:
-            self._worker = self._jobs = self._done = None
-
-    # ── page work: worker thread only ───────────────────────────────────────
-    @staticmethod
-    def _do_read(page, url: str, out: dict) -> None:
-        page.goto(url, wait_until="domcontentloaded")
-        page.evaluate("() => { for (const t of document.querySelectorAll('script,style,noscript')) t.remove(); }")
-        text = page.inner_text("body") if page.query_selector("body") else ""
-        out.update(url=page.url, title=page.title() or "", text=text)
-
-    @staticmethod
-    def _do_fill(page, selector: str, values: dict[str, str], out: dict) -> None:
-        root = page.query_selector(selector)
-        if root is None:
-            raise ToolFailed(f"no element matches selector {selector!r} on the open page")
-        readback: dict[str, str] = {}
-        for name, value in values.items():
-            # explicit None checks: a Playwright ElementHandle has no useful truth value in a
-            # boolean expression (an empty handle is falsy in some builds, which silently
-            # turned a real match into "no field named …")
-            el = root.query_selector(f"[name='{name}']")
-            if el is None:
-                el = page.query_selector(f"#{name}")
-            if el is None:
-                raise ToolFailed(f"no field named {name!r} inside {selector!r}")
-            el.fill(value)
-            readback[name] = el.input_value()
-        out["readback"] = readback
-
-    @staticmethod
-    def _do_submit(page, selector: str, out: dict) -> None:
-        root = page.query_selector(selector)
-        if root is None:
-            raise ToolFailed(f"no form matches selector {selector!r} on the open page")
-        btn = root.query_selector("button[type='submit']")
-        if btn is None:
-            btn = root.query_selector("button")
-        if btn is None:
-            btn = root.query_selector("input[type='submit']")
-        if btn is None:
-            raise ToolFailed(f"form {selector!r} has no submit control")
-        try:
-            with page.expect_navigation(wait_until="domcontentloaded"):
-                btn.click()
-        except Exception:
-            # a JS-driven form may not navigate; the click still happened — the confirmation
-            # check below is what decides whether this counts as a submit
-            pass
-        body = page.inner_text("body") if page.query_selector("body") else ""
-        m = re.search(r"(confirmation|order|reference|ticket)[^\n:]*[:#]?\s*([A-Z0-9-]{6,})", body, re.I)
-        if not m:
-            raise ToolFailed("submit clicked but the page shows no confirmation — not reporting a "
-                             "submit that was not confirmed")
-        out["confirmation"] = m.group(2)
+        raise ToolFailed(
+            "form submitting needs a browser window — AURA ships no browser "
+            "of its own anymore (removed v13.14); submit the form in your Chrome")

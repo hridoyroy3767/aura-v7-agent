@@ -77,8 +77,13 @@ def _configure_user32(user32: Any, ct: Any = None) -> Any:
     # WINFUNCTYPE exists only on Windows (stdcall); CFUNCTYPE is the same
     # shape elsewhere (and identical on 64-bit Windows). Fallback keeps the
     # signature testable off-Windows without weakening the real pinning.
-    cb_type = getattr(ct, "WINFUNCTYPE", None) or ct.CFUNCTYPE(wt.BOOL, wt.HWND,
-                                                                wt.LPARAM)
+    # P0.2 FIELD BUG (runtime-5.log: "tool open_app crashed TypeError: item 1
+    # in _argtypes_ has no from_param method"): the factory must be CALLED.
+    # `getattr(...) or ct.CFUNCTYPE(...)` assigned the bare WINFUNCTYPE factory
+    # as the argtype on Windows — every EnumWindows call then raised, launches
+    # crashed, and URI activation failed instantly (open_url in 30 ms).
+    _winfunc = getattr(ct, "WINFUNCTYPE", None) or ct.CFUNCTYPE
+    cb_type = _winfunc(wt.BOOL, wt.HWND, wt.LPARAM)
     user32.EnumWindows.argtypes = [cb_type, wt.LPARAM]
     user32.EnumWindows.restype = wt.BOOL
     user32.GetWindowThreadProcessId.argtypes = [wt.HWND, ct.POINTER(wt.DWORD)]

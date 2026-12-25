@@ -27,8 +27,8 @@ POLICY = {
 # contract carries English only. Keyed by verb name so this file stays free of any
 # non-English text.
 PROSE_EN = {
-    'open_url': {'args': "url: http|https (10..2048); managed?: false = the system browser (the user's default Chrome) — the default; true = AURA's own browser (its tab text can be read later)"},
-    'read_page': {'returns': 'text (untrusted) — from the page or the AURA tab'},
+    'open_url': {'args': "url: http|https (10..2048) — always opens in the system default browser (the user's own Chrome)"},
+    'read_page': {'returns': 'text (untrusted) — fetched from the URL'},
     'record_screen': {'returns': 'saved video path (mp4; GIF if unavailable) + frames'},
     'explain_screenshot': {
         'args': 'path?: .png under AURA_HOME (omit = take a screenshot now and explain it)',
@@ -101,11 +101,10 @@ ARGS = {
         'action': {'type': 'string', 'enum': ['play_pause', 'next', 'previous', 'stop']}}),
     'close_browser_tab': dict(required=['tab'], properties={
         'tab': {'type': 'string', 'minLength': 1, 'maxLength': 200,
-                'description': "a managed tab: id, title substring, or 'current'"}}),
+                'description': "the tab to close (title substring)"}}),
     'switch_browser_tab': dict(required=['window'], properties={
         'window': {'type': 'string', 'minLength': 1, 'maxLength': 120,
-                   'description': "an AURA owned-tab id/title substring first; "
-                                  "else a system browser window title"},
+                   'description': "a system browser window title (your Chrome window)"},
         'direction': {'type': 'string', 'enum': ['next', 'previous']}}),
     'remember_memory': dict(required=['text'], properties={
         'text': {'type': 'string', 'minLength': 1, 'maxLength': 400,
@@ -132,16 +131,12 @@ ARGS = {
                                    '"Hridoy Roy") — chrome/edge/firefox only; resolved '
                                    "against the browser's own Local State, never guessed"}}),
     # v7.1 TEST 2: open a website — http/https only, validated again in the
-    # handler before anything launches. v13.11 (user directive 2026-12-24): the
-    # SYSTEM browser — the user's own default Chrome — is the default; managed
-    # opts into AURA's own browser for read-page flows only.
+    # handler before anything launches. v13.14 (user directive 2026-12-25):
+    # the managed/AURA-own-browser path is REMOVED — open_url always opens in
+    # the SYSTEM browser (the user's own default Chrome). No `managed` arg.
     'open_url': dict(required=['url'], properties={
         'url': {'type': 'string', 'minLength': 10, 'maxLength': 2048,
-                'description': 'http/https url, e.g. https://www.youtube.com'},
-        'managed': {'type': 'boolean',
-                    'description': "default false = the system browser (the user's "
-                                   "default Chrome); true = AURA's own visible "
-                                   'browser window (tab text can be read later)'}}),
+                'description': 'http/https url, e.g. https://www.youtube.com'}}),
     # v13.11 — the schema used to fall through to the "prohibited verb" default
     # (maxProperties 0) while the prose promised path?: — an honest typed schema
     # for the screen-observation verb the user relies on.
@@ -381,7 +376,7 @@ VOICE_TOOLS = [
          description="Open a website in the user's own default browser — their Chrome (http/https only), e.g. YouTube, Facebook. It opens right where they already browse. For songs or videos use play_youtube instead — it starts playback itself.",
          parameters=dict(type="object", properties=dict(
              url=dict(type="string", description="https://… link"),
-             managed=dict(type="boolean", description="omit (default) = the user's default browser; true = AURA's own browser window")), required=["url"])),
+             ), required=["url"])),
     dict(name="open_windows_settings",
          description="Open Windows Settings at a section (bluetooth, wifi, display, sound, personalization, windows_update, network, apps, privacy).",
          parameters=dict(type="object", properties=dict(section=dict(type="string", enum=["bluetooth", "wifi", "display", "sound", "personalization", "windows_update", "network", "apps", "privacy"])), required=["section"])),
@@ -394,16 +389,18 @@ VOICE_TOOLS = [
     dict(name="list_wifi_networks",
          description="List the Wi-Fi networks Windows can see right now, with signal strength, plus the network currently connected (read-only).",
          parameters=dict(type="object", properties={})),
-    # v13.11 — the three R2 SCREEN verbs (user report: "it still cannot SEE the
+    # v13.11 — the R2 SCREEN verbs (user report: "it still cannot SEE the
     # screen"): they ride the audio path as REQUESTS only — each parks on the
     # Allow/Deny banner with the exact payload and runs solely after the human
     # presses Allow, then the real result comes back for the model to narrate.
+    # explain_screenshot left this group in v13.14 (R1 override above): the
+    # user explicitly rejected the card for "what is on the screen?" asks.
     dict(name="explain_screenshot",
          description=("Look at the user's current screen and describe what is ACTUALLY on it. "
                       "Use when the user asks what is on the screen, asks to read/see the screen "
                       "(e.g. 'screen ta dekho', 'screen e ki ache'), or you need to know what "
-                      "they are looking at before acting. It needs the user's approval in the "
-                      "banner first; after Allow, read the returned description aloud in the "
+                      "they are looking at before acting. It runs immediately when the user asks "
+                      "— read the returned description aloud in the "
                       "user's language. Never claim you can see the screen without this tool's "
                       "result — if it fails, say the honest error."),
          parameters=dict(type="object", properties={})),
@@ -487,7 +484,7 @@ VOICE_TOOLS = [
 # v13.12: click_ui_element left this set on day one — it is R1 now (the user's
 # directive: "ami take clik krte bolci tai se clik korbe"), so voice reaches
 # it directly like every other R0/R1 verb.
-VOICE_R2_OK = frozenset({"explain_screenshot", "screen_click", "screen_type"})
+VOICE_R2_OK = frozenset({"screen_click", "screen_type"})
 
 
 def voice_tools(m):
@@ -497,7 +494,7 @@ def voice_tools(m):
     three R2 screen verbs whose ONLY path to execution is the human's Allow on
     the approval card. Anything else fails loudly.
     """
-    by = {t['verb']: t for t in list(m['tools']) + list(EXTRA_VERBS)}
+    by = {t['verb']: t for t in _with_overrides(list(m['tools']) + list(EXTRA_VERBS))}
     for tool in VOICE_TOOLS:
         spec = by.get(tool['name'])
         if spec is None:
@@ -522,9 +519,26 @@ def load():
         sys.exit(f'model version is {m.get("version")}, expected 7.0 — re-export from the HTML')
     return m
 
+# Risk-class overrides for verbs the v7 export pinned too strictly. The export
+# itself is the user's reference input and is never edited; overrides live here.
+# explain_screenshot: R2 -> R1 by the user's explicit directive (2026-12-25,
+# runtime-5.log: "স্ক্রিনে কি দেখা যাচ্ছে" parked on an Allow/Deny card every
+# time — the user: work must start the moment they ask). Same precedent as
+# click_ui_element (born R1 on the user's directive). Trade-off, stated plainly:
+# the screenshot pixels now go to the user's OWN configured provider with no
+# second confirmation; the verb still only runs when the user (or their voice
+# session) asks what is on the screen.
+CLS_OVERRIDE = {"explain_screenshot": "R1"}
+
+
+def _with_overrides(tools):
+    return [{**t, "cls": CLS_OVERRIDE[t["verb"]]} if t["verb"] in CLS_OVERRIDE else t
+            for t in tools]
+
+
 def all_tools(m):
     """The v7 model's verbs plus every appended (v13.0+) verb, one list."""
-    return list(m['tools']) + list(EXTRA_VERBS)
+    return _with_overrides(list(m['tools']) + list(EXTRA_VERBS))
 
 
 def tools_schema(m):

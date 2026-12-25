@@ -1,0 +1,170 @@
+"""v13.14 — field-fix regressions from runtime-5.log (2026-12-25).
+
+1. HWND precedence bug: `_configure_user32` assigned the bare WINFUNCTYPE
+   factory as EnumWindows' argtype on Windows (`getattr(...) or CFUNCTYPE(...)`
+   short-circuit) → every EnumWindows call raised TypeError → open_app
+   crashed and URI activation failed in ~30 ms (logged). The factory must be
+   CALLED; pinned here with a WINFUNCTYPE-bearing fake ctypes module.
+2. window_title_for must never crash a launch (polling helper degrades to "").
+3. screen_click grab crash: 'ScreenCapture' object has no attribute 'grab' —
+   wiring hands VisionControl the ScreenCapture; grab_rgb() is now its
+   protocol-shaped public surface, and doctor's probe uses it too.
+4. explain_screenshot is R1 (user directive): "what is on the screen?" runs
+   immediately — no Allow/Deny card.
+5. The managed/AURA-own browser is REMOVED (user directive): no `managed`
+   arg, no tabview module, no Executor.tabview, no Playwright backend;
+   links always open in the system default browser, read_page is HTTP.
+"""
+from __future__ import annotations
+
+import ctypes
+import dataclasses
+import types
+from ctypes import wintypes
+
+import pytest
+
+from myagent.errors import ToolFailed
+from myagent.policy.policy import PolicyEngine
+from myagent.tools.apps import AppLauncher, WindowsLauncher
+from myagent.tools.executor import Executor
+from myagent.tools.window_manager import _configure_user32
+
+
+# ── 1. the WINFUNCTYPE precedence regression ────────────────────────────────
+def test_configure_user32_calls_the_winfunctype_factory():
+    calls = []
+
+    def factory(*a):
+        calls.append(a)
+        return ctypes.CFUNCTYPE(*a)
+
+    fake_ct = types.SimpleNamespace(
+        WINFUNCTYPE=factory, CFUNCTYPE=ctypes.CFUNCTYPE,
+        POINTER=ctypes.POINTER, c_int=ctypes.c_int)
+    names = ("GetForegroundWindow", "EnumWindows", "GetWindowThreadProcessId",
+             "GetWindowTextW", "GetClassNameW", "GetWindowTextLengthW",
+             "IsWindow", "IsWindowVisible", "IsIconic", "ShowWindow",
+             "SetForegroundWindow", "BringWindowToTop", "SwitchToThisWindow",
+             "GetWindowRect")
+    fake_u32 = types.SimpleNamespace(**{n: (lambda *a: None) for n in names})
+    _configure_user32(fake_u32, fake_ct)
+    # the bug: factory never called; argtypes[0] WAS the factory function.
+    assert calls == [(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)]
+    cb = fake_u32.EnumWindows.argtypes[0]
+    assert cb is not factory
+    assert list(cb._argtypes_) == [wintypes.HWND, wintypes.LPARAM]
+
+
+# ── 2. window_title_for never crashes a launch ──────────────────────────────
+def test_window_title_for_degrades_to_empty_when_user32_raises(monkeypatch):
+    def boom(*a, **k):
+        raise TypeError("item 1 in _argtypes_ has no from_param method")
+
+    def ok(*a, **k):
+        return 0
+
+    fake_u32 = types.SimpleNamespace(
+        GetForegroundWindow=ok, EnumWindows=boom, GetWindowThreadProcessId=ok,
+        GetWindowTextW=ok, GetClassNameW=ok, GetWindowTextLengthW=ok,
+        IsWindow=ok, IsWindowVisible=ok, IsIconic=ok, ShowWindow=ok,
+        SetForegroundWindow=ok, BringWindowToTop=ok, SwitchToThisWindow=ok,
+        GetWindowRect=ok)
+    monkeypatch.setattr(ctypes, "windll",
+                        types.SimpleNamespace(user32=fake_u32), raising=False)
+    assert WindowsLauncher.window_title_for(1234) == ""
+
+
+# ── 3. ScreenCapture.grab_rgb + VisionControl frames ────────────────────────
+class _FakeFrames:
+    def grab(self):
+        return (b"\x01\x02\x03" * 4, 2, 2)
+
+
+def test_screencapture_grab_rgb_and_visioncontrol_frames():
+    from myagent.tools.screen import ScreenCapture
+    from myagent.tools.vision_control import VisionControl
+
+    cap = ScreenCapture(backend=_FakeFrames())
+    rgb, w, h = cap.grab_rgb()
+    assert (w, h) == (2, 2) and rgb.startswith(b"\x01\x02\x03")
+
+    # exactly the wiring shape that crashed in the field:
+    # VisionControl(frames=<ScreenCapture>)
+    vc = VisionControl(frames=cap, vision=lambda png, prompt: "unused")
+    rgb2, w2, h2 = vc._grab_frame()
+    assert (rgb2, w2, h2) == (rgb, w, h)
+
+
+# ── 4. explain_screenshot R1: runs on ask, no card ──────────────────────────
+def test_explain_screenshot_is_r1_in_the_contract():
+    spec = PolicyEngine().registry.get("explain_screenshot")
+    assert spec["riskClass"] == "R1"
+    assert spec["verdict"] == "ALLOW"
+    assert spec["requiresApproval"] is False
+
+
+def test_explain_screenshot_executes_without_any_approval(tmp_path, monkeypatch):
+    monkeypatch.setenv("AURA_HOME", str(tmp_path))
+    png = tmp_path / "shot.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"x" * 32)
+
+    class FakeScreen:
+        def take_screenshot(self):
+            return {"path": str(png), "width": 4, "height": 4, "bytes": len(png.read_bytes())}
+
+    class FakeRouter:
+        def describe_image(self, data, prompt):
+            return "A Chrome window is open."
+
+    ex = Executor(engine=PolicyEngine(allow_roots=(tmp_path.resolve(),)),
+                  screen=FakeScreen(), router=FakeRouter())
+    ev = ex.execute("explain_screenshot", {})          # no approval object at all
+    assert ev.ok is True
+    assert "Chrome window" in ev.data["description"]
+
+
+# ── 5. the managed browser is gone ──────────────────────────────────────────
+def test_open_url_schema_has_no_managed_arg():
+    spec = PolicyEngine().registry.get("open_url")
+    assert list(spec["argsSchema"]["properties"]) == ["url"]
+
+
+def test_executor_has_no_tabview_and_tabview_module_is_gone():
+    fields = {f.name for f in dataclasses.fields(Executor)}
+    assert "tabview" not in fields
+    with pytest.raises(ModuleNotFoundError):
+        __import__("myagent.tools.tabview")
+
+
+def test_browser_module_has_no_playwright_backend():
+    import myagent.tools.browser as b
+    assert not hasattr(b, "PlaywrightBackend")
+    assert hasattr(b, "HttpFetchBackend")
+
+
+def test_open_url_through_executor_always_system_browser(tmp_path):
+    class FakeLauncher:
+        def start_uri(self, url):
+            return {"uri": url, "shell_accepted": True,
+                    "activation": {"success": False, "foreground": False,
+                                   "activated_title": None,
+                                   "error": "blocked",
+                                   "note": "the window was opened, but Windows "
+                                           "did not allow bringing it to the foreground"}}
+
+    ex = Executor(engine=PolicyEngine(allow_roots=(tmp_path.resolve(),)),
+                  launcher=AppLauncher(backend=FakeLauncher()))
+    ev = ex.execute("open_url", {"url": "https://www.youtube.com/watch?v=x"})
+    assert ev.data["backend"] == "system"
+    assert ev.data["managed"] is False
+    assert ev.data["shell_accepted"] is True
+    # FIX1 honesty rides along: launched, foreground NOT verified.
+    assert ev.ok is True and ev.verified is False
+    assert ev.data["launch_ok"] is True and ev.data["foreground_ok"] is False
+
+
+def test_close_browser_tab_refuses_honestly():
+    from myagent.tools.executor import TOOLS
+    with pytest.raises(ToolFailed, match="no longer has its own browser"):
+        TOOLS["close_browser_tab"](Executor(), {"tab": "Gmail"})

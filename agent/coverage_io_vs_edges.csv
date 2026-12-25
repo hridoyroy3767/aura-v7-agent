@@ -25,7 +25,7 @@ Tool Executor,Executor,act,6,runtime/myagent/tools/executor.py,"Action(approved,
 Windows UI Automation,UIA,act,7,runtime/myagent/tools/windows_uia.py,click_element|focus_window|invoke|set_value,ActionResult(+element_snapshot),capability grant,UIA calls,no
 Skill Runtime,Skill Runtime,act,7,runtime/myagent/tools/skill_runtime.py,"SkillManifest(id, ver, verbs, scopes, signature)",TypedVerb[],GRANT(scopes),TypedVerb,no
 File & App Manager,Files,act,8,runtime/myagent/tools/files.py,move|open_app|read_file|trash|write_file,ActionResult(+preview),capability grant,Win32 FS,no
-Browser Automation,Browser,act,8,runtime/myagent/tools/browser.py,click(selector)|fill(form)|open_url|read_page,ActionResult(+page_text),capability grant,Playwright,no
+Browser Automation,Browser,act,8,runtime/myagent/tools/browser.py,click(selector)|fill(form)|open_url|read_page,ActionResult(+page_text),capability grant,HTTP fetch,no
 System Control,System,act,8,runtime/myagent/tools/system.py,launch_app|list_processes|set_brightness|set_volume,ActionResult,capability grant,system API,no
 Messaging & Mail,Messaging,act,8,runtime/myagent/tools/messaging.py,"draft_message|send_message(channel, target, text)",ActionResult(message_id),send_message,,no
 AI Provider Router,Provider Router,cloud,4,runtime/myagent/providers/router.py,"LLMRequest(msgs, tools, schema)","LLMResponse(json, usage, provider)",LLMRequest,CredentialRef|LLMResponse(json)|fallback|generateContent,YES
@@ -41,4 +41,4 @@ Privacy Telemetry,Telemetry,store,9,runtime/myagent/diagnostics/telemetry.py,Agg
 User,User,external,0,—,ConfirmRequest|Response,ApprovalDecision|UserCommand,ApprovalCard,ApprovalDecision,no
 Gemini API,Gemini,external,4,runtime/myagent/providers/gemini.py,LLMRequest,LLMResponse,generateContent,,YES
 Grok API,Grok,external,4,runtime/myagent/providers/grok.py,LLMRequest,LLMResponse,fallback,,YES
-Windows 11,Windows,external,8,—,Win32 calls,—,Playwright|UIA calls|Win32 FS|system API,,no
+Windows 11,Windows,external,8,—,Win32 calls,—,UIA calls|Win32 FS|system API,,no

@@ -263,19 +263,19 @@ def test_schema_migration_v5_adds_the_goal_column(tmp_path):
 
 # ── 7. YouTube playback confirmation ────────────────────────────────────────
 
-def test_playback_confirmation_true_when_the_managed_tab_shows_the_song():
+def test_playback_confirmation_true_when_the_chrome_title_shows_the_song(monkeypatch):
+    # v13.14: confirmation comes from the FOREGROUND Chrome title (the system
+    # browser the P0 activation brought forward) — AURA has no own tabs anymore.
     from myagent.tools.executor import TOOLS  # noqa: F401 — registration sanity
-
-    class FakeTabView:
-        def list(self):
-            return [{"id": "t1", "title": "রূপসাগর — full song - YouTube",
-                     "url": "https://www.youtube.com/watch?v=abc123"}]
+    monkeypatch.setattr(
+        "myagent.perception.events.windows_foreground",
+        lambda: "রূপসাগর — full song - YouTube - Google Chrome")
 
     class FakeLauncher:
         def start_uri(self, url):
-            return {"uri": url, "shell_accepted": True}
-
-    from myagent.tools.media import MediaLauncher
+            return {"uri": url, "shell_accepted": True,
+                    "activation": {"success": True, "foreground": True,
+                                   "activated_title": "x - YouTube - Google Chrome"}}
 
     class FixedResearcher:
         def search_web(self, q, max_results=8):
@@ -283,7 +283,6 @@ def test_playback_confirmation_true_when_the_managed_tab_shows_the_song():
                               "title": "রূপসাগর — full song"}]}
 
     ex = Executor(engine=PolicyEngine(allow_roots=(ROOT,)))
-    ex.tabview = FakeTabView()
     ex.research = FixedResearcher()
     ex.launcher = FakeLauncher()
     out = ex.execute("play_youtube", {"query": "রূপসাগর"})
@@ -291,19 +290,18 @@ def test_playback_confirmation_true_when_the_managed_tab_shows_the_song():
     assert out.data["playing_tab_title"].startswith("রূপসাগর")
 
 
-def test_playback_unconfirmed_is_said_plainly_never_claimed():
-    class EmptyTabView:
-        def list(self):
-            return []
+def test_playback_unconfirmed_is_said_plainly_never_claimed(monkeypatch):
+    monkeypatch.setattr("myagent.perception.events.windows_foreground", lambda: None)
 
     class FakeLauncher:
         def start_uri(self, url):
-            return {"uri": url, "shell_accepted": True}
+            return {"uri": url, "shell_accepted": True,
+                    "activation": {"success": True, "foreground": True,
+                                   "activated_title": "New Tab - Google Chrome"}}
 
     from myagent.tools.media import MediaLauncher  # noqa: F401
 
     ex = Executor(engine=PolicyEngine(allow_roots=(ROOT,)))
-    ex.tabview = EmptyTabView()
     ex.launcher = FakeLauncher()
     out = ex.execute("play_youtube", {"query": "কোনো গান"})
     assert out.data["playing_confirmed"] is False
