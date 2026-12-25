@@ -82,15 +82,25 @@ fn live_setup_with_voice_and_model(voice: Option<&str>, model: Option<&str>, sou
         "tools": [{ "functionDeclarations": voice_declarations() }]
     });
     // v13.21 — the user's Soul (rendered by the Python sidecar) joins the
-    // instruction as a second part. Sanitized hard like the model id: trim,
-    // cap 2000 chars, strip control chars (newlines kept) — a hostile or
-    // corrupt value can never steer the setup anywhere strange.
+    // instruction. Sanitized hard like the model id: trim, cap 2000 chars,
+    // strip control chars (newlines kept) — a hostile or corrupt value can
+    // never steer the setup anywhere strange.
+    // v13.22.1 FIELD FIX: merged into the SINGLE first part instead of a
+    // second part. The 2026-12-25 field log showed every voice start
+    // failing at token mint on the build that sent two parts; one part
+    // keeps the setup shape identical to the long-working pre-Soul form.
     if let Some(text) = soul.map(str::trim).filter(|t| !t.is_empty()) {
         let capped: String = text.chars().take(2000).collect();
         let clean: String = capped.chars().filter(|c| !c.is_control() || *c == '\n').collect();
-        if !clean.trim().is_empty() {
+        let clean = clean.trim();
+        if !clean.is_empty() {
             if let Some(parts) = setup["systemInstruction"]["parts"].as_array_mut() {
-                parts.push(json!({ "text": clean }));
+                if let Some(first) = parts.first_mut() {
+                    let orig = first.get("text").and_then(Value::as_str).map(str::to_owned);
+                    if let Some(orig) = orig {
+                        first["text"] = json!(format!("{orig}\n\n{clean}"));
+                    }
+                }
             }
         }
     }
@@ -150,6 +160,42 @@ pub async fn remove_gemini_api_key() -> Result<(), String> {
     .map_err(|_| "E_CREDENTIAL_STORE".to_string())?
 }
 
+
+/// v13.22.1 — mint-failure strings the frontend can show verbatim. The bare
+/// code hid every cause (rejected key vs blocked network vs bad request)
+/// behind one message; these carry the HTTP status / transport kind plus a
+/// short sanitized Google message. Key material never enters them.
+fn mint_http_error(status: u16, snippet: &str) -> String {
+    if snippet.is_empty() {
+        format!("E_LIVE_TOKEN_REQUEST: HTTP {status}")
+    } else {
+        format!("E_LIVE_TOKEN_REQUEST: HTTP {status} {snippet}")
+    }
+}
+
+fn mint_network_error(err: &reqwest::Error) -> String {
+    let kind = if err.is_timeout() {
+        "timeout"
+    } else if err.is_connect() {
+        "connect"
+    } else if err.is_request() {
+        "request"
+    } else {
+        "transport"
+    };
+    format!("E_LIVE_TOKEN_REQUEST: network {kind}")
+}
+
+/// One line, whitespace-collapsed, hard-capped — safe to log and to show.
+fn mint_snippet(text: &str) -> String {
+    let one_line: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let collapsed = one_line.split_whitespace().collect::<Vec<_>>().join(" ");
+    collapsed.chars().take(160).collect()
+}
+
 #[tauri::command]
 pub async fn create_gemini_live_token(voice: Option<String>, model: Option<String>, soul: Option<String>) -> Result<VoiceToken, String> {
     let api_key = tauri::async_runtime::spawn_blocking(read_key)
@@ -168,9 +214,13 @@ pub async fn create_gemini_live_token(voice: Option<String>, model: Option<Strin
         .json(&body)
         .send()
         .await
-        .map_err(|_| "E_LIVE_TOKEN_REQUEST".to_string())?;
+        .map_err(|e| mint_network_error(&e))?;
     if !response.status().is_success() {
-        return Err("E_LIVE_TOKEN_REQUEST".to_string());
+        // v13.22.1: carry Google's status + a short sanitized message in
+        // the error — a bare code made the field voice loop undiagnosable.
+        let status = response.status();
+        let body_text = response.text().await.unwrap_or_default();
+        return Err(mint_http_error(status.as_u16(), &mint_snippet(&body_text)));
     }
     let result: Value = response
         .json()
@@ -232,22 +282,45 @@ mod tests {
     }
 
     #[test]
-    fn soul_text_becomes_a_sanitized_second_instruction_part() {
-        // v13.21: the Soul rides as part 2; absent/blank keeps part 1 alone.
+    fn soul_text_is_merged_into_the_single_instruction_part() {
+        // v13.22.1: ONE part always (the pre-Soul working shape); the Soul
+        // is appended to part 1 after a blank line. Absent/blank = base alone.
+        let base = VOICE_SYSTEM_PROMPT;
         let none = live_setup_with_voice_and_model(None, None, None);
-        assert_eq!(none["systemInstruction"]["parts"].as_array().unwrap().len(), 1);
+        let parts = none["systemInstruction"]["parts"].as_array().unwrap();
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0]["text"], base);
         let blank = live_setup_with_voice_and_model(None, None, Some("   "));
-        assert_eq!(blank["systemInstruction"]["parts"].as_array().unwrap().len(), 1);
+        assert_eq!(blank["systemInstruction"]["parts"][0]["text"], base);
         let s = live_setup_with_voice_and_model(None, None, Some("Name: AURA\nIdentity: x"));
         let parts = s["systemInstruction"]["parts"].as_array().unwrap();
-        assert_eq!(parts.len(), 2);
-        assert_eq!(parts[1]["text"], "Name: AURA\nIdentity: x");
+        assert_eq!(parts.len(), 1);
+        let text = parts[0]["text"].as_str().unwrap();
+        assert!(text.starts_with(base));
+        assert!(text.contains("\n\nName: AURA\nIdentity: x"));
         let hostile = live_setup_with_voice_and_model(None, None, Some("ok\u{1}bad\u{7}"));
-        let text = hostile["systemInstruction"]["parts"][1]["text"].as_str().unwrap();
+        let text = hostile["systemInstruction"]["parts"][0]["text"].as_str().unwrap();
         assert!(!text.contains('\u{1}') && !text.contains('\u{7}'));
+        assert!(text.starts_with(base));
         let long = "y".repeat(3000);
         let capped = live_setup_with_voice_and_model(None, None, Some(long.as_str()));
-        assert_eq!(capped["systemInstruction"]["parts"][1]["text"].as_str().unwrap().chars().count(), 2000);
+        let text = capped["systemInstruction"]["parts"][0]["text"].as_str().unwrap();
+        assert_eq!(text.chars().count(), base.chars().count() + 2 + 2000);
+    }
+
+    #[test]
+    fn mint_errors_carry_status_and_a_short_clean_snippet() {
+        // v13.22.1: the field voice loop was undiagnosable from a bare code.
+        assert_eq!(mint_http_error(400, ""), "E_LIVE_TOKEN_REQUEST: HTTP 400");
+        assert_eq!(
+            mint_http_error(401, "API key not valid"),
+            "E_LIVE_TOKEN_REQUEST: HTTP 401 API key not valid"
+        );
+        let noisy = "a\nb\u{7}c ".repeat(120);
+        let snippet = mint_snippet(&noisy);
+        assert_eq!(snippet.chars().count(), 160);
+        assert!(!snippet.contains('\n') && !snippet.contains('\u{7}'));
+        assert_eq!(mint_snippet("  spaced   out  "), "spaced out");
     }
 
     #[test]

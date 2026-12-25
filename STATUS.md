@@ -14,7 +14,7 @@ commands in `README.md`.
   clean (bundle contains zero non-English UI text and zero legacy product names).
 - **Runtime:** 83 verbs (incl. vision screen control + Office + recipe memory), 14 IPC ops, deny-by-default policy engine, offline local intents
   (Bangla + English input), OpenRouter-first web research with DuckDuckGo/Bing fallback,
-  encrypted consented memory, self-healing sidecar. 825 pytest passed, 19 skipped
+  encrypted consented memory, self-healing sidecar. 830 pytest passed, 19 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
   editing, and 82 curated voice-to-PC tools (every ALLOW verb since v13.16;
@@ -29,6 +29,36 @@ commands in `README.md`.
   Window verbs: `set_window_state` (minimize/maximize/restore, HWND-verified),
   `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
   user's Chrome).
+
+## v13.22.1 — field fixes: window-callback crash + voice token start (2026-12-25)
+
+From the user's own runtime-6.log after installing v13.22.0 (the sandbox
+cannot reproduce either bug — both are Windows/Google-facing):
+
+- **Window verbs crashed on real Windows** (`close_window`, `focus_window`,
+  `type_keys`, `scroll`: "expected WinFunctionType instance instead of
+  WinFunctionType"). `_configure_user32` pinned `EnumWindows.argtypes` on
+  the process-global user32 function to a private callback type, and each
+  caller built its own distinct WINFUNCTYPE class — Windows enforces
+  callback-type identity, Linux test rigs did not. Fix:
+  `_shared_enum_cb_type()` (ONE type per process, shared by window_manager
+  and apps) and NO argtypes pin on the global function — callback
+  instances carry their own full-width prototype. This also un-breaks
+  pygetwindow, whose private callback type was being rejected under
+  AURA's pin. Pins: updated v13.14/v13.13 signature tests +
+  `tests/test_v13_22_1_field_fixes.py` (5).
+- **Voice would not start** (every START AI failed at token mint; the
+  user pressed START repeatedly, each attempt logging SoulGet ok then a
+  bare `E_LIVE_TOKEN_REQUEST`). Three-layer fix: (1) Rust merges the Soul
+  into the SINGLE systemInstruction part (same shape as the long-working
+  pre-Soul setup) instead of a second part; (2) mint errors now carry
+  Google's HTTP status + a short sanitized message (or the transport
+  kind) instead of one bare code; (3) VoiceEngine retries the mint ONCE
+  without the Soul before surfacing an error — the Soul can never take
+  voice down. `mapErr` separates key-rejected (401/403) from network.
+- Gates: pytest 830 passed / 19 skipped, vitest 162/162, tsc clean,
+  audit 93/0/1 (incl. dev_bridge 13/13). Installer rebuilt from this
+  commit (v13.22.1); v13.22.0 exe should be replaced.
 
 ## v13.22.0 — Tier 4 finalized: local grounding seam + ROI crop + snap-to-UIA + PiP-lite (2026-12-20)
 

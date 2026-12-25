@@ -149,16 +149,34 @@ export function VoiceEngine() {
             } catch { /* default voice + model */ }
             // v13.21 — the Soul joins the Live instruction (rendered by
             // Python, sanitized + capped in Rust); '' keeps the built-in only.
+            // v13.22.1 FIELD FIX (2026-12-25 voice-start loop): if the mint
+            // rejects a session carrying the Soul, retry ONCE without it —
+            // the Soul must never be able to take voice down with it. A
+            // second failure surfaces the no-Soul error (the cleaner signal).
             const soulPrompt = await soulPromptForVoice();
-            const session = await invoke<NativeVoiceToken>('create_gemini_live_token',
-              { voice: voiceName ?? null, model: liveModel ?? null, soul: soulPrompt || null });
+            let session: NativeVoiceToken;
+            let soulDropped = false;
+            try {
+              session = await invoke<NativeVoiceToken>('create_gemini_live_token',
+                { voice: voiceName ?? null, model: liveModel ?? null, soul: soulPrompt || null });
+            } catch (e) {
+              if (!soulPrompt) throw e;
+              soulDropped = true;
+              session = await invoke<NativeVoiceToken>('create_gemini_live_token',
+                { voice: voiceName ?? null, model: liveModel ?? null, soul: null });
+            }
             const endpoint = new URL(session.websocketUrl);
             endpoint.searchParams.set('access_token', session.token);
             start({ url: endpoint.href, direct: true, setup: session.setup, muted: false });
+            if (soulDropped) {
+              reportVoiceState({
+                detail: 'Voice connected without Soul — the token mint rejected it once (session started anyway).',
+              });
+            }
           } catch (e) {
             // v13.8 field autopsy: the real reason (key missing, network,
             // consent refused) used to be swallowed by a generic sentence.
-            const reason = (e instanceof Error ? e.message : String(e ?? '')).trim().slice(0, 140);
+            const reason = (e instanceof Error ? e.message : String(e ?? '')).trim().slice(0, 220);
             reportVoiceState({
               running: false,
               detail: reason

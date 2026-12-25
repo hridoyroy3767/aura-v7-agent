@@ -531,13 +531,12 @@ class WindowsLauncher:
         """First visible top-level window owned by `pid` — '' when none yet."""
         import ctypes
         from ctypes import wintypes
-        from .window_manager import _configure_user32   # P0.1 FIX 2: same pinned signatures
+        from .window_manager import _configure_user32, _shared_enum_cb_type
         user32 = _configure_user32(ctypes.windll.user32, ctypes)
         found: list[str] = []
-        # P0.2: same factory-call discipline as _configure_user32 (getattr
-        # fallback, then CALL it — never the bare factory as a type).
-        _winfunc = getattr(ctypes, "WINFUNCTYPE", None) or ctypes.CFUNCTYPE
-        enum_type = _winfunc(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        # v13.22.1: the ONE shared callback type (see window_manager) — a
+        # private type here was part of the field EnumWindows crashes.
+        enum_type = _shared_enum_cb_type(ctypes)
 
         def cb(hwnd, _lparam):
             if not user32.IsWindowVisible(hwnd):

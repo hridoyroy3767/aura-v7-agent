@@ -64,12 +64,42 @@ class _RECT(ctypes.Structure):
                 ("right", ctypes.c_int32), ("bottom", ctypes.c_int32)]
 
 
+_ENUM_CB_TYPES: dict[int, Any] = {}
+
+
+def _shared_enum_cb_type(ct: Any = None) -> Any:
+    """THE EnumWindows callback type — created ONCE per ctypes module and
+    shared by every caller in this process (window_manager, apps).
+
+    v13.22.1 FIELD BUG (user runtime-6.log, 2026-12-25: close_window /
+    focus_window / type_keys / scroll all crashed with
+    "argument 1: TypeError: expected WinFunctionType instance instead of
+    WinFunctionType"): each call site used to build its OWN
+    WINFUNCTYPE(BOOL, HWND, LPARAM) class while `_configure_user32` pinned
+    `EnumWindows.argtypes` to yet another one — and that pin lives on the
+    process-global user32 function, so it also broke pygetwindow's own
+    callback. Windows enforces callback-type identity where the Linux
+    test rigs did not, so the sandbox stayed green while real Windows
+    crashed. One shared type + NO argtypes pin (below) removes the whole
+    class: callback instances carry their own full-width prototype."""
+    ct = ct or ctypes
+    key = id(ct)
+    if key not in _ENUM_CB_TYPES:
+        factory = getattr(ct, "WINFUNCTYPE", None) or ct.CFUNCTYPE
+        _ENUM_CB_TYPES[key] = factory(wintypes.BOOL, wintypes.HWND,
+                                      wintypes.LPARAM)
+    return _ENUM_CB_TYPES[key]
+
+
 def _configure_user32(user32: Any, ct: Any = None) -> Any:
     """Pin argtypes/restype for every user32 call this module makes.
 
     HWND/LPARAM/DWORD are pointer-safe ctypes types (never truncated on
-    64-bit), the EnumWindows callback is a WINFUNCTYPE(BOOL, HWND, LPARAM),
-    and GetWindowRect writes through a real _RECT*. Returns the handle."""
+    64-bit), GetWindowRect writes through a real _RECT*, and EnumWindows
+    argtypes are deliberately NOT pinned (v13.22.1: the pin lives on the
+    process-global user32 function and broke every other in-process
+    caller's callback on Windows — see `_shared_enum_cb_type`). Returns
+    the handle."""
     ct = ct or ctypes
     wt = wintypes
     user32.GetForegroundWindow.argtypes = []
@@ -82,9 +112,9 @@ def _configure_user32(user32: Any, ct: Any = None) -> Any:
     # `getattr(...) or ct.CFUNCTYPE(...)` assigned the bare WINFUNCTYPE factory
     # as the argtype on Windows — every EnumWindows call then raised, launches
     # crashed, and URI activation failed instantly (open_url in 30 ms).
-    _winfunc = getattr(ct, "WINFUNCTYPE", None) or ct.CFUNCTYPE
-    cb_type = _winfunc(wt.BOOL, wt.HWND, wt.LPARAM)
-    user32.EnumWindows.argtypes = [cb_type, wt.LPARAM]
+    # v13.22.1: NO EnumWindows.argtypes pin — see _shared_enum_cb_type.
+    # The shared callback type's own prototype (BOOL return, full-width
+    # HWND/LPARAM args) is what guarantees untruncated handles.
     user32.EnumWindows.restype = wt.BOOL
     user32.GetWindowThreadProcessId.argtypes = [wt.HWND, ct.POINTER(wt.DWORD)]
     user32.GetWindowThreadProcessId.restype = wt.DWORD
@@ -161,9 +191,7 @@ class Win32Api:
         self._user32 = _configure_user32(ctypes.windll.user32, ctypes)
         # the EnumWindows callback type is part of the signature fix: the
         # callback receives a full (64-bit) HWND + LPARAM, never truncation.
-        _winfunctype = getattr(ctypes, "WINFUNCTYPE", None) or ctypes.CFUNCTYPE
-        self._enum_cb_type = _winfunctype(wintypes.BOOL, wintypes.HWND,
-                                          wintypes.LPARAM)
+        self._enum_cb_type = _shared_enum_cb_type(ctypes)
 
     def enum_windows(self) -> list[dict]:
         """All top-level windows: hwnd, pid, title, class, visible, iconic.

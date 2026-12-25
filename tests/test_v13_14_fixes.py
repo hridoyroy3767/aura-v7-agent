@@ -29,11 +29,14 @@ from myagent.errors import ToolFailed
 from myagent.policy.policy import PolicyEngine
 from myagent.tools.apps import AppLauncher, WindowsLauncher
 from myagent.tools.executor import Executor
-from myagent.tools.window_manager import _configure_user32
+from myagent.tools.window_manager import _configure_user32, _shared_enum_cb_type
 
 
 # ── 1. the WINFUNCTYPE precedence regression ────────────────────────────────
-def test_configure_user32_calls_the_winfunctype_factory():
+def test_enum_cb_type_shared_factory_called_once_and_configure_unpins():
+    # v13.22.1 field fix (runtime-6.log 2026-12-25): EnumWindows.argtypes pin
+    # on the process-global user32 function broke every other caller's
+    # callback (pygetwindow focus/type/scroll crashed; AURA's own close too).
     calls = []
 
     def factory(*a):
@@ -47,14 +50,19 @@ def test_configure_user32_calls_the_winfunctype_factory():
              "GetWindowTextW", "GetClassNameW", "GetWindowTextLengthW",
              "IsWindow", "IsWindowVisible", "IsIconic", "ShowWindow",
              "SetForegroundWindow", "BringWindowToTop", "SwitchToThisWindow",
-             "GetWindowRect")
+             "GetWindowRect", "IsZoomed", "PostMessageW")
     fake_u32 = types.SimpleNamespace(**{n: (lambda *a: None) for n in names})
-    _configure_user32(fake_u32, fake_ct)
-    # the bug: factory never called; argtypes[0] WAS the factory function.
+    # the shared type: factory CALLED, exactly once, same object forever.
+    first = _shared_enum_cb_type(fake_ct)
+    second = _shared_enum_cb_type(fake_ct)
+    assert first is second
     assert calls == [(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)]
-    cb = fake_u32.EnumWindows.argtypes[0]
-    assert cb is not factory
-    assert list(cb._argtypes_) == [wintypes.HWND, wintypes.LPARAM]
+    assert first is not factory
+    assert list(first._argtypes_) == [wintypes.HWND, wintypes.LPARAM]
+    # configure: restype pinned, argtypes deliberately left unset.
+    _configure_user32(fake_u32, fake_ct)
+    assert getattr(fake_u32.EnumWindows, "argtypes", None) is None
+    assert fake_u32.EnumWindows.restype is wintypes.BOOL
 
 
 # ── 2. window_title_for never crashes a launch ──────────────────────────────

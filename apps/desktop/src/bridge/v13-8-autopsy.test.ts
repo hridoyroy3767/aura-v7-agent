@@ -80,6 +80,10 @@ describe('v13.8 — mapErr never rewrites honest messages', () => {
   it('recognised exact codes still get the friendly message', () => {
     expect(mapErr('E_RUNTIME_DOWN: pipe closed').message).toContain('AURA engine is starting or stopping');
     expect(mapErr('E_LIVE_TOKEN_REQUEST: mint failed').message).toContain('could not mint a token');
+    // v13.22.1: Google's verdict reaches the user instead of a bare code.
+    expect(mapErr('E_LIVE_TOKEN_REQUEST: HTTP 401 API key not valid').message).toContain('Google rejected');
+    expect(mapErr('E_LIVE_TOKEN_REQUEST: HTTP 403 PERMISSION_DENIED').message).toContain('Google rejected');
+    expect(mapErr('E_LIVE_TOKEN_REQUEST: network timeout').message).toContain('Could not reach Google');
     expect(mapErr('E_BRIDGE: pipe closed').message).toContain('could not reach the AURA engine');
     expect(mapErr('allow cloud voice first').message).toContain('Enable voice');
   });

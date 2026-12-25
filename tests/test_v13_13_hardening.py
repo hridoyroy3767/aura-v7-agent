@@ -28,7 +28,8 @@ from myagent.orchestration.verifier import Verifier
 from myagent.policy.policy import PolicyEngine
 from myagent.tools.apps import AppLauncher, WindowsLauncher
 from myagent.tools.executor import Executor
-from myagent.tools.window_manager import WindowManager, _RECT, _configure_user32
+from myagent.tools.window_manager import (WindowManager, _RECT, _configure_user32,
+                                           _shared_enum_cb_type)
 
 BIG_HWND = 0x0000_0001_0002_0030          # > 2^32: truncates under a 32-bit restype
 
@@ -197,11 +198,15 @@ def test_user32_signatures_are_pinned_pointer_safe():
     assert u32.SwitchToThisWindow.restype is None
     assert u32.GetWindowRect.argtypes == [wintypes.HWND, ctypes.POINTER(_RECT)]
     assert u32.GetWindowRect.restype is wintypes.BOOL
-    # EnumWindows callback: BOOL (HWND, LPARAM) — full-width handle delivery
-    cb = u32.EnumWindows.argtypes[0]
+    # v13.22.1: EnumWindows argtypes deliberately UNPINNED (the pin lived on
+    # the process-global user32.EnumWindows and broke pygetwindow's and
+    # AURA's other callbacks on Windows — field ArgumentError crashes);
+    # the ONE shared callback type carries the full-width prototype.
+    assert getattr(u32.EnumWindows, "argtypes", None) is None
+    assert u32.EnumWindows.restype is wintypes.BOOL
+    cb = _shared_enum_cb_type(ctypes)
     assert cb._restype_ is wintypes.BOOL
     assert list(cb._argtypes_) == [wintypes.HWND, wintypes.LPARAM]
-    assert u32.EnumWindows.argtypes[1] is wintypes.LPARAM
 
 
 def test_rect_is_four_32bit_longs():
