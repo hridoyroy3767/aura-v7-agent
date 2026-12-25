@@ -1133,6 +1133,27 @@
     }
   },
   {
+    "name": "set_window_state",
+    "description": "Minimize, maximize or restore a window by title. Use when the user asks to minimize/maximize a window. Report the resulting state.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring"
+        },
+        "state": {
+          "type": "string",
+          "description": "minimized, maximized or restored"
+        }
+      },
+      "required": [
+        "window",
+        "state"
+      ]
+    }
+  },
+  {
     "name": "close_window",
     "description": "Close a named window. Use when the user asks to close an app window. Report honestly whether it closed.",
     "parameters": {

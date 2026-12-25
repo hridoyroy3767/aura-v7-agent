@@ -387,6 +387,8 @@ if __name__ == "__main__":                                  # pragma: no cover -
     from ..storage.db import Store
 
     logging.basicConfig(level=logging.INFO)
+    from ..tools.window_manager import ensure_dpi_awareness
+    ensure_dpi_awareness()   # v13.17: screenshot/UIA/SendInput share physical pixels
     eng = PolicyEngine()
     data_dir = runtime_home()
     rt = Runtime(router=Router([GeminiProvider(), GrokProvider()]), store=Store(data_dir / "aura.db"), engine=eng)

@@ -97,6 +97,8 @@ VALID_ARGS = {
     'cancel_shutdown': {},
     'forget_memory': {'query': 'পুরনো ঠিকানা'},
     'connect_wifi': {'ssid': 'home-wifi'},
+    # v13.17 — window state verb (minimize/maximize/restore)
+    'set_window_state': {'window': 'Notepad', 'state': 'minimized'},
 }
 def A(verb, **over):
     a = dict(VALID_ARGS.get(verb, {})); a.update(over); return a

@@ -86,6 +86,7 @@
         "set_value",
         "set_volume",
         "set_wifi_state",
+        "set_window_state",
         "shutdown_pc",
         "submit_form",
         "switch_browser_tab",
@@ -1574,7 +1575,7 @@
       "timeoutMs": 10000,
       "idempotent": false,
       "scope": "local-reversible",
-      "returns": "text (local OCR) + elements (bounded UIA snapshot) + which channels were checked",
+      "returns": "text (local OCR) + elements + numbered `marks` overlay on the screenshot + checks",
       "argsSpec": "window?: title substring (default: the foreground window)",
       "argsSchema": {
         "type": "object",
@@ -1586,6 +1587,41 @@
             "minLength": 1,
             "maxLength": 120,
             "description": "window title substring, exactly as the OS reports it"
+          }
+        }
+      }
+    },
+    "set_window_state": {
+      "verb": "set_window_state",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "window + state_before + state_after (read back from Windows itself)",
+      "argsSpec": "window: title substring; state: minimized | maximized | restored",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "window",
+          "state"
+        ],
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "window title substring, exactly as the OS reports it"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "minimized",
+              "maximized",
+              "restored"
+            ]
           }
         }
       }

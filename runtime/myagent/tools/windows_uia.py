@@ -230,6 +230,18 @@ class WindowsUiaBackend:
         except Exception as exc:
             raise ToolFailed(f"element lookup failed: {exc}") from exc
         if not els:
+            # v13.17: AutomationIds survive renames/translations — if no title
+            # matched, one bounded scan for an exact automation_id match.
+            for i, el in enumerate(win.descendants()):
+                if i >= self.MAX_TEXT_SCAN:
+                    break
+                try:
+                    if (el.element_info.automation_id or "") == name:
+                        els = [el]
+                        break
+                except Exception:  # noqa: BLE001
+                    continue
+        if not els:
             raise ToolFailed(f"no element named {name!r} in window {window_title!r}")
         if len(els) > 1:
             raise ToolFailed(f"{len(els)} elements named {name!r} — refusing to guess which one")
@@ -308,11 +320,16 @@ class WindowsUiaBackend:
                     if not label.strip():
                         continue
                     r = el.rectangle()
+                    try:
+                        aid = el.element_info.automation_id or ""
+                    except Exception:  # noqa: BLE001 — one broken node never stops the scan
+                        aid = ""
                     out.append({
                         "name": label,
                         "control_type": str(el.element_info.control_type).lower(),
                         "rect": [r.left, r.top, r.right, r.bottom],
                         "enabled": bool(el.is_enabled()),
+                        "automation_id": aid,   # v13.17: stable locator for find/ranking
                     })
                 except Exception:  # noqa: BLE001 — one broken node never stops the scan
                     continue

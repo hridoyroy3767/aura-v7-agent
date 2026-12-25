@@ -115,14 +115,22 @@ def test_media_control_uses_the_backend_and_fails_loudly():
         raise AssertionError("an unknown action must fail")
 
 
-def test_close_browser_tab_refuses_honestly_without_own_browser():
-    # v13.14: AURA's managed browser was removed (user directive) — there are
-    # no AURA tabs to close; the refusal says so instead of pretending.
+def test_close_browser_tab_fails_loudly_without_chrome(monkeypatch):
+    # v13.17 (supersedes the v13.14 refusal): close_browser_tab now drives
+    # the user's OWN Chrome (select the tab, then Ctrl+W) like
+    # switch_browser_tab. With no Chrome window it fails loudly instead of
+    # pretending — and the old "no longer has its own browser" refusal is gone.
+    from myagent.tools import window_manager as wm_mod
+    class NoChrome:
+        def enumerate_windows(self):
+            return [{"title": "Notepad", "hwnd": 1}]
+    monkeypatch.setattr(wm_mod, "WindowManager", NoChrome)
     ex = Executor()
     try:
         TOOLS["close_browser_tab"](ex, {"tab": "Gmail"})
     except ToolFailed as exc:
-        assert "no longer has its own browser" in str(exc)
+        assert "no Chrome window is open" in str(exc)
+        assert "no longer has its own browser" not in str(exc)
     else:
         raise AssertionError("close_browser_tab must fail honestly, never fake a close")
 

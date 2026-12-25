@@ -37,7 +37,7 @@ PROSE_EN = {
         'returns': "AI description in the user's language + file path (labelled AI-generated)",
     },
     'open_windows_settings': {'args': 'section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — empty = Settings home)'},
-    # v13.16.2 — the page showed stale model prose for these: the approval token
+    # v13.17.0 — the page showed stale model prose for these: the approval token
     # is gone (v13.14.2) and two args strings were not human-readable at all.
     'submit_form': {'args': 'form_id: the filled form to submit'},
     'send_message': {'args': 'draft_id: the saved draft to send'},
@@ -72,8 +72,12 @@ EXTRA_VERBS = [
      "why": "step 1 of the loop: a real picture of the current Windows screen"},
     {"verb": "analyze_screen", "cls": "R1",
      "args": "window?: title substring (default: the foreground window)",
-     "returns": "text (local OCR) + elements (bounded UIA snapshot) + which channels were checked",
+     "returns": "text (local OCR) + elements + numbered `marks` overlay on the screenshot + checks",
      "why": "step 2: read the screen's text and UI structure locally — pixels never leave the machine"},
+    {"verb": "set_window_state", "cls": "R2",
+     "args": "window: title substring; state: minimized | maximized | restored",
+     "returns": "window + state_before + state_after (read back from Windows itself)",
+     "why": "put a window exactly where the user said — minimize/maximize/restore by name, verified"},
     {"verb": "find_ui_element", "cls": "R1",
      "args": "name: exact accessible element name (1..120); window?: title substring; control_type?",
      "returns": "found + the UIA rectangle/label, or found=false with the honest reason",
@@ -157,7 +161,7 @@ EXTRA_VERBS = [
      "args": "path: a media file, or a folder (its first media file plays)",
      "returns": "path opened with the default player",
      "why": "play a local song or video — 'আমার গানের ফোল্ডার থেকে বাজাও'"},
-    # v13.16.2 — the last piece of the "all 14" round: Recycle Bin + timed
+    # v13.17.0 — the last piece of the "all 14" round: Recycle Bin + timed
     # shutdown. Deliberately CHAT-ONLY (never declared for voice): a
     # misheard word must not empty the recycle bin or power off the PC.
     {"verb": "empty_recycle_bin", "cls": "R2",
@@ -365,7 +369,7 @@ ARGS = {
         'action': {'type': 'string', 'enum': ['back', 'forward', 'reload']}}),
     'play_media': dict(required=['path'], properties={
         'path': {'type': 'string', 'minLength': 1, 'maxLength': 500}}),
-    # v13.16.2 — recycle bin + timed shutdown (chat-only by design)
+    # v13.17.0 — recycle bin + timed shutdown (chat-only by design)
     'empty_recycle_bin': dict(required=[], properties={}),
     'shutdown_pc': dict(required=['in_minutes'], properties={
         'in_minutes': {'type': 'integer', 'minimum': 1, 'maximum': 1440}}),
@@ -415,6 +419,8 @@ ARGS = {
         'amount': {'type': 'integer', 'minimum': -20, 'maximum': 20, 'not': {'const': 0},
                    'description': 'scroll lines; negative = down'}}),
     'close_window': dict(required=['window'], properties={'window': WIN}),
+    'set_window_state': dict(required=['window', 'state'], properties={
+        'window': WIN, 'state': {'type': 'string', 'enum': ['minimized', 'maximized', 'restored']}}),
     'type_keys': dict(required=['window', 'keys'], properties={
         'window': WIN,
         'keys': {'type': 'string', 'minLength': 1, 'maxLength': 500,
@@ -790,6 +796,11 @@ VOICE_TOOLS = [
              window=dict(type="string", description="window title substring"),
              name=dict(type="string", description="the element's accessible name"),
              control_type=dict(type="string", description="button, edit, checkbox, link, tab… (optional)")), required=["window", "name"])),
+    dict(name="set_window_state",
+         description=("Minimize, maximize or restore a window by title. Use when the user asks to minimize/maximize a window. Report the resulting state."),
+         parameters=dict(type="object", properties=dict(
+             window=dict(type="string", description="window title substring"),
+             state=dict(type="string", description="minimized, maximized or restored")), required=["window", "state"])),
     dict(name="close_window",
          description=("Close a named window. Use when the user asks to close an app window. Report honestly whether it closed."),
          parameters=dict(type="object", properties=dict(
@@ -845,7 +856,7 @@ VOICE_RISK_OK = frozenset({
     "copy_file", "empty_recycle_bin", "move_file", "rename_file",
     "unzip_archive", "zip_folder", "trash", "close_browser_tab",
     "fill_form", "send_message", "submit_form", "shutdown_pc",
-    "record_screen", "click_at", "click_element", "close_window",
+    "record_screen", "click_at", "click_element", "close_window", "set_window_state",
     "set_value", "type_keys", "connect_wifi",
     "set_bluetooth_state", "set_wifi_state",
 })
@@ -1105,7 +1116,7 @@ def _category(verb: str, cls: str) -> str:
              "switch_browser_tab", "play_youtube"):
         return "Browser & media"
     if v in ("open_app", "open_windows_settings", "focus_window", "move_window",
-             "close_window", "click_at", "click_element", "set_value", "type_keys",
+             "close_window", "set_window_state", "click_at", "click_element", "set_value", "type_keys",
              "scroll"):
         return "Windows control"
     if v in ("get_system_status", "system_doctor"):

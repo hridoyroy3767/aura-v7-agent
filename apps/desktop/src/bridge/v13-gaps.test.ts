@@ -42,15 +42,15 @@ beforeEach(() => {
 });
 
 describe('the real capability registry (Skills page source)', () => {
-  it('serves the generated contract: 75 verbs, categories, risk classes, voice flags', async () => {
+  it('serves the generated contract: 76 verbs, categories, risk classes, voice flags', async () => {
     const res = await handleApi('GET', '/registry');
     const body = res.body as { tools: Array<Record<string, unknown>>; voice: string[] };
-    expect(body.tools.length).toBe(75);  // 49 model + 5 CUE + open_folder + 17 everyday (v13.15) + 3 recycle/shutdown (v13.15.1)
+    expect(body.tools.length).toBe(76);  // 49 model + 5 CUE + open_folder + 17 everyday (v13.15) + 3 recycle/shutdown (v13.15.1) + set_window_state (v13.17)
     const click = body.tools.find((t) => t.verb === 'screen_click');
     expect(click?.risk_class).toBe('R2');
     expect(click?.requires_approval).toBe(false);   // v13.14.2: no approval card anywhere
     expect(click?.category).toBe('Screen & vision');
-    expect(body.voice.length).toBe(74);  // v13.16: every ALLOW verb rides voice
+    expect(body.voice.length).toBe(75);  // v13.16: every ALLOW verb rides voice; v13.17: +set_window_state
     // v13.11 -> v13.14.2: the R2 screen verbs ride the voice path, and the
     // approval card is gone system-wide (user directive: the instruction is
     // the consent). Every verb is ALLOW/needs-no-approval; run_shell stays
@@ -81,7 +81,7 @@ describe('the real capability registry (Skills page source)', () => {
   it('the legacy /skills answer is derived from the same registry', async () => {
     const res = await handleApi('GET', '/skills');
     const skills = res.body as Array<{ name: string; permission_level: number }>;
-    expect(skills.length).toBe(75);
+    expect(skills.length).toBe(76);
     expect(skills.find((s) => s.name === 'screen_click')?.permission_level).toBe(0);   // v13.14.2: runs instantly, no approval level
     expect(skills.find((s) => s.name === 'set_volume')?.permission_level).toBe(1);     // reversible
     expect(skills.find((s) => s.name === 'get_volume')?.permission_level).toBe(0);     // read-only

@@ -110,7 +110,7 @@ export const DEFAULT_SETTINGS = {
   memory: { automatic: true, retentionDays: null as number | null, categories: ['semantic', 'preference', 'episodic', 'task_outcome'] },
   computerUse: {
     enabled: true, screenObservation: true, overlaysEnabled: true, screenOutlineEnabled: true,
-    activityPillEnabled: true, customCursorEnabled: true,  // v13.16.2: confirmHighRisk removed (no approval step exists)
+    activityPillEnabled: true, customCursorEnabled: true,  // v13.17.0: confirmHighRisk removed (no approval step exists)
     monitorIndex: 0, emergencyStopShortcut: 'CommandOrControl+Alt+Shift+S',
   },
   limits: { maxConcurrentTasks: 3, maxConcurrentSubagents: 2, maxReplans: 2 },
@@ -615,7 +615,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
           items: load<any[]>('memory', []).length,
           vectors: { available: false, indexed: 0, model: null, reason: 'Vector index is not enabled in this version.' },
         },
-        app: { version: '13.16.2', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
+        app: { version: '13.17.0', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
         secret_protection: 'os-keyring',
       },
     };
@@ -966,7 +966,7 @@ export function installGen1Bridge(): void {
     },
     info: async () => ({
       service: 'ready',
-      version: '13.16.2', platform: navigator.platform || 'windows',
+      version: '13.17.0', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       shell: 'Tauri 2 (WebView2)',
     }),

@@ -98,6 +98,16 @@ def _configure_user32(user32: Any, ct: Any = None) -> Any:
         _fn.restype = wt.BOOL
     user32.ShowWindow.argtypes = [wt.HWND, ct.c_int]
     user32.ShowWindow.restype = wt.BOOL
+    # v13.17: window-state verbs read back via IsZoomed and close via
+    # PostMessageW(WM_CLOSE). Guarded like GetWindowTextLengthW below: a
+    # fake/older user32 without them must not break configuration.
+    try:
+        user32.IsZoomed.argtypes = [wt.HWND]
+        user32.IsZoomed.restype = wt.BOOL
+        user32.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+        user32.PostMessageW.restype = wt.BOOL
+    except AttributeError:
+        pass
     user32.SetForegroundWindow.argtypes = [wt.HWND]
     user32.SetForegroundWindow.restype = wt.BOOL
     user32.BringWindowToTop.argtypes = [wt.HWND]
@@ -112,6 +122,32 @@ def _configure_user32(user32: Any, ct: Any = None) -> Any:
     except AttributeError:
         pass                       # only events.windows_foreground needs it
     return user32
+
+
+def ensure_dpi_awareness() -> bool:
+    """v13.17 (perception improvement): put the sidecar in ONE physical
+    coordinate space. Without DPI awareness Windows scales what this process
+    sees — screenshots (mss), UIA rects and SendInput coordinates disagree,
+    so clicks land wrong on scaled laptop displays (125%/150%) and
+    multi-monitor setups. PerMonitorV2 context (-4); falls back to the
+    classic SetProcessDPIAware. Best-effort, call before any window exists;
+    returns False off-Windows or when awareness was already set."""
+    try:
+        if not hasattr(ctypes, "windll"):
+            return False
+        user32 = ctypes.windll.user32
+        try:
+            ctx = user32.SetProcessDpiAwarenessContext
+            ctx.argtypes = [ctypes.c_void_p]
+            ctx.restype = ctypes.c_bool
+            if ctx(ctypes.c_void_p(-4)):
+                return True
+        except AttributeError:
+            pass
+        user32.SetProcessDPIAware()
+        return True
+    except Exception:  # noqa: BLE001 — awareness is best-effort, never fatal
+        return False
 
 
 # ── the real Windows surface (built only when actually needed) ──────────────
@@ -184,6 +220,29 @@ class Win32Api:
             self._user32.ShowWindow(wintypes.HWND(int(hwnd)), int(cmd))
         except Exception:  # noqa: BLE001 — best effort; verification decides
             pass
+
+    def window_state(self, hwnd: int) -> str:
+        """v13.17: "minimized" | "maximized" | "normal" | "unknown" — read
+        back from Windows itself (IsIconic/IsZoomed), never assumed."""
+        try:
+            h = wintypes.HWND(int(hwnd))
+            if bool(self._user32.IsIconic(h)):
+                return "minimized"
+            if bool(self._user32.IsZoomed(h)):
+                return "maximized"
+            return "normal"
+        except Exception:  # noqa: BLE001
+            return "unknown"
+
+    def close_window(self, hwnd: int) -> bool:
+        """v13.17: ask the window to close (WM_CLOSE). Apps with unsaved
+        work may answer with a dialog instead — the caller verifies with
+        is_window and fails honestly if the window survives."""
+        try:
+            return bool(self._user32.PostMessageW(
+                wintypes.HWND(int(hwnd)), 0x0010, None, None))
+        except Exception:  # noqa: BLE001
+            return False
 
     def set_foreground(self, hwnd: int) -> bool:
         try:

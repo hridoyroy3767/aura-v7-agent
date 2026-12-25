@@ -12,19 +12,58 @@ commands in `README.md`.
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
   Logs & Diagnostics. 16 vitest files / 108 tests, `tsc --noEmit` clean, production build
   clean (bundle contains zero non-English UI text and zero legacy product names).
-- **Runtime:** 72 verbs (incl. vision screen control), 12 IPC ops, deny-by-default policy engine, offline local intents
+- **Runtime:** 76 verbs (incl. vision screen control), 12 IPC ops, deny-by-default policy engine, offline local intents
   (Bangla + English input), OpenRouter-first web research with DuckDuckGo/Bing fallback,
-  encrypted consented memory, self-healing sidecar. 521 pytest passed, 9 skipped
+  encrypted consented memory, self-healing sidecar. 755 pytest passed, 19 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
-  editing, and 74 curated voice-to-PC tools (every ALLOW verb since v13.16;
+  editing, and 75 curated voice-to-PC tools (every ALLOW verb since v13.16;
   no approval card exists anywhere — the user's instruction is the consent).
-- **Computer Use Engine (v13.12):** five verbs — `capture_screen`, `analyze_screen`
-  (local OCR + UIA, pixels never leave the machine), `find_ui_element` (exact UIA
-  rect or an honest `found:false`), `click_ui_element` (UIA rect → vision-ladder
-  fallback; R1 — the user's directive: the click they asked for runs directly,
-  no approval card), `verify_action` (re-read the screen; `checked:false`
-  is never a pass).
+- **Computer Use Engine (v13.12, upgraded v13.17):** five verbs — `capture_screen`,
+  `analyze_screen` (local OCR + UIA + Set-of-Marks numbered overlay from UIA rects —
+  pixels never leave the machine), `find_ui_element` (exact UIA rect or an honest
+  `found:false`; AutomationId fallback), `click_ui_element` (wait-until-enabled →
+  scroll into view → UIA Invoke pattern → physical click → vision-ladder fallback;
+  R1 — the user's directive: the click they asked for runs directly, no approval
+  card), `verify_action` (re-read the screen; `checked:false` is never a pass).
+  Window verbs: `set_window_state` (minimize/maximize/restore, HWND-verified),
+  `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
+  user's Chrome).
+
+## v13.17.0 — screen-control upgrade: window/tab verbs fixed (2026-12-25)
+
+User field report: "কোন ট্যাপ নিজে থেকে মিনিমাইজ ক্লোজ করতে পারে না
+ম্যাক্সিমাইজও করতে পারে না" — tabs/windows could not minimize/close/maximize
+by themselves. Root causes found and fixed (research Tier 1–2, stepwise,
+prior behavior preserved):
+
+- **`set_window_state` (NEW verb, R2, voice):** minimize/maximize/restore by
+  window title via HWND (SW_MINIMIZE/SW_MAXIMIZE/SW_RESTORE); the resulting
+  state is read back from Windows (IsIconic/IsZoomed) and mismatches fail.
+- **`close_browser_tab` rewritten:** the v13.14 blanket refusal ("AURA no
+  longer has its own browser tabs") is gone — it now drives the user's OWN
+  Chrome: select the named tab (UIA click), focus, Ctrl+W, with a
+  list_tabs read-back. No Chrome window → loud failure, never a fake close.
+- **`close_window` rewritten:** PostMessageW(WM_CLOSE) + an is_window poll
+  (Win32Api.close_window/window_state, signatures pinned in
+  _configure_user32). An app asking about unsaved work is reported, not
+  forced (the old best-effort pygetwindow path is gone).
+- **Pattern-first click ladder (Tier 1):** wait-until-enabled (bounded poll,
+  still-disabled fails loudly) → scroll into view → UIA Invoke pattern →
+  physical click at the rect centre → vision ladder. `via: invoke|physical`
+  is reported honestly.
+- **Set-of-Marks (Tier 2):** analyze_screen draws numbered boxes from the
+  UIA rects it already collected onto the screenshot (no extra model) and
+  returns the `marks` grounding list (capped at 40, honest truncation flag).
+- **DPI awareness (Tier 1):** the sidecar sets PerMonitorV2 at startup
+  (ensure_dpi_awareness) so screenshots, UIA rects and SendInput share one
+  physical coordinate space on scaled (125%/150%) displays.
+- **AutomationId (Tier 1):** snapshot rows carry `automation_id`; find falls
+  back to an exact automation_id scan when no title matches.
+- 76 verbs / 75 voice tools (every ALLOW verb; 0 approval words anywhere).
+  Pinned by tests/test_v13_17_window_screen.py (20 tests). Gates:
+  pytest 755 passed/19 skipped, vitest 162/162, tsc clean, audit 93/0/1,
+  dev_bridge 13/13.
 
 ## v13.16.2 — full autopsy round: 6 bugs found & fixed (2026-12-25)
 

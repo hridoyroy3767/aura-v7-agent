@@ -2,7 +2,7 @@
 
 Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.
 
-- verbs: **75**
+- verbs: **76**
 - approval-required: **0**
 - denied: **1**
 
@@ -74,6 +74,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `set_bluetooth_state` | R2 | ALLOW | no | 15s | no | local-modify |
 | `set_value` | R2 | ALLOW | no | 15s | no | local-modify |
 | `set_wifi_state` | R2 | ALLOW | no | 15s | no | local-modify |
+| `set_window_state` | R2 | ALLOW | no | 15s | no | local-modify |
 | `shutdown_pc` | R2 | ALLOW | no | 15s | no | local-modify |
 | `type_keys` | R2 | ALLOW | no | 15s | no | local-modify |
 | `unzip_archive` | R2 | ALLOW | no | 15s | no | local-modify |

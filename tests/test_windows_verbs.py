@@ -393,6 +393,7 @@ def test_every_windows_verb_fails_loudly_when_no_backend_is_installed(tmp_path):
              "set_value": {"window": "Notepad", "name": "Text Editor", "text": "x"},
              "focus_window": {"window": "Notepad"},
              "close_window": {"window": "Notepad"},
+             "set_window_state": {"window": "Notepad", "state": "minimized"},
              "move_window": {"window": "Notepad", "x": 0, "y": 0, "width": 800, "height": 600},
              "type_keys": {"window": "Notepad", "keys": "x"},
              "click_at": {"window": "Notepad", "x": 1, "y": 1},
@@ -482,9 +483,23 @@ def test_focus_window_without_a_backend_fails_loudly(tmp_path):
     assert "no window/input backend installed" in str(e.value)
 
 
-def test_close_window_runs_on_the_instruction(tmp_path):
-    be = FakeInput(windows={"Notepad": {"focused": False}})
-    ex = build(tmp_path, input_backend=be)
+def test_close_window_runs_on_the_instruction(tmp_path, monkeypatch):
+    # v13.17: close_window is HWND-verified WM_CLOSE via the window manager
+    # (the old best-effort pygetwindow close is gone — the user's field
+    # report was that windows simply did not close).
+    from myagent.tools import window_manager as wm_mod
+    class FakeApi:
+        def close_window(self, hwnd):
+            return True
+        def is_window(self, hwnd):
+            return False                     # WM_CLOSE took effect
+    class FakeWM:
+        def __init__(self):
+            self.api = FakeApi()
+        def find_window(self, token=None):
+            return {"hwnd": 7, "title": "Notepad"}
+    monkeypatch.setattr(wm_mod, "WindowManager", FakeWM)
+    ex = build(tmp_path)
     ev = ex.execute("close_window", {"window": "Notepad"})
     assert ev.ok and ev.data["closed"] is True
 

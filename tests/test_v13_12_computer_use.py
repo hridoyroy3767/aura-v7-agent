@@ -223,7 +223,7 @@ def test_voice_can_reach_the_four_screen_verbs_of_the_loop():
         assert name in names, f"{name} missing from the voice list"
     from agent.gen_contracts import VOICE_RISK_OK
     # click_ui_element is R1 → voice reaches it directly, NOT via the risk set.
-    assert "click_ui_element" not in VOICE_RISK_OK and len(VOICE_RISK_OK) == 27  # v13.16: +21 risk verbs
+    assert "click_ui_element" not in VOICE_RISK_OK and len(VOICE_RISK_OK) == 28  # v13.16: +21, v13.17: +set_window_state
 
 
 def test_executor_registers_the_five_handlers_and_needs_the_engine():

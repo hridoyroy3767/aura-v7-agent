@@ -186,7 +186,7 @@
     "verdict": "ALLOW",
     "scope": "local-reversible",
     "category": "Screen & vision",
-    "description": "text (local OCR) + elements (bounded UIA snapshot) + which channels were checked",
+    "description": "text (local OCR) + elements + numbered `marks` overlay on the screenshot + checks",
     "args": "window?: title substring (default: the foreground window)"
   },
   {
@@ -658,6 +658,16 @@
     "category": "Network",
     "description": "radio + state_after",
     "args": "enabled: bool"
+  },
+  {
+    "verb": "set_window_state",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Windows control",
+    "description": "window + state_before + state_after (read back from Windows itself)",
+    "args": "window: title substring; state: minimized | maximized | restored"
   },
   {
     "verb": "shutdown_pc",

@@ -448,12 +448,38 @@ def _media_control(ex: Executor, a: dict) -> dict:
 
 
 def _close_browser_tab(ex: Executor, a: dict) -> dict:
-    # v13.14: AURA's own browser (and its tabs) were removed on the user's
-    # directive — there is nothing of AURA's to close inside the user's
-    # Chrome. Saying so beats pretending a tab was closed.
-    raise ToolFailed(
-        "AURA no longer has its own browser tabs — close the tab in your "
-        "Chrome (the system browser) yourself")
+    # v13.17 (user field report: "tab close/minimize/maximize nahi hota"):
+    # the v13.14 refusal assumed AURA's own tabs; the user's OWN Chrome is
+    # driven by keyboard exactly like _switch_browser_tab — select the named
+    # tab (UIA click), then Ctrl+W. Honest edges: no Chrome open → loud
+    # failure; closure itself can't be read back (dup titles), so the
+    # evidence reports keys sent + whether the title still lists.
+    tab = str(a.get("tab") or "current").strip()
+    wins = _windows_named(ex, "Chrome")
+    if not wins:
+        raise ToolFailed("no Chrome window is open — there is no tab to close")
+    window = wins[0]
+    selected = None
+    if tab and tab.lower() not in ("current",):
+        if ex.cue is None:
+            raise ToolFailed(
+                "the screen-control engine is not available to select that tab")
+        ex.cue.click(tab, window)      # raises ToolFailed when not found — honest
+        selected = tab
+    ex.inputs.focus(window)
+    ex.inputs.type_keys(window, "^{w}")
+    still = None
+    try:
+        listed = ex.uia.list_tabs(window)
+        flat = [t for titles in (listed.values() if isinstance(listed, dict) else [])
+                for t in titles]
+        if selected is not None:
+            still = any(selected.lower() in (t or "").lower() for t in flat)
+    except Exception:  # noqa: BLE001 — read-back is best-effort evidence, not a gate
+        still = None
+    return {"window": window, "tab": tab, "keys_sent": "^{w}",
+            "selected_first": selected is not None, "tab_still_listed": still,
+            "note": "Ctrl+W sent to your Chrome (system browser)"}
 
 
 def _switch_browser_tab(ex: Executor, a: dict) -> dict:
@@ -574,7 +600,69 @@ def _focus_window(ex: Executor, a: dict) -> dict:
 
 
 def _close_window(ex: Executor, a: dict) -> dict:
-    return ex.inputs.close(a["window"])
+    # v13.17: HWND-verified close (WM_CLOSE + is_window poll) instead of the
+    # old pygetwindow best-effort — the user's field report was that windows
+    # simply did not close. An app asking about unsaved work survives with
+    # its dialog up; that is reported, never forced.
+    from .window_manager import WindowManager
+    try:
+        mgr = WindowManager()
+        win = mgr.find_window(token=a["window"])
+        api = mgr.api or mgr._require()
+    except ToolFailed as exc:
+        raise ToolFailed("the window backend is not available on this "
+                         "machine (needs Windows)") from exc
+    if not win:
+        raise ToolFailed(f"no open window matches {a['window']!r}")
+    hwnd = int(win.get("hwnd") or 0)
+    title = str(win.get("title") or a["window"])
+    if not api.close_window(hwnd):
+        raise ToolFailed(f"Windows would not send the close to {title!r}")
+    import time as _time
+    for _ in range(10):
+        if not api.is_window(hwnd):
+            break
+        _time.sleep(0.15)
+    if api.is_window(hwnd):
+        raise ToolFailed(
+            f"{title!r} did not close — it may be asking about unsaved work "
+            "(look at the screen and answer it there)")
+    return {"window": title, "closed": True, "method": "WM_CLOSE"}
+
+
+def _set_window_state(ex: Executor, a: dict) -> dict:
+    # v13.17: minimize/maximize/restore — the verbs did not exist at all, so
+    # "window minimize/maximize koro" could only improvise. HWND-based via
+    # the WindowManager, read back from Windows (IsIconic/IsZoomed).
+    from .window_manager import WindowManager
+    try:
+        mgr = WindowManager()
+        win = mgr.find_window(token=a["window"])
+        api = mgr.api or mgr._require()
+    except ToolFailed as exc:
+        raise ToolFailed("the window backend is not available on this "
+                         "machine (needs Windows)") from exc
+    if not win:
+        raise ToolFailed(f"no open window matches {a['window']!r}")
+    hwnd = int(win.get("hwnd") or 0)
+    title = str(win.get("title") or a["window"])
+    want = {"minimized": "minimized", "maximized": "maximized",
+            "restored": "normal"}[a["state"]]
+    cmd = {"minimized": 6, "maximized": 3, "restored": 9}[a["state"]]  # SW_MINIMIZE/MAXIMIZE/RESTORE
+    before = api.window_state(hwnd)
+    api.show_window(hwnd, cmd)
+    import time as _time
+    after = before
+    for _ in range(6):
+        _time.sleep(0.15)
+        after = api.window_state(hwnd)
+        if after == want:
+            break
+    if after != want:
+        raise ToolFailed(
+            f"asked Windows to make {title!r} {a['state']} but it is still {after}")
+    return {"window": title, "state_before": before, "state_after": after,
+            "applied": True}
 
 
 def _move_window(ex: Executor, a: dict) -> dict:
@@ -1234,6 +1322,7 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     # focus/move/scroll are R1 (reversible); close/type/click are R2 (the human decides).
     "focus_window": _focus_window,
     "close_window": _close_window,
+    "set_window_state": _set_window_state,
     "move_window": _move_window,
     "type_keys": _type_keys,
     "click_at": _click_at,

@@ -177,9 +177,17 @@ def test_open_url_through_executor_always_system_browser(tmp_path):
     assert ev.data["launch_ok"] is True and ev.data["foreground_ok"] is False
 
 
-def test_close_browser_tab_refuses_honestly():
+def test_close_browser_tab_fails_loudly_without_chrome(monkeypatch):
+    # v13.17 (supersedes the v13.14 refusal): the verb now drives the user's
+    # OWN Chrome (select tab + Ctrl+W). With no Chrome window open it must
+    # fail loudly — never silently pretend, never the old blanket refusal.
+    from myagent.tools import window_manager as wm_mod
     from myagent.tools.executor import TOOLS
-    with pytest.raises(ToolFailed, match="no longer has its own browser"):
+    class NoChrome:
+        def enumerate_windows(self):
+            return [{"title": "Notepad", "hwnd": 1}]
+    monkeypatch.setattr(wm_mod, "WindowManager", NoChrome)
+    with pytest.raises(ToolFailed, match="no Chrome window is open"):
         TOOLS["close_browser_tab"](Executor(), {"tab": "Gmail"})
 
 

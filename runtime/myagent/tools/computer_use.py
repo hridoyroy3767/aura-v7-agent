@@ -10,9 +10,10 @@ verify reason naming the cause so the planner can retry:
    ``explain_screenshot`` verb).
 3. ``find_ui_element`` — locate one named element in the UIA tree (read-only);
    an honest ``found: false`` when it is not there — never a guessed rect.
-4. ``click_ui_element`` — the executable action: the UIA tree's real rectangle
-   first (exact pixels, no AI), then the vision locate ladder as the fallback
-   (injected as ``vision_fallback`` — the same ladder ``screen_click`` uses).
+4. ``click_ui_element`` — the executable action: wait-until-enabled, scroll
+   into view, then the UIA Invoke pattern on the element itself (v13.17) —
+   physical click at the tree's exact rectangle only as fallback, then the
+   vision locate ladder (injected as ``vision_fallback``).
    R1 since the user's directive (2026-12-24): "ami take clik krte bolci tai se
    clik korbe" — the click they asked for runs directly, no approval card.
 5. ``verify_action`` — re-read the screen AFTER the action (OCR text present /
@@ -25,12 +26,14 @@ Windows ones do not exist, tests drive fakes, and a missing backend is a named
 """
 from __future__ import annotations
 
+import pathlib
 from dataclasses import dataclass
 from typing import Any, Callable
 
 from ..errors import ToolFailed
 
 MAX_ELEMENTS = 120          # bounded element inventory — a tree dump is not a plan
+MAX_MARKS = 40              # v13.17 Set-of-Marks cap — beyond this the overlay is noise
 MAX_TEXT = 6_000            # bounded OCR text (chars)
 MAX_REASON = 200
 
@@ -103,9 +106,13 @@ class ComputerUse:
             title = str(self.foreground() or "").strip()
         text = ""
         ocr_ok = False
+        shot_path = None
         if self.ocr is not None:
             try:
-                text = str(self.ocr.read(self._png()) or "")
+                shot = self.capture()
+                shot_path = shot.get("path")
+                png = pathlib.Path(shot_path).read_bytes() if shot_path else b""
+                text = str(self.ocr.read(png) or "")
                 ocr_ok = True
             except Exception as exc:  # noqa: BLE001 — a named, honest partial result
                 text = f"[ocr failed: {type(exc).__name__}: {exc}]"[:MAX_REASON]
@@ -125,6 +132,20 @@ class ComputerUse:
             raise ToolFailed(
                 "analyze_screen needs the OCR or UIA backend — neither is available "
                 "on this machine (needs Windows)")
+        # v13.17 Set-of-Marks: numbered overlay on the screenshot (built from
+        # the UIA rects already collected — the OmniParser trick without an
+        # extra model). Best-effort: any failure just leaves marks out.
+        marks: list[dict] = []
+        marked_path = None
+        n_rects = sum(1 for e in elements if len(e.get("rect") or []) == 4)
+        if elements:
+            if shot_path is None and self.frames is not None:
+                try:
+                    shot_path = self.capture().get("path")
+                except Exception:  # noqa: BLE001 — marks are best-effort
+                    shot_path = None
+            if shot_path:
+                marked_path, marks = self._marks(shot_path, elements)
         return {
             "window": title or "(whole screen)",
             "text": text[:MAX_TEXT],
@@ -133,8 +154,40 @@ class ComputerUse:
             "elements_count": len(elements),
             "ocr_checked": ocr_ok,
             "uia_checked": uia_ok,
+            "marked_screenshot": marked_path,
+            "marks": marks,
+            "marks_truncated": n_rects > len(marks),
             "trust": "local OCR + UIA — nothing left this machine",
         }
+
+    def _marks(self, shot_path: str, elements: list[dict]) -> tuple[str | None, list[dict]]:
+        """Numbered-box overlay (Set-of-Marks) saved beside the screenshot.
+        Returns (path, marks) or (None, []) on any failure — marks are an
+        aid, never a precondition."""
+        try:
+            from PIL import Image, ImageDraw
+            rects = [e for e in elements
+                     if len(e.get("rect") or []) == 4][:MAX_MARKS]
+            if not rects:
+                return None, []
+            img = Image.open(shot_path).convert("RGB")
+            draw = ImageDraw.Draw(img)
+            marks = []
+            for i, e in enumerate(rects, 1):
+                l, t, r, b = (int(v) for v in e["rect"])
+                draw.rectangle([l, t, r, b], outline=(230, 40, 40), width=3)
+                top = max(0, t - 14)
+                draw.rectangle([l, top, l + 22, top + 14], fill=(230, 40, 40))
+                draw.text((l + 3, top + 2), str(i), fill=(255, 255, 255))
+                marks.append({"index": i, "name": str(e.get("name") or ""),
+                              "control_type": str(e.get("control_type") or ""),
+                              "rect": [l, t, r, b]})
+            out = str(pathlib.Path(shot_path).with_name(
+                pathlib.Path(shot_path).stem + "-marks.png"))
+            img.save(out)
+            return out, marks
+        except Exception:  # noqa: BLE001 — best-effort aids never break analyze
+            return None, []
 
     # ── 3. find (read-only, exact UIA rect) ────────────────────────────────
     def find(self, name: str, window: str | None = None,
@@ -178,6 +231,58 @@ class ComputerUse:
                 "rect": [int(v) for v in rect] if len(rect) == 4 else [],
                 "source": "uia"}
 
+    def _uia_act(self, name: str, hit: dict) -> str:
+        """v13.17 pattern-first ladder for an already-found element:
+        wait-until-enabled (bounded poll) → scroll into view → UIA Invoke
+        pattern → physical click at the rect center. Returns "invoke" or
+        "physical". A still-disabled element fails loudly instead of being
+        blind-clicked. Backends that only expose rects (fakes, thin
+        wrappers) skip straight to the physical click they always had."""
+        live = None
+        find_live = getattr(self.uia, "find", None)
+        if callable(find_live):
+            try:
+                live = find_live(hit.get("window") or "", name, None)
+            except Exception:  # noqa: BLE001 — fall through to the physical click
+                live = None
+        if live is not None:
+            is_enabled = getattr(live, "is_enabled", None)
+            if callable(is_enabled):
+                import time as _time
+                for _ in range(6):
+                    try:
+                        if is_enabled():
+                            break
+                    except Exception:  # noqa: BLE001
+                        break
+                    _time.sleep(0.25)
+                else:
+                    raise ToolFailed(
+                        f"{name!r} exists but is still disabled — nothing was clicked")
+            scroller = getattr(live, "scroll_into_view", None) or \
+                getattr(getattr(live, "iface_scroll_item", None), "ScrollIntoView", None)
+            if callable(scroller):
+                try:
+                    scroller()
+                except Exception:  # noqa: BLE001 — best effort; invoke/click decides
+                    pass
+            try:
+                invoke = getattr(self.uia, "invoke", None)
+                if callable(invoke):
+                    invoke(live)
+                    return "invoke"
+                live_invoke = getattr(live, "invoke", None)
+                if callable(live_invoke):
+                    live_invoke()
+                    return "invoke"
+            except Exception:  # noqa: BLE001 — pattern refused; physical click remains
+                pass
+        if self.pointer is None:
+            raise ToolFailed("no pointer backend installed (needs Windows)")
+        l, t, r, b = hit["rect"]
+        self.pointer.click_abs(int((l + r) // 2), int((t + b) // 2))
+        return "physical"
+
     # ── 4. click (R1: the user asked for THIS click — it runs directly) ────
     def click(self, name: str, window: str | None = None,
               control_type: str | None = None) -> dict:
@@ -193,12 +298,10 @@ class ComputerUse:
             except ToolFailed:
                 hit = {"found": False}
             if hit.get("found") and len(hit.get("rect") or []) == 4:
-                if self.pointer is None:
-                    raise ToolFailed("no pointer backend installed (needs Windows)")
+                via = self._uia_act(name, hit)   # v13.17 pattern-first ladder
                 l, t, r, b = hit["rect"]
                 x, y = (l + r) // 2, (t + b) // 2
-                self.pointer.click_abs(int(x), int(y))
-                return {"clicked": True, "method": "uia", "name": name,
+                return {"clicked": True, "method": "uia", "via": via, "name": name,
                         "label": hit.get("label") or name, "window": hit.get("window", ""),
                         "x": int(x), "y": int(y)}
         # rung 2 — the vision locate ladder (same one screen_click uses).
