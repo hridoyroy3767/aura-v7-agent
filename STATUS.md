@@ -12,12 +12,12 @@ commands in `README.md`.
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
   Logs & Diagnostics. 16 vitest files / 108 tests, `tsc --noEmit` clean, production build
   clean (bundle contains zero non-English UI text and zero legacy product names).
-- **Runtime:** 78 verbs (incl. vision screen control + Office file APIs), 12 IPC ops, deny-by-default policy engine, offline local intents
+- **Runtime:** 81 verbs (incl. vision screen control + Office file & live APIs), 12 IPC ops, deny-by-default policy engine, offline local intents
   (Bangla + English input), OpenRouter-first web research with DuckDuckGo/Bing fallback,
-  encrypted consented memory, self-healing sidecar. 766 pytest passed, 19 skipped
+  encrypted consented memory, self-healing sidecar. 776 pytest passed, 19 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
-  editing, and 77 curated voice-to-PC tools (every ALLOW verb since v13.16;
+  editing, and 80 curated voice-to-PC tools (every ALLOW verb since v13.16;
   no approval card exists anywhere — the user's instruction is the consent).
 - **Computer Use Engine (v13.12, upgraded v13.17):** five verbs — `capture_screen`,
   `analyze_screen` (local OCR + UIA + Set-of-Marks numbered overlay from UIA rects —
@@ -29,6 +29,29 @@ commands in `README.md`.
   Window verbs: `set_window_state` (minimize/maximize/restore, HWND-verified),
   `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
   user's Chrome).
+
+## v13.19.0 — Office hybrid GUI+API step 2: live COM (2026-12-25)
+
+Step 1 edited Office *files*; step 2 drives the already-open Word/Excel
+windows through COM (tools/office_live.py — GetActiveObject, house-style
+injected backend, lazy import):
+
+- **`office_status` (NEW, R1, read-only):** Word/Excel running flags + open
+  document/workbook names. A closed app reports ``running: false`` — data,
+  not an error. Missing pywin32 fails loudly naming the backend.
+- **`office_insert_text` (NEW, R2, voice):** type at the cursor of the open
+  Word document (Selection.TypeText), verified by the Content.Text length
+  delta. No Word / no document open → named ToolFailed.
+- **`office_set_cell` (NEW, R2, voice):** set a cell in the open workbook
+  (active or named sheet), verified by re-reading the cell. This is the
+  path that works while Excel holds the file lock step 1 honestly refuses.
+- 81 verbs / 80 voice tools (0 approval words). Pinned by
+  tests/test_v13_19_office_live.py (10 tests: fake-backend wiring, address
+  normalization, loud off-Windows failure). The COM object calls themselves
+  are Windows-only and verified on the user's machine (loud-failure design).
+  Gates: pytest 776 passed / 19 skipped, vitest 162/162, tsc clean,
+  audit 93/0/1, dev_bridge 13/13. Installer NOT rebuilt (user: "পরে") —
+  the windows-msi-latest release still serves v13.18.0.
 
 ## v13.18.0 — Office hybrid GUI+API step 1: native file APIs (2026-12-25)
 

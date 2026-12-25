@@ -300,6 +300,16 @@
     "args": "window, x, y, width, height"
   },
   {
+    "verb": "office_status",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Files & shell",
+    "description": "word/excel running flags + open document/workbook names (closed app = running:false, a fact not an error)",
+    "args": "(no arguments)"
+  },
+  {
     "verb": "open_app",
     "risk_class": "R1",
     "requires_approval": false,
@@ -588,6 +598,26 @@
     "category": "Files & shell",
     "description": "from + to + bytes",
     "args": "path: source file or folder; dest: destination path or an existing folder"
+  },
+  {
+    "verb": "office_insert_text",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "document + inserted_chars + verified (length delta read back)",
+    "args": "text: 1..5000 chars to type at the cursor of the open Word document"
+  },
+  {
+    "verb": "office_set_cell",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "workbook + sheet + address + value_set + verified (read back)",
+    "args": "address: A1-style cell (e.g. B3); value: string/number/boolean; sheet?: sheet name (default: the active sheet)"
   },
   {
     "verb": "read_image_file",

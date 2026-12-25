@@ -56,7 +56,9 @@ allowed_extra = ['analyze_screen', 'capture_screen', 'click_ui_element',
                  # v13.17 window state verb
                  'set_window_state',
                  # v13.18 Office hybrid step 1 (native file APIs)
-                 'write_document', 'edit_spreadsheet']
+                 'write_document', 'edit_spreadsheet',
+                 # v13.19 Office hybrid step 2 (live COM)
+                 'office_status', 'office_insert_text', 'office_set_cell']
 sys.exit(0 if not missing and extra == sorted(allowed_extra) and len(typed) == len(verbs) and not appr and not not_allowed and not r5_not_denied else 1)
 PY
 [ $? -eq 0 ] && ok "model and generated contract match; all verbs typed; approval gates gone (v13.14.2), R5 denied" || no "contract drift"

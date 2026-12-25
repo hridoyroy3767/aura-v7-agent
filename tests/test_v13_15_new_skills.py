@@ -63,7 +63,7 @@ NEW_VERBS = {
 
 def test_registry_growth_and_no_approval_anywhere():
     reg = PolicyEngine().registry
-    assert len(reg) == 78
+    assert len(reg) == 81
     assert NEW_VERBS <= set(reg)
     assert not [v for v, s in reg.items() if s["requiresApproval"]]
     assert [v for v, s in reg.items() if s["verdict"] == "DENY"] == ["run_shell"]
@@ -73,7 +73,7 @@ def test_voice_list_covers_every_allow_verb():
     raw = json.load(open(ROOT / "apps/desktop/src/lib/voice-tools.json"))
     names = raw if isinstance(raw, list) else raw["tools"]
     names = [t["name"] if isinstance(t, dict) else t for t in names]
-    assert len(names) == 77 and len(set(names)) == 77   # v13.16: all ALLOW verbs; v13.17: +1; v13.18: +2 Office
+    assert len(names) == 80 and len(set(names)) == 80   # v13.16: all ALLOW verbs; v13.17: +1; v13.18: +2; v13.19: +3
     assert "run_shell" not in names                     # R5 DENY — never declared
     for joined in ("write_file", "read_file", "remember_memory", "forget_memory",
                    "search_files", "get_clipboard", "set_clipboard", "calculate",
@@ -86,7 +86,7 @@ def test_voice_list_covers_every_allow_verb():
 
 def test_desktop_registry_72_no_other_category():
     desk = json.load(open(ROOT / "apps/desktop/src/lib/tool-registry.json"))
-    assert len(desk) == 78
+    assert len(desk) == 81
     cats = {t["category"] for t in desk}
     assert "Other" not in cats
     assert NEW_VERBS <= {t["verb"] for t in desk}

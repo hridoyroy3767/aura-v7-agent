@@ -56,6 +56,9 @@
         "media_control",
         "move_file",
         "move_window",
+        "office_insert_text",
+        "office_set_cell",
+        "office_status",
         "open_app",
         "open_folder",
         "open_url",
@@ -2217,6 +2220,87 @@
                 "boolean"
               ]
             }
+          }
+        }
+      }
+    },
+    "office_status": {
+      "verb": "office_status",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "word/excel running flags + open document/workbook names (closed app = running:false, a fact not an error)",
+      "argsSpec": "(no arguments)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "office_insert_text": {
+      "verb": "office_insert_text",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "document + inserted_chars + verified (length delta read back)",
+      "argsSpec": "text: 1..5000 chars to type at the cursor of the open Word document",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 5000
+          }
+        }
+      }
+    },
+    "office_set_cell": {
+      "verb": "office_set_cell",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "workbook + sheet + address + value_set + verified (read back)",
+      "argsSpec": "address: A1-style cell (e.g. B3); value: string/number/boolean; sheet?: sheet name (default: the active sheet)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "address",
+          "value"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 12,
+            "pattern": "^\\$?[A-Za-z]{1,3}\\$?[0-9]+$"
+          },
+          "value": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "sheet": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 31
           }
         }
       }

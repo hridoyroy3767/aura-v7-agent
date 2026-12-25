@@ -712,6 +712,55 @@
     }
   },
   {
+    "name": "office_status",
+    "description": "Report whether Word and Excel are running and which documents/workbooks are open. Use before driving a live Office window, or when the user asks what is open in Word/Excel.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "office_insert_text",
+    "description": "Type text at the cursor of the OPEN Word document, through Word itself. Use when the user asks to write/add text in their open Word document. Fails honestly when Word or a document is not open.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "the text to insert at the cursor"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  },
+  {
+    "name": "office_set_cell",
+    "description": "Set a cell (by address like B3) in the OPEN Excel workbook, through Excel itself. Use when the user asks to put a value into their open spreadsheet. Fails honestly when Excel or a workbook is not open.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string",
+          "description": "cell address like B3"
+        },
+        "value": {
+          "type": "string",
+          "description": "value to set (string, number or boolean)"
+        },
+        "sheet": {
+          "type": "string",
+          "description": "optional sheet name"
+        }
+      },
+      "required": [
+        "address",
+        "value"
+      ]
+    }
+  },
+  {
     "name": "edit_spreadsheet",
     "description": "Set cells in an Excel .xlsx file by address (e.g. A1, B2), through Excel's native API — creates the file/sheet when missing. Use when the user asks to put values into a spreadsheet. If the file is open in Excel it will fail honestly; then close it there or use the GUI. Report the cells set and verified.",
     "parameters": {

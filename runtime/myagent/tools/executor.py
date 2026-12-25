@@ -99,6 +99,7 @@ class Executor:
     router: Any = None         # Router (providers/router.py) — screenshot explanation (R2)
     vision_control: Any = None  # v13.0 VisionControl (vision_control.py) — see the screen, then click/type (R2)
     cue: Any = None             # v13.12 Computer Use Engine (computer_use.py) — capture → analyze → find → click → verify
+    office: Any = None          # v13.19 live Office COM backend (office_live.py) — None → built lazily at use
 
     # ── the single entry point ─────────────────────────────────────────────
     def execute(self, verb: str, args: dict, *, approval: Approval | None = None,
@@ -1268,6 +1269,45 @@ def _edit_spreadsheet(ex: Executor, a: dict) -> dict:
             "via": "excel-api (openpyxl) — no GUI clicking"}
 
 
+def _office_live(ex: Executor):
+    """The live-Office backend: injected one, else the lazy COM one.
+    Construction is free; a missing pywin32/app fails loudly at call time."""
+    if ex.office is not None:
+        return ex.office
+    from .office_live import OfficeLive
+    return OfficeLive()
+
+
+def _office_status(ex: Executor, a: dict) -> dict:
+    # v13.19 hybrid step 2 (read-only): is Word/Excel running, and what is
+    # open? running=False is DATA (the app is simply closed), never an error.
+    live = _office_live(ex)
+    return {"word": live.word_status(), "excel": live.excel_status(),
+            "via": "live-office-com"}
+
+
+def _office_insert_text(ex: Executor, a: dict) -> dict:
+    # v13.19 hybrid step 2: type into the OPEN Word document at its cursor,
+    # through Word's own object model — no GUI clicks, verified by length.
+    text = str(a.get("text") or "")
+    if not text.strip():
+        raise ToolFailed("office_insert_text needs the text to insert")
+    out = dict(_office_live(ex).word_insert_text(text))
+    out["via"] = "live-word-com — typed at the cursor inside Word itself"
+    return out
+
+
+def _office_set_cell(ex: Executor, a: dict) -> dict:
+    # v13.19 hybrid step 2: set a cell in the OPEN Excel workbook (the file
+    # may be locked for step 1's openpyxl — this path works on the live app).
+    from .office_live import normalize_cell_address
+    address = normalize_cell_address(a.get("address"))   # raises ToolFailed, named
+    sheet = str(a.get("sheet") or "").strip() or None
+    out = dict(_office_live(ex).excel_set_cell(address, a.get("value"), sheet))
+    out["via"] = "live-excel-com — written into the open workbook itself"
+    return out
+
+
 def _search_browser(ex: Executor, a: dict) -> dict:
     from urllib.parse import quote_plus
     url = "https://www.google.com/search?q=" + quote_plus(a["query"])
@@ -1388,6 +1428,9 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "read_document": _read_document,
     "write_document": _write_document,
     "edit_spreadsheet": _edit_spreadsheet,
+    "office_status": _office_status,
+    "office_insert_text": _office_insert_text,
+    "office_set_cell": _office_set_cell,
     "search_browser": _search_browser,
     "browser_key": _browser_key,
     "play_media": _play_media,

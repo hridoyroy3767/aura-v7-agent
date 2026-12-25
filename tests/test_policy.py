@@ -102,6 +102,10 @@ VALID_ARGS = {
     # v13.18 — Office hybrid step 1 (native file APIs)
     'write_document': {'path': str(ROOT / 'note.docx'), 'paragraphs': ['hello']},
     'edit_spreadsheet': {'path': str(ROOT / 'data.xlsx'), 'cells': {'A1': 'x'}},
+    # v13.19 — live Office COM (hybrid step 2)
+    'office_status': {},
+    'office_insert_text': {'text': 'hello'},
+    'office_set_cell': {'address': 'A1', 'value': 1},
 }
 def A(verb, **over):
     a = dict(VALID_ARGS.get(verb, {})); a.update(over); return a

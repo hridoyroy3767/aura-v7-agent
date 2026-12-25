@@ -130,7 +130,7 @@ async function buildStatus(): Promise<Status> {
   };
   checks = [llm, memoryCheck, toolCheck];
   return {
-    version: '13.18.0', health,
+    version: '13.19.0', health,
     activity,
     metrics,
     checks,
@@ -251,7 +251,7 @@ export function formatReply(result: CommandResult): string {
     if (!text && !code && !actLine) parts.push(`${evidence.verb} → ${evidence.ok ? 'done' : 'failed'}`);
   }
   if (result.research?.answer) parts.push(result.research.answer);
-  // v13.18.0: no approval sentence — nothing parks anymore (v13.14.2 removed
+  // v13.19.0: no approval sentence — nothing parks anymore (v13.14.2 removed
   // the card; the user's instruction is the consent), so `approvals` in a result
   // is always empty and the chat never asks the user to Allow anything.
   if (!parts.length) {

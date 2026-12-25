@@ -2,7 +2,7 @@
 
 Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.
 
-- verbs: **78**
+- verbs: **81**
 - approval-required: **0**
 - denied: **1**
 
@@ -38,6 +38,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `lock_pc` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `media_control` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `move_window` | R1 | ALLOW | no | 10s | no | local-reversible |
+| `office_status` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `open_app` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `open_folder` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `open_url` | R1 | ALLOW | no | 10s | no | local-reversible |
@@ -67,6 +68,8 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `fill_form` | R2 | ALLOW | no | 15s | no | local-modify |
 | `forget_memory` | R2 | ALLOW | no | 15s | no | local-modify |
 | `move_file` | R2 | ALLOW | no | 15s | no | local-modify |
+| `office_insert_text` | R2 | ALLOW | no | 15s | no | local-modify |
+| `office_set_cell` | R2 | ALLOW | no | 15s | no | local-modify |
 | `read_image_file` | R2 | ALLOW | no | 15s | no | local-modify |
 | `record_screen` | R2 | ALLOW | no | 15s | no | local-modify |
 | `rename_file` | R2 | ALLOW | no | 15s | no | local-modify |

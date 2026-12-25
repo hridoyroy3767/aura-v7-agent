@@ -37,7 +37,7 @@ PROSE_EN = {
         'returns': "AI description in the user's language + file path (labelled AI-generated)",
     },
     'open_windows_settings': {'args': 'section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — empty = Settings home)'},
-    # v13.18.0 — the page showed stale model prose for these: the approval token
+    # v13.19.0 — the page showed stale model prose for these: the approval token
     # is gone (v13.14.2) and two args strings were not human-readable at all.
     'submit_form': {'args': 'form_id: the filled form to submit'},
     'send_message': {'args': 'draft_id: the saved draft to send'},
@@ -157,6 +157,18 @@ EXTRA_VERBS = [
      "args": "path: .xlsx inside the allowed folders (created when missing); sheet?: name (created when missing); cells: {address: value} like {\"A1\": \"Name\", \"B2\": 42}",
      "returns": "path + sheet + cells_set + verified (read back; formulas reported unverified)",
      "why": "set Excel cells through its native API (hybrid GUI+API step 1) — no GUI clicking"},
+    {"verb": "office_status", "cls": "R1",
+     "args": "(no arguments)",
+     "returns": "word/excel running flags + open document/workbook names (closed app = running:false, a fact not an error)",
+     "why": "see which Office apps are open before driving them live (hybrid GUI+API step 2)"},
+    {"verb": "office_insert_text", "cls": "R2",
+     "args": "text: 1..5000 chars to type at the cursor of the open Word document",
+     "returns": "document + inserted_chars + verified (length delta read back)",
+     "why": "write into the document the user already has open, through Word itself (hybrid step 2)"},
+    {"verb": "office_set_cell", "cls": "R2",
+     "args": "address: A1-style cell (e.g. B3); value: string/number/boolean; sheet?: sheet name (default: the active sheet)",
+     "returns": "workbook + sheet + address + value_set + verified (read back)",
+     "why": "set a cell in the open Excel workbook, through Excel itself (hybrid step 2)"},
     {"verb": "search_browser", "cls": "R1",
      "args": "query: what to search for (2..300 chars)",
      "returns": "the Google search url + shell_accepted + activation verdict",
@@ -169,7 +181,7 @@ EXTRA_VERBS = [
      "args": "path: a media file, or a folder (its first media file plays)",
      "returns": "path opened with the default player",
      "why": "play a local song or video — 'আমার গানের ফোল্ডার থেকে বাজাও'"},
-    # v13.18.0 — the last piece of the "all 14" round: Recycle Bin + timed
+    # v13.19.0 — the last piece of the "all 14" round: Recycle Bin + timed
     # shutdown. Deliberately CHAT-ONLY (never declared for voice): a
     # misheard word must not empty the recycle bin or power off the PC.
     {"verb": "empty_recycle_bin", "cls": "R2",
@@ -381,13 +393,21 @@ ARGS = {
         'sheet': {'type': 'string', 'minLength': 1, 'maxLength': 31},
         'cells': {'type': 'object', 'minProperties': 1, 'maxProperties': 500,
                   'additionalProperties': {'type': ['string', 'number', 'boolean']}}}),
+    'office_status': dict(required=[], properties={}),
+    'office_insert_text': dict(required=['text'], properties={
+        'text': {'type': 'string', 'minLength': 1, 'maxLength': 5000}}),
+    'office_set_cell': dict(required=['address', 'value'], properties={
+        'address': {'type': 'string', 'minLength': 1, 'maxLength': 12,
+                    'pattern': '^\\$?[A-Za-z]{1,3}\\$?[0-9]+$'},
+        'value': {'type': ['string', 'number', 'boolean']},
+        'sheet': {'type': 'string', 'minLength': 1, 'maxLength': 31}}),
     'search_browser': dict(required=['query'], properties={
         'query': {'type': 'string', 'minLength': 2, 'maxLength': 300}}),
     'browser_key': dict(required=['action'], properties={
         'action': {'type': 'string', 'enum': ['back', 'forward', 'reload']}}),
     'play_media': dict(required=['path'], properties={
         'path': {'type': 'string', 'minLength': 1, 'maxLength': 500}}),
-    # v13.18.0 — recycle bin + timed shutdown (chat-only by design)
+    # v13.19.0 — recycle bin + timed shutdown (chat-only by design)
     'empty_recycle_bin': dict(required=[], properties={}),
     'shutdown_pc': dict(required=['in_minutes'], properties={
         'in_minutes': {'type': 'integer', 'minimum': 1, 'maximum': 1440}}),
@@ -709,6 +729,19 @@ VOICE_TOOLS = [
              path=dict(type="string", description="path of the new .docx file"),
              title=dict(type="string", description="optional document title (heading)"),
              paragraphs=dict(type="array", description="paragraph texts, one per item")), required=["path", "paragraphs"])),
+    dict(name="office_status",
+         description=("Report whether Word and Excel are running and which documents/workbooks are open. Use before driving a live Office window, or when the user asks what is open in Word/Excel."),
+         parameters=dict(type="object", properties=dict())),
+    dict(name="office_insert_text",
+         description=("Type text at the cursor of the OPEN Word document, through Word itself. Use when the user asks to write/add text in their open Word document. Fails honestly when Word or a document is not open."),
+         parameters=dict(type="object", properties=dict(
+             text=dict(type="string", description="the text to insert at the cursor")), required=["text"])),
+    dict(name="office_set_cell",
+         description=("Set a cell (by address like B3) in the OPEN Excel workbook, through Excel itself. Use when the user asks to put a value into their open spreadsheet. Fails honestly when Excel or a workbook is not open."),
+         parameters=dict(type="object", properties=dict(
+             address=dict(type="string", description="cell address like B3"),
+             value=dict(type="string", description="value to set (string, number or boolean)"),
+             sheet=dict(type="string", description="optional sheet name")), required=["address", "value"])),
     dict(name="edit_spreadsheet",
          description=("Set cells in an Excel .xlsx file by address (e.g. A1, B2), through Excel\'s native API — creates the file/sheet when missing. Use when the user asks to put values into a spreadsheet. If the file is open in Excel it will fail honestly; then close it there or use the GUI. Report the cells set and verified."),
          parameters=dict(type="object", properties=dict(
@@ -887,7 +920,7 @@ VOICE_RISK_OK = frozenset({
     "unzip_archive", "zip_folder", "trash", "close_browser_tab",
     "fill_form", "send_message", "submit_form", "shutdown_pc",
     "record_screen", "click_at", "click_element", "close_window", "set_window_state",
-    "write_document", "edit_spreadsheet",
+    "write_document", "edit_spreadsheet", "office_insert_text", "office_set_cell",
     "set_value", "type_keys", "connect_wifi",
     "set_bluetooth_state", "set_wifi_state",
 })
@@ -1163,7 +1196,8 @@ def _category(verb: str, cls: str) -> str:
     if v in ("read_file", "write_file", "trash", "run_shell", "open_folder",
              "search_files", "rename_file", "copy_file", "move_file",
              "zip_folder", "unzip_archive", "read_document", "empty_recycle_bin",
-             "write_document", "edit_spreadsheet"):
+             "write_document", "edit_spreadsheet",
+             "office_status", "office_insert_text", "office_set_cell"):
         return "Files & shell"
     if v in ("get_clipboard", "set_clipboard", "lock_pc", "calculate", "set_reminder",
              "shutdown_pc", "cancel_shutdown"):
