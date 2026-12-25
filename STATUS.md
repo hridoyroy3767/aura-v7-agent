@@ -14,7 +14,7 @@ commands in `README.md`.
   clean (bundle contains zero non-English UI text and zero legacy product names).
 - **Runtime:** 83 verbs (incl. vision screen control + Office + recipe memory), 14 IPC ops, deny-by-default policy engine, offline local intents
   (Bangla + English input), OpenRouter-first web research with DuckDuckGo/Bing fallback,
-  encrypted consented memory, self-healing sidecar. 807 pytest passed, 19 skipped
+  encrypted consented memory, self-healing sidecar. 825 pytest passed, 19 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
   editing, and 82 curated voice-to-PC tools (every ALLOW verb since v13.16;
@@ -29,6 +29,42 @@ commands in `README.md`.
   Window verbs: `set_window_state` (minimize/maximize/restore, HWND-verified),
   `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
   user's Chrome).
+
+## v13.22.0 — Tier 4 finalized: local grounding seam + ROI crop + snap-to-UIA + PiP-lite (2026-12-20)
+
+Tier 4 (local grounding model + virtual-desktop/PiP) is now built to the
+limit of what is interfaceable and testable off the user's Windows machine.
+The two hardware halves — an actual GPU grounding model (UI-TARS-class) and a
+separate Windows session for true PiP — remain real-machine steps: they are
+documented here and wired, never simulated.
+
+- **Local grounding rung (Rung 1.5):** `make_http_grounder(url)` in
+  `tools/vision_control.py` POSTs the frame to a loopback endpoint
+  (`AURA_GROUNDING_URL`, e.g. a UI-TARS/OmniParser-class server on the user's
+  own GPU) and reads back one point (0..1 or thousandths, normalized by
+  `_norm_coord`). It runs BEFORE the cloud vision rung; a miss, a dead
+  endpoint, or bad coordinates are recorded in `attempts` and the cloud
+  ladder takes over — a coordinate is never invented. Unset = today's ladder,
+  byte for byte.
+- **ROI crop:** when the foreground window is clearly smaller than the frame,
+  the pixel rungs (local + cloud + grid) see only that window's crop —
+  sharper and cheaper — and coordinates map back by the crop offset
+  (origin-aware; evidence carries the screen-abs `roi` rect). Degenerate,
+  full-frame, or unreadable rects keep the full frame.
+- **Snap-to-element:** a vision point that lands on a real UIA element is
+  replaced by that element's exact rect centre (`snapped`/`rect` evidence,
+  label upgraded to the element's own name). Any UIA failure leaves the
+  vision point untouched.
+- **PiP-lite foreground restore:** passive `capture_window` records the
+  foreground title first and puts it back if the capture path moved focus
+  (`foreground_restored` evidence). Intentional clicks are never restored —
+  the user asked for them. A true separate-session PiP needs a second
+  Windows session on the real machine; this is the honest subset.
+- **No new verb:** 83 verbs / 82 voice tools unchanged; `attempts` gains
+  `roi:*` / `local:*` entries on the pixel rungs (one v13.1 pin updated).
+- 18 new pins in `tests/test_v13_22_tier4_grounding.py`. Gates: pytest
+  825 passed / 19 skipped, vitest 162/162, tsc clean, audit 93/0/1,
+  dev_bridge 13/13.
 
 ## v13.21.0 — SOUL finalized: wired to the runtime (was a local mirage) (2026-12-25)
 

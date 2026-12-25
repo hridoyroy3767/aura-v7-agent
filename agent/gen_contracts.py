@@ -37,7 +37,7 @@ PROSE_EN = {
         'returns': "AI description in the user's language + file path (labelled AI-generated)",
     },
     'open_windows_settings': {'args': 'section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — empty = Settings home)'},
-    # v13.21.0 — the page showed stale model prose for these: the approval token
+    # v13.22.0 — the page showed stale model prose for these: the approval token
     # is gone (v13.14.2) and two args strings were not human-readable at all.
     'submit_form': {'args': 'form_id: the filled form to submit'},
     'send_message': {'args': 'draft_id: the saved draft to send'},
@@ -189,7 +189,7 @@ EXTRA_VERBS = [
      "args": "path: a media file, or a folder (its first media file plays)",
      "returns": "path opened with the default player",
      "why": "play a local song or video — 'আমার গানের ফোল্ডার থেকে বাজাও'"},
-    # v13.21.0 — the last piece of the "all 14" round: Recycle Bin + timed
+    # v13.22.0 — the last piece of the "all 14" round: Recycle Bin + timed
     # shutdown. Deliberately CHAT-ONLY (never declared for voice): a
     # misheard word must not empty the recycle bin or power off the PC.
     {"verb": "empty_recycle_bin", "cls": "R2",
@@ -419,7 +419,7 @@ ARGS = {
         'action': {'type': 'string', 'enum': ['back', 'forward', 'reload']}}),
     'play_media': dict(required=['path'], properties={
         'path': {'type': 'string', 'minLength': 1, 'maxLength': 500}}),
-    # v13.21.0 — recycle bin + timed shutdown (chat-only by design)
+    # v13.22.0 — recycle bin + timed shutdown (chat-only by design)
     'empty_recycle_bin': dict(required=[], properties={}),
     'shutdown_pc': dict(required=['in_minutes'], properties={
         'in_minutes': {'type': 'integer', 'minimum': 1, 'maximum': 1440}}),

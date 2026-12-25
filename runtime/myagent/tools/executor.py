@@ -264,6 +264,17 @@ def _set_value(ex: Executor, a: dict) -> dict:
 
 
 def _capture_window(ex: Executor, a: dict) -> dict:
+    # v13.22 Tier 4 PiP-lite: a passive capture must not steal the user's
+    # foreground window. Record it first; if the capture path moved focus,
+    # put it back. Best-effort — the capture result never depends on this.
+    # (Intentional clicks are NOT restored: the user asked for them.)
+    _prior_title = None
+    try:
+        from ..perception.events import windows_foreground
+
+        _prior_title = windows_foreground()
+    except Exception:  # noqa: BLE001
+        _prior_title = None
     frame = ex.broker.capture(a["window"], a["session_token"])
     ev = frame.evidence()
     # v13.20: say which backend took the picture (wgc surface vs mss rect) —
@@ -274,6 +285,24 @@ def _capture_window(ex: Executor, a: dict) -> dict:
         ev["capture_backend"] = source
         if source == "mss" and getattr(backend, "last_note", ""):
             ev["capture_note"] = str(backend.last_note)[:200]
+    # PiP-lite restore (see above): only reported when a prior foreground was
+    # readable, so headless evidence shapes stay exactly as before.
+    if _prior_title:
+        restored = False
+        try:
+            from ..perception.events import windows_foreground
+
+            if (windows_foreground() or "") != _prior_title:
+                from .window_manager import WindowManager
+
+                _mgr = WindowManager()
+                _win = _mgr.find_window(token=_prior_title)
+                _hwnd = (_win or {}).get("hwnd") if isinstance(_win, dict) else None
+                if _hwnd is not None:
+                    restored = bool(_mgr.set_foreground(int(_hwnd)))
+        except Exception:  # noqa: BLE001 — restore is best-effort, never a gate
+            restored = False
+        ev["foreground_restored"] = restored
     return ev
 
 

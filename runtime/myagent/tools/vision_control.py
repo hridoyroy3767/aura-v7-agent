@@ -290,6 +290,64 @@ class UiaTextFinder:
         return {"label": label or target, "rect": tuple(rect) if rect is not None else None}
 
 
+def make_http_grounder(url: str, *, timeout_s: float = 20.0):
+    """v13.22 Tier 4 — the local grounding-model seam.
+
+    Builds a grounder callable `(png_bytes, target) -> {"x","y"} | None` that
+    POSTs the frame to a LOCAL endpoint (loopback by default, e.g. a UI-TARS /
+    OmniParser-class server on the user's own GPU) and reads back one point.
+    Protocol: POST JSON {"image_b64": ..., "prompt": target}; reply
+    {"x": 0..1|"500", "y": ...} (either 0..1 or thousandths — `_norm_coord`
+    settles it). Loopback-oriented, hard timeout, every transport failure
+    raises ToolFailed so the ladder records it and falls through to the cloud
+    rungs — never a simulated coordinate. Enable with AURA_GROUNDING_URL in
+    the environment; unset = the ladder behaves exactly as before."""
+    import base64
+    import json as _json
+    import urllib.request
+
+    def grounder(png: bytes, target: str) -> dict | None:
+        body = _json.dumps({"image_b64": base64.b64encode(png).decode("ascii"),
+                            "prompt": target}).encode("utf-8")
+        request = urllib.request.Request(
+            url, data=body, headers={"Content-Type": "application/json"},
+            method="POST")
+        try:
+            with urllib.request.urlopen(request, timeout=timeout_s) as resp:  # noqa: S310
+                payload = _json.loads(resp.read().decode("utf-8", "replace"))
+        except Exception as exc:
+            raise ToolFailed(f"grounding endpoint unreachable ({type(exc).__name__})") from exc
+        if not isinstance(payload, dict):
+            return None
+        return {"x": payload.get("x"), "y": payload.get("y")}
+
+    return grounder
+
+
+@dataclass
+class UiaAtPoint:
+    """v13.22 Tier 4 — the snap-to-element hit test: UIA element_at(point) →
+    {"label", "rect"} | None. Wraps the real `element_from_point` backend
+    call; any failure degrades to None (the vision point stands)."""
+
+    backend: object = None
+
+    def __call__(self, x: int, y: int) -> dict | None:
+        if self.backend is None:
+            return None
+        try:
+            element = self.backend.element_from_point(x, y)
+        except Exception:  # noqa: BLE001 — snapping never gates the click
+            return None
+        if element is None:
+            return None
+        label = getattr(element, "name", None) or ""
+        rect = getattr(element, "rect", None)
+        if rect is None:
+            return {"label": str(label), "rect": None}
+        return {"label": str(label), "rect": tuple(rect)}
+
+
 @dataclass
 class VisionControl:
     """See → locate → act. Every backend is injected; nothing is ever simulated."""
@@ -301,6 +359,19 @@ class VisionControl:
     #: or None. The real one reads the foreground window's UIA tree; a missing or
     #: failing finder only skips the rung — the vision ladder still runs.
     uia_find: Callable[[str], dict | None] | None = None
+    #: v13.22 Tier 4 — optional LOCAL grounding model: `(png, target) ->
+    #: {"x","y"} normalized 0..1 | None`. Runs BEFORE the cloud vision rung;
+    #: raising/None just skips to the cloud ladder (attempts log says so).
+    #: `make_http_grounder(url)` builds one from AURA_GROUNDING_URL.
+    local_grounder: Callable[[bytes, str], dict | None] | None = None
+    #: v13.22 Tier 4 — UIA hit-test for snap-to-element: `(screen_x, screen_y)
+    #: -> {"label", "rect"} | None`. A vision point landing on a real element
+    #: is replaced by that element's exact rect centre.
+    uia_at: Callable[[int, int], dict | None] | None = None
+    #: v13.22 Tier 4 — foreground window rect (screen-abs l,t,r,b) for ROI
+    #: cropping: pixel rungs then see a smaller, sharper image and their
+    #: coordinates map back. None/full-frame rects keep today's behaviour.
+    window_rect: Callable[[], tuple | None] | None = None
 
     def _require_frames(self) -> FrameSource:
         if self.frames is None:
@@ -383,12 +454,108 @@ class VisionControl:
                 "label": str(hit.get("label") or target)[:120],
                 "method": "uia", "rect": [left, top, right, bottom]}
 
+    @staticmethod
+    def _norm_coord(value) -> float | None:
+        """A grounder coordinate in 0..1 (or thousandths ≤1000) → 0..1 float."""
+        if isinstance(value, bool):
+            return None
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            return None
+        if 0.0 <= v <= 1.0:
+            return v
+        if 1.0 < v <= 1000.0:
+            return v / 1000.0
+        return None
+
+    def _try_local(self, target: str, png: bytes, width: int, height: int) -> dict | str:
+        """Rung 1.5 (Tier 4) — the local grounding model, when one is wired.
+        Returns a located dict (frame coords) or a short attempts reason."""
+        if self.local_grounder is None:
+            return "local:unavailable"
+        try:
+            hit = self.local_grounder(png, target)
+        except Exception as exc:  # noqa: BLE001 — a dead local model never blocks the ladder
+            return f"local:{type(exc).__name__}"
+        if not hit:
+            return "local:no-match"
+        nx = self._norm_coord(hit.get("x") if isinstance(hit, dict) else None)
+        ny = self._norm_coord(hit.get("y") if isinstance(hit, dict) else None)
+        if nx is None or ny is None:
+            return "local:bad-coords"
+        return {"found": True,
+                "x": max(0, min(width - 1, int(nx * width))),
+                "y": max(0, min(height - 1, int(ny * height))),
+                "label": target, "method": "local-grounding"}
+
+    def _snap(self, found: dict, origin_x: int, origin_y: int) -> dict:
+        """Tier 4 snap-to-element: a pixel-rung point that lands on a real
+        UIA element is replaced by that element's exact centre. Any failure
+        leaves the vision point untouched (snapped stays False)."""
+        found["snapped"] = False
+        if self.uia_at is None:
+            return found
+        try:
+            hit = self.uia_at(int(found["x"]) + origin_x, int(found["y"]) + origin_y)
+        except Exception:  # noqa: BLE001 — snapping is an upgrade, never a gate
+            return found
+        rect = (hit or {}).get("rect") if isinstance(hit, dict) else None
+        if not (isinstance(rect, (tuple, list)) and len(rect) == 4
+                and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in rect)):
+            return found
+        left, top, right, bottom = (int(v) for v in rect)
+        if right <= left or bottom <= top:
+            return found
+        width, height = int(found.get("width") or 0), int(found.get("height") or 0)
+        cx = (left + right) // 2 - origin_x
+        cy = (top + bottom) // 2 - origin_y
+        if width > 0:
+            cx = max(0, min(width - 1, cx))
+        if height > 0:
+            cy = max(0, min(height - 1, cy))
+        found.update({"x": cx, "y": cy, "rect": [left, top, right, bottom],
+                      "snapped": True})
+        label = str((hit or {}).get("label") or "").strip()
+        if label:
+            found["label"] = label[:120]
+        return found
+
+    def _roi_rect(self, width: int, height: int,
+                  origin_x: int, origin_y: int) -> tuple[int, int, int, int] | None:
+        """Foreground-window ROI in FRAME coords, or None for the full frame.
+        Only a clearly-smaller region crops (≥85% of the frame gains nothing
+        and loses context); tiny/degenerate rects never crop."""
+        if self.window_rect is None:
+            return None
+        try:
+            rect = self.window_rect()
+        except Exception:  # noqa: BLE001
+            return None
+        if not (isinstance(rect, (tuple, list)) and len(rect) == 4
+                and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in rect)):
+            return None
+        left = max(0, int(rect[0]) - origin_x)
+        top = max(0, int(rect[1]) - origin_y)
+        right = min(width, int(rect[2]) - origin_x)
+        bottom = min(height, int(rect[3]) - origin_y)
+        rw, rh = right - left, bottom - top
+        if rw < 40 or rh < 40:
+            return None
+        if rw * rh >= 0.85 * width * height:
+            return None
+        return left, top, right, bottom
+
     def locate(self, target: str) -> dict:
         """Find `target` on the current screen. Read-only — acts on nothing.
 
         v13.1 ladder: accessibility text first (exact, offline, private), then
-        vision in thousandths, then the labelled-grid fallback. The result says
-        which rung answered (`method`) and what each rung did (`attempts`)."""
+        vision in thousandths, then the labelled-grid fallback. v13.22 Tier 4
+        adds, around the pixel rungs: ROI cropping to the foreground window,
+        an optional local grounding model (Rung 1.5, loopback only), and
+        snap-to-element (a vision point on a real UIA element takes that
+        element's exact centre). The result says which rung answered
+        (`method`) and what each rung did (`attempts`)."""
         if not isinstance(target, str) or not target.strip():
             raise AuraError("describe what to find on the screen", code=Code.E_SCHEMA_INVALID)
         target = target.strip()[:MAX_TARGET_CHARS]
@@ -406,34 +573,72 @@ class VisionControl:
             return uia
         attempts.append(uia)
 
+        # Tier 4 ROI: pixel rungs see the foreground window's crop when it is
+        # clearly smaller than the frame (sharper + cheaper); coordinates map
+        # back by the crop offset. Any failure keeps the full frame.
         from .screen import png_bytes
-        png = png_bytes(rgb, width, height)
 
-        # Rung 2 — vision, normalised thousandths of the exact frame size.
-        prompt = (f"{_LOCATE_PROMPT.format(w=width, h=height)}"
+        work_rgb, work_w, work_h = rgb, width, height
+        off_x = off_y = 0
+        roi = self._roi_rect(width, height, origin_x, origin_y)
+        if roi is not None:
+            try:
+                from PIL import Image
+
+                crop = Image.frombytes("RGB", (width, height), rgb).crop(roi)
+                work_rgb, work_w, work_h = crop.tobytes(), crop.width, crop.height
+                off_x, off_y = roi[0], roi[1]
+                attempts.append("roi:cropped")
+            except Exception:  # noqa: BLE001 — ROI is an upgrade, never a gate
+                roi = None
+                attempts.append("roi:full")
+        else:
+            attempts.append("roi:full")
+        png = png_bytes(work_rgb, work_w, work_h)
+
+        def _finish(found: dict, method: str, extra: dict | None = None,
+                    tag: str | None = None) -> dict:
+            # work coords → full-frame coords, snap to a real element, ship.
+            found = dict(found)
+            found["x"] = int(found["x"]) + off_x
+            found["y"] = int(found["y"]) + off_y
+            found.update({"method": method, "target": target,
+                          "width": width, "height": height,
+                          "origin": [origin_x, origin_y],
+                          "attempts": attempts + [f"{tag or method}:found"]})
+            if extra:
+                found.update(extra)
+            if roi is not None:
+                found["roi"] = [roi[0] + origin_x, roi[1] + origin_y,
+                                roi[2] + origin_x, roi[3] + origin_y]
+            return self._snap(found, origin_x, origin_y)
+
+        # Rung 1.5 (Tier 4) — the local grounding model, when wired. Nothing
+        # leaves the machine; a miss costs one attempts entry, then cloud.
+        local = self._try_local(target, png, work_w, work_h)
+        if isinstance(local, dict):
+            return _finish(local, "local-grounding")
+        attempts.append(local)
+
+        # Rung 2 — vision, normalised thousandths of the (cropped) frame size.
+        prompt = (f"{_LOCATE_PROMPT.format(w=work_w, h=work_h)}"
                   f"\nThe user described: {target}")
         reply = self._require_vision()(png, prompt)
-        out = parse_locate_reply(reply, width, height)   # malformed → honest raise
+        out = parse_locate_reply(reply, work_w, work_h)   # malformed → honest raise
         if out["found"]:
-            out.update({"method": "vision", "target": target, "width": width,
-                        "height": height, "origin": [origin_x, origin_y],
-                        "attempts": attempts + ["vision:found"]})
-            return out
+            return _finish(out, "vision")
         attempts.append("vision:not-found")
 
-        # Rung 3 — the same frame with a labelled grid; the model names a cell.
-        grid_png = png_bytes(draw_grid(rgb, width, height), width, height)
+        # Rung 3 — the same (cropped) frame with a labelled grid; model names a cell.
+        grid_png = png_bytes(draw_grid(work_rgb, work_w, work_h), work_w, work_h)
         grid_prompt = (f"{_GRID_PROMPT.format(cols=GRID_COLS, rows=GRID_ROWS, lastcol=chr(ord('A') + GRID_COLS - 1))}"
-                       f"\nThe user described: {target}")
+                      f"\nThe user described: {target}")
         grid_reply = self._require_vision()(grid_png, grid_prompt)
         cell = parse_cell_reply(grid_reply)              # malformed → honest raise
         if cell["found"]:
-            cx, cy = cell_center(cell["cell"], width, height)
-            return {"found": True, "x": cx, "y": cy, "label": target,
-                    "method": "vision-grid", "cell": cell["cell"].upper(),
-                    "target": target, "width": width, "height": height,
-                    "origin": [origin_x, origin_y],
-                    "attempts": attempts + ["grid:found"]}
+            cx, cy = cell_center(cell["cell"], work_w, work_h)
+            return _finish({"found": True, "x": cx, "y": cy, "label": target},
+                           "vision-grid", {"cell": cell["cell"].upper()}, tag="grid")
         attempts.append("grid:not-found")
         return {"found": False, "x": 0, "y": 0, "label": "",
                 "method": "vision-grid", "target": target, "width": width,

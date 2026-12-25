@@ -160,7 +160,10 @@ def test_grid_fallback_runs_only_after_a_honest_not_found_and_lands_in_the_cell(
     assert len(calls) == 2
     assert calls[1][0] != calls[0][0]                   # second frame HAS the grid drawn
     assert "grid overlay" in calls[1][1] and "A-H" in calls[1][1]
-    assert out["attempts"] == ["uia:unavailable", "vision:not-found", "grid:found"]
+    # v13.22 Tier 4: the pixel rungs now log the ROI decision and the local
+    #grounder seat (both "full"/"unavailable" when nothing is wired) before vision.
+    assert out["attempts"] == ["uia:unavailable", "roi:full", "local:unavailable",
+                               "vision:not-found", "grid:found"]
 
 
 def test_grid_empty_answer_is_a_honest_not_found_and_nothing_is_clicked():

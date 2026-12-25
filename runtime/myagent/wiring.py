@@ -155,7 +155,8 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
         # v13.0 — vision-based screen control. Capture + pointer need Windows;
         # the looking itself rides the same router as explain_screenshot, and a
         # missing provider still fails honestly at use time (ConfigMissing).
-        from .tools.vision_control import UiaTextFinder, VisionControl, WindowsPointerBackend
+        from .tools.vision_control import (UiaAtPoint, UiaTextFinder, VisionControl,
+                                           WindowsPointerBackend, make_http_grounder)
 
         def _vision_call(png: bytes, prompt: str) -> str:
             if ex.router is None:
@@ -171,9 +172,32 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
             uia_finder = UiaTextFinder(backend=ex.uia.backend,
                                        foreground_title=windows_foreground)
 
+        # v13.22 Tier 4 seams, all optional and all honest when absent:
+        #  - local_grounder: AURA_GROUNDING_URL → a loopback grounding model
+        #    (UI-TARS-class) answers before the cloud rungs; unset = old ladder.
+        #  - uia_at: snap a vision point to the real UIA element under it.
+        #  - window_rect: the foreground window's rect, for ROI cropping.
+        _grounding_url = str(os.environ.get("AURA_GROUNDING_URL") or "").strip()
+        _local_grounder = make_http_grounder(_grounding_url) if _grounding_url else None
+        _uia_at = (UiaAtPoint(backend=ex.uia.backend)
+                   if ex.uia is not None and ex.uia.backend is not None else None)
+
+        def _foreground_rect() -> tuple | None:
+            try:
+                from .tools.window_manager import WindowManager
+
+                _mgr = WindowManager()
+                _hwnd = _mgr.get_foreground()
+                return _mgr.get_window_rect(_hwnd) if _hwnd else None
+            except Exception:  # noqa: BLE001 — ROI is an upgrade, never a gate
+                return None
+
         ex.vision_control = VisionControl(frames=ex.screen, vision=_vision_call,
                                           pointer=WindowsPointerBackend(),
-                                          uia_find=(uia_finder.find if uia_finder else None))
+                                          uia_find=(uia_finder.find if uia_finder else None),
+                                          local_grounder=_local_grounder,
+                                          uia_at=_uia_at,
+                                          window_rect=_foreground_rect)
         report.vision_control = True
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"vision control: {exc}")
