@@ -72,8 +72,16 @@ Focused hardening of v13.13.0's activation work — same architecture, five fixe
 
 Gates: pytest **694 passed / 20 skipped** (11 of the skips are the real-Windows
 tests), vitest **151/151**, tsc + build clean, audit **92/0/1**, dev_bridge
-**13/13**. Version 13.13.1 across the pinned files. The exe build hold stands —
-no installer was produced, per the user's instruction.
+**13/13**. Version 13.13.1 across the pinned files.
+
+**Installer built (2026-12-25, on the user's explicit instruction lifting the
+hold):** workflow run 51710058181 on windows-latest — frozen-runtime self-test
+pass, silent MSI install/uninstall pass, version-rollback e2e pass — published
+to the `windows-msi-latest` GitHub Release as `AURA_13.13.1_x64-setup.exe`
+(359.2 MB, NSIS) and `AURA_13.13.1_x64_en-US.msi` (445.0 MB), legacy fixed
+names updated too. Unsigned (no signing secrets configured — SmartScreen may
+warn). The real-Windows activation tests above remain opt-in on the user's PC;
+building the installer does not run them.
 
 ## v13.13.0 — P0 foreground window activation & focus management (2026-12-24)
 
