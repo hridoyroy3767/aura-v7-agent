@@ -248,13 +248,13 @@ def test_zip_roundtrip_and_zip_slip_refusal(tmp_path):
     assert not (tmp_path / "escape.txt").exists()
 
 
-def test_search_files_finds_by_partial_name(tmp_path, monkeypatch):
-    home = tmp_path / "home"
-    (home / "Documents").mkdir(parents=True)
-    (home / "Documents" / "report.pdf").write_bytes(b"%PDF")
-    (home / "Documents" / "photo.png").write_bytes(b"png")
-    monkeypatch.setattr(pathlib.Path, "home", classmethod(lambda cls: home))
+def test_search_files_finds_by_partial_name(tmp_path):
+    docs = tmp_path / "Documents"
+    docs.mkdir(parents=True)
+    (docs / "report.pdf").write_bytes(b"%PDF")
+    (docs / "photo.png").write_bytes(b"png")
     ex = _ex(tmp_path)
+    ex.engine = PolicyEngine(allow_roots=(docs,))   # v13.16.2: searches the policy roots
     out = ex_mod._search_files(ex, {"query": "report"})
     assert out["count"] == 1 and out["matches"][0]["path"].endswith("report.pdf")
     out = ex_mod._search_files(ex, {"query": "report pdf"})   # dot-stripped form

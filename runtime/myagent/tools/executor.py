@@ -110,8 +110,8 @@ class Executor:
                           approval_token=approval.token if approval else "",
                           session_token=self.broker.token)
         decision = self.engine.decide(verb, args, approval=approval, untrusted_source=untrusted_source)
-        if decision.verdict is Verdict.CONFIRM:
-            raise AuraError("needs human approval", code=Code.E_POLICY_DENY)
+        if decision.verdict is Verdict.CONFIRM:  # unreachable since v13.14.2 (no CONFIRM verdicts exist)
+            raise AuraError("refused by policy", code=Code.E_POLICY_DENY)
         if decision.verdict is Verdict.DENY:
             raise AuraError(decision.reason, code=decision.code or Code.E_POLICY_DENY)
 
@@ -787,6 +787,7 @@ def _lock_pc(ex: Executor, a: dict) -> dict:
 
 def _calculate(ex: Executor, a: dict) -> dict:
     import ast as _ast
+    import math as _math
     expr = a["expression"].strip()
     try:
         tree = _ast.parse(expr, mode="eval")
@@ -797,12 +798,27 @@ def _calculate(ex: Executor, a: dict) -> dict:
             _ast.Pow, _ast.USub, _ast.UAdd, _ast.Load)
     if any(not isinstance(n, _OPS) for n in _ast.walk(tree)):
         raise ToolFailed("only plain arithmetic (+ - * / % ** and parentheses) is allowed")
+    # v13.16.2 autopsy: an exponent tower (9**9**9) makes Python compute a
+    # number with hundreds of millions of digits — a hang/OOM from one short
+    # utterance. Exponents must be plain literals within a sane bound.
+    for node in _ast.walk(tree):
+        if isinstance(node, _ast.BinOp) and isinstance(node.op, _ast.Pow):
+            exp = node.right
+            if isinstance(exp, _ast.UnaryOp) and isinstance(exp.op, (_ast.USub, _ast.UAdd)):
+                exp = exp.operand
+            if not isinstance(exp, _ast.Constant) or isinstance(exp.value, bool) \
+                    or not isinstance(exp.value, int) or abs(exp.value) > 1000:
+                raise ToolFailed("exponents must be plain numbers up to 1000")
     try:
         value = eval(compile(tree, "<calc>", "eval"), {"__builtins__": {}}, {})  # noqa: S307 — AST-whitelisted above
     except (ArithmeticError, ValueError) as exc:  # division by zero, overflow, ...
         raise ToolFailed(f"that math does not work: {exc}") from exc
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ToolFailed("that expression does not give a number")
+    if isinstance(value, float) and not _math.isfinite(value):
+        raise ToolFailed("that math overflows — the result is not a finite number")
+    if isinstance(value, int) and value.bit_length() > 4096:
+        raise ToolFailed("that number is too large to be useful here")
     if isinstance(value, float) and value.is_integer() and abs(value) < 1e15:
         value = int(value)
     return {"expression": expr, "result": value}
@@ -867,11 +883,15 @@ def _search_files(ex: Executor, a: dict) -> dict:
     # try the full phrase, then its first word.
     needles = [needle] + ([needle.split()[0]] if " " in needle else [])
     import os as _os
-    roots = []
-    for cand in (pathlib.Path.home() / "Desktop", pathlib.Path.home() / "Documents",
-                 pathlib.Path.home() / "Downloads", pathlib.Path.home() / "Pictures"):
-        if cand.is_dir():
-            roots.append(cand)
+    # v13.16.2 autopsy: search the SAME folders the policy allows (the
+    # engine's roots) — the old hardcoded list included Pictures (not an
+    # allowed root) and ignored custom roots entirely.
+    roots = [r for r in (getattr(getattr(ex, "engine", None), "allow_roots", None) or ())
+             if pathlib.Path(r).is_dir()]
+    if not roots:
+        roots = [c for c in (pathlib.Path.home() / "Desktop",
+                             pathlib.Path.home() / "Documents",
+                             pathlib.Path.home() / "Downloads") if c.is_dir()]
     matches = []
     for root in roots:
         for dirpath, dirnames, filenames in _os.walk(root):
@@ -909,8 +929,10 @@ def _rename_file(ex: Executor, a: dict) -> dict:
     if not src.exists():
         raise ToolError(f"not found: {src}")
     new_name = a["new_name"].strip()
-    if not new_name or "/" in new_name or "\\" in new_name:
-        raise ToolFailed("new_name must be a plain name, not a path")
+    if not new_name or new_name != a["new_name"] \
+            or any(c in new_name for c in '/\\<>:"|?*') or new_name.endswith("."):
+        raise ToolFailed('new_name must be a plain file name (no path separators, '
+                         'invalid Windows characters, or leading/trailing space or dot)')
     dest = src.parent / new_name
     if dest.exists():
         raise ToolFailed(f"{dest} already exists — refusing to overwrite it")
@@ -1000,7 +1022,11 @@ def _read_document(ex: Executor, a: dict) -> dict:
         except ImportError as exc:
             raise ToolFailed("reading Word files needs the python-docx package, which is not installed here") from exc
         d = docx.Document(str(p))
-        text = "\n".join(par.text for par in d.paragraphs)
+        lines = [par.text for par in d.paragraphs]
+        for tbl in d.tables:                      # v13.16.2: table cell text too
+            for row in tbl.rows:
+                lines.append(" | ".join(c.text for c in row.cells))
+        text = "\n".join(lines)
         fmt = "Word"
     elif ext in (".xlsx", ".xlsm"):
         try:

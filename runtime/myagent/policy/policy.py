@@ -51,6 +51,10 @@ VERB_RE = re.compile(r"^[a-z][a-z0-9_]{1,40}$")
 FILE_VERBS = frozenset({"read_file", "write_file", "trash",
                         "rename_file", "copy_file", "move_file", "zip_folder",
                         "unzip_archive", "read_document", "read_image_file"})
+# v13.16.2 autopsy: verbs that also WRITE at `dest` — the same allow-list
+# guard must cover the destination, or `path` inside the folders could aim
+# the write anywhere on disk (Startup folder persistence, other apps' dirs).
+DEST_VERBS = frozenset({"copy_file", "move_file", "zip_folder", "unzip_archive"})
 SIDE_EFFECTING = frozenset({"R2", "R3", "R4", "R5"})
 
 
@@ -282,6 +286,11 @@ class PolicyEngine:
         if verb in FILE_VERBS and not path_allowed(str(args.get("path", "")), self.allow_roots):
             return Decision(Verdict.DENY, verb, Code.E_SCOPE_DENIED,
                             f"path outside allow-list: {args.get('path')}", scope, risk)
+
+        if verb in DEST_VERBS and args.get("dest") is not None \
+                and not path_allowed(str(args.get("dest", "")), self.allow_roots):
+            return Decision(Verdict.DENY, verb, Code.E_SCOPE_DENIED,
+                            f"dest outside allow-list: {args.get('dest')}", scope, risk)
 
         if untrusted_source and risk in SIDE_EFFECTING:
             return Decision(Verdict.DENY, verb, Code.E_UNTRUSTED_INSTRUCTION,

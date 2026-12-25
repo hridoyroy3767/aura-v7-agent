@@ -491,14 +491,8 @@ class Runtime:
             trusted = self.engine.decide(verb, args, untrusted_source=False)
             if trusted.verdict in (Verdict.ALLOW, Verdict.CONFIRM):
                 decision = trusted
-        if decision.verdict is Verdict.CONFIRM:
-            # v13.11: the task must exist before it can park on the card —
-            # create it here and walk it to PLANNING; the park walks the rest.
-            task = Task(uuid.uuid4().hex[:12])
-            self.tasks[task.id] = task
-            task.to(State.INTERPRETING)
-            task.to(State.PLANNING)
-            return self._park_voice_approval(task, verb, args, decision)
+        # v13.16.2 autopsy: the CONFIRM/park branch is gone — no verdict can be
+        # CONFIRM anymore (v13.14.2), so a non-ALLOW decision refuses below.
         if decision.verdict is not Verdict.ALLOW:
             raise AuraError(decision.reason or "tool refused on the voice path",
                             code=decision.code or Code.E_POLICY_DENY)
@@ -532,39 +526,6 @@ class Runtime:
                              {"verb": verb, "reason": verdict.reason})
         return {"ok": verdict.ok, "verb": verb, "task_id": task.id,
                 "result": verified, "verification": verdict.to_dict()}
-
-    def _park_voice_approval(self, task: Task, verb: str, args: dict, decision) -> dict:
-        """v13.11 — park a voice-path R2 on the SAME approval card as typed chat.
-
-        The reply is immediate (the bridge deadline is never held): it carries
-        `pending_approval: true` plus the approval entry, the frontend shows the
-        banner with the exact args, and ConfirmResult runs the step through the
-        normal handle_confirm machinery — one Allow runs exactly the payload
-        that was shown, then the real result is handed back to the voice model.
-        """
-        import json as _json
-        sid = self.store.create_session(title=f"voice: {verb}"[:60])
-        goal = f"{verb} {_json.dumps(args, ensure_ascii=False)[:120]}"
-        task.to(State.POLICY_CHECK)
-        task.to(State.AWAITING_APPROVAL)
-        ap = self.engine.minter.mint(verb, args, decision.scope, self.engine.session)
-        aid = uuid.uuid4().hex
-        self.pending[aid] = {"task_id": task.id, "verb": verb, "args": args,
-                             "approval": ap, "step_index": 0,
-                             "risk_class": decision.risk_class, "prefix": []}
-        self.store.conn.execute(
-            "INSERT INTO approvals(id,action_hash,nonce,expires_at,decision) VALUES(?,?,?,?,NULL)",
-            (aid, ap.action_hash, ap.nonce, ap.expires_at))
-        task.approval_id = aid
-        self.store.trace(task.id, 3, "awaiting_approval",
-                         {"count": 1, "source": "voice", "verb": verb})
-        self.store.save_task(task.id, session_id=sid, goal=goal, state=task.state.value)
-        log.info("voice approval required: verb=%s approval=%s", verb, aid)
-        return {"ok": True, "verb": verb, "task_id": task.id,
-                "pending_approval": True,
-                "approvals": [{"approval_id": aid, "verb": verb, "args": args,
-                               "risk_class": decision.risk_class,
-                               "expires_at": ap.expires_at}]}
 
     SEARCH_VERBS = ("search_web", "get_latest_news")
 
@@ -601,6 +562,7 @@ class Runtime:
             return {"answer": None, "rows": len(rows), "provider": None}
         return {"answer": parse_answer(completion.text), "rows": len(rows),
                 "provider": completion.provider}
+
 
     def _verified_evidence(self, evidence: Evidence) -> tuple[dict, Any]:
         result = evidence.to_dict()

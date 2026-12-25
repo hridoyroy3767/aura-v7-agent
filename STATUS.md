@@ -26,6 +26,37 @@ commands in `README.md`.
   no approval card), `verify_action` (re-read the screen; `checked:false`
   is never a pass).
 
+## v13.16.2 — full autopsy round: 6 bugs found & fixed (2026-12-25)
+
+User-requested A-to-Z review (every new handler read line by line, policy
+gate, voice path, local intents, frontend replies, connectors/backends via
+the suite). Fixes, each with a regression pin in
+`tests/test_v13_16_2_autopsy.py`:
+
+1. **Policy hole (security):** the allow-list guarded `path` but never
+   `dest` — copy/move/zip/unzip could write anywhere (e.g. Startup).
+   `DEST_VERBS` now gets the same guard when `dest` is given.
+2. **Calculator hang:** `9**9**9` computed a ~10^8-digit number (hang/OOM
+   from one utterance); `1e308*10` yielded non-finite `inf` evidence.
+   Exponents must be plain literals ≤ 1000; non-finite and >4096-bit
+   results refused.
+3. **Search roots:** `search_files` walked a hardcoded home list including
+   Pictures (not an allowed root); now searches the engine's allow roots.
+4. **Rename crash:** Windows-invalid names (`a:b`, trailing dot) raised
+   raw OSError from `Path.rename`; validated up front.
+5. **DOCX tables:** table cell text was dropped by `read_document`.
+6. **Dead park machinery removed:** `_park_voice_approval` + the
+   `pending_approval` IPC log branch (unreachable since v13.14.2).
+
+Read-and-verified clean: voice rescue widening (R5 still refuses), reminder
+store (fires once, survives restart), zip-slip guard, overwrite refusals,
+local-intent false-positive surface ("unlock" never locks), clipboard/lock/
+shutdown honest failures off-Windows. Not provable in the Linux sandbox
+(real-Windows paths: clipboard, LockWorkStation, SHEmptyRecycleBin,
+shutdown.exe, UIA clicks) — covered by loud-failure tests + the user's own
+testing of the v13.16.0 build. Audit gained pins: no "press Allow" in
+voice.rs, no approval promise in the planner preamble.
+
 ## v13.16.1 — expel the approval WORDS (2026-12-25, user field report)
 
 The card UI was removed in v13.14.2, but its language survived in prompts:

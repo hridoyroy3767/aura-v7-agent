@@ -340,6 +340,7 @@ assert not pathlib.Path('apps/desktop/src/lib/live-relay.server.ts').exists()
 assert not pathlib.Path('apps/desktop/live-vite-plugin.ts').exists()
 engine = pathlib.Path('apps/desktop/src/features/voice/use-live-voice.ts').read_text()
 assert 'invokeTool' in engine and 'functionResponses' in engine and 'toolResponse' in engine
+assert 'press Allow' not in pathlib.Path('apps/desktop/src-tauri/src/voice.rs').read_text()  # v13.16.1: the words are gone too
 native = pathlib.Path('apps/desktop/src-tauri/src/voice.rs').read_text()
 config = pathlib.Path('apps/desktop/src-tauri/tauri.conf.json').read_text()
 credentials = pathlib.Path('apps/desktop/src-tauri/src/provider_credentials.rs').read_text()
@@ -381,6 +382,7 @@ screen_r2 = {'explain_screenshot', 'screen_click', 'screen_type',
 assert all(risk.get(n) in ('R0', 'R1') or n in screen_r2 for n in names), names
 assert all(risk.get(n) != 'R5' for n in names), names  # run_shell never rides voice
 PY2
+grep -q "after the user's approval" runtime/myagent/providers/router.py && no "planner preamble still promises an approval step" || ok "planner preamble: no approval step (v13.16.1)"
 [ $? -eq 0 ] && ok "voice key is server/native-only; Gemini token is one-use, setup-locked to the audited allow-list (every ALLOW verb; R5 never declared)" || no "voice relay security boundary drift"
 grep -q 'voice_cloud_consent' apps/desktop/src/bridge/backend.ts && grep -q 'save_gemini_api_key' apps/desktop/src/bridge/backend.ts && grep -q 'syncVoiceConsent' apps/desktop/src/gen1/lib/shim.ts && ok "voice UI requires explicit consent and OS key storage" || no "voice consent or key storage UI missing"
 python3 - <<'PY2'

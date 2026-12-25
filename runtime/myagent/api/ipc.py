@@ -236,8 +236,6 @@ class Bridge:
                 raw_args = env.payload.get("args")
                 if isinstance(raw_args, dict):
                     extra += f" fields={sorted(str(k) for k in raw_args)}"
-            elif isinstance(reply.get("result"), dict) and reply["result"].get("pending_approval"):
-                extra += " awaiting_approval"
         if not reply["ok"] and isinstance(reply.get("error"), dict):
             code = reply["error"].get("code")
             if code:
