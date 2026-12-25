@@ -83,7 +83,7 @@ class MemoryManager:
         return self.store.prune_memories(int(days))
 
     def list(self, *, limit: int = 50) -> list[dict]:
-        return self.store.list_memories(limit=max(1, min(int(limit), 100)))
+        return self.store.list_memories(limit=max(1, min(int(limit), 300)))
 
     def search(self, query: str, *, limit: int = 10) -> list[dict]:
         needle = (query or "").strip()

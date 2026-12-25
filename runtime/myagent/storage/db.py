@@ -292,7 +292,7 @@ class Store:
         return self._decode_memory_row(row) if row else None
 
     def list_memories(self, *, limit: int = 50) -> list[dict]:
-        lim = max(1, min(int(limit), 100))
+        lim = max(1, min(int(limit), 300))
         rows = self.conn.execute(
             "SELECT id,kind,text,source_turn,created_at,provenance,consent_at,confidence "
             "FROM memories WHERE deleted_at IS NULL ORDER BY created_at DESC,id DESC LIMIT ?", (lim,)).fetchall()

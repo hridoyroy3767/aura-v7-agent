@@ -1198,7 +1198,9 @@ IPC_OPS = {
             "text": {"type": "string", "minLength": 1, "maxLength": 2000},
             "kind": {"type": "string", "enum": ["fact", "preference", "project", "other"]},
             "memory_id": {"type": "string", "minLength": 1, "maxLength": 80},
-            "consent": {"type": "boolean"}},
+            "consent": {"type": "boolean"},
+            # v13.23 — the Memory page lists/searches with an explicit bound
+            "limit": {"type": "integer", "minimum": 1, "maximum": 300}},
     },
     "ScreenPreview": {
         "direction": "ui→runtime", "kind": "request",

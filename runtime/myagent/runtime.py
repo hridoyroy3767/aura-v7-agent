@@ -881,9 +881,18 @@ class Runtime:
         if manager is None:
             raise AuraError("memory manager unavailable", code=Code.E_RUNTIME_DOWN)
         if action == "list":
-            return {"items": manager.list()}
+            # v13.23 — the Memory page asks for up to 300; the store clamps.
+            try:
+                limit = int(payload.get("limit", 50))
+            except (TypeError, ValueError):
+                limit = 50
+            return {"items": manager.list(limit=limit)}
         if action == "search":
-            return {"items": manager.search(payload.get("query", ""))}
+            try:
+                limit = int(payload.get("limit", 10))
+            except (TypeError, ValueError):
+                limit = 10
+            return {"items": manager.search(payload.get("query", ""), limit=limit)}
         consent = payload.get("consent") is True
         if action == "remember":
             if "text" not in payload:

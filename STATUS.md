@@ -14,7 +14,7 @@ commands in `README.md`.
   clean (bundle contains zero non-English UI text and zero legacy product names).
 - **Runtime:** 83 verbs (incl. vision screen control + Office + recipe memory), 14 IPC ops, deny-by-default policy engine, offline local intents
   (Bangla + English input), OpenRouter-first web research with DuckDuckGo/Bing fallback,
-  encrypted consented memory, self-healing sidecar. 835 pytest passed, 19 skipped
+  encrypted consented memory, self-healing sidecar. 839 pytest passed, 19 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
   editing, and 82 curated voice-to-PC tools (every ALLOW verb since v13.16;
@@ -29,6 +29,28 @@ commands in `README.md`.
   Window verbs: `set_window_state` (minimize/maximize/restore, HWND-verified),
   `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
   user's Chrome).
+
+## v13.23.0 — Memory page wired to the real store (Phase 1) (2026-12-25)
+
+The Memory page was Soul's old disease: /v1/memory lived in a browser-local
+store the chat/voice engine never read, while the real (vault-sealed,
+consent-gated) memories sat in the runtime unreachable from the page. Now
+the shim delegates every /v1/memory route to the bridge /records/memory ->
+MemoryManage (the same store `remember_memory` writes and auto-recall reads),
+so page adds are recallable in chat/voice and chat-saved facts show on the
+page. Page types map to runtime kinds both ways (semantic<->fact,
+preference, episodic<->other, task_outcome<->project). Pre-wiring local
+memories import into the runtime once on first load (removed locally only
+after they land); a down runtime answers 503, never a fake empty list.
+The bridge gained explicit limit/text/kind passthrough + a search route,
+MemoryManage gained `limit` in the generated IPC contract (both
+`validate()` mirrors reject unknown fields — without it the live calls
+would fail while sandbox tests stayed green), and list clamps lifted
+100 -> 300. "Reindex" is now honestly "Refresh" (keyword search scans the
+live store; vector search remains off, Phase 2 undecided). Pins:
+`gen1/lib/v13-23-memory.test.ts` (10, stateful fake runtime),
+`tests/test_v13_23_memory_wiring.py` (4). Gates: pytest 839/19, vitest
+172/172, tsc clean, audit 93/0/1. Installer rebuilt (v13.23.0).
 
 ## v13.22.2 — voice setup schema fix: the missing `items` (2026-12-25)
 

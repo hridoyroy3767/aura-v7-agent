@@ -105,7 +105,7 @@ const OP_SCHEMA: Record<Op, { required: string[]; allowed: string[] }> = {
   PlanStep: { required: ['task_id', 'verb', 'args'], allowed: ['task_id', 'verb', 'args'] },
   ActionResult: { required: ['task_id', 'verb', 'ok', 'evidence'], allowed: ['task_id', 'verb', 'ok', 'evidence', 'error'] },
   UpdateOffer: { required: ['version', 'sha256', 'signature'], allowed: ['version', 'sha256', 'signature', 'notes_url'] },
-  MemoryManage: { required: ['action'], allowed: ['action', 'query', 'text', 'kind', 'memory_id', 'consent'] },
+  MemoryManage: { required: ['action'], allowed: ['action', 'query', 'text', 'kind', 'memory_id', 'consent', 'limit'] },
   ToolInvoke: { required: ['verb', 'args'], allowed: ['verb', 'args'] },
   ScreenPreview: { required: [], allowed: [] },
   SoulGet: { required: [], allowed: [] },

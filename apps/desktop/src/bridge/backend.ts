@@ -143,7 +143,7 @@ async function buildStatus(): Promise<Status> {
   };
   checks = [llm, memoryCheck, toolCheck];
   return {
-    version: '13.22.2', health,
+    version: '13.23.0', health,
     activity,
     metrics,
     checks,
@@ -566,19 +566,39 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
   }
 
   // memory records run through the runtime's consent gate — never local storage
+  // v13.23 — the Gen-1 Memory page is wired to this same runtime store (Soul-style):
+  // list/search take an explicit limit, writes accept full text + kind, and a down
+  // runtime fails loudly instead of posing as an empty memory.
+  const MEM_KINDS = ['fact', 'preference', 'project', 'other'];
+  const memKind = (v: unknown): string => {
+    const k = String(v ?? '').trim().toLowerCase();
+    return MEM_KINDS.includes(k) ? k : 'fact';
+  };
   if (path === '/records/memory' && m === 'GET') {
-    const reply = await (await pipe()).call<{ items?: Array<{ id: string; kind: string; text: string; created_at: number; provenance: string }> }>('MemoryManage', { action: 'list' });
-    const items = reply.ok ? (reply.result?.items ?? []) : [];
+    const limit = Number((body as { limit?: unknown }).limit ?? 0);
+    const reply = await (await pipe()).call<{ items?: Array<{ id: string; kind: string; text: string; created_at: number; provenance: string; confidence?: number }> }>('MemoryManage', { action: 'list', ...(limit > 0 ? { limit } : {}) });
+    if (!reply.ok) return fail(503, reply.error?.message || 'The memory store could not be read right now.');
+    const items = reply.result?.items ?? [];
+    return { status: 200, body: items.map(memoryToRecord) };
+  }
+  if (path === '/records/memory/search' && m === 'POST') {
+    const query = String((body as { query?: string }).query ?? '').trim();
+    if (!query) return { status: 200, body: [] };
+    const limit = Number((body as { limit?: unknown }).limit ?? 40);
+    const reply = await (await pipe()).call<{ items?: Array<{ id: string; kind: string; text: string; created_at: number; provenance: string; confidence?: number }> }>('MemoryManage', { action: 'search', query, limit });
+    if (!reply.ok) return fail(503, reply.error?.message || 'Memory search is unavailable right now.');
+    const items = reply.result?.items ?? [];
     return { status: 200, body: items.map(memoryToRecord) };
   }
   if (path === '/records/memory' && m === 'POST') {
     const confirm = Boolean((body as { confirm_memory?: boolean }).confirm_memory);
     if (!confirm) return fail(422, 'Memory needs your explicit confirmation before it is stored.');
-    const text = `${String((body as { title?: string }).title ?? '').trim()}\n${String((body as { content?: string }).content ?? '')}`.trim();
+    const direct = String((body as { text?: string }).text ?? '').trim();
+    const text = direct || `${String((body as { title?: string }).title ?? '').trim()}\n${String((body as { content?: string }).content ?? '')}`.trim();
     const reply = await (await pipe()).call<{ memory_id?: string }>('MemoryManage', {
-      action: 'remember', text, kind: 'fact', consent: true,
+      action: 'remember', text, kind: memKind((body as { kind?: unknown }).kind), consent: true,
     });
-    if (!reply.ok) return fail(422, reply.error?.message || 'This memory could not be saved.');
+    if (!reply.ok) return fail(reply.error?.code === 'E_RUNTIME_DOWN' ? 503 : 422, reply.error?.message || 'This memory could not be saved.');
     log('memory', 'info', 'A memory was saved with your confirmation.');
     return { status: 200, body: { id: reply.result?.memory_id ?? '', ok: true } };
   }
@@ -586,15 +606,20 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
   if (memoryMatch && m === 'DELETE') {
     if (headers?.['X-Aura-Confirm'] !== 'delete') return fail(400, 'Confirm the deletion.');
     const reply = await (await pipe()).call<{ forgotten?: boolean }>('MemoryManage', { action: 'forget', memory_id: memoryMatch[1] as string, consent: true });
+    if (!reply.ok && reply.error?.code === 'E_RUNTIME_DOWN') return fail(503, reply.error?.message || 'The memory store is unavailable right now.');
     return reply.ok ? { status: 200, body: { forgotten: true } } : fail(404, 'Memory not found.');
   }
   if (memoryMatch && m === 'PATCH') {
     const confirm = Boolean((body as { confirm_memory?: boolean }).confirm_memory);
     if (!confirm) return fail(422, 'Memory changes need your explicit confirmation.');
-    const text = `${String((body as { title?: string }).title ?? '').trim()}\n${String((body as { content?: string }).content ?? '')}`.trim();
+    const direct = String((body as { text?: string }).text ?? '').trim();
+    const text = direct || `${String((body as { title?: string }).title ?? '').trim()}\n${String((body as { content?: string }).content ?? '')}`.trim();
+    const kindIn = (body as { kind?: unknown }).kind;
     const reply = await (await pipe()).call<{ updated?: boolean }>('MemoryManage', {
       action: 'edit', memory_id: memoryMatch[1] as string, text, consent: true,
+      ...(typeof kindIn === 'string' && kindIn ? { kind: memKind(kindIn) } : {}),
     });
+    if (!reply.ok && reply.error?.code === 'E_RUNTIME_DOWN') return fail(503, reply.error?.message || 'The memory store is unavailable right now.');
     return reply.ok && reply.result?.updated
       ? { status: 200, body: { updated: true } }
       : fail(404, reply.error?.message || 'Memory not found.');
@@ -996,11 +1021,15 @@ async function tauriCommand(name: string, args: Record<string, unknown>): Promis
   }
 }
 
-function memoryToRecord(item: { id: string; kind: string; text: string; created_at: number }): WorkspaceRecord {
+function memoryToRecord(item: { id: string; kind: string; text: string; created_at: number; provenance?: string; confidence?: number }): WorkspaceRecord & { text: string; confidence?: number } {
   const [title = '', ...rest] = item.text.split('\n');
   return {
     id: item.id, kind: 'memory', title: title.slice(0, 120), content: rest.join('\n'),
+    // v13.23 — the Memory page needs the full untruncated text (the 120-char
+    // title slice would silently cut long memories); records keep title/content.
+    text: item.text,
     status: 'open', memory_type: item.kind,
+    ...(typeof item.confidence === 'number' ? { confidence: item.confidence } : {}),
     created_at: new Date(item.created_at * 1000).toISOString(),
     updated_at: new Date(item.created_at * 1000).toISOString(),
   };

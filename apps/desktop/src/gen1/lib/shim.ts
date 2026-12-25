@@ -8,7 +8,8 @@
  *                           voice engine (VoiceEngine.tsx), NOT any other stack
  *   • /v1/settings|secrets→ deep-merged local store (+ OS keyring for the
  *                           Gemini key via /voice/credential where wired)
- *   • /v1/tasks|notes|memory|conversations|soul|logs → local stores (honest
+ *   • /v1/memory            → AURA bridge /records/memory (runtime store, v13.23)
+ *   • /v1/tasks|notes|conversations|soul|logs → local stores (honest
  *     empty states until each surface is wired to the runtime, one by one)
  *   • events              → bridge `voice`/`events` channels translated into the
  *     Gen-1 event vocabulary (hello, voice.level, agent.state_changed, feed)
@@ -304,6 +305,49 @@ async function bridgeCall(method: string, path: string, body?: unknown, headers?
   }
 }
 
+/* v13.23 — Memory page ↔ runtime store. The page speaks STONIC-era types
+ * (semantic/preference/episodic/task_outcome); runtime kinds are
+ * fact/preference/project/other. Mapped both ways; unknown values fall back
+ * to fact/semantic — never silently dropped. */
+const MEM_KIND_BY_UI: Record<string, string> = { semantic: 'fact', preference: 'preference', episodic: 'other', task_outcome: 'project' };
+const UI_TYPE_BY_KIND: Record<string, string> = { fact: 'semantic', preference: 'preference', project: 'task_outcome', other: 'episodic' };
+const memKindFor = (uiType: unknown): string =>
+  MEM_KIND_BY_UI[String(uiType ?? '').trim().toLowerCase()] ?? 'fact';
+function memToPage(r: Rec): Rec {
+  const text = String(r.text ?? (r.content ? `${String(r.title ?? '')}\n${String(r.content)}` : r.title ?? '')).trim();
+  const kind = String(r.memory_type ?? 'fact');
+  return {
+    id: String(r.id ?? ''),
+    content: text,
+    memory_type: UI_TYPE_BY_KIND[kind] ?? 'semantic',
+    importance: typeof r.confidence === 'number' ? r.confidence : 0.5,
+    created_at: String(r.created_at ?? ''),
+    ...(r.provenance ? { source_type: String(r.provenance) } : {}),
+  };
+}
+function memErrRoute(r: { status: number; data: unknown }): { status: number; data: Rec } {
+  const d = (r.data ?? {}) as Rec;
+  const err = (d.error as Rec | undefined) ?? {};
+  const message = String(err.message ?? d.detail ?? 'Memory could not be reached right now.');
+  const code = String(err.code ?? (r.status === 503 ? 'E_RUNTIME_DOWN' : 'E_MEMORY'));
+  return { status: r.status, data: { error: { code, message } } };
+}
+/** v13.23 — one-time import of page-local memories from before the wiring:
+ * each is POSTed into the runtime store (tapping Add was always explicit
+ * consent) and removed locally only after it lands; failures stay queued. */
+async function migrateLegacyMemories(): Promise<void> {
+  const legacy = load<any[]>('memory', []);
+  if (!legacy.length) return;
+  const remaining: any[] = [];
+  for (const it of legacy) {
+    const text = String(it?.content ?? '').trim();
+    if (!text) continue;
+    const r = await bridgeCall('POST', '/records/memory', { text, kind: memKindFor(it.memory_type ?? it.type), confirm_memory: true });
+    if (r.status >= 300) remaining.push(it);
+  }
+  save('memory', remaining);
+}
+
 /** The Gen-1 "Enable voice" toggle is the cloud-voice consent surface. */
 async function syncVoiceConsent(): Promise<void> {
   const s = load('settings', DEFAULT_SETTINGS) as typeof DEFAULT_SETTINGS;
@@ -593,6 +637,9 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     const r = await bridgeCall('GET', '/status');
     const s = (r.data ?? {}) as any;
     const metrics = s?.metrics ?? {};
+    await migrateLegacyMemories();
+    const memR = await bridgeCall('GET', '/records/memory', { limit: 300 });
+    const memCount = memR.status < 300 && Array.isArray(memR.data) ? memR.data.length : load<any[]>('memory', []).length;
     const secrets = load<Rec>('secrets', {});
     const providers: Rec = {};
     const lastTests = load<Rec>('providerTests', {});
@@ -626,56 +673,86 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
         },
         tools: { available: 46, registered: 46 },
         memory_store: {
-          items: load<any[]>('memory', []).length,
+          items: memCount,
           vectors: { available: false, indexed: 0, model: null, reason: 'Vector index is not enabled in this version.' },
         },
-        app: { version: '13.22.2', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
+        app: { version: '13.23.0', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
         secret_protection: 'os-keyring',
       },
     };
   }
 
-  /* memory — local store */
+/* memory — v13.23: the runtime store is the truth (bridge /records/memory →
+   * MemoryManage). The page's local store era is over; legacy local items are
+   * imported once (migrateLegacyMemories) and never written again. */
   if (p === '/v1/memory' && m === 'GET') {
-    const items = load<any[]>('memory', []);
-    return { status: 200, data: { items: items.slice(-300).reverse(), total: items.length, vector: { available: false, indexed: 0, reason: 'Vector index is not enabled in this version.' } } };
+    await migrateLegacyMemories();
+    const r = await bridgeCall('GET', '/records/memory', { limit: 300 });
+    if (r.status >= 300) return memErrRoute(r);
+    const items = ((Array.isArray(r.data) ? r.data : []) as Rec[]).map(memToPage);
+    return { status: 200, data: { items, total: items.length, vector: { available: false, indexed: 0, reason: 'Vector index is not enabled in this version.' } } };
   }
   if (p === '/v1/memory/search' && m === 'POST') {
-    const q2 = String((body as Rec | undefined)?.query ?? '').toLowerCase();
-    const results = load<any[]>('memory', []).filter((x) => String(x.content).toLowerCase().includes(q2)).slice(0, 40);
+    const query = String((body as Rec | undefined)?.query ?? '').trim();
+    if (!query) return { status: 200, data: { results: [] } };
+    const r = await bridgeCall('POST', '/records/memory/search', { query, limit: 40 });
+    if (r.status >= 300) return memErrRoute(r);
+    const results = ((Array.isArray(r.data) ? r.data : []) as Rec[]).map(memToPage);
     return { status: 200, data: { results } };
   }
   if (p === '/v1/memory' && m === 'POST') {
     const b = (body ?? {}) as Rec;
-    const items = load<any[]>('memory', []);
-    items.push({ id: uid(), content: String(b.content ?? ''), memory_type: String(b.type ?? 'semantic'), importance: 0.5, created_at: nowIso() });
-    save('memory', items);
-    return { status: 200, data: { ok: true } };
+    const text = String(b.content ?? b.text ?? '').trim();
+    if (!text) return { status: 422, data: { error: { code: 'E_SCHEMA_INVALID', message: 'Write something to remember first.' } } };
+    const r = await bridgeCall('POST', '/records/memory', { text, kind: memKindFor(b.type ?? b.memory_type), confirm_memory: true });
+    if (r.status >= 300) return memErrRoute(r);
+    return { status: 200, data: { ok: true, id: String(((r.data ?? {}) as Rec).id ?? '') } };
   }
   if (p.startsWith('/v1/memory/') && m === 'PATCH') {
-    const id = p.slice('/v1/memory/'.length);
-    const items = load<any[]>('memory', []);
-    const it = items.find((x) => x.id === id);
-    if (!it) return { status: 404, data: { error: { code: 'E_NOT_FOUND', message: 'Memory not found.' } } };
-    Object.assign(it, body as Rec);
-    save('memory', items);
+    const id = decodeURIComponent(p.slice('/v1/memory/'.length));
+    const b = (body ?? {}) as Rec;
+    const text = String(b.content ?? b.text ?? '').trim();
+    if (!text) return { status: 422, data: { error: { code: 'E_SCHEMA_INVALID', message: 'Memory text is required.' } } };
+    const payload: Rec = { text, confirm_memory: true };
+    if (b.type ?? b.memory_type) payload.kind = memKindFor(b.type ?? b.memory_type);
+    const r = await bridgeCall('PATCH', `/records/memory/${encodeURIComponent(id)}`, payload);
+    if (r.status >= 300) return memErrRoute(r);
     return { status: 200, data: { ok: true } };
   }
   if (p.startsWith('/v1/memory/') && m === 'DELETE') {
-    const id = p.slice('/v1/memory/'.length);
-    save('memory', load<any[]>('memory', []).filter((x) => x.id !== id));
+    const id = decodeURIComponent(p.slice('/v1/memory/'.length));
+    const r = await bridgeCall('DELETE', `/records/memory/${encodeURIComponent(id)}`, undefined, { 'X-Aura-Confirm': 'delete' });
+    if (r.status >= 300) return memErrRoute(r);
     return { status: 200, data: { ok: true } };
   }
   if (p === '/v1/memory/clear' && m === 'POST') {
-    const deleted = load<any[]>('memory', []).length;
+    await migrateLegacyMemories();
+    const listed = await bridgeCall('GET', '/records/memory', { limit: 300 });
+    if (listed.status >= 300) return memErrRoute(listed);
+    let deleted = 0;
+    for (const it of (Array.isArray(listed.data) ? listed.data : []) as Rec[]) {
+      const r = await bridgeCall('DELETE', `/records/memory/${encodeURIComponent(String(it.id))}`, undefined, { 'X-Aura-Confirm': 'delete' });
+      if (r.status < 300) deleted += 1;
+    }
     save('memory', []);
     return { status: 200, data: { deleted } };
   }
   if (p === '/v1/memory/reindex' && m === 'POST') {
-    const total = load<any[]>('memory', []).length;
-    return { status: 200, data: { indexed: 0, total } };
+    // Keyword search scans the live store — there is no index to rebuild.
+    // Report the real count honestly instead of fake vector numbers.
+    await migrateLegacyMemories();
+    const r = await bridgeCall('GET', '/records/memory', { limit: 300 });
+    if (r.status >= 300) return memErrRoute(r);
+    const total = (Array.isArray(r.data) ? r.data : []).length;
+    return { status: 200, data: { indexed: total, total, mode: 'lexical' } };
   }
-  if (p === '/v1/memory/export' && m === 'GET') return { status: 200, data: { items: load('memory', []), exported_at: nowIso() } };
+  if (p === '/v1/memory/export' && m === 'GET') {
+    await migrateLegacyMemories();
+    const r = await bridgeCall('GET', '/records/memory', { limit: 300 });
+    if (r.status >= 300) return memErrRoute(r);
+    const items = ((Array.isArray(r.data) ? r.data : []) as Rec[]).map(memToPage);
+    return { status: 200, data: { items, exported_at: nowIso() } };
+  }
 
   /* tasks + sub-agents — local list */
   if (p === '/v1/tasks' && m === 'GET') {
@@ -986,7 +1063,7 @@ export function installGen1Bridge(): void {
     },
     info: async () => ({
       service: 'ready',
-      version: '13.22.2', platform: navigator.platform || 'windows',
+      version: '13.23.0', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       shell: 'Tauri 2 (WebView2)',
     }),
