@@ -51,6 +51,22 @@ class ToolError(ToolFailed):
     pass
 
 
+#: P0.1 FIX 1 — the verbs whose success has TWO facts (launch vs foreground).
+_WINDOW_VERBS = frozenset({"open_app", "open_url", "open_windows_settings",
+                           "play_youtube", "open_folder"})
+
+
+def _launch_fact(verb: str, data: dict) -> bool:
+    """Did the OS actually accept this launch? (process_started /
+    shell_accepted / opened — the launcher's own facts, kept separate from
+    the WINDOW's foreground verdict, which lives in `activation`.)"""
+    if verb == "open_app":
+        return data.get("launched") is True
+    if verb == "open_folder":
+        return data.get("opened") is True
+    return data.get("shell_accepted") is True
+
+
 @dataclass
 class Executor:
     engine: PolicyEngine = field(default_factory=PolicyEngine)
@@ -108,8 +124,43 @@ class Executor:
             raise ToolError(f"contract verb {verb} has no implementation yet")
         t0 = time.perf_counter()
         data = fn(self, args)
-        ev = Evidence(verb=verb, ok=True, data=data,
-                      ms=int((time.perf_counter() - t0) * 1000), verified=True)
+        ok, verified, note = True, True, ""
+        if verb in _WINDOW_VERBS and isinstance(data, dict):
+            # P0.1 FIX 1 — honest evidence for window verbs. A process
+            # starting is NOT a window becoming visible/foreground, so the
+            # old unconditional ok=True/verified=True is replaced by two
+            # separate facts the evidence now always distinguishes:
+            #   launch_ok     — the OS accepted the launch (process started /
+            #                   shell accepted the URI). This decides `ok`.
+            #   foreground_ok — the WindowManager VERIFIED the window is the
+            #                   foreground one. This decides `verified`.
+            # A blocked foreground therefore never reads as a verified
+            # success, and a successful launch is never rewritten as a
+            # failed launch. Non-window verbs are untouched.
+            act = data.get("activation")
+            launch_ok = _launch_fact(verb, data)
+            fg_ok = isinstance(act, dict) and act.get("success") is True
+            data = {**data, "launch_ok": bool(launch_ok),
+                    "foreground_ok": bool(fg_ok)}
+            ok = bool(launch_ok)
+            if isinstance(act, dict):
+                verified = bool(fg_ok)
+                if not fg_ok:
+                    note = str(act.get("note")
+                               or "the window was opened, but bringing it to "
+                                  "the foreground was not verified")[:300]
+            elif data.get("managed") is True:
+                # AURA's own managed browser tab: the visible tab IS the
+                # evidence (no WindowManager activation applies to it).
+                verified = True
+            else:
+                # No activation verdict came back at all — foreground is
+                # UNVERIFIED, and unverified is never reported as success.
+                verified = False
+                note = "foreground activation was not verified"
+        ev = Evidence(verb=verb, ok=ok, data=data,
+                      ms=int((time.perf_counter() - t0) * 1000),
+                      verified=verified, note=note)
         return ev
 
     # ── helpers ────────────────────────────────────────────────────────────

@@ -130,7 +130,7 @@ async function buildStatus(): Promise<Status> {
   };
   checks = [llm, memoryCheck, toolCheck];
   return {
-    version: '13.13.0', health,
+    version: '13.13.1', health,
     activity,
     metrics,
     checks,
@@ -176,6 +176,15 @@ export function formatReply(result: CommandResult): string {
     // numbered list (the standing requirement "named song must play then
     // confirm"; the ordinal follow-up "first/second/third song" needs the list
     // on screen too). The old code fell through to a bare "play_youtube → done".
+    // P0.1 — honest foreground words: a started process is NOT a visible
+    // window. When the activation verdict rode along, say what really
+    // happened (brought to front, or opened-but-behind) instead of a bare
+    // "done" that implies the user can see it.
+    const act = (d.activation && typeof d.activation === 'object')
+      ? d.activation as Record<string, unknown> : undefined;
+    const actLine = !act ? '' : act.success
+      ? `🪟 Brought to the front${act.activated_title ? `: ${String(act.activated_title)}` : ''}`
+      : `🪟 Opened, but Windows kept it behind other windows — please switch to it${act.activated_title ? ` (${String(act.activated_title)})` : ''}.`;
     if (evidence.verb === 'play_youtube' && (d.url || d.title)) {
       const title = String(d.title || '');
       const url = String(d.url || '');
@@ -185,6 +194,7 @@ export function formatReply(result: CommandResult): string {
       } else if (d.playback_note) {
         parts.push(String(d.playback_note));
       }
+      if (actLine) parts.push(actLine);
       const found = Array.isArray(d.results) ? d.results as Array<Record<string, unknown>> : [];
       if (found.length) {
         const lines = found.map((r) => `${String(r.index ?? '')}. ${String(r.title || r.url || '')}`).join('\n');
@@ -197,7 +207,8 @@ export function formatReply(result: CommandResult): string {
     const code = String(d.code ?? d.command ?? d.path ?? '');
     if (text) parts.push(text);
     if (code) parts.push(code);
-    if (!text && !code) parts.push(`${evidence.verb} → ${evidence.ok ? 'done' : 'failed'}`);
+    if (actLine) parts.push(actLine);
+    if (!text && !code && !actLine) parts.push(`${evidence.verb} → ${evidence.ok ? 'done' : 'failed'}`);
   }
   if (result.research?.answer) parts.push(result.research.answer);
   if (result.approvals?.length) {

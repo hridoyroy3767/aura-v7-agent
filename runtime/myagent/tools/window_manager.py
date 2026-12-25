@@ -33,7 +33,9 @@ never a fabricated `foreground: true`.
 """
 from __future__ import annotations
 
+import ctypes
 import time
+from ctypes import wintypes
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -47,81 +49,162 @@ DEFAULT_TIMEOUT = 1.5      # seconds of bounded polling for window readiness
 DEFAULT_RETRIES = 2        # re-find attempts after a blocked activation
 
 
+# ── P0.1 FIX 2: 64-bit handle safety ────────────────────────────────────────
+# Without explicit argtypes/restype, ctypes assumes every call returns a
+# 32-bit int — on 64-bit Windows that TRUNCATES HWNDs (pointer-sized) in
+# GetForegroundWindow and corrupts every comparison against a real handle.
+# `_configure_user32` pins the true signatures once, at backend construction;
+# it takes the user32 handle as a parameter so unit tests can verify the
+# signatures against a fake without a Windows machine.
+class _RECT(ctypes.Structure):
+    """Win32 RECT: four LONGs. LONG is 32-bit on Windows (LLP64), so c_int32
+    is exact on every platform — a c_long would be 8 bytes off-Windows."""
+
+    _fields_ = [("left", ctypes.c_int32), ("top", ctypes.c_int32),
+                ("right", ctypes.c_int32), ("bottom", ctypes.c_int32)]
+
+
+def _configure_user32(user32: Any, ct: Any = None) -> Any:
+    """Pin argtypes/restype for every user32 call this module makes.
+
+    HWND/LPARAM/DWORD are pointer-safe ctypes types (never truncated on
+    64-bit), the EnumWindows callback is a WINFUNCTYPE(BOOL, HWND, LPARAM),
+    and GetWindowRect writes through a real _RECT*. Returns the handle."""
+    ct = ct or ctypes
+    wt = wintypes
+    user32.GetForegroundWindow.argtypes = []
+    user32.GetForegroundWindow.restype = wt.HWND
+    # WINFUNCTYPE exists only on Windows (stdcall); CFUNCTYPE is the same
+    # shape elsewhere (and identical on 64-bit Windows). Fallback keeps the
+    # signature testable off-Windows without weakening the real pinning.
+    cb_type = getattr(ct, "WINFUNCTYPE", None) or ct.CFUNCTYPE(wt.BOOL, wt.HWND,
+                                                                wt.LPARAM)
+    user32.EnumWindows.argtypes = [cb_type, wt.LPARAM]
+    user32.EnumWindows.restype = wt.BOOL
+    user32.GetWindowThreadProcessId.argtypes = [wt.HWND, ct.POINTER(wt.DWORD)]
+    user32.GetWindowThreadProcessId.restype = wt.DWORD
+    user32.GetWindowTextW.argtypes = [wt.HWND, wt.LPWSTR, ct.c_int]
+    user32.GetWindowTextW.restype = ct.c_int
+    user32.GetClassNameW.argtypes = [wt.HWND, wt.LPWSTR, ct.c_int]
+    user32.GetClassNameW.restype = ct.c_int
+    for _name in ("IsWindow", "IsWindowVisible", "IsIconic"):
+        _fn = getattr(user32, _name)
+        _fn.argtypes = [wt.HWND]
+        _fn.restype = wt.BOOL
+    user32.ShowWindow.argtypes = [wt.HWND, ct.c_int]
+    user32.ShowWindow.restype = wt.BOOL
+    user32.SetForegroundWindow.argtypes = [wt.HWND]
+    user32.SetForegroundWindow.restype = wt.BOOL
+    user32.BringWindowToTop.argtypes = [wt.HWND]
+    user32.BringWindowToTop.restype = wt.BOOL
+    user32.SwitchToThisWindow.argtypes = [wt.HWND, wt.BOOL]
+    user32.SwitchToThisWindow.restype = None          # VOID
+    user32.GetWindowRect.argtypes = [wt.HWND, ct.POINTER(_RECT)]
+    user32.GetWindowRect.restype = wt.BOOL
+    try:
+        user32.GetWindowTextLengthW.argtypes = [wt.HWND]
+        user32.GetWindowTextLengthW.restype = ct.c_int
+    except AttributeError:
+        pass                       # only events.windows_foreground needs it
+    return user32
+
+
 # ── the real Windows surface (built only when actually needed) ──────────────
 class Win32Api:
     """Exactly the user32 calls the workflow needs — nothing more."""
 
     def __init__(self) -> None:
-        import ctypes
         if not hasattr(ctypes, "windll"):
             raise ToolFailed("Windows APIs are not available on this machine")
         self._ctypes = ctypes
-        self._user32 = ctypes.windll.user32
+        self._user32 = _configure_user32(ctypes.windll.user32, ctypes)
+        # the EnumWindows callback type is part of the signature fix: the
+        # callback receives a full (64-bit) HWND + LPARAM, never truncation.
+        _winfunctype = getattr(ctypes, "WINFUNCTYPE", None) or ctypes.CFUNCTYPE
+        self._enum_cb_type = _winfunctype(wintypes.BOOL, wintypes.HWND,
+                                          wintypes.LPARAM)
 
     def enum_windows(self) -> list[dict]:
-        """All top-level windows: hwnd, pid, title, visible, iconic."""
-        ctypes = self._ctypes
-        from ctypes import wintypes
+        """All top-level windows: hwnd, pid, title, class, visible, iconic.
+
+        P0.1: every value comes back through the pinned signatures, so
+        `hwnd` is the FULL handle (int of a c_void_p) and `class` (e.g.
+        Chrome_WidgetWin_1 / CabinetWClass) lets the matcher demand the
+        right KIND of window instead of trusting a title substring."""
         user32 = self._user32
+        ct = self._ctypes
         out: list[dict] = []
-        enum_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
         def cb(hwnd, _lparam):
             try:
+                handle = wintypes.HWND(int(hwnd))
                 pid = wintypes.DWORD()
-                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-                buf = ctypes.create_unicode_buffer(512)
-                user32.GetWindowTextW(hwnd, buf, 512)
+                user32.GetWindowThreadProcessId(handle, ct.byref(pid))
+                buf = ct.create_unicode_buffer(512)
+                user32.GetWindowTextW(handle, buf, 512)
+                cbuf = ct.create_unicode_buffer(256)
+                user32.GetClassNameW(handle, cbuf, 256)
                 out.append({
-                    "hwnd": int(hwnd),
+                    "hwnd": int(handle),
                     "pid": int(pid.value),
                     "title": buf.value or "",
-                    "visible": bool(user32.IsWindowVisible(hwnd)),
-                    "iconic": bool(user32.IsIconic(hwnd)),
+                    "class": cbuf.value or "",
+                    "visible": bool(user32.IsWindowVisible(handle)),
+                    "iconic": bool(user32.IsIconic(handle)),
                 })
             except Exception:  # noqa: BLE001 — one broken node never stops the scan
                 return True
             return True
 
         try:
-            user32.EnumWindows(enum_type(cb), 0)
+            user32.EnumWindows(self._enum_cb_type(cb), 0)
         except Exception:  # noqa: BLE001
             return out
         return out
 
     def get_foreground(self) -> int:
-        try:
+        try:                        # full 64-bit HWND (restype pinned in _configure_user32)
             return int(self._user32.GetForegroundWindow() or 0)
         except Exception:  # noqa: BLE001
             return 0
 
     def is_window(self, hwnd: int) -> bool:
         try:
-            return bool(self._user32.IsWindow(hwnd))
+            return bool(self._user32.IsWindow(wintypes.HWND(int(hwnd))))
         except Exception:  # noqa: BLE001
             return False
 
     def show_window(self, hwnd: int, cmd: int) -> None:
         try:
-            self._user32.ShowWindow(int(hwnd), int(cmd))
+            self._user32.ShowWindow(wintypes.HWND(int(hwnd)), int(cmd))
         except Exception:  # noqa: BLE001 — best effort; verification decides
             pass
 
     def set_foreground(self, hwnd: int) -> bool:
         try:
-            return bool(self._user32.SetForegroundWindow(int(hwnd)))
+            return bool(self._user32.SetForegroundWindow(wintypes.HWND(int(hwnd))))
         except Exception:  # noqa: BLE001
             return False
 
     def get_window_rect(self, hwnd: int) -> tuple | None:
-        r = _RECT()
-        if not self.user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(r)):
+        """(left, top, right, bottom) for `hwnd`, or None when Windows
+        refuses / the handle is gone. P0.1 FIX 4: this used `self.user32`
+        (never set), an undefined `_RECT`, and unimported `ctypes`/
+        `wintypes` names — it raised NameError on EVERY call. It now goes
+        through the initialized backend (`self._user32`, signatures pinned)
+        and degrades to None instead of raising."""
+        try:
+            rect = _RECT()
+            if not self._user32.GetWindowRect(wintypes.HWND(int(hwnd)),
+                                              self._ctypes.byref(rect)):
+                return None
+            return (int(rect.left), int(rect.top), int(rect.right), int(rect.bottom))
+        except Exception:  # noqa: BLE001 — an unreadable rect is None, never a crash
             return None
-        return (r.left, r.top, r.right, r.bottom)
 
     def bring_to_top(self, hwnd: int) -> bool:
         try:
-            return bool(self._user32.BringWindowToTop(int(hwnd)))
+            return bool(self._user32.BringWindowToTop(wintypes.HWND(int(hwnd))))
         except Exception:  # noqa: BLE001
             return False
 
@@ -130,7 +213,7 @@ class Win32Api:
         Verification still happens through GetForegroundWindow — this call is
         never trusted by itself."""
         try:
-            self._user32.SwitchToThisWindow(int(hwnd), True)
+            self._user32.SwitchToThisWindow(wintypes.HWND(int(hwnd)), True)
         except Exception:  # noqa: BLE001
             pass
 
@@ -186,10 +269,25 @@ class WindowManager:
         return bool(self.own_title_prefix) and title.startswith(self.own_title_prefix)
 
     def find_window(self, pid: int | None = None, token: str | None = None,
-                    *, exclude_own: bool = True, require_visible: bool = True) -> dict | None:
-        """The correct window: an exact pid match first (the process we just
-        started), then a casefold title-token match. Never AURA's own window,
-        never an untitled ghost. Returns None honestly when nothing matches."""
+                    *, exclude_own: bool = True, require_visible: bool = True,
+                    prefer_classes: tuple | list | None = None,
+                    title_suffixes: tuple | list | None = None,
+                    new_hwnds: set | None = None) -> dict | None:
+        """The correct window, in strict identity order:
+
+        1. **exact pid** (the process just started) — always wins;
+        2. **title-token candidates, ranked** (P0.1 FIX 3): a window that
+           APPEARED during this launch beats every pre-existing one; when
+           `prefer_classes` is given only windows of those classes are even
+           eligible (a browser hint never matches Notepad titled "youtube");
+           inside that, a title ENDING in a known browser suffix
+           ("- Google Chrome", "— Mozilla Firefox") beats a bare substring,
+           and title specificity (exact > prefix > whole-word > substring)
+           breaks the rest; ties keep z-order (EnumWindows order).
+
+        Never AURA's own window, never an untitled ghost. Returns None
+        honestly when nothing qualifies — a substring lookalike is NOT a
+        match when hints were supplied."""
         try:
             windows = self.enumerate_windows()
         except ToolFailed:
@@ -211,11 +309,39 @@ class WindowManager:
             for w in windows:
                 if w.get("pid") == pid and ok(w):
                     return w
-        if token_cf:
-            for w in windows:
-                if ok(w) and token_cf in str(w.get("title") or "").casefold():
-                    return w
-        return None
+        if not token_cf:
+            return None
+        classes = {str(c) for c in (prefer_classes or ())}
+        suffixes = tuple(str(s).casefold() for s in (title_suffixes or ()) if s)
+        fresh = {int(h) for h in (new_hwnds or ())}
+
+        def score(w: dict) -> int:
+            title_cf = str(w.get("title") or "").casefold()
+            pts = 4                                   # candidate: substring hit
+            if title_cf == token_cf:
+                pts += 20
+            elif title_cf.startswith(token_cf):
+                pts += 12
+            elif f" {token_cf} " in f" {title_cf} " or f" {token_cf} -" in title_cf \
+                    or f"- {token_cf}" in title_cf:
+                pts += 8                              # whole-word hit
+            if suffixes and title_cf.endswith(suffixes):
+                pts += 25                             # right browser's own suffix
+            if classes and str(w.get("class") or "") in classes:
+                pts += 40
+            if fresh and int(w.get("hwnd") or 0) in fresh:
+                pts += 100                            # appeared during THIS launch
+            return pts
+
+        cands = [w for w in windows
+                 if ok(w) and token_cf in str(w.get("title") or "").casefold()]
+        if classes:
+            # hard filter: hints say "only windows of this kind" — an
+            # unrelated lookalike is refused, never merely outranked.
+            cands = [w for w in cands if str(w.get("class") or "") in classes]
+        if not cands:
+            return None
+        return max(cands, key=score)      # first max wins → z-order on ties
 
     # ── the activation workflow (spec §4) ──────────────────────────────────
     def _stage(self, name: str, ok: bool, detail: str = "") -> None:
@@ -223,7 +349,10 @@ class WindowManager:
 
     def activate(self, pid: int | None = None, token: str | None = None,
                  *, timeout: float = DEFAULT_TIMEOUT, retries: int = DEFAULT_RETRIES,
-                 process_started: bool | None = None) -> dict:
+                 process_started: bool | None = None,
+                 prefer_classes: tuple | list | None = None,
+                 title_suffixes: tuple | list | None = None,
+                 new_hwnds: set | None = None) -> dict:
         """Run the full workflow and return the §7 structure. Never raises for
         a blocked activation — `foreground: false` + the stage that failed is
         the answer; raises ToolFailed only when there is no Windows API at all
@@ -248,7 +377,8 @@ class WindowManager:
         while attempts < max_attempts:
             attempts += 1
             result["attempts"] = attempts
-            w = self.find_window(pid, token)
+            w = self.find_window(pid, token, prefer_classes=prefer_classes,
+                                 title_suffixes=title_suffixes, new_hwnds=new_hwnds)
             if w is None:
                 if time.monotonic() < deadline and attempts < max_attempts:
                     time.sleep(0.15)            # the window may still be appearing
@@ -268,7 +398,8 @@ class WindowManager:
             # readiness: visible within the bounded window (STEP 3)
             while not w.get("visible") and time.monotonic() < deadline:
                 time.sleep(0.15)
-                w2 = self.find_window(pid, token)
+                w2 = self.find_window(pid, token, prefer_classes=prefer_classes,
+                                 title_suffixes=title_suffixes, new_hwnds=new_hwnds)
                 if w2 and w2.get("visible"):
                     w = w2
                     hwnd = int(w["hwnd"])
@@ -282,7 +413,8 @@ class WindowManager:
             if w.get("iconic"):
                 api.show_window(hwnd, SW_RESTORE)
                 time.sleep(0.1)
-                w3 = self.find_window(pid, token) or w
+                w3 = self.find_window(pid, token, prefer_classes=prefer_classes,
+                                 title_suffixes=title_suffixes, new_hwnds=new_hwnds) or w
                 if w3.get("hwnd") != hwnd:
                     hwnd = int(w3["hwnd"])         # the app may have re-created it
                     result["target_hwnd"] = hwnd
@@ -336,16 +468,32 @@ class WindowManager:
         The CUE (find/click/analyze) uses this to avoid accidentally targeting
         AURA's own application UI (spec §26) — an element whose CENTER sits
         inside this rect is AURA's, not the app the user is driving.
-        """
-        for w in self.enumerate_windows():
-            if not self._is_own(w) or not w["visible"] or not w["title"].strip():
+
+        P0.1 FIX 4: unknowable means None, ALWAYS — no Windows API (off-
+        Windows), an enumeration failure, or a refused GetWindowRect all
+        degrade to None (the CUE then excludes nothing, the honest fallback)
+        instead of propagating an exception into screen reads."""
+        try:
+            windows = self.enumerate_windows()
+            api = self._require()
+        except Exception:  # noqa: BLE001 — unknown own rect excludes nothing
+            return None
+        for w in windows:
+            if not self._is_own(w) or not w.get("visible") \
+                    or not str(w.get("title") or "").strip():
                 continue
-            rect = self._require().get_window_rect(w["hwnd"])
+            try:
+                rect = api.get_window_rect(w["hwnd"])
+            except Exception:  # noqa: BLE001
+                return None
             if rect:
                 return tuple(int(v) for v in rect)
         return None
 
-    def diagnose(self, pid: int | None = None, token: str | None = None) -> dict:
+    def diagnose(self, pid: int | None = None, token: str | None = None,
+                 *, prefer_classes: tuple | list | None = None,
+                 title_suffixes: tuple | list | None = None,
+                 new_hwnds: set | None = None) -> dict:
         """Spec §12 — a pre-flight diagnostics snapshot without acting."""
         self._stage_log = []
         result = _new_result()
@@ -356,7 +504,8 @@ class WindowManager:
             result["error"] = str(exc)
             result["report"] = self.format_report(result)
             return result
-        w = self.find_window(pid, token)
+        w = self.find_window(pid, token, prefer_classes=prefer_classes,
+                             title_suffixes=title_suffixes, new_hwnds=new_hwnds)
         if w is None:
             self._stage("target_window", False, "no visible titled window matched")
             result["error"] = "target window not found"

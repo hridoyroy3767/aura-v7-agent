@@ -290,6 +290,20 @@ class Verifier:
             if not _nonempty_string(data, "window_title"):
                 return VerifiedResult("uncertain", False,
                                       "launched, but no window has been observed yet")
+        # P0.1 FIX 1 (defense in depth): for window verbs a started process
+        # is not a visible/foreground window. If the evidence carries an
+        # activation verdict that did not succeed, the result can never be
+        # "ok" — however complete the launch shape looks. (The executor now
+        # also marks such evidence verified=False; this catches any other
+        # producer.) Absent activation (managed browser, older backends) is
+        # the executor's verified flag's business, not decided here.
+        if verb in ("open_app", "open_url", "open_windows_settings",
+                    "play_youtube", "open_folder"):
+            act = data.get("activation") if isinstance(data, Mapping) else None
+            if isinstance(act, Mapping) and act.get("success") is not True:
+                return VerifiedResult(
+                    "uncertain", False,
+                    "launched, but foreground activation was not verified")
         if not _valid(action_result, verb, data):
             return VerifiedResult("uncertain", False, "evidence is incomplete or has an invalid shape")
         return VerifiedResult("ok", True, "required evidence shape is present")

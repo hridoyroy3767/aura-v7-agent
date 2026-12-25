@@ -357,6 +357,7 @@ class WindowsLauncher:
         # prepared flag list in the spec copy — still no shell, just argv flags.
         profile = str(spec.get("profile") or "").strip()
         args = [path] + list(spec.get("profile_args") or [])
+        before = self._hwnd_snapshot()   # P0.1: windows existing BEFORE this launch
         import subprocess
         try:
             proc = subprocess.Popen(args, shell=False)   # fixed path; only profile flags
@@ -367,8 +368,14 @@ class WindowsLauncher:
         # pid first (this process), then the app's title token for Chrome-style
         # single-instance handoffs. A started process is NOT success —
         # `activation` says whether the user can actually SEE the window.
+        # P0.1 FIX 3: the token fallback is now hinted — the RIGHT browser's
+        # window class + title suffix only, with windows that appeared during
+        # THIS launch ranked first; a lookalike window is never picked just
+        # for containing the word "chrome".
         token = title or self._app_title_token(path, exe_id)
-        act = (self.activate_window(proc.pid, token) if token
+        hints = self._app_window_hints(path, exe_id)
+        act = (self.activate_window(proc.pid, token, hints=hints,
+                                    exclude_hwnds=before) if token
                else self._activation_unavailable("no window token for this app"))
         return {"exe_id": exe_id, "pid": proc.pid, "path": path,
                 "window_title": title, "launched": True,
@@ -381,14 +388,87 @@ class WindowsLauncher:
     #: → bounded retry) and its structured §7 verdict. AURA's own window is
     #: never a target; Windows blocking activation is an honest
     #: `foreground: false`, never a claimed success.
-    def activate_window(self, pid: int | None, token: str, timeout: float = 1.5) -> dict:
+    def activate_window(self, pid: int | None, token: str, timeout: float = 1.5,
+                        *, hints: dict | None = None,
+                        exclude_hwnds: set | None = None) -> dict:
+        """THE activation seam (P0.1: hint-aware). `hints` carries the FIX 3
+        identity constraints — prefer_classes / title_suffixes — and
+        `exclude_hwnds` is the pre-launch snapshot: windows that appeared
+        during this launch outrank every pre-existing lookalike."""
+        hints = hints or {}
         try:
-            return WindowManager().activate(pid=pid, token=token or None,
-                                           timeout=timeout)
+            return WindowManager().activate(
+                pid=pid, token=token or None, timeout=timeout,
+                prefer_classes=hints.get("prefer_classes"),
+                title_suffixes=hints.get("title_suffixes"),
+                new_hwnds=exclude_hwnds)
         except Exception as exc:  # noqa: BLE001 — activation never breaks the launch
             return {"success": False, "window_found": False, "foreground": False,
                     "error": f"activation failed: {type(exc).__name__}: {exc}"[:200],
                     "note": "the window was opened, but it could not be activated"}
+
+    @staticmethod
+    def _hwnd_snapshot() -> set:
+        """The set of top-level hwnds right now (best effort): the 'before'
+        picture that lets activation prefer a window created by THIS launch
+        over a pre-existing unrelated one. Empty when Windows is unavailable."""
+        try:
+            return {int(w["hwnd"]) for w in WindowManager().enumerate_windows()}
+        except Exception:  # noqa: BLE001 — ranking degrades, honesty does not
+            return set()
+
+    #: P0.1 FIX 3 — window classes that mark a real browser top-level window.
+    #: Chromium browsers share Chrome_WidgetWin_1; Firefox has its own class;
+    #: Explorer folders are CabinetWClass; UWP Settings hosts in
+    #: ApplicationFrameWindow. Requiring the class stops a Notepad titled
+    #: "youtube notes" from ever being activated for a browser launch.
+    BROWSER_CLASSES = ("Chrome_WidgetWin_1", "MozillaWindowClass")
+    BROWSER_SUFFIXES = ("- google chrome", "- microsoft edge", "— mozilla firefox",
+                        "- mozilla firefox", "- brave", "- opera", "- vivaldi")
+
+    @staticmethod
+    def _uri_window_hints(uri: str) -> dict:
+        """Identity hints for a URI launch (P0.1 FIX 3): the token to match
+        PLUS the window kind it may match — browsers only for web links
+        (the system default browser, whoever it is), Settings' frame class
+        for ms-settings:. A YouTube link therefore activates a BROWSER
+        window showing YouTube — never an unrelated window that merely
+        mentions the word."""
+        u = (uri or "").strip()
+        if u.startswith("ms-settings:"):
+            return {"token": "Settings",
+                    "prefer_classes": ("ApplicationFrameWindow",),
+                    "title_suffixes": ()}
+        if u.startswith(("http://", "https://")):
+            label = WindowsLauncher._uri_window_token(u)
+            return {"token": label,
+                    "prefer_classes": WindowsLauncher.BROWSER_CLASSES,
+                    "title_suffixes": WindowsLauncher.BROWSER_SUFFIXES}
+        return {"token": "", "prefer_classes": (), "title_suffixes": ()}
+
+    @staticmethod
+    def _app_window_hints(path: str, exe_id: str) -> dict:
+        """Identity hints for a direct exe launch (P0.1 FIX 3): pid identity
+        is tried first by the WindowManager; these hints govern ONLY the
+        single-instance fallback (Chrome/Edge/Firefox reuse an existing
+        process), where the token alone could match the wrong browser."""
+        stem = (path or "").rsplit("\\", 1)[-1].rsplit("/", 1)[-1].lower()
+        stem = stem.rsplit(".", 1)[0] if stem else (exe_id or "").lower()
+        if stem == "chrome":
+            return {"prefer_classes": ("Chrome_WidgetWin_1",),
+                    "title_suffixes": ("- google chrome",)}
+        if stem in ("msedge", "edge"):
+            return {"prefer_classes": ("Chrome_WidgetWin_1",),
+                    "title_suffixes": ("- microsoft edge",)}
+        if stem == "firefox":
+            return {"prefer_classes": ("MozillaWindowClass",),
+                    "title_suffixes": ("— mozilla firefox", "- mozilla firefox")}
+        if stem == "explorer":
+            return {"prefer_classes": ("CabinetWClass",), "title_suffixes": ()}
+        if stem == "systemsettings" or (exe_id or "").lower() == "settings":
+            return {"prefer_classes": ("ApplicationFrameWindow",),
+                    "title_suffixes": ()}
+        return {"prefer_classes": (), "title_suffixes": ()}
 
     @staticmethod
     def _activation_unavailable(reason: str) -> dict:
@@ -451,7 +531,8 @@ class WindowsLauncher:
         """First visible top-level window owned by `pid` — '' when none yet."""
         import ctypes
         from ctypes import wintypes
-        user32 = ctypes.windll.user32
+        from .window_manager import _configure_user32   # P0.1 FIX 2: same pinned signatures
+        user32 = _configure_user32(ctypes.windll.user32, ctypes)
         found: list[str] = []
         enum_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
@@ -483,9 +564,12 @@ class WindowsLauncher:
             raise ToolFailed(f"could not open {resolved}: {exc}") from exc
         title = self._wait_window(proc.pid, timeout=3.0)
         # Explorer often reuses its shell process — fall back to the folder's
-        # own name, then the generic 'File Explorer' title token.
+        # own name, then the generic 'File Explorer' title token. P0.1 FIX 3:
+        # only REAL Explorer windows (CabinetWClass) are eligible — a browser
+        # tab titled "Downloads" must never be activated for a folder open.
         token = title or pathlib.PureWindowsPath(resolved).name or "explorer"
-        act = self.activate_window(proc.pid, token)
+        act = self.activate_window(proc.pid, token,
+                                   hints={"prefer_classes": ("CabinetWClass",)})
         return {"opened": True, "path": resolved, "pid": proc.pid,
                 "window_title": title or None,
                 "activated_window": act.get("activated_title") or None,
@@ -495,6 +579,7 @@ class WindowsLauncher:
         if not uri.startswith(SAFE_URI_PREFIXES):
             raise ToolFailed(f"refusing unsafe uri: {uri}")
         import os
+        before = self._hwnd_snapshot()   # P0.1: pre-launch window picture
         try:
             try:
                 os.startfile(uri)      # ShellExecute: ms-settings sections and http(s) links
@@ -507,8 +592,14 @@ class WindowsLauncher:
         # brings the target to the front AND verifies it (spec §4); the full
         # verdict rides in the evidence so the reply reflects what really
         # happened — and nothing else is ever minimized.
-        token = self._uri_window_token(uri)
-        act = (self.activate_window(None, token) if token
+        # P0.1 FIX 3: match by identity, not by word — a browser-class window
+        # (right suffix preferred, newly-appeared window first) for links,
+        # Settings' own frame class for ms-settings:. An unrelated window
+        # that merely CONTAINS the host word is never activated.
+        hints = self._uri_window_hints(uri)
+        token = hints["token"]
+        act = (self.activate_window(None, token, hints=hints,
+                                    exclude_hwnds=before) if token
                else self._activation_unavailable(f"no window token for {uri!r}"))
         return {"uri": uri, "shell_accepted": True,
                 "activated_window": act.get("activated_title") or None,

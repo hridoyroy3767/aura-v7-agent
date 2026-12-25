@@ -1,6 +1,6 @@
 # AURA — build status (final-version cleanup round)
 
-Last updated: 2026-12-24 · v13.13.0 round · every number below is reproducible with the
+Last updated: 2026-12-25 · v13.13.1 round · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -25,6 +25,55 @@ commands in `README.md`.
   fallback; R1 — the user's directive: the click they asked for runs directly,
   no approval card), `verify_action` (re-read the screen; `checked:false`
   is never a pass).
+
+## v13.13.1 — P0.1 foreground activation hardening (2026-12-25)
+
+Focused hardening of v13.13.0's activation work — same architecture, five fixes:
+
+- **FIX 1 honest executor evidence** (`executor.py`): `open_app` / `open_url` /
+  `open_windows_settings` / `play_youtube` / `open_folder` no longer get an
+  unconditional `ok=True, verified=True`. Evidence now separates the two facts:
+  `ok` = the launch was accepted (`launched` / `shell_accepted` / `opened`,
+  preserved verbatim and echoed as `launch_ok`), `verified` = the WindowManager
+  VERIFIED the foreground (`foreground_ok`, plus the activation `note`).
+  A started process behind other windows is reported exactly that way — never
+  as a verified, visible success. Non-window verbs are untouched. The verifier
+  (`orchestration/verifier.py`) refuses `ok` for any window verb whose carried
+  activation verdict did not succeed, and the chat reply (`backend.ts`) now
+  says "🪟 Brought to the front" or "🪟 Opened, but Windows kept it behind…".
+- **FIX 2 64-bit handle safety** (`window_manager.py`): `_configure_user32`
+  pins argtypes/restype for every user32 call — `GetForegroundWindow` returns
+  `wintypes.HWND`, the EnumWindows callback is `WINFUNCTYPE(BOOL, HWND,
+  LPARAM)`, pid out-params are `POINTER(DWORD)`, `GetWindowRect` writes a real
+  `_RECT` (four c_int32 LONGs). Before this, ctypes' default 32-bit int restype
+  truncated pointer-sized HWNDs on 64-bit Windows. Same pinning applied in
+  `apps.window_title_for` and `perception/events.windows_foreground`.
+- **FIX 3 correct window matching**: `find_window` keeps exact-pid identity
+  first, then ranks token candidates — a window that APPEARED during this
+  launch (pre-launch hwnd snapshot in `launch`/`start_uri`) beats pre-existing
+  ones, browser-suffix titles ("- Google Chrome", "- Microsoft Edge",
+  "— Mozilla Firefox") beat bare substrings, and `prefer_classes` is a HARD
+  filter (Chrome_WidgetWin_1 / MozillaWindowClass for links, CabinetWClass for
+  folders, ApplicationFrameWindow for Settings). An unrelated window that
+  merely contains the word "youtube" is never activated.
+- **FIX 4 own-window rect**: `get_window_rect` previously referenced
+  `self.user32` / an undefined `_RECT` / unimported names — it raised on every
+  call. It now goes through the initialized `Win32Api` backend (pinned
+  signatures) and returns None on refusal; `own_window_rect` degrades to None
+  (found / not-found / rect-failure / no-Windows-API all tested).
+- **FIX 5 real Windows tests** (`tests/test_window_activation_win11.py`, now
+  11 tests): all seven spec scenarios — Chrome foreground (isolated temp
+  profile), YouTube in the system browser with class+title proof, Settings
+  foreground, minimized-window restore, existing-browser reuse, honest
+  denial, and no-unrelated-window-changed — plus an end-to-end Executor test.
+  They are opt-in (`AURA_WIN_IT=1`, Windows only) and were NOT run in the
+  Linux sandbox: mock tests prove the workflow, only the user's PC proves
+  Windows (see the run command in that file's docstring).
+
+Gates: pytest **694 passed / 20 skipped** (11 of the skips are the real-Windows
+tests), vitest **151/151**, tsc + build clean, audit **92/0/1**, dev_bridge
+**13/13**. Version 13.13.1 across the pinned files. The exe build hold stands —
+no installer was produced, per the user's instruction.
 
 ## v13.13.0 — P0 foreground window activation & focus management (2026-12-24)
 

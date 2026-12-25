@@ -98,7 +98,7 @@ def test_start_uri_activates_the_window_it_opened(monkeypatch):
                         raising=False)
     calls: list[tuple] = []
 
-    def fake_activate(self, pid, token, timeout: float = 1.5) -> dict:
+    def fake_activate(self, pid, token, timeout: float = 1.5, **kw) -> dict:
         calls.append((pid, token))
         return {"success": True, "foreground": True,
                 "activated_title": "YouTube - Google Chrome"}
@@ -118,7 +118,7 @@ def test_start_uri_activation_failure_still_opens(monkeypatch):
 
     monkeypatch.setattr(os, "startfile", lambda uri: None, raising=False)
     monkeypatch.setattr(apps.WindowsLauncher, "activate_window",
-                        lambda self, pid, token, timeout=1.5: {
+                        lambda self, pid, token, timeout=1.5, **kw: {
                             "success": False, "foreground": False,
                             "activated_title": None, "error": "blocked"})
     out = apps.WindowsLauncher().start_uri("ms-settings:privacy")

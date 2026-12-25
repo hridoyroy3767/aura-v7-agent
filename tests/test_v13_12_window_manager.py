@@ -241,7 +241,7 @@ def test_launch_evidence_carries_the_activation_verdict(monkeypatch):
     monkeypatch.setattr(apps_mod.WindowsLauncher, "_wait_window",
                         staticmethod(lambda pid, timeout: "Fake App"))
     monkeypatch.setattr(apps_mod.WindowsLauncher, "activate_window",
-                        lambda self, pid, token, timeout=1.5: {
+                        lambda self, pid, token, timeout=1.5, **kw: {
                             "success": True, "foreground": True,
                             "activated_title": "Fake App", "error": None})
     out = apps_mod.WindowsLauncher().launch("notepad", {"path": r"C:\fake\app.exe"})

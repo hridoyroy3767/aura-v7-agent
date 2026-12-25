@@ -54,8 +54,10 @@ def windows_foreground() -> str | None:
         return None
     try:
         import ctypes
+        from ctypes import wintypes
 
-        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        from ..tools.window_manager import _configure_user32   # P0.1 FIX 2
+        user32 = _configure_user32(ctypes.windll.user32, ctypes)  # type: ignore[attr-defined]
         hwnd = user32.GetForegroundWindow()
         if not hwnd:
             return None

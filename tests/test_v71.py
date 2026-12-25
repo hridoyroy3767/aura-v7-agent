@@ -45,11 +45,17 @@ class FakeLauncher:
     def launch(self, exe_id, spec):
         path = spec["path"]
         self.calls.append((exe_id, path))
+        # P0.1: the real launcher's evidence ALWAYS carries the activation
+        # verdict — a fake without one is (honestly) unverified foreground.
         return {"exe_id": exe_id, "pid": self.pid, "path": path,
-                "window_title": self.title, "launched": True}
+                "window_title": self.title, "launched": True,
+                "activation": {"success": True, "foreground": True,
+                               "activated_title": self.title, "error": None}}
 
     def start_uri(self, uri):
-        return {"uri": uri, "shell_accepted": True}
+        return {"uri": uri, "shell_accepted": True,
+                "activation": {"success": True, "foreground": True,
+                               "activated_title": "Fake Window", "error": None}}
 
 
 def test_open_app_launches_through_the_backend_and_the_verifier_says_ok(tmp_path):
