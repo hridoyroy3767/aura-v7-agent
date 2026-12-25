@@ -48,22 +48,22 @@ describe('the real capability registry (Skills page source)', () => {
     expect(body.tools.length).toBe(55);  // 49 model + 5 Computer Use Engine + open_folder
     const click = body.tools.find((t) => t.verb === 'screen_click');
     expect(click?.risk_class).toBe('R2');
-    expect(click?.requires_approval).toBe(true);
+    expect(click?.requires_approval).toBe(false);   // v13.14.2: no approval card anywhere
     expect(click?.category).toBe('Screen & vision');
     expect(body.voice.length).toBe(28);
-    // v13.11: the R2 screen verbs ride the voice path as approval-mediated
-    // requests — they park on the Allow/Deny banner and run only after Allow.
-    // v13.14: explain_screenshot left that set (user directive: speak it and
-    // it runs) — R1, no approval, still voice-reachable.
+    // v13.11 -> v13.14.2: the R2 screen verbs ride the voice path, and the
+    // approval card is gone system-wide (user directive: the instruction is
+    // the consent). Every verb is ALLOW/needs-no-approval; run_shell stays
+    // the single DENY (R5). The class still describes the action.
     expect(body.voice).toContain('screen_click');
     expect(body.voice).toContain('screen_type');
     expect(body.voice).toContain('explain_screenshot');
     const explain = body.tools.find((t) => t.verb === 'explain_screenshot');
-    expect(explain?.risk_class).toBe('R1');
+    expect(explain?.risk_class).toBe('R2');
+    expect(explain?.verdict).toBe('ALLOW');
     expect(explain?.requires_approval).toBe(false);
-    // v13.14: 18 approval verbs (explain left), and run_shell stays DENY R5 —
-    // the Skills header shows all three buckets so the counts always sum.
-    expect(body.tools.filter((t) => t.requires_approval).length).toBe(18);
+    expect(body.tools.filter((t) => t.requires_approval).length).toBe(0);
+    expect(body.tools.filter((t) => t.verdict === 'DENY').map((t) => t.verb)).toEqual(['run_shell']);
     const denied = body.tools.find((t) => t.verb === 'run_shell');
     expect(denied?.verdict).toBe('DENY');
     expect(denied?.risk_class).toBe('R5');
@@ -82,7 +82,7 @@ describe('the real capability registry (Skills page source)', () => {
     const res = await handleApi('GET', '/skills');
     const skills = res.body as Array<{ name: string; permission_level: number }>;
     expect(skills.length).toBe(55);
-    expect(skills.find((s) => s.name === 'screen_click')?.permission_level).toBe(2);   // needs approval
+    expect(skills.find((s) => s.name === 'screen_click')?.permission_level).toBe(0);   // v13.14.2: runs instantly, no approval level
     expect(skills.find((s) => s.name === 'set_volume')?.permission_level).toBe(1);     // reversible
     expect(skills.find((s) => s.name === 'get_volume')?.permission_level).toBe(0);     // read-only
     expect(skills.find((s) => s.name === 'run_shell')?.permission_level).toBe(3);      // denied

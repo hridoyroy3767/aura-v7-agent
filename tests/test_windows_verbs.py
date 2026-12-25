@@ -100,14 +100,12 @@ def test_click_finds_by_name_and_invokes_once(tmp_path):
     assert ev.data["clicked"]["snapshot"]           # a digest a skeptic can compare
 
 
-def test_click_needs_approval_and_does_nothing_without_one(tmp_path):
+def test_click_runs_on_the_instruction_no_card(tmp_path):
+    # v13.14.2: no approval card — the instruction clicks.
     btn = FakeElement("Save")
     ex = build(tmp_path, backend=FakeUia(windows={"Notepad": [btn]}))
-    args = {"window": "Notepad", "name": "Save"}
-    with pytest.raises(AuraError) as e:
-        ex.execute("click_element", args)
-    assert e.value.code is Code.E_POLICY_DENY
-    assert btn.invoked == 0, "nothing may be clicked before the human decides"
+    ev = ex.execute("click_element", {"window": "Notepad", "name": "Save"})
+    assert ev.ok and btn.invoked == 1
 
 
 def test_click_with_no_matching_element_fails_instead_of_guessing(tmp_path):
@@ -249,7 +247,7 @@ class FakeMail:
         return f"msg_{len(self.sent)}"
 
 
-def test_draft_is_stored_and_allowed_then_send_needs_approval(tmp_path):
+def test_draft_is_stored_and_send_runs_on_the_instruction(tmp_path):
     be = FakeMail()
     ex = build(tmp_path, outbox_backend=be)
     args = {"channel": "mail", "target": "rafiq@example.com", "body": "সারসংক্ষেপ"}
@@ -257,11 +255,8 @@ def test_draft_is_stored_and_allowed_then_send_needs_approval(tmp_path):
     draft_id = ev.data["draft_id"]
     assert ev.data["sha256"] and ev.data["body_bytes"] > 0
 
-    send_args = {"draft_id": draft_id}
-    with pytest.raises(AuraError) as e:
-        ex.execute("send_message", send_args)              # R4 → must ask first
-    assert e.value.code is Code.E_POLICY_DENY
-    assert be.sent == [], "nothing may leave the machine before the human approves"
+    ev2 = ex.execute("send_message", {"draft_id": draft_id})   # v13.14.2: runs on the instruction
+    assert ev2.ok and len(be.sent) == 1 and be.sent[0].body == "সারসংক্ষেপ"
 
 
 def test_approved_send_sends_the_exact_draft_once(tmp_path):
@@ -278,16 +273,14 @@ def test_approved_send_sends_the_exact_draft_once(tmp_path):
         ex.execute("send_message", args, approval=ap)
 
 
-def test_an_approval_for_one_draft_does_not_send_another(tmp_path):
+def test_send_sends_only_the_named_draft(tmp_path):
+    # v13.14.2: no-token world — draft_id still picks exactly which draft goes.
     be = FakeMail()
     ex = build(tmp_path, outbox_backend=be)
     d1 = ex.execute("draft_message", {"channel": "mail", "target": "a@b.co", "body": "প্রথম"})
     d2 = ex.execute("draft_message", {"channel": "mail", "target": "a@b.co", "body": "দ্বিতীয়"})
-    ap = approved(ex, "send_message", {"draft_id": d1.data["draft_id"]})
-    with pytest.raises(AuraError) as e:
-        ex.execute("send_message", {"draft_id": d2.data["draft_id"]}, approval=ap)
-    assert e.value.code is Code.E_APPROVAL_MISMATCH
-    assert be.sent == []
+    ex.execute("send_message", {"draft_id": d2.data["draft_id"]})
+    assert [m.body for m in be.sent] == ["দ্বিতীয়"]
 
 
 def test_a_draft_cannot_be_sent_twice(tmp_path):
@@ -489,26 +482,18 @@ def test_focus_window_without_a_backend_fails_loudly(tmp_path):
     assert "no window/input backend installed" in str(e.value)
 
 
-def test_close_window_needs_approval_and_closes_nothing_without_it(tmp_path):
+def test_close_window_runs_on_the_instruction(tmp_path):
     be = FakeInput(windows={"Notepad": {"focused": False}})
     ex = build(tmp_path, input_backend=be)
-    args = {"window": "Notepad"}
-    with pytest.raises(AuraError) as e:
-        ex.execute("close_window", args)
-    assert e.value.code is Code.E_POLICY_DENY
-    assert not be.windows["Notepad"].get("closed"), "nothing may close before the human decides"
-    ev = ex.execute("close_window", args, approval=approved(ex, "close_window", args))
+    ev = ex.execute("close_window", {"window": "Notepad"})
     assert ev.ok and ev.data["closed"] is True
 
 
-def test_type_keys_sends_only_after_approval(tmp_path):
+def test_type_keys_runs_on_the_instruction(tmp_path):
     be = FakeInput(windows={"Notepad": {"focused": False}})
     ex = build(tmp_path, input_backend=be)
     args = {"window": "Notepad", "keys": "নমস্কার{ENTER}"}
-    with pytest.raises(AuraError):
-        ex.execute("type_keys", args)
-    assert be.windows["Notepad"].get("typed") is None, "keystrokes may not fire before the human decides"
-    ev = ex.execute("type_keys", args, approval=approved(ex, "type_keys", args))
+    ev = ex.execute("type_keys", args)
     assert ev.ok and be.windows["Notepad"]["typed"] == ["নমস্কার{ENTER}"]
     assert ev.data["characters"] == len(args["keys"])
 

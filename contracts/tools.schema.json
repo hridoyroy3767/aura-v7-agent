@@ -87,7 +87,7 @@
         "string",
         "null"
       ],
-      "description": "HMAC(payload_hash|nonce|session|expiry); required when requiresApproval"
+      "description": "legacy field — always null since v13.14.2 (no verb needs an approval token)"
     },
     "deadline_ms": {
       "type": "integer",
@@ -123,8 +123,8 @@
     "write_file": {
       "verb": "write_file",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -158,8 +158,8 @@
     "trash": {
       "verb": "trash",
       "riskClass": "R3",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 30000,
       "idempotent": false,
       "scope": "local-destructive",
@@ -240,8 +240,8 @@
     "click_element": {
       "verb": "click_element",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -288,8 +288,8 @@
     "set_value": {
       "verb": "set_value",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -352,8 +352,8 @@
     "fill_form": {
       "verb": "fill_form",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -386,8 +386,8 @@
     "submit_form": {
       "verb": "submit_form",
       "riskClass": "R4",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 20000,
       "idempotent": false,
       "scope": "external",
@@ -397,19 +397,13 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "form_id",
-          "approval_token"
+          "form_id"
         ],
         "properties": {
           "form_id": {
             "type": "string",
             "minLength": 1,
             "maxLength": 120
-          },
-          "approval_token": {
-            "type": "string",
-            "minLength": 32,
-            "maxLength": 128
           }
         }
       }
@@ -459,8 +453,8 @@
     "send_message": {
       "verb": "send_message",
       "riskClass": "R4",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 20000,
       "idempotent": false,
       "scope": "external",
@@ -470,19 +464,13 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "draft_id",
-          "approval_token"
+          "draft_id"
         ],
         "properties": {
           "draft_id": {
             "type": "string",
             "minLength": 1,
             "maxLength": 80
-          },
-          "approval_token": {
-            "type": "string",
-            "minLength": 32,
-            "maxLength": 128
           }
         }
       }
@@ -674,8 +662,8 @@
     "record_screen": {
       "verb": "record_screen",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -692,19 +680,19 @@
             "type": "integer",
             "minimum": 2,
             "maximum": 10,
-            "description": "how long to record — bounded so the approval card states the real cost"
+            "description": "how long to record in seconds (bounded 2..10)"
           }
         }
       }
     },
     "explain_screenshot": {
       "verb": "explain_screenshot",
-      "riskClass": "R1",
+      "riskClass": "R2",
       "verdict": "ALLOW",
       "requiresApproval": false,
-      "timeoutMs": 10000,
+      "timeoutMs": 15000,
       "idempotent": false,
-      "scope": "local-reversible",
+      "scope": "local-modify",
       "returns": "AI description in the user's language + file path (labelled AI-generated)",
       "argsSpec": "path?: .png under AURA_HOME (omit = take a screenshot now and explain it)",
       "argsSchema": {
@@ -741,8 +729,8 @@
     "connect_wifi": {
       "verb": "connect_wifi",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -926,8 +914,8 @@
     "close_window": {
       "verb": "close_window",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -952,8 +940,8 @@
     "type_keys": {
       "verb": "type_keys",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -985,8 +973,8 @@
     "click_at": {
       "verb": "click_at",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -1115,8 +1103,8 @@
     "set_wifi_state": {
       "verb": "set_wifi_state",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -1138,8 +1126,8 @@
     "set_bluetooth_state": {
       "verb": "set_bluetooth_state",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -1298,8 +1286,8 @@
     "forget_memory": {
       "verb": "forget_memory",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -1353,8 +1341,8 @@
     "close_browser_tab": {
       "verb": "close_browser_tab",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -1463,8 +1451,8 @@
     "screen_click": {
       "verb": "screen_click",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -1489,8 +1477,8 @@
     "screen_type": {
       "verb": "screen_type",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",

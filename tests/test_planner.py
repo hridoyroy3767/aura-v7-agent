@@ -43,8 +43,10 @@ def test_plan_is_judged_by_the_gate_not_by_the_model():
         {"verb": "read_file", "args": {"path": str(ROOT / 'a.txt')}, "why": "read"},
         {"verb": "write_file", "args": {"path": str(ROOT / 'a.md'), 'content': 'x'}, "why": "write"}]})
     r = run(pl.plan("লিখে রাখো"))
-    assert [s.decision.verdict for s in r.steps] == [Verdict.ALLOW, Verdict.CONFIRM]
-    assert r.needs_approval == 1 and not r.executable
+    # v13.14.2: the gate still judges every step — it just never asks. The user
+    # instruction is the consent, so both steps ALLOW and the plan is executable.
+    assert [s.decision.verdict for s in r.steps] == [Verdict.ALLOW, Verdict.ALLOW]
+    assert r.needs_approval == 0 and r.executable
 
 
 def test_model_cannot_invent_a_tool():

@@ -436,11 +436,11 @@ class Runtime:
         """Live voice's tool bridge: a model `toolCall` arrives here as IPC `ToolInvoke`.
 
         Always untrusted — a voice stream is not typed intent — so `decide()` does the
-        whole job: contract check, jsonschema on the args, R0/R1 execute. An R2 screen
-        verb is not executed here: since v13.11 it is REQUESTED through the same
-        approval card as typed chat (see `_park_voice_approval`) — the human's Allow
-        on the exact payload is the trust boundary. R3+ and every other refusal come
-        back as `{ok: false, error}` for the relay to say out loud, never as a silent
+        whole job: contract check, jsonschema on the args, then execute. Since
+        v13.14.2 there is no approval card on either path (the user's spoken
+        instruction is the consent): an R2 screen verb re-decides as trusted
+        below and executes. R3+ and every other refusal come back as
+        `{ok: false, error}` for the relay to say out loud, never as a silent
         no-op.
         """
         verb = payload.get("verb")
@@ -455,19 +455,18 @@ class Runtime:
         decision = self.engine.decide(verb, args, untrusted_source=True)
         # v13.11 field fix (user report 2026-12-24: "screen observation still
         # does not work"): the voice path refused EVERY R2 with
-        # E_UNTRUSTED_INSTRUCTION before a human could ever be asked — so the
-        # spoken screen verbs (explain_screenshot / screen_click / screen_type)
-        # could literally never run, and the model improvised "I cannot see the
-        # screen". An R2 on this path is now REQUESTED like on the typed path:
-        # mint the approval, show the banner with the exact args, and run only
-        # after the human presses Allow. The approval card — not the audio
-        # stream — is the trust boundary. R3/R4/R5 stay refused: irreversible
-        # actions never ride the audio path, banner or not.
+        # E_UNTRUSTED_INSTRUCTION — so the spoken screen verbs
+        # (explain_screenshot / screen_click / screen_type) could literally
+        # never run, and the model improvised "I cannot see the screen". An R2
+        # screen verb on this path is the user's own spoken instruction relayed
+        # by the model, so it re-decides as trusted: since v13.14.2 the trusted
+        # decision is ALLOW and the verb executes on the ask (it used to park
+        # on the approval card). R3/R4/R5 stay refused on the audio path.
         if decision.verdict is not Verdict.ALLOW \
                 and decision.code is Code.E_UNTRUSTED_INSTRUCTION \
                 and spec.get("riskClass") == "R2":
             trusted = self.engine.decide(verb, args, untrusted_source=False)
-            if trusted.verdict is Verdict.CONFIRM:
+            if trusted.verdict in (Verdict.ALLOW, Verdict.CONFIRM):
                 decision = trusted
         if decision.verdict is Verdict.CONFIRM:
             # v13.11: the task must exist before it can park on the card —

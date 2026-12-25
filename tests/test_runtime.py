@@ -82,34 +82,38 @@ def test_v791_completed_response_keeps_the_local_chatter_answer(tmp_path):
     assert "ready for you" in out2["plan"]["question"]
 
 
-def test_side_effect_stops_at_approval_then_runs_on_yes(tmp_path):
+def test_side_effect_runs_on_the_instruction_no_card(tmp_path):
+    # v13.14.2 (user directive): no Allow/Deny card anywhere — the instruction
+    # is the consent, so the write runs and completes in the same command.
     target = str(tmp_path / "Documents" / "note.md")
     rt, _ = build(tmp_path, {"steps": [{"verb": "write_file", "args": {"path": target, "content": "সারসংক্ষেপ"}}]})
     out = run(rt.handle_command("সারসংক্ষেপ লিখে রাখো"))
-    assert out["state"] == "awaiting_approval" and len(out["approvals"]) == 1
-    assert not pathlib.Path(target).exists(), "nothing may be written before the human decides"
-    res = rt.handle_confirm(out["approvals"][0]["approval_id"], "approve")
-    assert res["state"] == "completed" and res["evidence"]["verified"]
-    assert res["evidence"]["verification"]["status"] == "ok"
+    assert out["state"] == "completed" and "approvals" not in out
+    assert out["results"][0]["verified"]
+    assert out["results"][0]["verification"]["status"] == "ok"
     assert pathlib.Path(target).read_text(encoding="utf-8") == "সারসংক্ষেপ"
 
 
-def test_rejecting_cancels_without_side_effect(tmp_path):
-    target = str(tmp_path / "Documents" / "nope.md")
+def test_no_card_exists_to_reject(tmp_path):
+    # v13.14.2: there is no approval card to reject anymore — the instruction
+    # runs the write directly.
+    target = str(tmp_path / "Documents" / "note.md")
     rt, _ = build(tmp_path, {"steps": [{"verb": "write_file", "args": {"path": target, "content": "x"}}]})
     out = run(rt.handle_command("লিখো"))
-    res = rt.handle_confirm(out["approvals"][0]["approval_id"], "reject")
-    assert res["state"] == "cancelled" and not pathlib.Path(target).exists()
+    assert out["state"] == "completed" and "approvals" not in out
+    assert pathlib.Path(target).exists()
 
 
-def test_approval_cannot_be_used_twice(tmp_path):
+def test_no_approval_exists_to_reuse(tmp_path):
+    # v13.14.2: nothing parks, so there is no approval id to (re)use — the
+    # pending table stays empty and handle_confirm refuses unknown ids.
     target = str(tmp_path / "Documents" / "once.md")
     rt, _ = build(tmp_path, {"steps": [{"verb": "write_file", "args": {"path": target, "content": "1"}}]})
     out = run(rt.handle_command("লিখো"))
-    aid = out["approvals"][0]["approval_id"]
-    rt.handle_confirm(aid, "approve")
+    assert out["state"] == "completed" and "approvals" not in out
+    assert not rt.pending
     with pytest.raises(Exception):
-        rt.handle_confirm(aid, "approve")
+        rt.handle_confirm("no-such-approval", "approve")
 
 
 def test_denied_plan_never_reaches_approval_or_disk(tmp_path):
@@ -133,11 +137,10 @@ def test_ipc_bridge_carries_the_whole_flow(tmp_path):
     bridge = rt.wire(Bridge())
 
     async def flow():
+        # v13.14.2: the command completes in one round-trip — no card in between.
         r1 = await bridge.call(new_envelope("UserCommand", {"text": "লিখো", "lang": "bn"}, bridge.token.value))
-        assert r1["ok"] and r1["result"]["state"] == "awaiting_approval"
-        aid = r1["result"]["approvals"][0]["approval_id"]
-        r2 = await bridge.call(new_envelope("ConfirmResult", {"approval_id": aid, "decision": "approve"}, bridge.token.value))
-        assert r2["ok"] and r2["result"]["state"] == "completed"
+        assert r1["ok"] and r1["result"]["state"] == "completed"
+        assert "approvals" not in r1["result"]
         r3 = await bridge.call(new_envelope("HealthProbe", {}, bridge.token.value, deadline_ms=2000))
         assert r3["ok"] and r3["result"]["checks"]["policy"] is True
 
@@ -156,18 +159,19 @@ def test_messaging_plan_drafts_without_asking_and_sends_only_after_approval(tmp_
     assert row["target"] == "rafiq@example.com" and "সারসংক্ষেপ" in row["body"]
 
 
-def test_send_message_plan_without_a_real_draft_stops_at_the_card_and_then_fails_loudly(tmp_path):
+def test_send_message_plan_without_a_real_draft_fails_loudly(tmp_path):
+    # v13.14.2: no card to stop at — the send runs on the instruction and the
+    # missing draft fails the task loudly instead of pretending to send.
     rt, _ = build(tmp_path, {"steps": [{
         "verb": "send_message", "args": {"draft_id": "d_missing"}, "why": "পাঠাও"}]})
     out = run(rt.handle_command("মেইল পাঠাও"))
-    assert out["state"] == "awaiting_approval"
-    res = rt.handle_confirm(out["approvals"][0]["approval_id"], "approve")
-    assert res["state"] == "failed"
-    assert res["error"]["code"] == "E_TOOL_FAILED"
+    assert out["state"] == "failed" and "approvals" not in out
+    assert out["error"]["code"] == "E_TOOL_FAILED"
 
 
-def test_allow_steps_before_the_approved_one_run_only_after_the_yes(tmp_path):
-    """The ALLOW prefix is part of the same plan, but runs only after the card is approved."""
+def test_plan_steps_run_in_order_on_the_instruction(tmp_path):
+    """v13.14.2: every step runs on the instruction, in plan order — no card
+    ever holds the ALLOW prefix back."""
     rt, docs = build(tmp_path, {"steps": [
         {"verb": "read_file", "args": {"path": str(tmp_path / "Documents" / "a.txt")}},
         {"verb": "write_file", "args": {"path": str(tmp_path / "Documents" / "from_read.txt"), "content": "লেখা"}},
@@ -175,19 +179,15 @@ def test_allow_steps_before_the_approved_one_run_only_after_the_yes(tmp_path):
     (docs / "a.txt").write_text("hello")
     target = docs / "from_read.txt"
     out = run(rt.handle_command("পড়ে লিখে রাখো"))
-    assert out["state"] == "awaiting_approval" and len(out["approvals"]) == 1
-    assert out["approvals"][0]["verb"] == "write_file"
-    assert not target.exists(), "nothing runs before the human decides"
-    res = rt.handle_confirm(out["approvals"][0]["approval_id"], "approve")
-    assert res["state"] == "completed"
-    assert res["results"][0]["verb"] == "read_file"
-    assert res["results"][0]["data"]["bytes"] == 5
-    assert res["evidence"]["data"]["bytes"] == len("লেখা".encode())
+    assert out["state"] == "completed" and "approvals" not in out
+    assert out["results"][0]["verb"] == "read_file"
+    assert out["results"][0]["data"]["bytes"] == 5
+    assert out["results"][1]["data"]["bytes"] == len("লেখা".encode())
     assert target.read_text(encoding="utf-8") == "লেখা"
 
 
-def test_a_plan_with_two_confirm_steps_parks_on_each_card_in_turn(tmp_path):
-    """One yes = one action; each approved step gets a separate decision card."""
+def test_a_two_step_plan_runs_both_steps_without_cards(tmp_path):
+    """v13.14.2: both steps run on the one instruction — no per-step cards."""
     a = tmp_path / "Documents" / "one.md"
     b = tmp_path / "Documents" / "two.md"
     rt, _ = build(tmp_path, {"steps": [
@@ -195,13 +195,9 @@ def test_a_plan_with_two_confirm_steps_parks_on_each_card_in_turn(tmp_path):
         {"verb": "write_file", "args": {"path": str(b), "content": "2"}},
     ]})
     out = run(rt.handle_command("দুটা ফাইল লেখো"))
-    assert out["state"] == "awaiting_approval" and len(out["approvals"]) == 2
-    r1 = rt.handle_confirm(out["approvals"][0]["approval_id"], "approve")
-    assert r1["state"] == "awaiting_approval" and a.exists() and not b.exists(), "still one card to go"
-    r2 = rt.handle_confirm(out["approvals"][1]["approval_id"], "approve")
-    assert r2["state"] == "completed" and b.exists()
-    with pytest.raises(Exception):
-        rt.handle_confirm(out["approvals"][0]["approval_id"], "approve")
+    assert out["state"] == "completed" and "approvals" not in out
+    assert a.read_text() == "1" and b.read_text() == "2"
+    assert not rt.pending
 
 
 def test_runtime_reuses_session_context_and_returns_session_id(tmp_path):

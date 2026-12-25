@@ -20,48 +20,65 @@ export function MemoryPage() {
 
 /* ---------------- SKILLS ---------------- */
 /* v13.0 — the Skills page renders AURA's REAL capability registry (generated
- * from the contract, enforced by the policy engine). Every row is a verb that
- * actually exists at runtime; the risk badge says whether it runs on its own,
- * asks for your approval, or is denied. */
+ * from the contract, enforced by the policy engine). v13.14.2 redesign
+ * (user's call): plain words, grouped by what each thing does for you. There
+ * is no approval bucket anymore — every verb runs on the instruction (the
+ * contract verdict is ALLOW for all but run_shell, which stays blocked). */
+const SKILL_GROUPS: Record<string, { label: string; sub: string }> = {
+  "Internet & research": { label: "Internet & research", sub: "News, weather and web search." },
+  "System": { label: "Your PC", sub: "PC status and a health check." },
+  "Sound & display": { label: "Sound & screen", sub: "Volume and brightness." },
+  "Browser & media": { label: "Browser & media", sub: "Open pages and play videos in your Chrome." },
+  "Network": { label: "Network", sub: "Your connection, and checks on it." },
+  "Files & shell": { label: "Files & folders", sub: "Create, read, move and tidy files." },
+  "Memory": { label: "Memory", sub: "What AURA remembers for you." },
+  "Messaging & forms": { label: "Messages & forms", sub: "Send messages and fill in forms." },
+  "Screen & vision": { label: "Screen & vision", sub: "See your screen, explain it, and click or type when you ask." },
+  "Windows control": { label: "Apps & windows", sub: "Open apps and bring windows to the front." },
+};
+const humanizeVerb = (verb: string) =>
+  verb.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()
+    .replace(/\burl\b/g, "URL").replace(/\bui\b/g, "UI").replace(/\bapi\b/g, "API")
+    .replace(/\byoutube\b/g, "YouTube")
+    .replace(/^./, (c) => c.toUpperCase());
+
 export function SkillsPage() {
   const [tools, setTools] = useState<any[]>([]); const [q, setQ] = useState(""); const [filter, setFilter] = useState("all"); const [loaded, setLoaded] = useState(false);
   const load = async () => { try { const r = await get("/v1/tools"); setTools(r.tools ?? []); } catch (e) { toast(errText(e), true); } finally { setLoaded(true); } };
   useEffect(() => { load(); }, []);
   const shown = tools.filter((t) => {
-    if (filter === "auto" && (t.requires_approval || t.verdict === "DENY")) return false;
-    if (filter === "approval" && !t.requires_approval) return false;
+    if (filter === "auto" && t.verdict === "DENY") return false;
     if (filter === "voice" && !t.voice) return false;
-    if (q.trim()) { const hay = `${t.verb} ${t.description} ${t.category}`.toLowerCase(); if (!hay.includes(q.trim().toLowerCase())) return false; }
+    if (q.trim()) { const hay = `${t.verb} ${humanizeVerb(t.verb)} ${t.description} ${t.category}`.toLowerCase(); if (!hay.includes(q.trim().toLowerCase())) return false; }
     return true;
   });
   const categories = [...new Set(shown.map((t) => t.category))];
-  const autoCount = tools.filter((t) => !t.requires_approval && t.verdict !== "DENY").length;
-  const approvalCount = tools.filter((t) => t.requires_approval).length;
+  const instantCount = tools.filter((t) => t.verdict !== "DENY").length;
+  const blockedCount = tools.filter((t) => t.verdict === "DENY").length;
   const voiceCount = tools.filter((t) => t.voice).length;
-  const deniedCount = tools.filter((t) => t.verdict === "DENY").length;
-  const badge = (t: any) => t.verdict === "DENY"
-    ? <span className="st FAILED">denied</span>
-    : t.requires_approval
-      ? <span className="st PAUSED">needs your approval</span>
-      : <span className="st COMPLETED">automatic</span>;
-  return <Page title="Skills" right={<><span className="chip dim">{tools.length} capabilities</span><span className="chip dim">{autoCount} automatic · {approvalCount} need approval{deniedCount ? ` · ${deniedCount} denied` : ""} · {voiceCount} voice</span></>}>
-    <div className="hl-note" style={{ marginBottom: 12 }}>This is AURA's real capability registry — generated from the same contract the policy engine enforces. "Needs your approval" verbs show an Allow / Deny card with the exact arguments before anything runs.</div>
+  return <Page title="Skills" right={<><span className="chip dim">{tools.length} things AURA can do</span><span className="chip dim">{instantCount} run instantly · {blockedCount} not allowed · {voiceCount} by voice</span></>}>
+    <div className="hl-note" style={{ marginBottom: 12 }}>Ask AURA in chat or out loud, in your own words — everything below runs right away when you ask; there are no permission cards to approve anymore. The only thing it will never do is run raw shell commands (run_shell stays blocked for safety).</div>
     <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap", alignItems: "center" }}>
-      <input className="smallin" style={{ maxWidth: 260 }} placeholder="Search capabilities…" value={q} onChange={(e) => setQ(e.target.value)} />
-      {([["all", "All"], ["auto", "Automatic"], ["approval", "Needs approval"], ["voice", "Voice-enabled"]] as const).map(([id, label]) =>
+      <input className="smallin" style={{ maxWidth: 280 }} placeholder="Search what AURA can do…" value={q} onChange={(e) => setQ(e.target.value)} />
+      {([["all", "Everything"], ["auto", "Runs instantly"], ["voice", "By voice"]] as const).map(([id, label]) =>
         <button key={id} className={"mini" + (filter === id ? "" : " dim")} onClick={() => setFilter(id)}>{label}</button>)}
     </div>
-    {categories.map((cat) => <div key={cat} className="card" style={{ marginBottom: 14 }}>
-      <h4>{cat}</h4>
+    {categories.map((cat) => { const g = SKILL_GROUPS[cat] ?? { label: cat, sub: "Other useful jobs." }; return <div key={cat} className="card" style={{ marginBottom: 14 }}>
+      <h4>{g.label}</h4>
+      <div style={{ color: "#6d787e", marginBottom: 8 }}>{g.sub}</div>
       {shown.filter((t) => t.category === cat).map((t) => <div key={t.verb} className="row-item">
-        <b style={{ color: "#c1c9cd", fontFamily: "var(--mono)", fontSize: 12 }}>{t.verb}</b> {t.voice && <span className="chip dim" style={{ marginLeft: 6 }}>voice</span>}
+        <b style={{ color: "#d7dee2", fontSize: 13 }}>{humanizeVerb(t.verb)}</b>
+        <span style={{ color: "#566067", marginLeft: 8, fontFamily: "var(--mono)", fontSize: 11 }}>{t.verb}</span>
+        {t.voice && <span className="chip dim" style={{ marginLeft: 6 }}>by voice</span>}
         <div style={{ color: "#6d787e", marginTop: 2 }}>{t.description}</div>
-        {t.args && t.args !== "—" && <div style={{ color: "#566067", marginTop: 2, fontFamily: "var(--mono)", fontSize: 11 }}>{t.args}</div>}
-        <div className="meta">{badge(t)}<span>{t.risk_class}</span><span>{t.scope}</span></div>
+        {t.args && t.args !== "—" && <div style={{ color: "#566067", marginTop: 2, fontFamily: "var(--mono)", fontSize: 11 }}>Needs: {t.args}</div>}
+        <div className="meta">{t.verdict === "DENY"
+          ? <span className="st FAILED">not allowed</span>
+          : <span className="st COMPLETED">runs instantly</span>}</div>
       </div>)}
-    </div>)}
-    {!loaded && <div className="hl-note">Loading capabilities…</div>}
-    {loaded && !shown.length && <div className="hl-note">No capabilities match this search.</div>}
+    </div>; })}
+    {!loaded && <div className="hl-note">Loading the list…</div>}
+    {loaded && !shown.length && <div className="hl-note">Nothing matches — try different words.</div>}
   </Page>;
 }
 

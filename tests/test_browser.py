@@ -170,26 +170,21 @@ def test_fill_form_raises_when_the_page_truncates_a_value(tmp_path):
     assert "did not stick" in str(e.value)
 
 
-def test_fill_form_needs_approval(tmp_path):
+def test_fill_form_runs_on_the_instruction(tmp_path):
+    # v13.14.2: no approval card — the instruction fills.
     be = FakeBrowser()
     ex, _ = build(tmp_path, be, guard=lambda u: (True, ""))
-    with pytest.raises(AuraError) as e:
-        ex.execute("fill_form", {"selector": "#order", "values": {"a": "b"}})
-    assert e.value.code is Code.E_POLICY_DENY
-    assert be.calls == []
+    ev = ex.execute("fill_form", {"selector": "#order", "values": {"a": "b"}})
+    assert ev.ok and ("fill", "#order") in be.calls
 
 
 # ── submit_form ──────────────────────────────────────────────────────────────
-def test_submit_form_needs_approval_and_does_nothing_without_it(tmp_path):
+def test_submit_form_runs_on_the_instruction(tmp_path):
     be = FakeBrowser()
     ex, _ = build(tmp_path, be, guard=lambda u: (True, ""))
-    fargs = {"selector": "#order", "values": {"fullname": "x"}}
-    filled = ex.execute("fill_form", fargs, approval=approved(ex, "fill_form", fargs))
-    sargs = {"form_id": filled.data["form_id"]}
-    with pytest.raises(AuraError) as e:
-        ex.execute("submit_form", sargs)
-    assert e.value.code is Code.E_POLICY_DENY
-    assert be.submitted == []
+    filled = ex.execute("fill_form", {"selector": "#order", "values": {"fullname": "x"}})
+    ev = ex.execute("submit_form", {"form_id": filled.data["form_id"]})
+    assert ev.ok and be.submitted == ["#order"]
 
 
 def test_approved_submit_returns_the_confirmation_and_cannot_run_twice(tmp_path):
@@ -215,18 +210,14 @@ def test_submit_form_of_an_unobserved_form_is_refused(tmp_path):
     assert be.submitted == []
 
 
-def test_an_approval_for_one_form_does_not_submit_another(tmp_path):
+def test_submit_sends_only_the_named_form(tmp_path):
+    # v13.14.2: no-token world — form_id still picks exactly which form goes.
     be = FakeBrowser()
     ex, _ = build(tmp_path, be, guard=lambda u: (True, ""))
-    a1 = {"selector": "#one", "values": {"x": "1"}}
-    a2 = {"selector": "#two", "values": {"y": "2"}}
-    f1 = ex.execute("fill_form", a1, approval=approved(ex, "fill_form", a1))
-    f2 = ex.execute("fill_form", a2, approval=approved(ex, "fill_form", a2))
-    ap = approved(ex, "submit_form", {"form_id": f1.data["form_id"]})
-    with pytest.raises(AuraError) as e:
-        ex.execute("submit_form", {"form_id": f2.data["form_id"]}, approval=ap)
-    assert e.value.code is Code.E_APPROVAL_MISMATCH
-    assert be.submitted == []
+    f1 = ex.execute("fill_form", {"selector": "#one", "values": {"x": "1"}})
+    f2 = ex.execute("fill_form", {"selector": "#two", "values": {"y": "2"}})
+    ex.execute("submit_form", {"form_id": f2.data["form_id"]})
+    assert be.submitted == ["#two"]
 
 
 def test_the_same_form_cannot_be_submitted_twice_even_with_two_approvals(tmp_path):

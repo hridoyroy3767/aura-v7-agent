@@ -25,9 +25,14 @@ t = json.load(open('contracts/tools.schema.json'))
 i = json.load(open('contracts/ipc.schema.json'))
 verbs = t['x-verbs']
 typed = [v for v, s in verbs.items() if isinstance(s.get('argsSchema'), dict)]
-rows = [v for v, s in verbs.items() if s['riskClass'] != 'R5' and not s.get('requiresApproval') and s['riskClass'] not in ('R0', 'R1')]
+# v13.14.2 (user directive): no approval gates anywhere — the instruction is
+# the consent. The invariant flips: ZERO approval-required verbs, every
+# non-R5 verb ALLOW, R5 DENY.
+appr = [v for v, s in verbs.items() if s.get('requiresApproval')]
+not_allowed = [v for v, s in verbs.items() if s['riskClass'] != 'R5' and s['verdict'] != 'ALLOW']
+r5_not_denied = [v for v, s in verbs.items() if s['riskClass'] == 'R5' and s['verdict'] != 'DENY']
 print(f"  verbs={len(verbs)} typed={len(typed)} ipc_ops={len(i['properties']['op']['enum'])} "
-      f"unapproved_side_effects={len(rows)}")
+      f"approval_required={len(appr)} not_allowed={len(not_allowed)} r5_not_denied={len(r5_not_denied)}")
 model = json.load(open('review_assets/AURA_v7_model.json', encoding='utf-8'))
 expected = {item['verb'] for item in model['tools']}
 actual = set(verbs)
@@ -40,9 +45,9 @@ print(f"  model_verbs={len(expected)} missing={missing} extra={extra}")
 allowed_extra = ['analyze_screen', 'capture_screen', 'click_ui_element',
                  'find_ui_element', 'open_folder', 'screen_click', 'screen_type',
                  'verify_action']
-sys.exit(0 if not missing and extra == allowed_extra and len(typed) == len(verbs) and len(rows) == 0 else 1)
+sys.exit(0 if not missing and extra == allowed_extra and len(typed) == len(verbs) and not appr and not not_allowed and not r5_not_denied else 1)
 PY
-[ $? -eq 0 ] && ok "model and generated contract match; all verbs typed; no unapproved side effect" || no "contract drift"
+[ $? -eq 0 ] && ok "model and generated contract match; all verbs typed; approval gates gone (v13.14.2), R5 denied" || no "contract drift"
 
 python3 agent/gen_modules.py >/dev/null && ok "module interfaces generated from edges (io retired)" || no "module generation failed"
 python3 - <<'PY2'
@@ -75,7 +80,7 @@ import json, pathlib, sys
 spec = json.loads(pathlib.Path('contracts/tools.schema.json').read_text(encoding='utf-8'))
 for verb in ('screen_click', 'screen_type'):
     entry = spec['x-verbs'].get(verb)
-    if not (entry and entry['riskClass'] == 'R2' and entry['requiresApproval'] is True):
+    if not (entry and entry['riskClass'] == 'R2' and entry['verdict'] == 'ALLOW' and entry['requiresApproval'] is False):
         sys.exit(1)
 reg = json.loads(pathlib.Path('apps/desktop/src/lib/tool-registry.json').read_text(encoding='utf-8'))
 if len(reg) != len(spec['properties']['verb']['enum']):
@@ -87,7 +92,7 @@ db = pathlib.Path('runtime/myagent/storage/db.py').read_text(encoding='utf-8')
 if 'ALTER TABLE tasks ADD COLUMN goal TEXT' not in db:
     sys.exit(1)
 PYV13
-[ $? -eq 0 ] && ok "v13 vision control is R2-gated and the task list is real (contract + migration)" || no "v13 vision/task surface drifted"
+[ $? -eq 0 ] && ok "v13 vision control is R2-classed and runs on the instruction (v13.14.2); task list is real" || no "v13 vision/task surface drifted"
 # v13.1 — the research round: the locate ladder has all three rungs (UIA text
 # fast path, vision in thousandths, labelled-grid fallback) and the pointer
 # click respects the captured virtual screen's origin (multi-monitor drift).

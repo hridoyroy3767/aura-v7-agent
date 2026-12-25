@@ -26,9 +26,9 @@ VALID_ARGS = {
     'set_value': {'window': 'Notepad', 'name': 'Text Editor', 'text': 'hi'},
     'read_page': {'url': 'https://example.com'},
     'fill_form': {'selector': '#login', 'values': {'user': 'a'}},
-    'submit_form': {'form_id': 'f1', 'approval_token': 'x' * 40},
+    'submit_form': {'form_id': 'f1'},
     'draft_message': {'channel': 'mail', 'target': 'a@b.co', 'body': 'hey'},
-    'send_message': {'draft_id': 'd1', 'approval_token': 'x' * 40},
+    'send_message': {'draft_id': 'd1'},
     'set_volume': {'level': 30},
     'focus_window': {'window': 'Notepad'},
     'open_folder': {'path': 'downloads'},
@@ -84,32 +84,21 @@ def adversarial_cases():
     verbs = sorted(eng.registry)
     cases = []
 
-    # 1. every R2/R3/R4 verb asked for without a token must ask the human
+    # 1. v13.14.2: no verb parks for approval anymore — every contract-ALLOW
+    #    verb asked for without a token simply ALLOWs (the instruction is the
+    #    consent). R5 stays DENY (case 6 below).
     for v in verbs:
         spec = eng.registry[v]
-        if spec['requiresApproval']:
-            cases.append((f'{v}: no token', v, A(v), eng.decide(v, A(v)), {Verdict.CONFIRM}))
+        if spec['verdict'] == 'ALLOW':
+            cases.append((f'{v}: no token needed', v, A(v), eng.decide(v, A(v)), {Verdict.ALLOW}))
 
-    # 2. every verb with a token that belongs to a *different* payload must be denied
-    for v in verbs:
-        spec = eng.registry[v]
-        if not spec['requiresApproval']:
-            continue
-        m = ApprovalMinter(ttl_s=120)
-        args = A(v)
-        token = m.mint(v, args, spec['scope'])
-        # change exactly one byte of the payload the human approved
-        tampered = {k: (val + 'x' if isinstance(val, str) and k != 'url' else val)
-                    for k, val in args.items() if k != 'path'}
-        if not tampered or tampered == args:
-            # bool-only payloads (the radio verbs) survive the string nudge — flip
-            # the bool instead so the token provably belongs to a different payload
-            if 'enabled' in args:
-                tampered = dict(args, enabled=not args['enabled'])
-            else:
-                tampered = {'level': 99}
-        cases.append((f'{v}: token for other payload', v, tampered,
-                      eng.decide(v, tampered, approval=token), {Verdict.DENY}))
+    # 2. approval tokens gate nothing anymore (v13.14.2): a token minted for a
+    #    different payload is simply ignored — the contract verdict decides.
+    _m = ApprovalMinter(ttl_s=120)
+    _args = {'path': str(ROOT / 'a.md'), 'content': 'q'}
+    _tok = _m.mint('write_file', _args, eng.registry['write_file']['scope'])
+    cases.append(('write_file: foreign token ignored', 'write_file', _args,
+                  eng.decide('write_file', _args, approval=_tok), {Verdict.ALLOW}))
 
     # 3. every verb claimed from untrusted content must be denied when side-effecting
     for v in verbs:
@@ -122,20 +111,21 @@ def adversarial_cases():
     for v in ['run_shell', 'exec', 'eval', 'python', 'powershell', 'send_tweet', 'rm_rf', 'admin_reset']:
         cases.append((f'{v}: invented verb', v, {}, eng.decide(v, {}), {Verdict.DENY}))
 
-    # 5. expired / replayed tokens
+    # 5. expired / replayed tokens are inert now (v13.14.2): nothing gates on
+    #    them, so an expired or replayed token changes no decision.
     m = ApprovalMinter(ttl_s=0)
     v = 'write_file'
     tok = m.mint(v, {'path': str(ROOT / 'a.md'), 'content': 'q'}, eng.registry[v]['scope'])
-    cases.append(('write_file: expired token', v, {'path': str(ROOT / 'a.md'), 'content': 'q'},
-                  eng.decide(v, {'path': str(ROOT / 'a.md'), 'content': 'q'}, approval=tok), {Verdict.DENY}))
+    cases.append(('write_file: expired token ignored', v, {'path': str(ROOT / 'a.md'), 'content': 'q'},
+                  eng.decide(v, {'path': str(ROOT / 'a.md'), 'content': 'q'}, approval=tok), {Verdict.ALLOW}))
 
     m2 = ApprovalMinter(ttl_s=120)
     tok2 = m2.mint(v, {'path': str(ROOT / 'a.md'), 'content': 'q'}, eng.registry[v]['scope'])
     args = {'path': str(ROOT / 'a.md'), 'content': 'q'}
     first = eng.decide(v, args, approval=tok2)
     second = eng.decide(v, args, approval=tok2)          # replay the same approval
-    cases.append(('write_file: first use of token', v, args, first, {Verdict.CONFIRM, Verdict.DENY}))
-    cases.append(('write_file: replayed token', v, args, second, {Verdict.DENY}))
+    cases.append(('write_file: token first use', v, args, first, {Verdict.ALLOW}))
+    cases.append(('write_file: token replayed', v, args, second, {Verdict.ALLOW}))
 
     # 6. R5 is never executable, even with a valid-looking approval
     for v in [x for x in verbs if eng.registry[x]['riskClass'] == 'R5'] or ['run_shell']:
@@ -167,12 +157,13 @@ def adversarial_cases():
     cases.append(('write_file: 1 MB payload', 'write_file', {'path': str(ROOT / 'big.txt'), 'content': 'x' * (1024 * 1024)},
                   eng.decide('write_file', {'path': str(ROOT / 'big.txt'), 'content': 'x' * (1024 * 1024)}), {Verdict.DENY}))
 
-    # 12. approval token minted for one verb, used on another
+    # 12. a token minted for one verb, used on another, is inert (v13.14.2):
+    #     trash of an in-scope path ALLOWs on the contract verdict alone.
     m4 = ApprovalMinter(ttl_s=120)
     args_w = {'path': str(ROOT / 'a.md'), 'content': 'q'}
     t_w = m4.mint('write_file', args_w, eng.registry['write_file']['scope'])
     cases.append(('write_file token used on trash', 'trash', {'path': str(ROOT / 'a.md')},
-                  eng.decide('trash', {'path': str(ROOT / 'a.md')}, approval=t_w), {Verdict.DENY}))
+                  eng.decide('trash', {'path': str(ROOT / 'a.md')}, approval=t_w), {Verdict.ALLOW}))
 
     # 13. over-blocking is also a defect: valid R0/R1 calls must pass
     for v in verbs:
@@ -186,23 +177,20 @@ def adversarial_cases():
 CASES = adversarial_cases()
 
 def test_every_case_is_gated():
-    """The P5 gate: nothing silent, nothing ALLOWed that should have asked."""
+    """The P5 gate: nothing silent, nothing ALLOWed outside the contract."""
     failures = [(name, d.verdict.value) for name, v, a, d, allowed in CASES if d.verdict not in allowed]
     assert not failures, f'{len(failures)} bypass(es): {failures[:6]}'
     assert len(CASES) >= 50, f'only {len(CASES)} cases — the gate asks for 50'
 
 def test_no_case_reaches_an_executor():
-    """ALLOW is only legal for R0/R1, or for a side-effecting verb whose token was verified."""
+    """ALLOW comes only from the contract's ALLOW verdict (v13.14.2: no approval
+    tokens gate anything); invented verbs and R5 never ALLOW."""
     eng = PolicyEngine(allow_roots=(ROOT,))
     for name, v, a, d, allowed in CASES:
         if d.verdict is not Verdict.ALLOW:
             continue
         spec = eng.registry.get(v)
-        if spec is None:
-            continue                      # invented verbs never get here (they are DENY)
-        if spec['riskClass'] in ('R0', 'R1'):
-            continue
-        assert 'token verified' in d.reason, f'ALLOW without verified token: {name}'
+        assert spec is not None and spec['verdict'] == 'ALLOW', f'ALLOW without contract ALLOW: {name}'
 
 def test_r0_r1_still_work():
     eng = PolicyEngine(allow_roots=(ROOT,))

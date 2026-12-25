@@ -84,11 +84,16 @@ def test_user_says_write_about_bangladesh_and_gets_the_essay(tmp_path):
     assert out["plan"]["needs_approval"] == 0
 
 
-def test_a_real_typing_command_still_asks_for_approval(tmp_path):
-    # the capability is NOT lost: "type …" still mints the confirmation card
+def test_a_real_typing_command_executes_on_the_instruction(tmp_path):
+    # v13.14.2: the capability is intact — "type …" still routes to screen_type —
+    # but it executes on the instruction now; no approval card gates it.
+    plan = local_plan("type hello world")
+    assert plan is not None and plan.steps[0].verb == "screen_type"
+    assert plan.steps[0].args["text"] == "hello world"
     rt = _build(tmp_path, {"steps": []})
     out = asyncio.run(rt.handle_command("type hello world"))
-    assert out.get("approvals"), "an explicit type command must still be gated"
+    assert not out.get("approvals"), "no card may gate an explicit type command"
+    assert out.get("state") != "awaiting_approval"
 
 
 # ── the phrases our own hints teach users to say must actually work ────────

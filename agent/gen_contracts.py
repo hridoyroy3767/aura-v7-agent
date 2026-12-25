@@ -186,17 +186,15 @@ ARGS = {
         'selector': {'type': 'string', 'minLength': 1, 'maxLength': 500},
         'values': {'type': 'object', 'maxProperties': 40,
                    'additionalProperties': {'type': 'string', 'maxLength': 2000}}}),
-    'submit_form': dict(required=['form_id', 'approval_token'], properties={
-        'form_id': {'type': 'string', 'minLength': 1, 'maxLength': 120},
-        'approval_token': {'type': 'string', 'minLength': 32, 'maxLength': 128}}),
+    'submit_form': dict(required=['form_id'], properties={
+        'form_id': {'type': 'string', 'minLength': 1, 'maxLength': 120}}),
     'draft_message': dict(required=['channel', 'target', 'body'], properties={
         'channel': {'type': 'string',
                     'enum': ['mail', 'whatsapp', 'telegram', 'sms', 'messenger']},
         'target': {'type': 'string', 'minLength': 1, 'maxLength': 254},
         'body': {'type': 'string', 'minLength': 1, 'maxLength': 8000}}),
-    'send_message': dict(required=['draft_id', 'approval_token'], properties={
-        'draft_id': {'type': 'string', 'minLength': 1, 'maxLength': 80},
-        'approval_token': {'type': 'string', 'minLength': 32, 'maxLength': 128}}),
+    'send_message': dict(required=['draft_id'], properties={
+        'draft_id': {'type': 'string', 'minLength': 1, 'maxLength': 80}}),
     'set_volume': dict(required=['level'], properties={'level': {'type': 'integer', 'minimum': 0, 'maximum': 100}}),
     # v9.9 — screen brightness ("britness kamao" must never need the cloud model).
     # Exactly one of level (absolute 0..100) or delta (relative, never 0).
@@ -230,7 +228,7 @@ ARGS = {
         'limit': {'type': 'integer', 'minimum': 1, 'maximum': 10}}),
     'record_screen': dict(required=['seconds'], properties={'seconds': {
         'type': 'integer', 'minimum': 2, 'maximum': 10,
-        'description': 'how long to record — bounded so the approval card states the real cost'}}),
+        'description': 'how long to record in seconds (bounded 2..10)'}}),
     # v7.1 — system status, settings navigation, audio read-back (all read-only or reversible).
     'get_volume': dict(required=[], properties={}),
     'set_mute': dict(required=['muted'], properties={'muted': {'type': 'boolean'}}),
@@ -292,12 +290,11 @@ ARGS = {
 # The curated set the dev relay proved against Gemini Live. Generated to
 # contracts/voice_tools.json (Rust include_str, LOCKED into the one-use token
 # setup) and apps/desktop/src/lib/voice-tools.json (TS relay import).
-# The safety rule these must keep (v13.11): voice reaches R0/R1 directly, plus
-# exactly the three R2 SCREEN verbs — which never execute on the audio path
-# (click_ui_element is R1 and reaches voice directly since v13.12):
-# they park on the same Allow/Deny approval card as typed chat (the human's
-# decision on the exact payload is the trust boundary). R3+ stays out by
-# construction; voice_tools() fails loudly on anything else.
+# The rule these must keep (v13.11, updated v13.14.2): the user's spoken or
+# typed instruction IS the consent — no verb parks on an Allow/Deny card
+# anymore (user directive 2026-12-25), on either path. VOICE_R2_OK still
+# names the R2 screen verbs that may ride the audio path; R3+ stays out
+# by construction; voice_tools() fails loudly on anything else.
 VOICE_TOOLS = [
     dict(name="open_app",
          description="Launch an allow-listed Windows app by id (notepad, explorer, calc, mspaint, winword, excel, chrome, edge, firefox, settings, taskmgr).",
@@ -408,8 +405,8 @@ VOICE_TOOLS = [
          description=("Find an element on the user's screen by its visible text/shape and click its "
                       "center. Use when the user asks to click, tap, or press something ON THE "
                       "SCREEN (Bangla or English). target = the element exactly as the user named "
-                      "it, in their words — never add 'screen' words to the target. Needs the "
-                      "user's approval in the banner (the banner shows the exact target). Then "
+                      "it, in their words — never add 'screen' words to the target. It runs as "
+                      "soon as the user asks it. Then "
                       "report what actually happened: which label/position was clicked, or that "
                       "the element was not found — never guess."),
          parameters=dict(type="object", properties=dict(
@@ -419,8 +416,8 @@ VOICE_TOOLS = [
          description=("Type text into the control the user points at on their screen; optionally "
                       "click target first, then type. Use only when the user explicitly asks to "
                       "type/enter text on the screen. text = exactly what to type, nothing "
-                      "added; target = optional element to click before typing. Needs the user's "
-                      "approval in the banner. Report what actually happened — where the text "
+                      "added; target = optional element to click before typing. It runs as soon "
+                      "as the user asks. Report what actually happened — where the text "
                       "went or that the target was not found."),
          parameters=dict(type="object", properties=dict(
              text=dict(type="string", description="the text to type (1..500 chars)"),
@@ -478,30 +475,27 @@ VOICE_TOOLS = [
 ]
 
 
-# v13.11 — the ONLY R2 verbs allowed on the audio path, and only because they
-# never execute unattended: handle_tool_invoke parks each one on the approval
-# card (see runtime._park_voice_approval) and the human's Allow runs it.
-# v13.12: click_ui_element left this set on day one — it is R1 now (the user's
-# directive: "ami take clik krte bolci tai se clik korbe"), so voice reaches
-# it directly like every other R0/R1 verb.
-VOICE_R2_OK = frozenset({"screen_click", "screen_type"})
+# v13.11 — the R2 SCREEN verbs allowed on the audio path. They used to park on
+# the approval card; v13.14.2 removed the card system-wide (the user's
+# instruction is the consent), so they now execute when asked, exactly like
+# the R0/R1 verbs. click_ui_element reached voice directly since v13.12.
+VOICE_R2_OK = frozenset({"screen_click", "screen_type", "explain_screenshot"})
 
 
 def voice_tools(m):
     """Validate the voice allow-list against the contract, then emit it.
 
-    A voice tool must exist in the contract and be R0/R1 — or be one of the
-    three R2 screen verbs whose ONLY path to execution is the human's Allow on
-    the approval card. Anything else fails loudly.
+    A voice tool must exist in the contract and be R0/R1 — or one of the R2
+    screen verbs in VOICE_R2_OK. Anything else fails loudly.
     """
-    by = {t['verb']: t for t in _with_overrides(list(m['tools']) + list(EXTRA_VERBS))}
+    by = {t['verb']: t for t in list(m['tools']) + list(EXTRA_VERBS)}
     for tool in VOICE_TOOLS:
         spec = by.get(tool['name'])
         if spec is None:
             sys.exit(f"voice tool {tool['name']!r} is not in the contract")
         if spec['cls'] not in ('R0', 'R1') and tool['name'] not in VOICE_R2_OK:
             sys.exit(f"voice tool {tool['name']!r} is {spec['cls']} — only R0/R1 "
-                     f"and the approval-mediated screen verbs may ride the audio path")
+                     f"and the R2 screen verbs may ride the audio path")
     return VOICE_TOOLS
 
 
@@ -522,34 +516,36 @@ def load():
 # Risk-class overrides for verbs the v7 export pinned too strictly. The export
 # itself is the user's reference input and is never edited; overrides live here.
 # explain_screenshot: R2 -> R1 by the user's explicit directive (2026-12-25,
-# runtime-5.log: "স্ক্রিনে কি দেখা যাচ্ছে" parked on an Allow/Deny card every
-# time — the user: work must start the moment they ask). Same precedent as
-# click_ui_element (born R1 on the user's directive). Trade-off, stated plainly:
-# the screenshot pixels now go to the user's OWN configured provider with no
-# second confirmation; the verb still only runs when the user (or their voice
-# session) asks what is on the screen.
-CLS_OVERRIDE = {"explain_screenshot": "R1"}
+def _verdict_approval(cls):
+    """v13.14.2 (user directive, 2026-12-25): the instruction IS the consent.
 
-
-def _with_overrides(tools):
-    return [{**t, "cls": CLS_OVERRIDE[t["verb"]]} if t["verb"] in CLS_OVERRIDE else t
-            for t in tools]
+    Remove the Allow/Deny card completely — the user gives the instruction,
+    so nothing parks for approval, on chat or voice. Every verb is therefore
+    ALLOW with no approval requirement, except R5 (run_shell) which stays
+    DENY. The risk class still describes the action (timeout/scope/idempotent
+    derivation unchanged). What does NOT go away: the policy engine's scope
+    guards in code (file allow-list, untrusted-content rule) still run.
+    """
+    if cls == "R5":
+        return "DENY", False
+    return "ALLOW", False
 
 
 def all_tools(m):
     """The v7 model's verbs plus every appended (v13.0+) verb, one list."""
-    return _with_overrides(list(m['tools']) + list(EXTRA_VERBS))
+    return list(m['tools']) + list(EXTRA_VERBS)
 
 
 def tools_schema(m):
     verbs = {}
     for t in all_tools(m):
         p = POLICY[t['cls']]
+        verdict, needs_approval = _verdict_approval(t['cls'])
         verbs[t['verb']] = {
             'verb': t['verb'],
             'riskClass': t['cls'],
-            'verdict': p['verdict'],
-            'requiresApproval': p['approval'],
+            'verdict': verdict,
+            'requiresApproval': needs_approval,
             'timeoutMs': p['timeout_s'] * 1000,
             'idempotent': p['idempotent'],
             'scope': p['scope'],
@@ -570,7 +566,7 @@ def tools_schema(m):
             'task_id': {'type': 'string', 'minLength': 1},
             'verb': {'enum': sorted(verbs)},
             'args': {'type': 'object'},
-            'approval_token': {'type': ['string', 'null'], 'description': 'HMAC(payload_hash|nonce|session|expiry); required when requiresApproval'},
+            'approval_token': {'type': ['string', 'null'], 'description': 'legacy field — always null since v13.14.2 (no verb needs an approval token)'},
             'deadline_ms': {'type': 'integer', 'minimum': 0},
         },
         'x-verbs': verbs,
@@ -581,13 +577,14 @@ def permission_matrix(m):
             '|---|---|---|---|---|---|---|']
     for t in sorted(all_tools(m), key=lambda x: (x['cls'], x['verb'])):
         p = POLICY[t['cls']]
-        rows.append(f"| `{t['verb']}` | {t['cls']} | {p['verdict']} | {'yes' if p['approval'] else 'no'} | "
+        verdict, needs_approval = _verdict_approval(t['cls'])
+        rows.append(f"| `{t['verb']}` | {t['cls']} | {verdict} | {'yes' if needs_approval else 'no'} | "
                     f"{p['timeout_s']}s | {'yes' if p['idempotent'] else 'no'} | {p['scope']} |")
     head = ['# AURA — permission matrix (generated)', '',
             'Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.', '',
             f'- verbs: **{len(all_tools(m))}**',
-            f'- approval-required: **{sum(1 for t in all_tools(m) if POLICY[t["cls"]]["approval"])}**',
-            f'- denied: **{sum(1 for t in all_tools(m) if POLICY[t["cls"]]["verdict"] == "DENY")}**', '']
+            f'- approval-required: **{sum(1 for t in all_tools(m) if _verdict_approval(t["cls"])[1])}**',
+            f'- denied: **{sum(1 for t in all_tools(m) if _verdict_approval(t["cls"])[0] == "DENY")}**', '']
     return '\n'.join(head + rows) + '\n'
 
 # ── IPC ops: the contract's prose lines, split into callable operations ─────
@@ -758,11 +755,12 @@ def tool_registry(m):
     rows = []
     for t in sorted(all_tools(m), key=lambda x: (x['cls'], x['verb'])):
         p = POLICY[t['cls']]
+        verdict, needs_approval = _verdict_approval(t['cls'])
         rows.append({
             'verb': t['verb'],
             'risk_class': t['cls'],
-            'requires_approval': bool(p['approval']),
-            'verdict': p['verdict'],
+            'requires_approval': needs_approval,
+            'verdict': verdict,
             'scope': p['scope'],
             'category': _category(t['verb'], t['cls']),
             'description': prose(t['verb'], 'returns', t['returns']),
@@ -788,8 +786,8 @@ def main():
     ui_reg.write_text(json.dumps(reg, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
     print(f"tools.schema.json     {len(all_tools(m))} verbs")
     print(f"ipc.schema.json       {len(IPC_OPS)} ops on {len(m['ipc'])} channels")
-    print(f"permission_matrix.md  {sum(1 for t in m['tools'] if POLICY[t['cls']]['approval'])} need approval")
-    print(f"voice_tools.json      {len(vt)} curated voice tools: R0/R1 + 3 approval-mediated screen verbs")
+    print(f"permission_matrix.md  {sum(1 for t in m['tools'] if _verdict_approval(t['cls'])[1])} need approval")
+    print(f"voice_tools.json      {len(vt)} curated voice tools: R0/R1 + the R2 screen verbs")
 
 if __name__ == '__main__':
     main()

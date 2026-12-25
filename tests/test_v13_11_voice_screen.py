@@ -1,12 +1,11 @@
 """v13.11 — the two field fixes from runtime-4.log (user report 2026-12-24).
 
 1. VOICE can now see and act on the screen. The three R2 screen verbs
-   (explain_screenshot / screen_click / screen_type) ride the audio path as
-   approval-mediated REQUESTS: `handle_tool_invoke` parks them on the same
-   Allow/Deny card as typed chat and returns immediately; `ConfirmResult`
-   runs exactly the shown payload through the normal confirm machinery. R3+
-   stays refused (test_v71 pins that), and the voice tool list declares only
-   R0/R1 + these three.
+   (explain_screenshot / screen_click / screen_type) ride the audio path and
+   execute on the spoken instruction (v13.14.2 removed the approval card
+   system-wide — the instruction is the consent, on voice and chat alike).
+   R3+ stays refused (test_v71 pins that), and the voice tool list declares
+   only R0/R1 + these three.
 2. Local routing: "স্ক্রিন দেখো" reaches explain_screenshot, and the screen
    word never rides into a click/type target ("স্ক্রিনে ওই বাটনে চাপ দাও"
    searches for "ওই বাটনে", not "স্ক্রিনে ওই বাটনে").
@@ -39,20 +38,20 @@ def _runtime(tmp_path):
     return rt
 
 
-def test_voice_screen_click_parks_on_the_approval_card(tmp_path):
+def test_voice_screen_click_executes_on_the_spoken_instruction(tmp_path):
+    # v13.14.2: no card — the spoken ask runs. This sandbox has no vision
+    # backend, so the honest outcome is an immediate tool failure: never a
+    # park, never a fake success, no approval row anywhere.
     rt = _runtime(tmp_path)
     out = asyncio.run(rt.handle_tool_invoke(
         {"verb": "screen_click", "args": {"target": "ওই বাটনে"}}))
-    assert out["ok"] is True and out["pending_approval"] is True
-    ap = out["approvals"][0]
-    assert ap["verb"] == "screen_click" and ap["args"]["target"] == "ওই বাটনে"
-    # the approval is real: in pending, in the store, bound to this payload
-    assert ap["approval_id"] in rt.pending
-    row = rt.store.conn.execute(
-        "SELECT decision FROM approvals WHERE id=?", (ap["approval_id"],)).fetchone()
-    assert row is not None and row["decision"] is None
+    assert out.get("pending_approval") is not True
+    assert out["ok"] is False and out["error"]["code"] == "E_TOOL_FAILED"
+    assert not rt.pending
+    row = rt.store.conn.execute("SELECT COUNT(*) AS c FROM approvals").fetchone()
+    assert row["c"] == 0
     task = rt.tasks[out["task_id"]]
-    assert task.state.value == "awaiting_approval"
+    assert task.state.value == "failed"
 
 
 def test_voice_explain_screenshot_runs_immediately_no_approval(tmp_path):
@@ -82,18 +81,16 @@ def test_voice_explain_screenshot_runs_immediately_no_approval(tmp_path):
     assert "calm desktop" in out["result"]["data"]["description"]
 
 
-def test_voice_r2_never_executes_without_the_human(tmp_path):
-    """The park must not have run the verb: no evidence, no side effect."""
+def test_voice_screen_type_executes_on_the_spoken_instruction(tmp_path):
+    """v13.14.2: the type ask executes at once (honest failure here — no vision
+    backend in the sandbox); nothing parks and no approval row is minted."""
     rt = _runtime(tmp_path)
     out = asyncio.run(rt.handle_tool_invoke({"verb": "screen_type", "args": {"text": "hello"}}))
-    assert out["pending_approval"] is True
-    assert "result" not in out and "evidence" not in out
-    aid = out["approvals"][0]["approval_id"]
-    rt.handle_confirm(aid, "deny")
-    # after the deny the pending entry is gone — a late second confirm refuses
-    with pytest.raises(AuraError) as e:
-        rt.handle_confirm(aid, "approve")
-    assert e.value.code is Code.E_APPROVAL_MISMATCH
+    assert out.get("pending_approval") is not True
+    assert out["ok"] is False and out["error"]["code"] == "E_TOOL_FAILED"
+    assert not rt.pending
+    row = rt.store.conn.execute("SELECT COUNT(*) AS c FROM approvals").fetchone()
+    assert row["c"] == 0
 
 
 # ── local routing: the screen word never pollutes the target ─────────────────

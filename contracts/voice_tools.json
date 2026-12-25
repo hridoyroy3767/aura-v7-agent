@@ -331,7 +331,7 @@
   },
   {
     "name": "screen_click",
-    "description": "Find an element on the user's screen by its visible text/shape and click its center. Use when the user asks to click, tap, or press something ON THE SCREEN (Bangla or English). target = the element exactly as the user named it, in their words — never add 'screen' words to the target. Needs the user's approval in the banner (the banner shows the exact target). Then report what actually happened: which label/position was clicked, or that the element was not found — never guess.",
+    "description": "Find an element on the user's screen by its visible text/shape and click its center. Use when the user asks to click, tap, or press something ON THE SCREEN (Bangla or English). target = the element exactly as the user named it, in their words — never add 'screen' words to the target. It runs as soon as the user asks it. Then report what actually happened: which label/position was clicked, or that the element was not found — never guess.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -347,7 +347,7 @@
   },
   {
     "name": "screen_type",
-    "description": "Type text into the control the user points at on their screen; optionally click target first, then type. Use only when the user explicitly asks to type/enter text on the screen. text = exactly what to type, nothing added; target = optional element to click before typing. Needs the user's approval in the banner. Report what actually happened — where the text went or that the target was not found.",
+    "description": "Type text into the control the user points at on their screen; optionally click target first, then type. Use only when the user explicitly asks to type/enter text on the screen. text = exactly what to type, nothing added; target = optional element to click before typing. It runs as soon as the user asks. Report what actually happened — where the text went or that the target was not found.",
     "parameters": {
       "type": "object",
       "properties": {

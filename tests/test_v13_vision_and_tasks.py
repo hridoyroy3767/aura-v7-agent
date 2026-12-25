@@ -137,7 +137,9 @@ def test_contract_carries_the_vision_verbs_as_r2_with_typed_args():
     assert "screen_click" in enum and "screen_type" in enum
     for verb in ("screen_click", "screen_type"):
         entry = spec["x-verbs"][verb]
-        assert entry["riskClass"] == "R2" and entry["requiresApproval"] is True
+        # v13.14.2: the class still describes the action (R2), but the verdict is
+        # ALLOW with no approval — the instruction is the consent.
+        assert entry["riskClass"] == "R2" and entry["verdict"] == "ALLOW" and entry["requiresApproval"] is False
         assert entry["argsSchema"]["type"] == "object"
     assert spec["x-verbs"]["screen_click"]["argsSchema"]["required"] == ["target"]
     assert spec["x-verbs"]["screen_type"]["argsSchema"]["required"] == ["text"]
@@ -160,12 +162,12 @@ def test_executor_registers_both_verbs_and_fails_loud_without_backends():
     assert "vision-based screen control is not installed" in str(exc.value)
 
 
-def test_policy_gates_both_verbs_behind_the_human():
+def test_policy_allows_both_verbs_on_the_instruction_but_not_for_untrusted_input():
     eng = PolicyEngine(allow_roots=(ROOT,))
     for verb, args in (("screen_click", {"target": "the gear"}),
                        ("screen_type", {"text": "hello"})):
         decision = eng.decide(verb, args)
-        assert decision.verdict.value == "CONFIRM"     # the card comes first
+        assert decision.verdict.value == "ALLOW"       # v13.14.2: no card — the ask runs it
         untrusted = eng.decide(verb, args, untrusted_source=True)
         assert untrusted.verdict.value == "DENY"       # untrusted input can never author it
 

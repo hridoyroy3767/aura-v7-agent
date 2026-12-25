@@ -9,8 +9,9 @@
 3. screen_click grab crash: 'ScreenCapture' object has no attribute 'grab' —
    wiring hands VisionControl the ScreenCapture; grab_rgb() is now its
    protocol-shaped public surface, and doctor's probe uses it too.
-4. explain_screenshot is R1 (user directive): "what is on the screen?" runs
-   immediately — no Allow/Deny card.
+4. explain_screenshot needs no approval (user directive): "what is on the
+   screen?" runs immediately — no Allow/Deny card. (v13.14.2 generalised
+   this to every verb: the instruction is the consent.)
 5. The managed/AURA-own browser is REMOVED (user directive): no `managed`
    arg, no tabview module, no Executor.tabview, no Playwright backend;
    links always open in the system default browser, read_page is HTTP.
@@ -96,12 +97,24 @@ def test_screencapture_grab_rgb_and_visioncontrol_frames():
     assert (rgb2, w2, h2) == (rgb, w, h)
 
 
-# ── 4. explain_screenshot R1: runs on ask, no card ──────────────────────────
-def test_explain_screenshot_is_r1_in_the_contract():
+# ── 4. explain_screenshot: no approval — runs on ask ────────────────────────
+def test_explain_screenshot_needs_no_approval_in_the_contract():
     spec = PolicyEngine().registry.get("explain_screenshot")
-    assert spec["riskClass"] == "R1"
+    # v13.14.2: the class still describes the action (R2); the verdict is ALLOW
+    # with no approval requirement — same shape as every other verb now.
+    assert spec["riskClass"] == "R2"
     assert spec["verdict"] == "ALLOW"
     assert spec["requiresApproval"] is False
+
+
+def test_no_verb_needs_approval_and_only_run_shell_is_denied():
+    # v13.14.2 (user directive): "remove this option completely — I am the one
+    # giving the instruction". The whole registry: zero approval-required,
+    # run_shell the single DENY.
+    reg = PolicyEngine().registry
+    assert [v for v, s in reg.items() if s["requiresApproval"]] == []
+    assert [v for v, s in reg.items() if s["verdict"] == "DENY"] == ["run_shell"]
+    assert [v for v, s in reg.items() if s["verdict"] == "CONFIRM"] == []
 
 
 def test_explain_screenshot_executes_without_any_approval(tmp_path, monkeypatch):

@@ -288,8 +288,11 @@ class PolicyEngine:
         if risk == "R5" or spec["verdict"] == Verdict.DENY.value:
             return Decision(Verdict.DENY, verb, Code.E_POLICY_DENY, "class R5 is prohibited", scope, risk)
 
-        if risk in ("R0", "R1"):
-            return Decision(Verdict.ALLOW, verb, None, "in-scope read or reversible local action", scope, risk)
+        if spec.get("verdict") == Verdict.ALLOW.value:
+            # v13.14.2 (user directive): the instruction IS the consent — no
+            # Allow/Deny card. The contract now allows every verb except R5;
+            # the scope guards above (allow-list, untrusted content) still ran.
+            return Decision(Verdict.ALLOW, verb, None, "allowed by contract — the user's instruction is the consent", scope, risk)
 
         if not spec.get("requiresApproval"):
             return Decision(Verdict.DENY, verb, Code.E_POLICY_DENY,

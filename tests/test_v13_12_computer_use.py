@@ -223,7 +223,7 @@ def test_voice_can_reach_the_four_screen_verbs_of_the_loop():
         assert name in names, f"{name} missing from the voice list"
     from agent.gen_contracts import VOICE_R2_OK
     # click_ui_element is R1 → voice reaches it directly, NOT via the R2 set.
-    assert "click_ui_element" not in VOICE_R2_OK and len(VOICE_R2_OK) == 2
+    assert "click_ui_element" not in VOICE_R2_OK and len(VOICE_R2_OK) == 3
 
 
 def test_executor_registers_the_five_handlers_and_needs_the_engine():

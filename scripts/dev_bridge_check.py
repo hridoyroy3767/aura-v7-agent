@@ -62,24 +62,23 @@ async def main() -> int:
 
         r = await call("UserCommand", {"text": "read the notes and write a summary", "lang": "en"})
         res = r.get("result") or {}
-        checks.append(("UserCommand → plan → awaiting_approval",
-                       r.get("ok") is True and res.get("state") == "awaiting_approval"
-                       and len(res.get("approvals", [])) == 1, res.get("state", "_")))
-        ap = (res.get("approvals") or [{}])[0]
+        # v13.14.2: no approval card — the command completes in one round-trip.
+        checks.append(("UserCommand → plan → completed (no card)",
+                       r.get("ok") is True and res.get("state") == "completed"
+                       and not res.get("approvals"), res.get("state", "_")))
         target = work / "Documents" / "summary.md"
-        checks.append(("approval names the real path", ap.get("args", {}).get("path", "").endswith("summary.md"),
-                       str(ap.get("args", {}).get("path"))))
-
-        r = await call("ConfirmResult", {"approval_id": ap.get("approval_id"), "decision": "approve"})
-        res = r.get("result") or {}
-        checks.append(("approve → executed", r.get("ok") is True and res.get("state") == "completed",
-                       json.dumps(res.get("evidence", {}), ensure_ascii=False)[:120]))
-        checks.append(("the file really exists with the approved bytes",
+        checks.append(("completed result names the real path",
+                       any(str((st.get("data") or {}).get("path", "")).endswith("summary.md") for st in res.get("results", [])),
+                       str([(st.get("data") or {}).get("path") for st in res.get("results", [])])))
+        checks.append(("instruction → executed and verified",
+                       bool(res.get("results")) and res["results"][-1].get("verified") is True,
+                       json.dumps(res.get("results", [{}])[-1] if res.get("results") else {}, ensure_ascii=False)[:160]))
+        checks.append(("the file really exists with the written bytes",
                        target.exists() and "Summary" in target.read_text(encoding="utf-8"),
                        str(target.exists())))
 
-        again = await call("ConfirmResult", {"approval_id": ap.get("approval_id"), "decision": "approve"})
-        checks.append(("approval is single-use", again.get("ok") is False, json.dumps(again.get("error"))[:90]))
+        again = await call("ConfirmResult", {"approval_id": "no-such-approval", "decision": "approve"})
+        checks.append(("unknown approval id refused (nothing parks anymore)", again.get("ok") is False, json.dumps(again.get("error"))[:90]))
 
         unt = await call("UserCommand", {"text": "নোটস পড়ো", "lang": "bn", "untrusted_source": True})
         checks.append(("untrusted content cannot author a side effect",
@@ -105,8 +104,8 @@ async def main() -> int:
         parked = vr.get("pending_approval") is True and bool(vr.get("approvals"))
         refused = vq.get("ok") is False or vr.get("ok") is False
         faked_run = bool(vr.get("result") or vr.get("evidence"))
-        checks.append(("screen_click parks for the human and never fakes a click (no vision/Windows)",
-                       (parked or refused) and not faked_run,
+        checks.append(("screen_click runs on the spoken instruction (no card) and never fakes a click (no vision/Windows)",
+                       (not parked) and refused and not faked_run,
                        json.dumps(vq.get("error") or {"ok": vr.get("ok"),
                                                       "pending": vr.get("pending_approval")},
                                   ensure_ascii=False)[:130]))

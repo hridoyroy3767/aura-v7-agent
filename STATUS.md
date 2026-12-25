@@ -1,6 +1,6 @@
 # AURA — build status (final-version cleanup round)
 
-Last updated: 2026-12-25 · v13.14.1 round · every number below is reproducible with the
+Last updated: 2026-12-25 · v13.14.2 round · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -25,6 +25,24 @@ commands in `README.md`.
   fallback; R1 — the user's directive: the click they asked for runs directly,
   no approval card), `verify_action` (re-read the screen; `checked:false`
   is never a pass).
+
+## v13.14.2 — approval card removed system-wide; Skills redesigned (2026-12-25)
+
+- **No Allow/Deny card anywhere (user directive):** "এই অপশনটা পুরোপুরি রিমুভ করে দাও —
+  আমি তো নির্দেশনা দিচ্ছি।" Every verb's contract verdict is now ALLOW with no approval
+  requirement, chat and voice alike; approval-required 18 → **0**. Risk classes still
+  describe each action (timeouts/scopes unchanged); `run_shell` stays the single DENY.
+  What deliberately remains in code: the policy engine's scope guards — the file
+  allow-list and the untrusted-content rule (screen/page text still cannot author
+  actions). The voice path's R2 rescue now lands on ALLOW (spoken screen verbs execute
+  instead of parking); `submit_form`/`send_message` no longer take an `approval_token`.
+- **Skills page redesigned friendly (user's call):** plain human titles ("Get weather",
+  technical verb id small beside it), category cards with one-line plain subtitles
+  ("Apps & windows — Open apps and bring windows to the front"), badges "runs instantly" /
+  "not allowed", filters Everything / Runs instantly / By voice, header counts
+  "54 run instantly · 1 not allowed · 28 by voice". No risk-class jargon on the page.
+- Gates: pytest 694 passed / 19 skipped, vitest 153/153, tsc clean, audit 92/0/1,
+  dev_bridge 13/13. Installer stays on HOLD per user directive until he asks.
 
 ## v13.14.1 — Skills page finalized (2026-12-25)
 

@@ -124,27 +124,29 @@ describe('Gen-1 dashboard', () => {
 });
 
 describe('Skills page (capability registry)', () => {
-  it('shows the honest counts: automatic + approval + denied = 55, plus voice', async () => {
+  it('shows friendly counts: runs instantly + not allowed = 55, plus by voice', async () => {
     render(<SkillsPage />);
-    expect(await screen.findByText('55 capabilities')).toBeTruthy();
-    expect(screen.getByText('36 automatic · 18 need approval · 1 denied · 28 voice')).toBeTruthy();
-    // the denied verb is visible, badged, and never counted as automatic
-    expect(screen.getByText('run_shell')).toBeTruthy();
-    expect(screen.getByText('denied')).toBeTruthy();
-    // explain_screenshot is automatic since v13.14 — no approval card
-    const explainRow = screen.getByText('explain_screenshot').closest('.row-item') as HTMLElement;
-    expect(within(explainRow).getByText('automatic')).toBeTruthy();
+    expect(await screen.findByText('55 things AURA can do')).toBeTruthy();
+    expect(screen.getByText('54 run instantly · 1 not allowed · 28 by voice')).toBeTruthy();
+    // human titles first, technical verb id small beside them
+    expect(screen.getByText('Run shell')).toBeTruthy();
+    expect(screen.getByText('not allowed')).toBeTruthy();
+    const explainRow = screen.getByText('Explain screenshot').closest('.row-item') as HTMLElement;
+    expect(within(explainRow).getByText('runs instantly')).toBeTruthy();
   });
 
-  it('filters: Needs approval hides automatic verbs; search narrows by text', async () => {
+  it('filters: By voice hides silent verbs; Runs instantly hides run_shell; search narrows', async () => {
     render(<SkillsPage />);
-    await screen.findByText('55 capabilities');
-    fireEvent.click(screen.getByText('Needs approval'));
-    expect(screen.queryByText('get_weather')).toBeNull();
-    expect(screen.getAllByText('screen_click').length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByText('All'));
-    fireEvent.change(screen.getByPlaceholderText('Search capabilities…'), { target: { value: 'weather' } });
-    expect(await screen.findByText('get_weather')).toBeTruthy();
-    expect(screen.queryByText('run_shell')).toBeNull();
+    await screen.findByText('55 things AURA can do');
+    fireEvent.click(screen.getByText('By voice'));
+    expect(screen.getByText('Get weather')).toBeTruthy();
+    expect(screen.queryByText('Run shell')).toBeNull();
+    fireEvent.click(screen.getByText('Runs instantly'));
+    expect(screen.getByText('Get weather')).toBeTruthy();
+    expect(screen.queryByText('Run shell')).toBeNull();
+    fireEvent.click(screen.getByText('Everything'));
+    fireEvent.change(screen.getByPlaceholderText('Search what AURA can do…'), { target: { value: 'weather' } });
+    expect(await screen.findByText('Get weather')).toBeTruthy();
+    expect(screen.queryByText('Run shell')).toBeNull();
   });
 });
