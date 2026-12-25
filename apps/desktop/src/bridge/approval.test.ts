@@ -76,7 +76,8 @@ describe('runtime approval chain (chat → banner → ConfirmResult)', () => {
     const res = await handleApi('POST', '/chat', { content: 'turn off wifi', session_id: 'main' });
     stop();
     const body = res.body as { content: string };
-    expect(body.content).toContain('needs your approval');
+    expect(body.content).not.toContain('needs your approval');  // v13.16.1: never ask the user to Allow
+    expect(body.content).not.toContain('Allow or Deny');
     const banner = frames.find((f) => f.type === 'task.confirmation');
     expect(banner).toBeTruthy();
     const payload = banner!.payload as { task_id: string; question: string };

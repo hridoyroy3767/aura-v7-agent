@@ -671,7 +671,7 @@ def _require_vision_control(ex: Executor):
 def _screen_click(ex: Executor, a: dict) -> dict:
     """R2: look at the screen with the configured AI, find what the user described,
     click its center. The pixels leave the machine only for this one vision call,
-    only after the user's approval card. Not found = a loud failure, never a guess."""
+    for the click the user just asked for. Not found = a loud failure, never a guess."""
     return _require_vision_control(ex).click_target(a["target"])
 
 

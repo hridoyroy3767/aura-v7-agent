@@ -366,15 +366,19 @@ def test_toolinvoke_executes_an_r0_verb_and_reports_the_evidence(tmp_path):
     assert out["verification"]["status"] == "ok"
 
 
-def test_toolinvoke_refuses_r3_r5_and_unknown_verbs_with_reasons(tmp_path):
-    # v13.11: an R2 no longer refuses outright — it parks on the approval card
-    # (pinned in test_v13_11_voice_screen). R3+ and unknown verbs still refuse:
-    # irreversible actions never ride the audio path, banner or not.
+def test_toolinvoke_r3_executes_r5_and_unknown_still_refuse(tmp_path):
+    # v13.16 (user directive "আমিই তো বলব" — every skill by voice): an R3 verb
+    # re-decides as trusted on the audio path and EXECUTES on the spoken
+    # instruction (the rescue used to cover R2 only, so the model improvised
+    # a permission apology — the field bug behind v13.16.1). R5 and unknown
+    # verbs still refuse with reasons.
     rt, _ = _runtime(tmp_path)
-    with pytest.raises(AuraError) as e:
-        asyncio.run(rt.handle_tool_invoke(
-            {"verb": "trash", "args": {"path": str(tmp_path / "Documents" / "x.txt")}}))
-    assert e.value.code is Code.E_UNTRUSTED_INSTRUCTION
+    target = tmp_path / "Documents" / "x.txt"
+    target.write_text("bye", encoding="utf-8")
+    out = asyncio.run(rt.handle_tool_invoke(
+        {"verb": "trash", "args": {"path": str(target)}}))
+    assert out["ok"] is True
+    assert not target.exists()          # really trashed, on the spoken word
     with pytest.raises(AuraError) as e:
         asyncio.run(rt.handle_tool_invoke({"verb": "run_shell", "args": {}}))
     assert e.value.code in (Code.E_POLICY_DENY, Code.E_UNTRUSTED_INSTRUCTION,

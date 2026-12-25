@@ -86,15 +86,15 @@ describe('v13.8 — mapErr never rewrites honest messages', () => {
 });
 
 describe('v13.9 — the approval reply names the action being asked for', () => {
-  it('the chat itself says what AURA wants to run and where to answer', () => {
+  it('no approval language reaches the chat (the card is gone — v13.16.1)', () => {
     const text = formatReply({
       state: 'AWAITING_APPROVAL',
       approvals: [{ approval_id: 'a1', verb: 'screen_type', args: { text: 'hello' }, risk_class: 'write' }],
     } as never);
-    expect(text).toContain('needs your approval');
-    expect(text).toContain('screen_type');            // the action is named in the chat
-    expect(text).toContain('"text":"hello"');         // with its arguments
-    expect(text).toContain('Allow or Deny in the banner');
+    // Even a legacy-shaped AWAITING_APPROVAL result renders clean: the agent
+    // must never tell the user to press Allow on anything, ever.
+    expect(text).not.toContain('needs your approval');
+    expect(text).not.toContain('Allow or Deny');
   });
   it('a plain content answer still renders the essay, no approval line', () => {
     const text = formatReply({ state: 'completed', plan: { question: 'OpenAI is an AI company.', steps: [] } } as never);

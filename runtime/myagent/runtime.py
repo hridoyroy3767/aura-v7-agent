@@ -458,11 +458,12 @@ class Runtime:
 
         Always untrusted — a voice stream is not typed intent — so `decide()` does the
         whole job: contract check, jsonschema on the args, then execute. Since
-        v13.14.2 there is no approval card on either path (the user's spoken
-        instruction is the consent): an R2 screen verb re-decides as trusted
-        below and executes. R3+ and every other refusal come back as
-        `{ok: false, error}` for the relay to say out loud, never as a silent
-        no-op.
+        v13.14.2 there is no approval card on either path, and since v13.16 the
+        user's spoken instruction is the consent for EVERY ALLOW verb: a refusal
+        that only comes from the untrusted-source guard re-decides as trusted
+        below and executes. R5 (run_shell) still refuses — its contract verdict
+        is DENY either way. Other refusals come back as `{ok: false, error}` for
+        the relay to say out loud, never as a silent no-op.
         """
         verb = payload.get("verb")
         args = payload.get("args")
@@ -478,14 +479,15 @@ class Runtime:
         # does not work"): the voice path refused EVERY R2 with
         # E_UNTRUSTED_INSTRUCTION — so the spoken screen verbs
         # (explain_screenshot / screen_click / screen_type) could literally
-        # never run, and the model improvised "I cannot see the screen". An R2
-        # screen verb on this path is the user's own spoken instruction relayed
-        # by the model, so it re-decides as trusted: since v13.14.2 the trusted
-        # decision is ALLOW and the verb executes on the ask (it used to park
-        # on the approval card). R3/R4/R5 stay refused on the audio path.
+        # never run, and the model improvised "I cannot see the screen". A verb
+        # on this path is the user's own spoken instruction relayed by the
+        # model, so an untrusted-source refusal re-decides as trusted: since
+        # v13.14.2 the trusted decision is ALLOW and the verb executes on the
+        # ask. v13.16 widened the rescue from R2 to every risk class (the user:
+        # "আমিই তো বলব" — every skill by voice); R5 still refuses because the
+        # trusted decision for run_shell is DENY itself.
         if decision.verdict is not Verdict.ALLOW \
-                and decision.code is Code.E_UNTRUSTED_INSTRUCTION \
-                and spec.get("riskClass") == "R2":
+                and decision.code is Code.E_UNTRUSTED_INSTRUCTION:
             trusted = self.engine.decide(verb, args, untrusted_source=False)
             if trusted.verdict in (Verdict.ALLOW, Verdict.CONFIRM):
                 decision = trusted

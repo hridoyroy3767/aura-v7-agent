@@ -130,7 +130,7 @@ async function buildStatus(): Promise<Status> {
   };
   checks = [llm, memoryCheck, toolCheck];
   return {
-    version: '13.16.0', health,
+    version: '13.16.1', health,
     activity,
     metrics,
     checks,
@@ -251,17 +251,9 @@ export function formatReply(result: CommandResult): string {
     if (!text && !code && !actLine) parts.push(`${evidence.verb} → ${evidence.ok ? 'done' : 'failed'}`);
   }
   if (result.research?.answer) parts.push(result.research.answer);
-  if (result.approvals?.length) {
-    // v13.9 — name the requested action IN THE CHAT ITSELF (user screenshot
-    // 2026-12-24: the old text said "review the banner" without saying WHAT
-    // was being asked, so a missing banner left the user with nothing to
-    // understand at all). The banner still carries the full question; the
-    // chat now always says which action is waiting and where to answer.
-    const asked = result.approvals
-      .map((a) => `${a.verb} ${JSON.stringify(a.args ?? {})}`.slice(0, 200))
-      .join('; ');
-    parts.push(`⏳ This action needs your approval: ${asked} — press Allow or Deny in the banner at the top of the window.`);
-  }
+  // v13.16.1: no approval sentence — nothing parks anymore (v13.14.2 removed
+  // the card; the user's instruction is the consent), so `approvals` in a result
+  // is always empty and the chat never asks the user to Allow anything.
   if (!parts.length) {
     parts.push(result.state === 'completed' ? '✅ Done.' : `Task ${result.state}.`);
   }

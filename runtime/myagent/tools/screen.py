@@ -9,8 +9,8 @@ wraps mss and only runs on Windows. Without a backend the verbs fail loudly, nev
 simulate a capture. PNG encoding is pure stdlib (zlib), so a screenshot needs nothing
 extra in the frozen runtime; the recording streams into a real mp4 (H.264) when the
 pinned `imageio-ffmpeg` package is present, and falls back to a small animated GIF with
-Pillow otherwise. Recordings are bounded (2–120 s) so the approval card states a real,
-small cost.
+Pillow otherwise. Recordings are bounded (2–10 s) so the cost stays real
+and small on every call.
 """
 from __future__ import annotations
 

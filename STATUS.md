@@ -26,6 +26,24 @@ commands in `README.md`.
   no approval card), `verify_action` (re-read the screen; `checked:false`
   is never a pass).
 
+## v13.16.1 — expel the approval WORDS (2026-12-25, user field report)
+
+The card UI was removed in v13.14.2, but its language survived in prompts:
+the voice system prompt still told the model to tell the user to "press
+Allow in the banner" (no banner exists), the planner preamble said screen
+descriptions happen "after the user's approval", local-intent plan reasons
+said "(the gate still asks)", `formatReply` kept a "press Allow or Deny"
+sentence, and Settings still showed an "Ask before sensitive actions"
+toggle. All removed/reworded; five regression pins added
+(`tests/test_v13_16_no_approval_words.py`).
+
+Functional companion bug: the voice rescue in `handle_tool_invoke` only
+re-decided R2 verbs as trusted, so R3/R4 verbs called by voice (trash,
+send_message, submit_form) were refused and the model improvised. The
+rescue now covers every risk class (R5 still refuses — contract DENY).
+The dead park machinery (runtime `_park_voice_approval`, frontend banner
+emit) is left inert: approvals are always empty, nothing parks.
+
 ## v13.16.0 — every skill by voice (2026-12-25)
 
 User directive ("আমিই তো বলব": the user speaks the instruction himself, so

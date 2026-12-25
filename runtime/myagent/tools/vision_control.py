@@ -36,10 +36,10 @@ Design rules, the same honesty contract as every other verb in this runtime:
   size so the model can ground its answer.
 * **A locate that finds nothing fails honestly.** `found: false` from the model
   is a `ToolFailed` that quotes what was searched for — not a random click.
-* **Vision is opt-in and policy-gated.** Both verbs are R2 (CONFIRM): the pixels
-  leave the machine only for the one vision call the user's own approved command
-  asked for, and the click/type itself runs only after the approval card — the
-  same gate as `click_at` / `type_keys`.
+* **Vision is opt-in and policy-gated.** Both verbs are R2: the pixels leave
+  the machine only for the one vision call the user's own command asked for,
+  and the click/type runs on that instruction (no approval card exists) —
+  the same gate as `click_at` / `type_keys`.
 """
 from __future__ import annotations
 

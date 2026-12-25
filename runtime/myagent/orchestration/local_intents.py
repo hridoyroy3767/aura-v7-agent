@@ -17,7 +17,8 @@ Safety rules, all deliberate:
 * the verbs produced are R0/R1 plus the R2 screen verbs (v13.0+), and the steps
   still travel through `Planner.plan`'s normal loop, so the policy engine judges
   every step exactly as it judges a model's plan — a faster path to the same
-  gate, never a bypass (an R2 still parks on the approval card).
+  gate, never a bypass (every verb runs on the user's instruction; no approval
+  card exists on any path).
 """
 from __future__ import annotations
 
@@ -111,7 +112,7 @@ _SETTINGS_WORDS = ("সেটিং", "সেটিংস", "সেটিংস�
 _RADIO_ON = ("চালু", "on", "কানেক্ট", "কানেকশন", "connect")
 _RADIO_OFF = ("বন্ধ", "off", "disconnect")
 _GOOGLE_SEARCH = ("সার্চ", "search", "খোঁজ", "খুঁজে", "find")
-# v7.4 — "what is on the screen" → look at the screen and describe it (R2 card follows)
+# v7.4 — "what is on the screen" → look at the screen and describe it (runs on the user's instruction)
 # v13.5 field fix (user report 2026-12-24: "screen read korte pare na"): the plain
 # phrasings people actually type — "স্ক্রিনটা পড়ো", "screen read koro", "স্ক্রিন
 # দেখাও" — now route deterministically. Every one of these still requires a screen
@@ -470,10 +471,10 @@ def _click_intent(tokens: list[str]) -> Plan | None:
         return None                      # "click" without a target → the model asks what
     text = " ".join(target)[:200]
     return _plan("screen_click", {"target": text},
-                 "local intent: find this on the screen by vision and click it (the gate still asks)")
+                 "local intent: find this on the screen by vision and click it (runs on the user's instruction)")
 
 
-# "type hello world" / "টাইপ করো hello world" → screen_type (R2 card follows).
+# "type hello world" / "টাইপ করো hello world" → screen_type (runs on the user's instruction).
 # Strict on purpose: English "type" must OPEN the utterance ("type of music" is not a
 # command); the native-script keyword may appear anywhere. The text is kept verbatim.
 # v13.9 field fix (user screenshot 2026-12-24): "write about Open Ai" and
@@ -506,7 +507,7 @@ def _type_intent(tokens: list[str]) -> Plan | None:
         return None                      # "type" alone → the model asks what to type
     text = " ".join(rest)[:500]
     return _plan("screen_type", {"text": text},
-                 "local intent: type this text (the gate still asks)")
+                 "local intent: type this text (runs on the user's instruction)")
 
 
 # ── v13.8 — spoken ordinals for the song list ("ফার্স্ট/সেকেন্ড/থার্ড গানটি চালাও") ──
@@ -628,7 +629,7 @@ def _forget_intent(tokens: list[str]) -> Plan | None:
     if not rest:
         return None
     return _plan("forget_memory", {"query": " ".join(rest)[:200]},
-                 "local intent: the user explicitly asked to forget this (R2 card follows)")
+                 "local intent: the user explicitly asked to forget this (runs on the user's instruction)")
 
 
 _RECALL_HINTS = {"মনে", "মনের", "স্মৃতি", "memory"}
@@ -664,7 +665,7 @@ _WIFI_LIST_HINTS = {"কোন", "কোনগুলো", "কোনগুলো
 
 
 def _wifi_connect_intent(tokens: list[str]) -> Plan | None:
-    """ "connect to the home wifi" → join the SAVED profile (R2 card follows).
+    """ "connect to the home wifi" → join the SAVED profile (runs on the user's instruction).
     A bare "connect to wifi" (no network named) stays with the radio family's
     settings flow — only an utterance that NAMES a network comes here."""
     joined = " ".join(tokens)
@@ -679,7 +680,7 @@ def _wifi_connect_intent(tokens: list[str]) -> Plan | None:
         return None
     ssid = " ".join(ssid_tokens)[:32]
     return _plan("connect_wifi", {"ssid": ssid},
-                 "local intent: join a saved Wi-Fi profile (the gate still asks)")
+                 "local intent: join a saved Wi-Fi profile (runs on the user's instruction)")
 
 
 def _wifi_list_intent(tokens: list[str]) -> Plan | None:
@@ -711,7 +712,7 @@ def _radio_intent(tokens: list[str]) -> Plan | None:
                               why="local intent: open the radio's settings page"))
     steps.append(PlanStep(verb="set_wifi_state" if wifi else "set_bluetooth_state",
                           args={"enabled": enabled},
-                          why="local intent: radio switch (the gate still asks)"))
+                          why="local intent: radio switch (runs on the user's instruction)"))
     return Plan(steps=steps, source="local")
 
 
