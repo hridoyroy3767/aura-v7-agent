@@ -6,6 +6,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from './App';
+import { SkillsPage } from './pages/pages';
 import { installGen1Bridge } from './lib/shim';
 import { store } from './lib/store';
 import { setTransport } from '../bridge/backend';
@@ -119,5 +120,31 @@ describe('Gen-1 dashboard', () => {
     // v11.0 — the user replaced Tavily with OpenRouter for internet research:
     // "Tavily recharch er jaygay openrouter er API boasate cai".
     expect(screen.queryByText('Tavily — internet research')).toBeNull();
+  });
+});
+
+describe('Skills page (capability registry)', () => {
+  it('shows the honest counts: automatic + approval + denied = 55, plus voice', async () => {
+    render(<SkillsPage />);
+    expect(await screen.findByText('55 capabilities')).toBeTruthy();
+    expect(screen.getByText('36 automatic · 18 need approval · 1 denied · 28 voice')).toBeTruthy();
+    // the denied verb is visible, badged, and never counted as automatic
+    expect(screen.getByText('run_shell')).toBeTruthy();
+    expect(screen.getByText('denied')).toBeTruthy();
+    // explain_screenshot is automatic since v13.14 — no approval card
+    const explainRow = screen.getByText('explain_screenshot').closest('.row-item') as HTMLElement;
+    expect(within(explainRow).getByText('automatic')).toBeTruthy();
+  });
+
+  it('filters: Needs approval hides automatic verbs; search narrows by text', async () => {
+    render(<SkillsPage />);
+    await screen.findByText('55 capabilities');
+    fireEvent.click(screen.getByText('Needs approval'));
+    expect(screen.queryByText('get_weather')).toBeNull();
+    expect(screen.getAllByText('screen_click').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByText('All'));
+    fireEvent.change(screen.getByPlaceholderText('Search capabilities…'), { target: { value: 'weather' } });
+    expect(await screen.findByText('get_weather')).toBeTruthy();
+    expect(screen.queryByText('run_shell')).toBeNull();
   });
 });

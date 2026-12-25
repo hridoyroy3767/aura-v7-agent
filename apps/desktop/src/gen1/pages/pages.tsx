@@ -24,8 +24,8 @@ export function MemoryPage() {
  * actually exists at runtime; the risk badge says whether it runs on its own,
  * asks for your approval, or is denied. */
 export function SkillsPage() {
-  const [tools, setTools] = useState<any[]>([]); const [q, setQ] = useState(""); const [filter, setFilter] = useState("all");
-  const load = async () => { try { const r = await get("/v1/tools"); setTools(r.tools ?? []); } catch (e) { toast(errText(e), true); } };
+  const [tools, setTools] = useState<any[]>([]); const [q, setQ] = useState(""); const [filter, setFilter] = useState("all"); const [loaded, setLoaded] = useState(false);
+  const load = async () => { try { const r = await get("/v1/tools"); setTools(r.tools ?? []); } catch (e) { toast(errText(e), true); } finally { setLoaded(true); } };
   useEffect(() => { load(); }, []);
   const shown = tools.filter((t) => {
     if (filter === "auto" && (t.requires_approval || t.verdict === "DENY")) return false;
@@ -38,12 +38,13 @@ export function SkillsPage() {
   const autoCount = tools.filter((t) => !t.requires_approval && t.verdict !== "DENY").length;
   const approvalCount = tools.filter((t) => t.requires_approval).length;
   const voiceCount = tools.filter((t) => t.voice).length;
+  const deniedCount = tools.filter((t) => t.verdict === "DENY").length;
   const badge = (t: any) => t.verdict === "DENY"
     ? <span className="st FAILED">denied</span>
     : t.requires_approval
       ? <span className="st PAUSED">needs your approval</span>
       : <span className="st COMPLETED">automatic</span>;
-  return <Page title="Skills" right={<><span className="chip dim">{tools.length} capabilities</span><span className="chip dim">{autoCount} automatic · {approvalCount} need approval · {voiceCount} voice</span></>}>
+  return <Page title="Skills" right={<><span className="chip dim">{tools.length} capabilities</span><span className="chip dim">{autoCount} automatic · {approvalCount} need approval{deniedCount ? ` · ${deniedCount} denied` : ""} · {voiceCount} voice</span></>}>
     <div className="hl-note" style={{ marginBottom: 12 }}>This is AURA's real capability registry — generated from the same contract the policy engine enforces. "Needs your approval" verbs show an Allow / Deny card with the exact arguments before anything runs.</div>
     <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap", alignItems: "center" }}>
       <input className="smallin" style={{ maxWidth: 260 }} placeholder="Search capabilities…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -55,10 +56,12 @@ export function SkillsPage() {
       {shown.filter((t) => t.category === cat).map((t) => <div key={t.verb} className="row-item">
         <b style={{ color: "#c1c9cd", fontFamily: "var(--mono)", fontSize: 12 }}>{t.verb}</b> {t.voice && <span className="chip dim" style={{ marginLeft: 6 }}>voice</span>}
         <div style={{ color: "#6d787e", marginTop: 2 }}>{t.description}</div>
+        {t.args && t.args !== "—" && <div style={{ color: "#566067", marginTop: 2, fontFamily: "var(--mono)", fontSize: 11 }}>{t.args}</div>}
         <div className="meta">{badge(t)}<span>{t.risk_class}</span><span>{t.scope}</span></div>
       </div>)}
     </div>)}
-    {!shown.length && <div className="hl-note">No capabilities match this search.</div>}
+    {!loaded && <div className="hl-note">Loading capabilities…</div>}
+    {loaded && !shown.length && <div className="hl-note">No capabilities match this search.</div>}
   </Page>;
 }
 

@@ -51,11 +51,22 @@ describe('the real capability registry (Skills page source)', () => {
     expect(click?.requires_approval).toBe(true);
     expect(click?.category).toBe('Screen & vision');
     expect(body.voice.length).toBe(28);
-    // v13.11: the three R2 screen verbs ride the voice path as approval-mediated
+    // v13.11: the R2 screen verbs ride the voice path as approval-mediated
     // requests — they park on the Allow/Deny banner and run only after Allow.
+    // v13.14: explain_screenshot left that set (user directive: speak it and
+    // it runs) — R1, no approval, still voice-reachable.
     expect(body.voice).toContain('screen_click');
     expect(body.voice).toContain('screen_type');
     expect(body.voice).toContain('explain_screenshot');
+    const explain = body.tools.find((t) => t.verb === 'explain_screenshot');
+    expect(explain?.risk_class).toBe('R1');
+    expect(explain?.requires_approval).toBe(false);
+    // v13.14: 18 approval verbs (explain left), and run_shell stays DENY R5 —
+    // the Skills header shows all three buckets so the counts always sum.
+    expect(body.tools.filter((t) => t.requires_approval).length).toBe(18);
+    const denied = body.tools.find((t) => t.verb === 'run_shell');
+    expect(denied?.verdict).toBe('DENY');
+    expect(denied?.risk_class).toBe('R5');
     // v13.12: the Computer Use Engine's loop is voice-reachable — four are new
     // declarations, capture_screen reuses take_screenshot's entry.
     expect(body.voice).toContain('analyze_screen');

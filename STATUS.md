@@ -1,6 +1,6 @@
 # AURA — build status (final-version cleanup round)
 
-Last updated: 2026-12-25 · v13.14.0 round · every number below is reproducible with the
+Last updated: 2026-12-25 · v13.14.1 round · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -25,6 +25,20 @@ commands in `README.md`.
   fallback; R1 — the user's directive: the click they asked for runs directly,
   no approval card), `verify_action` (re-read the screen; `checked:false`
   is never a pass).
+
+## v13.14.1 — Skills page finalized (2026-12-25)
+
+- **Skills counts now sum honestly:** the header shows all three buckets —
+  `36 automatic · 18 need approval · 1 denied · 28 voice` (the denied verb is
+  `run_shell`, R5; before, it sat in none of the buckets and 35+19 read as 54
+  of 55). Loading state added (no more "no matches" flash), and each verb row
+  now shows its argument spec line when it takes arguments.
+- **Installer workflow dangling resource fixed:** the v13.14.0 run failed at
+  "Build Windows MSI" because `tauri.conf.json` still bundled the removed
+  `ms-playwright` directory. Entry deleted; workflow is green-shaped again.
+  Per user directive the installer build stays on HOLD until he asks.
+- Gates: pytest 693 passed / 19 skipped, vitest 153/153 (2 new Skills tests),
+  tsc clean, audit 92/0/1, dev_bridge 13/13.
 
 ## v13.14.0 — field-log P0.2 fixes (2026-12-25, from runtime-5.log)
 
