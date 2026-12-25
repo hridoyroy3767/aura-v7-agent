@@ -77,7 +77,7 @@
     "scope": "read",
     "category": "Browser & media",
     "description": "text (untrusted) — fetched from the URL",
-    "args": "url or tab ref (\"current\", tab id, title fragment)"
+    "args": "url: http|https page address to fetch and read"
   },
   {
     "verb": "recall_memory",
@@ -86,11 +86,8 @@
     "verdict": "ALLOW",
     "scope": "read",
     "category": "Memory",
-    "description": "dict",
-    "args": {
-      "query": "string",
-      "limit?": "int"
-    }
+    "description": "saved memories matching your words",
+    "args": "query: what to look for in saved memories (2..200 chars); limit?: how many, 1..10"
   },
   {
     "verb": "search_contact",
@@ -119,8 +116,8 @@
     "verdict": "ALLOW",
     "scope": "read",
     "category": "System",
-    "description": "dict",
-    "args": {}
+    "description": "health of each part of this PC — ok, or unavailable with the honest reason",
+    "args": "none"
   },
   {
     "verb": "adjust_volume",
@@ -440,7 +437,7 @@
     "scope": "local-modify",
     "category": "Screen & vision",
     "description": "saved video path (mp4; GIF if unavailable) + frames",
-    "args": "seconds: 2..120"
+    "args": "seconds: how long to record (2..10)"
   },
   {
     "verb": "screen_click",
@@ -530,7 +527,7 @@
     "scope": "external",
     "category": "Messaging & forms",
     "description": "message_id",
-    "args": "draft_id, approval_token"
+    "args": "draft_id: the saved draft to send"
   },
   {
     "verb": "submit_form",
@@ -540,7 +537,7 @@
     "scope": "external",
     "category": "Messaging & forms",
     "description": "confirmation_id",
-    "args": "form_id, approval_token"
+    "args": "form_id: the filled form to submit"
   },
   {
     "verb": "run_shell",

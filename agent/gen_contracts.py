@@ -28,13 +28,23 @@ POLICY = {
 # non-English text.
 PROSE_EN = {
     'open_url': {'args': "url: http|https (10..2048) — always opens in the system default browser (the user's own Chrome)"},
-    'read_page': {'returns': 'text (untrusted) — fetched from the URL'},
-    'record_screen': {'returns': 'saved video path (mp4; GIF if unavailable) + frames'},
+    'read_page': {'args': 'url: http|https page address to fetch and read',
+                'returns': 'text (untrusted) — fetched from the URL'},
+    'record_screen': {'args': 'seconds: how long to record (2..10)',
+                      'returns': 'saved video path (mp4; GIF if unavailable) + frames'},
     'explain_screenshot': {
         'args': 'path?: .png under AURA_HOME (omit = take a screenshot now and explain it)',
         'returns': "AI description in the user's language + file path (labelled AI-generated)",
     },
     'open_windows_settings': {'args': 'section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — empty = Settings home)'},
+    # v13.14.4 — the page showed stale model prose for these: the approval token
+    # is gone (v13.14.2) and two args strings were not human-readable at all.
+    'submit_form': {'args': 'form_id: the filled form to submit'},
+    'send_message': {'args': 'draft_id: the saved draft to send'},
+    'system_doctor': {'args': 'none',
+                      'returns': 'health of each part of this PC — ok, or unavailable with the honest reason'},
+    'recall_memory': {'args': 'query: what to look for in saved memories (2..200 chars); limit?: how many, 1..10',
+                      'returns': 'saved memories matching your words'},
 }
 
 # ── v13.0 verbs added on top of the v7 model export ──────────────────────────

@@ -332,7 +332,7 @@
       "idempotent": true,
       "scope": "read",
       "returns": "text (untrusted) — fetched from the URL",
-      "argsSpec": "url or tab ref (\"current\", tab id, title fragment)",
+      "argsSpec": "url: http|https page address to fetch and read",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -392,7 +392,7 @@
       "idempotent": false,
       "scope": "external",
       "returns": "confirmation_id",
-      "argsSpec": "form_id, approval_token",
+      "argsSpec": "form_id: the filled form to submit",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -459,7 +459,7 @@
       "idempotent": false,
       "scope": "external",
       "returns": "message_id",
-      "argsSpec": "draft_id, approval_token",
+      "argsSpec": "draft_id: the saved draft to send",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -668,7 +668,7 @@
       "idempotent": false,
       "scope": "local-modify",
       "returns": "saved video path (mp4; GIF if unavailable) + frames",
-      "argsSpec": "seconds: 2..120",
+      "argsSpec": "seconds: how long to record (2..10)",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1405,8 +1405,8 @@
       "timeoutMs": 5000,
       "idempotent": true,
       "scope": "read",
-      "returns": "dict",
-      "argsSpec": {},
+      "returns": "health of each part of this PC — ok, or unavailable with the honest reason",
+      "argsSpec": "none",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1422,11 +1422,8 @@
       "timeoutMs": 5000,
       "idempotent": true,
       "scope": "read",
-      "returns": "dict",
-      "argsSpec": {
-        "query": "string",
-        "limit?": "int"
-      },
+      "returns": "saved memories matching your words",
+      "argsSpec": "query: what to look for in saved memories (2..200 chars); limit?: how many, 1..10",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,

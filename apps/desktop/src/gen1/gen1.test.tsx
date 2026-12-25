@@ -188,4 +188,12 @@ describe('Skills page (capability registry)', () => {
     fireEvent.change(box, { target: { value: 'zzzz-nothing' } });
     expect(await screen.findByText('Nothing matches — try different words.')).toBeTruthy();
   });
+
+  it('hides the Needs line for verbs that take no arguments', async () => {
+    render(<SkillsPage />);
+    await screen.findByText('55 things AURA can do');
+    fireEvent.change(screen.getByPlaceholderText('Search what AURA can do…'), { target: { value: 'capture screen' } });
+    const row = (await screen.findByText('Capture screen')).closest('.row-item') as HTMLElement;
+    expect(within(row).queryByText(/Needs:/)).toBeNull();
+  });
 });

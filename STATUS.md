@@ -1,6 +1,6 @@
 # AURA — build status (final-version cleanup round)
 
-Last updated: 2026-12-25 · v13.14.3 round · every number below is reproducible with the
+Last updated: 2026-12-25 · v13.14.4 round · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -25,6 +25,17 @@ commands in `README.md`.
   fallback; R1 — the user's directive: the click they asked for runs directly,
   no approval card), `verify_action` (re-read the screen; `checked:false`
   is never a pass).
+
+## v13.14.4 — Skills prose truthfulness (2026-12-25)
+
+- **Stale page prose fixed at the generator:** `send_message`/`submit_form` still showed
+  the removed `approval_token`; `read_page` still mentioned tab references;
+  `record_screen` prose said 2..120 against the real 2..10 schema; `system_doctor` showed
+  `Needs: {}` and `recall_memory` showed a raw dict repr. All corrected via `PROSE_EN`
+  overrides (the v7 model export stays untouched), pinned by test.
+- Page now also hides the `Needs:` line for `none`-argument verbs.
+- Gates: pytest 696 passed / 19 skipped, vitest 157/157, tsc clean, audit 92/0/1,
+  dev_bridge 13/13. Installer still on HOLD per user directive.
 
 ## v13.14.3 — Skills QA pass: many-way verification + pins (2026-12-25)
 

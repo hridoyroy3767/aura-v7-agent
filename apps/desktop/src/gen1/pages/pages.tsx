@@ -71,7 +71,7 @@ export function SkillsPage() {
         <span style={{ color: "#566067", marginLeft: 8, fontFamily: "var(--mono)", fontSize: 11 }}>{t.verb}</span>
         {t.voice && <span className="chip dim" style={{ marginLeft: 6 }}>by voice</span>}
         <div style={{ color: "#6d787e", marginTop: 2 }}>{t.description}</div>
-        {t.args && t.args !== "—" && <div style={{ color: "#566067", marginTop: 2, fontFamily: "var(--mono)", fontSize: 11 }}>Needs: {t.args}</div>}
+        {t.args && t.args !== "—" && t.args !== "none" && <div style={{ color: "#566067", marginTop: 2, fontFamily: "var(--mono)", fontSize: 11 }}>Needs: {t.args}</div>}
         <div className="meta">{t.verdict === "DENY"
           ? <span className="st FAILED">not allowed</span>
           : <span className="st COMPLETED">runs instantly</span>}</div>

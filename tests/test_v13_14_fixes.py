@@ -200,6 +200,12 @@ def test_desktop_tool_registry_mirrors_the_policy_registry():
         assert row["requires_approval"] == spec["requiresApproval"], verb
         assert row["category"] and row["category"] != "Other", verb   # grouped, never orphaned
         assert row["description"], verb          # the page never renders a blank row
+    # the prose the page shows can never promise the removed approval token,
+    # and no-argument verbs read as "none" (the page hides the Needs line)
+    assert "approval_token" not in desk["send_message"]["args"]
+    assert "approval_token" not in desk["submit_form"]["args"]
+    assert desk["system_doctor"]["args"] == "none"
+    assert "tab ref" not in desk["read_page"]["args"]
 
 
 def test_desktop_voice_list_mirrors_the_contract_voice_list():
