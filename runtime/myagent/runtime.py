@@ -125,6 +125,14 @@ class Runtime:
         async def memory_manage(payload: dict) -> dict:
             return self.handle_memory_manage(payload)
 
+        @bridge.op("SoulGet")
+        async def soul_get(payload: dict) -> dict:
+            return self.handle_soul_get()
+
+        @bridge.op("SoulPut")
+        async def soul_put(payload: dict) -> dict:
+            return self.handle_soul_put(payload)
+
         @bridge.op("IntakeFrame")
         async def intake_frame(payload: dict) -> dict:
             # v13.10: frame OCR is synchronous and can take seconds — off the loop
@@ -365,7 +373,18 @@ class Runtime:
                         memory_context = [hint] + list(memory_context or [])
                 except Exception:  # noqa: BLE001 — a hint must never break planning
                     pass
+                # v13.21: the Soul shapes every reply's tone/identity — read
+                # fresh per command so a save applies to the NEXT reply,
+                # exactly as the Soul page promises. Best-effort: a broken
+                # store must never break planning (load_soul already falls
+                # back to defaults; this guards the rest).
+                try:
+                    from .orchestration.soul import load_soul, soul_prompt
+                    soul_text = soul_prompt(load_soul(self.store)) or None
+                except Exception:  # noqa: BLE001
+                    soul_text = None
                 plan = await self.planner.plan(text, lang=lang, persona_id=persona_id,
+                                                       soul=soul_text,
                                                        context=history.messages if history else None,
                                                        untrusted_blocks=blocks or None,
                                                        memory_context=memory_context or None,
@@ -833,6 +852,27 @@ class Runtime:
             raise AuraError("limit must be an integer between 1 and 50",
                             code=Code.E_SCHEMA_INVALID)
         return {"tasks": self.store.list_tasks(limit)}
+
+    def handle_soul_get(self) -> dict:
+        """v13.21 — the Soul GET: current values + defaults + the rendered
+        prompt (single rendering source of truth; TS passes it to voice)."""
+        from .orchestration.soul import DEFAULT_SOUL, load_soul, soul_prompt
+        soul = load_soul(self.store)
+        return {**soul, "prompt": soul_prompt(soul),
+                "defaults": dict(DEFAULT_SOUL)}
+
+    def handle_soul_put(self, payload: dict) -> dict:
+        """v13.21 — the Soul PUT: merge + validate + persist. Over-cap or
+        mistyped fields are E_SCHEMA_INVALID, never silently truncated."""
+        from .orchestration.soul import load_soul, save_soul, soul_prompt, validate_soul
+        try:
+            soul = validate_soul(payload or {}, load_soul(self.store))
+        except ValueError as exc:
+            raise AuraError(str(exc), code=Code.E_SCHEMA_INVALID) from exc
+        save_soul(self.store, soul)
+        log.info("soul saved (name=%r, principles=%d)",
+                 soul.get("name"), len(soul.get("principles") or []))
+        return {**soul, "prompt": soul_prompt(soul)}
 
     def handle_memory_manage(self, payload: dict) -> dict:
         """Expose explicit memory CRUD, never implicit extraction or plan-context injection."""

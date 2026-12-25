@@ -12,9 +12,9 @@ commands in `README.md`.
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
   Logs & Diagnostics. 16 vitest files / 108 tests, `tsc --noEmit` clean, production build
   clean (bundle contains zero non-English UI text and zero legacy product names).
-- **Runtime:** 83 verbs (incl. vision screen control + Office + recipe memory), 12 IPC ops, deny-by-default policy engine, offline local intents
+- **Runtime:** 83 verbs (incl. vision screen control + Office + recipe memory), 14 IPC ops, deny-by-default policy engine, offline local intents
   (Bangla + English input), OpenRouter-first web research with DuckDuckGo/Bing fallback,
-  encrypted consented memory, self-healing sidecar. 790 pytest passed, 19 skipped
+  encrypted consented memory, self-healing sidecar. 807 pytest passed, 19 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
   editing, and 82 curated voice-to-PC tools (every ALLOW verb since v13.16;
@@ -29,6 +29,35 @@ commands in `README.md`.
   Window verbs: `set_window_state` (minimize/maximize/restore, HWND-verified),
   `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
   user's Chrome).
+
+## v13.21.0 — SOUL finalized: wired to the runtime (was a local mirage) (2026-12-25)
+
+The Soul page previously saved only to WebView localStorage (shim.ts
+admitted it: "local stores … until each surface is wired"); the planner
+prompt and voice instruction never saw the text, while the page claimed
+it applied to the next reply. Finalized end to end:
+
+- **Store:** settings table key='soul' via `orchestration/soul.py` —
+  reviewed DEFAULT_SOUL (name/identity/style/5 principles), hard caps
+  (name 40, identity/style 600, ≤12 principles × ≤200 chars) enforced in
+  BOTH the SoulPut IPC schema and validate_soul; over-cap writes are
+  E_SCHEMA_INVALID, never silently truncated. Blank soul renders an
+  empty prompt (built-in persona alone — pre-soul behaviour).
+- **Chat:** SoulGet/SoulPut IPC ops (12 → 14 ops); the rendered block
+  rides build_messages AFTER SECURITY_PREAMBLE and the reviewed persona
+  ("tone and identity only — rules win conflicts"), read fresh per
+  command so a save applies to the next reply, as the page promises.
+- **Voice:** the Python-rendered prompt (SoulGet.prompt — one rendering
+  source of truth) travels through create_gemini_live_token into the
+  Live systemInstruction as a second part; Rust re-sanitizes hard
+  (trim, 2000-char cap, control-char strip), following the model-id
+  hardening pattern. A Rust unit test pins the append/cap/strip.
+- **Page:** Reset-to-defaults button (uses SoulGet.defaults), per-field
+  caps shown as hints + maxLength. Verb counts unchanged (83/82 — IPC
+  ops are not verbs); 0 approval words. Pinned by
+  tests/test_v13_21_soul.py (17 tests). Gates: pytest 807 passed /
+  19 skipped, vitest 162/162, tsc clean, audit 93/0/1, dev_bridge 13/13.
+  Installer still deferred.
 
 ## v13.20.0 — Tier 3 pair: WGC window capture + app-recipe memory (2026-12-25)
 

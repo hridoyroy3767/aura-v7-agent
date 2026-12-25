@@ -14,7 +14,7 @@ export type PersonaId = typeof PERSONA_IDS[number]
 export type Op =
   | 'UserCommand' | 'ConfirmResult' | 'CancelTask' | 'HealthProbe' | 'TaskList'
   | 'IntakeFrame' | 'PlanStep' | 'ActionResult' | 'UpdateOffer' | 'MemoryManage'
-  | 'ToolInvoke' | 'ScreenPreview'
+  | 'ToolInvoke' | 'ScreenPreview' | 'SoulGet' | 'SoulPut'
 
 export interface Envelope<T = unknown> {
   v: 7
@@ -108,6 +108,8 @@ const OP_SCHEMA: Record<Op, { required: string[]; allowed: string[] }> = {
   MemoryManage: { required: ['action'], allowed: ['action', 'query', 'text', 'kind', 'memory_id', 'consent'] },
   ToolInvoke: { required: ['verb', 'args'], allowed: ['verb', 'args'] },
   ScreenPreview: { required: [], allowed: [] },
+  SoulGet: { required: [], allowed: [] },
+  SoulPut: { required: [], allowed: ['name', 'identity', 'style', 'principles'] },
 }
 
 /** Mirror of the runtime's envelope rule: reject, do not ignore. */

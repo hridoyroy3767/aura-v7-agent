@@ -844,7 +844,8 @@ Hard rules:
 def build_messages(user_text: str, *, tools: list[dict], context: list[Message] | None = None,
                    untrusted_blocks: list[str] | None = None, lang: str = "bn",
                    persona_id: str | None = None,
-                   memory_context: list[dict] | None = None) -> list[Message]:
+                   memory_context: list[dict] | None = None,
+                   soul: str | None = None) -> list[Message]:
     items = (list(tools.items()) if isinstance(tools, dict) and tools and isinstance(next(iter(tools.values())), dict)
              else list(tools))
     lines = []
@@ -859,7 +860,10 @@ def build_messages(user_text: str, *, tools: list[dict], context: list[Message] 
             verb = it.get('verb') or it.get('name') or name
             lines.append(f"- {verb} ({it.get('riskClass')}, {it.get('scope')}): {it.get('argsSpec')}")
     tool_lines = "\n".join(lines)
-    sys = SECURITY_PREAMBLE + "\n\n" + persona_prompt(lang, persona_id) + f"\n\nAvailable tools (the complete list):\n{tool_lines}\n\n" \
+    # v13.21: the user's Soul renders AFTER the reviewed persona and always
+    # under SECURITY_PREAMBLE — tone/identity only, rules win any conflict.
+    soul_block = f"\n\n{soul}" if soul else ""
+    sys = SECURITY_PREAMBLE + "\n\n" + persona_prompt(lang, persona_id) + soul_block + f"\n\nAvailable tools (the complete list):\n{tool_lines}\n\n" \
           f"Answer in {'Bangla' if lang == 'bn' else 'English'} for any user-facing text."
     msgs = [Message("system", sys)]
     if context:

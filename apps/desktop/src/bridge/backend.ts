@@ -34,6 +34,19 @@ export function setTransport(next: Transport | null): void {
   transport = next;
 }
 /** Tauri host first; then the dev loopback runtime; then the rule-faithful mock. */
+/** v13.21 — the Python-rendered Soul prompt for the voice session setup.
+    Best-effort: any failure yields '' (voice then uses its built-in
+    instruction alone) — a settings read must never block the microphone. */
+export async function soulPromptForVoice(): Promise<string> {
+  try {
+    const reply = await (await pipe()).call<{ prompt?: unknown }>('SoulGet', {});
+    return reply.ok && reply.result && typeof reply.result.prompt === 'string'
+      ? reply.result.prompt : '';
+  } catch {
+    return '';
+  }
+}
+
 async function pipe(): Promise<Transport> {
   if (transport) return transport;
   transport = tauriTransport() ?? (await runtimeTransport()) ?? createMock();
@@ -130,7 +143,7 @@ async function buildStatus(): Promise<Status> {
   };
   checks = [llm, memoryCheck, toolCheck];
   return {
-    version: '13.20.0', health,
+    version: '13.21.0', health,
     activity,
     metrics,
     checks,
@@ -251,7 +264,7 @@ export function formatReply(result: CommandResult): string {
     if (!text && !code && !actLine) parts.push(`${evidence.verb} → ${evidence.ok ? 'done' : 'failed'}`);
   }
   if (result.research?.answer) parts.push(result.research.answer);
-  // v13.20.0: no approval sentence — nothing parks anymore (v13.14.2 removed
+  // v13.21.0: no approval sentence — nothing parks anymore (v13.14.2 removed
   // the card; the user's instruction is the consent), so `approvals` in a result
   // is always empty and the chat never asks the user to Allow anything.
   if (!parts.length) {
@@ -684,6 +697,27 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
   if (path === '/skills' && m === 'GET') return { status: 200, body: SKILLS };
   if (path === '/registry' && m === 'GET') {
     return { status: 200, body: { tools: toolRegistry, voice: voiceToolNames } };
+  }
+  // v13.21 — the Soul, finally wired to the runtime store (was shim-local
+  // only): GET returns values + defaults + the Python-rendered prompt.
+  if (path === '/soul' && m === 'GET') {
+    const reply = await (await pipe()).call<Record<string, unknown>>('SoulGet', {});
+    if (!reply.ok || !reply.result) {
+      return { status: 502, body: { error: reply.error ?? { code: 'E_RUNTIME_DOWN', message: 'soul unavailable' } } };
+    }
+    return { status: 200, body: reply.result };
+  }
+  if (path === '/soul' && m === 'PUT') {
+    const payload = (body ?? {}) as Record<string, unknown>;
+    const picked: Record<string, unknown> = {};
+    for (const k of ['name', 'identity', 'style', 'principles']) {
+      if (k in payload) picked[k] = payload[k];
+    }
+    const reply = await (await pipe()).call<Record<string, unknown>>('SoulPut', picked);
+    if (!reply.ok || !reply.result) {
+      return { status: 422, body: { error: reply.error ?? { code: 'E_SCHEMA_INVALID', message: 'soul rejected' } } };
+    }
+    return { status: 200, body: reply.result };
   }
   if (path === '/plugins' && m === 'GET') return { status: 200, body: [] };
   if (path === '/agent/skills' && m === 'GET') return { status: 200, body: [] };

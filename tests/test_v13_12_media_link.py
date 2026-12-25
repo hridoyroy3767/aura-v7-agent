@@ -64,7 +64,7 @@ def test_screen_preview_without_a_backend_is_an_honest_error():
 
 def test_screen_preview_is_in_the_ipc_contract():
     from myagent.api.ipc import OPS
-    assert "ScreenPreview" in OPS and len(OPS) == 12
+    assert "ScreenPreview" in OPS and len(OPS) == 14   # v13.21: +SoulGet/SoulPut
     schema = (pathlib.Path(__file__).resolve().parents[1] / "contracts/ipc.schema.json")
     import json
     spec = json.loads(schema.read_text(encoding="utf-8"))

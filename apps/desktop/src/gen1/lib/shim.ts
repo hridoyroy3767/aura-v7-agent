@@ -110,7 +110,7 @@ export const DEFAULT_SETTINGS = {
   memory: { automatic: true, retentionDays: null as number | null, categories: ['semantic', 'preference', 'episodic', 'task_outcome'] },
   computerUse: {
     enabled: true, screenObservation: true, overlaysEnabled: true, screenOutlineEnabled: true,
-    activityPillEnabled: true, customCursorEnabled: true,  // v13.20.0: confirmHighRisk removed (no approval step exists)
+    activityPillEnabled: true, customCursorEnabled: true,  // v13.21.0: confirmHighRisk removed (no approval step exists)
     monitorIndex: 0, emergencyStopShortcut: 'CommandOrControl+Alt+Shift+S',
   },
   limits: { maxConcurrentTasks: 3, maxConcurrentSubagents: 2, maxReplans: 2 },
@@ -118,10 +118,18 @@ export const DEFAULT_SETTINGS = {
   ui: { reducedMotion: false, autoConnectOnSend: true, theme: 'dark' as 'dark' | 'light' },
 };
 export const DEFAULT_SOUL = {
+  // v13.21: mirrors orchestration/soul.py DEFAULT_SOUL — the runtime store
+  // is now the source of truth (this copy only seeds the pre-load paint).
   name: 'AURA',
-  identity: '',
-  style: '',
-  principles: [] as string[],
+  identity: 'AURA — a bilingual (Bangla and English) assistant who does real work on this computer through tools. Speak as AURA: warm, capable, and honest about what was actually done.',
+  style: 'Friendly and clear. Lead with the main point, then the useful detail. Keep replies natural and brief unless depth is asked. Never invent results, names, or facts — if you do not know, say so and check with a tool.',
+  principles: [
+    'Answer in the language (and script) the user used.',
+    'Report only what tools actually returned; never claim an action succeeded without its result.',
+    "The user's instruction is the consent — act directly; never ask them to approve, allow, or confirm.",
+    'If something is missing or fails, say so plainly and offer the next step.',
+    'Personal facts come from saved memory/tools first; if nothing is saved, say it is not saved — never guess.',
+  ] as string[],
 };
 
 /* ── small log ring (Logs tabs) ────────────────────────────────────── */
@@ -512,7 +520,13 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
         const chosen = modelId || 'gemini-3.8-live';
         const proven = 'Your key works and the model list below is real.';
         try {
-          const tok = (await invoke('create_gemini_live_token', { voice: gen1VoiceName(), model: chosen })) as Rec;
+          // v13.21: same Soul the real session gets (best-effort fetch).
+          let soulPrompt = '';
+          try {
+            const sr = await bridgeCall('GET', '/soul');
+            soulPrompt = String((sr.data as Rec)?.prompt ?? '');
+          } catch { /* built-in instruction only */ }
+          const tok = (await invoke('create_gemini_live_token', { voice: gen1VoiceName(), model: chosen, soul: soulPrompt || null })) as Rec;
           const token = String(tok?.token ?? '');
           // v10.1 field fix: the Rust VoiceToken is serialized camelCase
           // (websocketUrl — see #[serde(rename_all = "camelCase")] in
@@ -615,7 +629,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
           items: load<any[]>('memory', []).length,
           vectors: { available: false, indexed: 0, model: null, reason: 'Vector index is not enabled in this version.' },
         },
-        app: { version: '13.20.0', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
+        app: { version: '13.21.0', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
         secret_protection: 'os-keyring',
       },
     };
@@ -743,13 +757,11 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     return { status: 200, data: { ok: true } };
   }
 
-  /* soul */
-  if (p === '/v1/soul' && m === 'GET') return { status: 200, data: load('soul', DEFAULT_SOUL) };
-  if (p === '/v1/soul' && m === 'PUT') {
-    const s = deepMerge(load('soul', DEFAULT_SOUL), body);
-    save('soul', s);
-    return { status: 200, data: s };
-  }
+  /* soul — v13.21: wired to the runtime store (SoulGet/SoulPut ops via the
+     bridge /soul routes). The local-store era is over: what the page saves
+     is what the planner prompt and the voice instruction actually use. */
+  if (p === '/v1/soul' && m === 'GET') return bridgeCall('GET', '/soul');
+  if (p === '/v1/soul' && m === 'PUT') return bridgeCall('PUT', '/soul', body);
 
   /* skills + tools — the real AURA verb registry */
   if (p === '/v1/skills' && m === 'GET') return { status: 200, data: { skills: load('skills', []) } };
@@ -966,7 +978,7 @@ export function installGen1Bridge(): void {
     },
     info: async () => ({
       service: 'ready',
-      version: '13.20.0', platform: navigator.platform || 'windows',
+      version: '13.21.0', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       shell: 'Tauri 2 (WebView2)',
     }),

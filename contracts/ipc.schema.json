@@ -30,6 +30,8 @@
         "MemoryManage",
         "PlanStep",
         "ScreenPreview",
+        "SoulGet",
+        "SoulPut",
         "TaskList",
         "ToolInvoke",
         "UpdateOffer",
@@ -290,6 +292,41 @@
           "maxLength": 80
         }
       }
+    },
+    "SoulGet": {
+      "direction": "ui→host→runtime",
+      "kind": "request",
+      "required": [],
+      "properties": {},
+      "description": "v13.21 — the user's Soul (name/identity/style/principles) + defaults + rendered prompt"
+    },
+    "SoulPut": {
+      "direction": "ui→host→runtime",
+      "kind": "request",
+      "required": [],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "identity": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "style": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "principles": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      },
+      "description": "v13.21 — merge + validate + persist the Soul (tone/identity only)"
     },
     "MemoryManage": {
       "direction": "ui→runtime",

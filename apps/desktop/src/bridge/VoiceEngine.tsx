@@ -14,7 +14,7 @@ import { useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useLiveVoice, type LiveEvent } from '../features/voice/use-live-voice';
 import { emit, emitVoiceLevel, subscribe } from './events';
-import { reportVoiceState } from './backend';
+import { reportVoiceState, soulPromptForVoice } from './backend';
 import { registerVoiceApproval } from './voice-approvals';
 import { feedVoiceTranscript, finalizeVoiceTranscripts, resetVoiceTranscripts } from './transcripts';
 
@@ -147,8 +147,11 @@ export function VoiceEngine() {
               const m = raw?.settings?.providers?.geminiLive?.modelId;
               if (typeof m === 'string' && m.trim()) liveModel = m.trim();
             } catch { /* default voice + model */ }
+            // v13.21 — the Soul joins the Live instruction (rendered by
+            // Python, sanitized + capped in Rust); '' keeps the built-in only.
+            const soulPrompt = await soulPromptForVoice();
             const session = await invoke<NativeVoiceToken>('create_gemini_live_token',
-              { voice: voiceName ?? null, model: liveModel ?? null });
+              { voice: voiceName ?? null, model: liveModel ?? null, soul: soulPrompt || null });
             const endpoint = new URL(session.websocketUrl);
             endpoint.searchParams.set('access_token', session.token);
             start({ url: endpoint.href, direct: true, setup: session.setup, muted: false });

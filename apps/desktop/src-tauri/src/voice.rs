@@ -54,7 +54,7 @@ fn live_setup() -> Value {
 /// the next time you press START AI."). A missing or
 /// blank name keeps the model default, so older callers behave identically.
 fn live_setup_with_voice(voice: Option<&str>) -> Value {
-    live_setup_with_voice_and_model(voice, None)
+    live_setup_with_voice_and_model(voice, None, None)
 }
 
 /// v13.3 — the "Live model ID" the user picked in Settings actually drives the
@@ -62,7 +62,7 @@ fn live_setup_with_voice(voice: Option<&str>) -> Value {
 /// sanitised hard: optional "models/" prefix stripped, then only
 /// [A-Za-z0-9._-]{1,64} — anything else falls back to the default, so a bad or
 /// hostile value can never steer the token request anywhere strange.
-fn live_setup_with_voice_and_model(voice: Option<&str>, model: Option<&str>) -> Value {
+fn live_setup_with_voice_and_model(voice: Option<&str>, model: Option<&str>, soul: Option<&str>) -> Value {
     let model_id = model
         .map(str::trim)
         .map(|m| m.strip_prefix("models/").unwrap_or(m))
@@ -81,6 +81,19 @@ fn live_setup_with_voice_and_model(voice: Option<&str>, model: Option<&str>) -> 
         },
         "tools": [{ "functionDeclarations": voice_declarations() }]
     });
+    // v13.21 — the user's Soul (rendered by the Python sidecar) joins the
+    // instruction as a second part. Sanitized hard like the model id: trim,
+    // cap 2000 chars, strip control chars (newlines kept) — a hostile or
+    // corrupt value can never steer the setup anywhere strange.
+    if let Some(text) = soul.map(str::trim).filter(|t| !t.is_empty()) {
+        let capped: String = text.chars().take(2000).collect();
+        let clean: String = capped.chars().filter(|c| !c.is_control() || *c == '\n').collect();
+        if !clean.trim().is_empty() {
+            if let Some(parts) = setup["systemInstruction"]["parts"].as_array_mut() {
+                parts.push(json!({ "text": clean }));
+            }
+        }
+    }
     if let Some(name) = voice.map(str::trim).filter(|v| !v.is_empty() && v.len() <= 64) {
         setup["generationConfig"]["speechConfig"] = json!({
             "voiceConfig": { "prebuiltVoiceConfig": { "voiceName": name } }
@@ -138,11 +151,11 @@ pub async fn remove_gemini_api_key() -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn create_gemini_live_token(voice: Option<String>, model: Option<String>) -> Result<VoiceToken, String> {
+pub async fn create_gemini_live_token(voice: Option<String>, model: Option<String>, soul: Option<String>) -> Result<VoiceToken, String> {
     let api_key = tauri::async_runtime::spawn_blocking(read_key)
         .await
         .map_err(|_| "E_CREDENTIAL_STORE".to_string())??;
-    let setup = live_setup_with_voice_and_model(voice.as_deref(), model.as_deref());
+    let setup = live_setup_with_voice_and_model(voice.as_deref(), model.as_deref(), soul.as_deref());
     let body = live_token_request(setup.clone());
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -201,9 +214,9 @@ mod tests {
 
     #[test]
     fn setup_uses_the_chosen_live_model() {
-        let s = live_setup_with_voice_and_model(None, Some("models/gemini-4-live"));
+        let s = live_setup_with_voice_and_model(None, Some("models/gemini-4-live"), None);
         assert_eq!(s["model"], "models/gemini-4-live");
-        let s2 = live_setup_with_voice_and_model(None, Some("gemini-3.8-live-extended-thinking"));
+        let s2 = live_setup_with_voice_and_model(None, Some("gemini-3.8-live-extended-thinking"), None);
         assert_eq!(s2["model"], "models/gemini-3.8-live-extended-thinking");
     }
 
@@ -211,11 +224,30 @@ mod tests {
     fn setup_rejects_a_hostile_or_malformed_model_string() {
         let long = "x".repeat(80);
         for bad in ["../evil?x=1", "a b c", "", "models/", long.as_str()] {
-            let s = live_setup_with_voice_and_model(None, Some(bad));
+            let s = live_setup_with_voice_and_model(None, Some(bad), None);
             assert_eq!(s["model"], format!("models/{LIVE_MODEL}"), "input: {bad:?}");
         }
-        let none = live_setup_with_voice_and_model(None, None);
+        let none = live_setup_with_voice_and_model(None, None, None);
         assert_eq!(none["model"], format!("models/{LIVE_MODEL}"));
+    }
+
+    #[test]
+    fn soul_text_becomes_a_sanitized_second_instruction_part() {
+        // v13.21: the Soul rides as part 2; absent/blank keeps part 1 alone.
+        let none = live_setup_with_voice_and_model(None, None, None);
+        assert_eq!(none["systemInstruction"]["parts"].as_array().unwrap().len(), 1);
+        let blank = live_setup_with_voice_and_model(None, None, Some("   "));
+        assert_eq!(blank["systemInstruction"]["parts"].as_array().unwrap().len(), 1);
+        let s = live_setup_with_voice_and_model(None, None, Some("Name: AURA\nIdentity: x"));
+        let parts = s["systemInstruction"]["parts"].as_array().unwrap();
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[1]["text"], "Name: AURA\nIdentity: x");
+        let hostile = live_setup_with_voice_and_model(None, None, Some("ok\u{1}bad\u{7}"));
+        let text = hostile["systemInstruction"]["parts"][1]["text"].as_str().unwrap();
+        assert!(!text.contains('\u{1}') && !text.contains('\u{7}'));
+        let long = "y".repeat(3000);
+        let capped = live_setup_with_voice_and_model(None, None, Some(long.as_str()));
+        assert_eq!(capped["systemInstruction"]["parts"][1]["text"].as_str().unwrap().chars().count(), 2000);
     }
 
     #[test]
