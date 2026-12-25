@@ -200,6 +200,16 @@
     "args": "action: back | forward | reload"
   },
   {
+    "verb": "cancel_shutdown",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "System",
+    "description": "cancelled: whether Windows accepted the abort",
+    "args": "none"
+  },
+  {
     "verb": "capture_screen",
     "risk_class": "R1",
     "requires_approval": false,
@@ -520,6 +530,16 @@
     "args": "path: source file; dest: destination path or an existing folder"
   },
   {
+    "verb": "empty_recycle_bin",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "emptied: whether Windows accepted, + the flags used",
+    "args": "none"
+  },
+  {
     "verb": "explain_screenshot",
     "risk_class": "R2",
     "requires_approval": false,
@@ -638,6 +658,16 @@
     "category": "Network",
     "description": "radio + state_after",
     "args": "enabled: bool"
+  },
+  {
+    "verb": "shutdown_pc",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "System",
+    "description": "in_minutes + seconds + accepted (shutdown.exe exit status)",
+    "args": "in_minutes: minutes from now before power-off (1..1440)"
   },
   {
     "verb": "type_keys",

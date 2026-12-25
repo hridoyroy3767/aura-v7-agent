@@ -26,6 +26,7 @@
         "analyze_screen",
         "browser_key",
         "calculate",
+        "cancel_shutdown",
         "capture_screen",
         "capture_window",
         "click_at",
@@ -36,6 +37,7 @@
         "connect_wifi",
         "copy_file",
         "draft_message",
+        "empty_recycle_bin",
         "explain_screenshot",
         "fill_form",
         "find_ui_element",
@@ -84,6 +86,7 @@
         "set_value",
         "set_volume",
         "set_wifi_state",
+        "shutdown_pc",
         "submit_form",
         "switch_browser_tab",
         "system_doctor",
@@ -2172,6 +2175,65 @@
             "maxLength": 500
           }
         }
+      }
+    },
+    "empty_recycle_bin": {
+      "verb": "empty_recycle_bin",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "emptied: whether Windows accepted, + the flags used",
+      "argsSpec": "none",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "shutdown_pc": {
+      "verb": "shutdown_pc",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "in_minutes + seconds + accepted (shutdown.exe exit status)",
+      "argsSpec": "in_minutes: minutes from now before power-off (1..1440)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "in_minutes"
+        ],
+        "properties": {
+          "in_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440
+          }
+        }
+      }
+    },
+    "cancel_shutdown": {
+      "verb": "cancel_shutdown",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "cancelled: whether Windows accepted the abort",
+      "argsSpec": "none",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
       }
     }
   }

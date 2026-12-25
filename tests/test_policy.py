@@ -91,6 +91,10 @@ VALID_ARGS = {
     'search_browser': {'query': 'dhaka weather'},
     'browser_key': {'action': 'reload'},
     'play_media': {'path': str(ROOT / 'song.mp3')},
+    # v13.15.1 — recycle bin + timed shutdown (chat-only, R2)
+    'empty_recycle_bin': {},
+    'shutdown_pc': {'in_minutes': 30},
+    'cancel_shutdown': {},
     'forget_memory': {'query': 'পুরনো ঠিকানা'},
     'connect_wifi': {'ssid': 'home-wifi'},
 }

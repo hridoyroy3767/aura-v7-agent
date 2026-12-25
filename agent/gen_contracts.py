@@ -37,7 +37,7 @@ PROSE_EN = {
         'returns': "AI description in the user's language + file path (labelled AI-generated)",
     },
     'open_windows_settings': {'args': 'section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — empty = Settings home)'},
-    # v13.15.0 — the page showed stale model prose for these: the approval token
+    # v13.15.1 — the page showed stale model prose for these: the approval token
     # is gone (v13.14.2) and two args strings were not human-readable at all.
     'submit_form': {'args': 'form_id: the filled form to submit'},
     'send_message': {'args': 'draft_id: the saved draft to send'},
@@ -157,6 +157,21 @@ EXTRA_VERBS = [
      "args": "path: a media file, or a folder (its first media file plays)",
      "returns": "path opened with the default player",
      "why": "play a local song or video — 'আমার গানের ফোল্ডার থেকে বাজাও'"},
+    # v13.15.1 — the last piece of the "all 14" round: Recycle Bin + timed
+    # shutdown. Deliberately CHAT-ONLY (never declared for voice): a
+    # misheard word must not empty the recycle bin or power off the PC.
+    {"verb": "empty_recycle_bin", "cls": "R2",
+     "args": "none",
+     "returns": "emptied: whether Windows accepted, + the flags used",
+     "why": "permanently empty the Recycle Bin (what 'trash' only stages)"},
+    {"verb": "shutdown_pc", "cls": "R2",
+     "args": "in_minutes: minutes from now before power-off (1..1440)",
+     "returns": "in_minutes + seconds + accepted (shutdown.exe exit status)",
+     "why": "timed power-off with a grace window — cancel any time with cancel_shutdown"},
+    {"verb": "cancel_shutdown", "cls": "R1",
+     "args": "none",
+     "returns": "cancelled: whether Windows accepted the abort",
+     "why": "call off a scheduled shutdown"},
 ]
 
 
@@ -350,6 +365,11 @@ ARGS = {
         'action': {'type': 'string', 'enum': ['back', 'forward', 'reload']}}),
     'play_media': dict(required=['path'], properties={
         'path': {'type': 'string', 'minLength': 1, 'maxLength': 500}}),
+    # v13.15.1 — recycle bin + timed shutdown (chat-only by design)
+    'empty_recycle_bin': dict(required=[], properties={}),
+    'shutdown_pc': dict(required=['in_minutes'], properties={
+        'in_minutes': {'type': 'integer', 'minimum': 1, 'maximum': 1440}}),
+    'cancel_shutdown': dict(required=[], properties={}),
     # v7.1 — system status, settings navigation, audio read-back (all read-only or reversible).
     'get_volume': dict(required=[], properties={}),
     'set_mute': dict(required=['muted'], properties={'muted': {'type': 'boolean'}}),
@@ -932,9 +952,10 @@ def _category(verb: str, cls: str) -> str:
         return "Messaging & forms"
     if v in ("read_file", "write_file", "trash", "run_shell", "open_folder",
              "search_files", "rename_file", "copy_file", "move_file",
-             "zip_folder", "unzip_archive", "read_document"):
+             "zip_folder", "unzip_archive", "read_document", "empty_recycle_bin"):
         return "Files & shell"
-    if v in ("get_clipboard", "set_clipboard", "lock_pc", "calculate", "set_reminder"):
+    if v in ("get_clipboard", "set_clipboard", "lock_pc", "calculate", "set_reminder",
+             "shutdown_pc", "cancel_shutdown"):
         return "System"
     if v in ("search_browser", "browser_key", "play_media"):
         return "Browser & media"

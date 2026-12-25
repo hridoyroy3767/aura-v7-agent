@@ -1,6 +1,6 @@
 [package]
 name = "aura-desktop"
-version = "13.15.0"
+version = "13.15.1"
 edition = "2021"
 rust-version = "1.94"
 description = "AURA desktop host — window, tray, hotkey, sidecar supervision, IPC bridge"

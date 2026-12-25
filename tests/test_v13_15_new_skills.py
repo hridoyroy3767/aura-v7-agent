@@ -55,12 +55,14 @@ NEW_VERBS = {
     "lock_pc", "calculate", "set_reminder", "read_image_file", "rename_file",
     "copy_file", "move_file", "zip_folder", "unzip_archive", "read_document",
     "search_browser", "browser_key", "play_media",
+    # v13.15.1 — the tail of the 14: recycle bin + timed shutdown (chat-only)
+    "empty_recycle_bin", "shutdown_pc", "cancel_shutdown",
 }
 
 
 def test_registry_growth_and_no_approval_anywhere():
     reg = PolicyEngine().registry
-    assert len(reg) == 72
+    assert len(reg) == 75
     assert NEW_VERBS <= set(reg)
     assert not [v for v, s in reg.items() if s["requiresApproval"]]
     assert [v for v, s in reg.items() if s["verdict"] == "DENY"] == ["run_shell"]
@@ -80,7 +82,7 @@ def test_voice_list_grew_28_to_42():
 
 def test_desktop_registry_72_no_other_category():
     desk = json.load(open(ROOT / "apps/desktop/src/lib/tool-registry.json"))
-    assert len(desk) == 72
+    assert len(desk) == 75
     cats = {t["category"] for t in desk}
     assert "Other" not in cats
     assert NEW_VERBS <= {t["verb"] for t in desk}
@@ -402,6 +404,25 @@ def test_clipboard_without_backend_fails_loudly(tmp_path):
     ex = _ex(tmp_path)
     with pytest.raises(ToolFailed):
         ex_mod._get_clipboard(ex, {})
+
+
+@pytest.mark.skipif(WIN32, reason="Windows-only backends; Linux must fail honestly")
+def test_recycle_and_shutdown_fail_loudly_off_windows(tmp_path):
+    ex = _ex(tmp_path)
+    with pytest.raises(ToolFailed):
+        ex_mod._empty_recycle_bin(ex, {})
+    with pytest.raises(ToolFailed):     # never run Linux's own shutdown dialect
+        ex_mod._shutdown_pc(ex, {"in_minutes": 5})
+    with pytest.raises(ToolFailed):
+        ex_mod._cancel_shutdown(ex, {})
+
+
+def test_recycle_shutdown_are_chat_only(tmp_path):
+    raw = json.load(open(ROOT / "apps/desktop/src/lib/voice-tools.json"))
+    names = raw if isinstance(raw, list) else raw["tools"]
+    names = [t["name"] if isinstance(t, dict) else t for t in names]
+    for v in ("empty_recycle_bin", "shutdown_pc", "cancel_shutdown"):
+        assert v not in names, v        # a misheard word must never run these
 
 
 @pytest.mark.skipif(WIN32, reason="LockWorkStation is Windows-only")

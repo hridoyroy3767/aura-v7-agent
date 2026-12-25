@@ -3,11 +3,11 @@
  "specVersion": "1.5",
  "version": 1,
  "metadata": {
-  "timestamp": "2026-12-25T06:59:03+00:00",
+  "timestamp": "2026-12-25T07:03:16+00:00",
   "component": {
    "type": "application",
    "name": "AURA",
-   "version": "13.15.0"
+   "version": "13.15.1"
   },
   "tools": [
    {

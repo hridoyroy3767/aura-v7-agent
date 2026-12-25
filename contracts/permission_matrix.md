@@ -2,7 +2,7 @@
 
 Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.
 
-- verbs: **72**
+- verbs: **75**
 - approval-required: **0**
 - denied: **1**
 
@@ -28,6 +28,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `adjust_volume` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `analyze_screen` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `browser_key` | R1 | ALLOW | no | 10s | no | local-reversible |
+| `cancel_shutdown` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `capture_screen` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `capture_window` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `click_ui_element` | R1 | ALLOW | no | 10s | no | local-reversible |
@@ -60,6 +61,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `close_window` | R2 | ALLOW | no | 15s | no | local-modify |
 | `connect_wifi` | R2 | ALLOW | no | 15s | no | local-modify |
 | `copy_file` | R2 | ALLOW | no | 15s | no | local-modify |
+| `empty_recycle_bin` | R2 | ALLOW | no | 15s | no | local-modify |
 | `explain_screenshot` | R2 | ALLOW | no | 15s | no | local-modify |
 | `fill_form` | R2 | ALLOW | no | 15s | no | local-modify |
 | `forget_memory` | R2 | ALLOW | no | 15s | no | local-modify |
@@ -72,6 +74,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `set_bluetooth_state` | R2 | ALLOW | no | 15s | no | local-modify |
 | `set_value` | R2 | ALLOW | no | 15s | no | local-modify |
 | `set_wifi_state` | R2 | ALLOW | no | 15s | no | local-modify |
+| `shutdown_pc` | R2 | ALLOW | no | 15s | no | local-modify |
 | `type_keys` | R2 | ALLOW | no | 15s | no | local-modify |
 | `unzip_archive` | R2 | ALLOW | no | 15s | no | local-modify |
 | `write_file` | R2 | ALLOW | no | 15s | no | local-modify |

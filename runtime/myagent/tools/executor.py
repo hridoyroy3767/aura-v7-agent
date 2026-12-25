@@ -1033,6 +1033,47 @@ def _search_browser(ex: Executor, a: dict) -> dict:
     return _open_url(ex, {"url": url})
 
 
+def _empty_recycle_bin(ex: Executor, a: dict) -> dict:
+    """v13.15.1: SHEmptyRecycleBin — permanent, so R2, and chat-only."""
+    try:
+        import ctypes
+        flags = 0x00000001 | 0x00000002 | 0x00000004  # NOCONFIRMATION|NOPROGRESSUI|NOSOUND
+        hr = ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, flags)
+    except Exception as exc:  # noqa: BLE001 — honest failure off-Windows
+        raise ToolFailed(f"could not empty the Recycle Bin ({exc})") from exc
+    return {"emptied": hr == 0, "hresult": int(hr),
+            "note": "permanently emptied — the files are gone, not staged"}
+
+
+def _shutdown_tool(args: list[str], what: str) -> dict:
+    """Fixed shutdown.exe argv, shell=False, Windows-only (Linux has its own
+    shutdown dialect — never guess at it)."""
+    import subprocess as _sp
+    import sys as _sys
+    if _sys.platform != "win32":
+        raise ToolFailed(f"{what} is Windows-only and this is not Windows")
+    try:
+        proc = _sp.run(["shutdown"] + args, shell=False,
+                       capture_output=True, text=True, timeout=15)
+    except (OSError, _sp.TimeoutExpired) as exc:
+        raise ToolFailed(f"could not reach shutdown.exe ({exc})") from exc
+    if proc.returncode != 0:
+        raise ToolFailed(f"Windows refused: {(proc.stderr or proc.stdout or '').strip()[:200]}")
+    return {"accepted": True, "output": (proc.stdout or "").strip()[:200]}
+
+
+def _shutdown_pc(ex: Executor, a: dict) -> dict:
+    secs = int(a["in_minutes"]) * 60
+    out = _shutdown_tool(["/s", "/t", str(secs)], "timed shutdown")
+    return {"in_minutes": int(a["in_minutes"]), "seconds": secs, **out,
+            "note": "say 'shutdown cancel koro' to call it off"}
+
+
+def _cancel_shutdown(ex: Executor, a: dict) -> dict:
+    out = _shutdown_tool(["/a"], "cancelling a shutdown")
+    return {"cancelled": True, **out}
+
+
 def _windows_named(ex: Executor, name: str) -> list[str]:
     """Window titles matching a name substring (shared by browser_key)."""
     from .window_manager import WindowManager
@@ -1107,6 +1148,11 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "search_browser": _search_browser,
     "browser_key": _browser_key,
     "play_media": _play_media,
+    # v13.15.1 — recycle bin + timed shutdown (chat-only: a misheard voice
+    # word must never empty the bin or power the PC off)
+    "empty_recycle_bin": _empty_recycle_bin,
+    "shutdown_pc": _shutdown_pc,
+    "cancel_shutdown": _cancel_shutdown,
     "open_app": _open_app,
     "open_folder": _open_folder,
     "open_url": _open_url,

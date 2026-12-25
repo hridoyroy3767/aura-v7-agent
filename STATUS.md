@@ -26,6 +26,17 @@ commands in `README.md`.
   no approval card), `verify_action` (re-read the screen; `checked:false`
   is never a pass).
 
+## v13.15.1 — the tail of the 14: Recycle Bin + timed shutdown (2026-12-25)
+
+`empty_recycle_bin` (SHEmptyRecycleBin, R2), `shutdown_pc {in_minutes 1..1440}`
+(fixed `shutdown /s /t` argv, shell=False, ≥1-minute grace) and
+`cancel_shutdown` (`shutdown /a`) complete the round: 75 verbs, 74 instant,
+1 DENY. All three are deliberately **chat-only** — never on the voice list —
+so a misheard word can never empty the bin or power the PC off. Off-Windows
+they fail loudly (Linux's own shutdown dialect is never guessed at).
+Counts: pytest/vitest follow the new pins (75 things · 74 instantly ·
+42 by voice).
+
 ## v13.15.0 — "add all 14": seventeen everyday verbs + voice for the chat-only four (2026-12-25)
 
 The user's requested skill round (all 14 suggestions accepted in one go). The
