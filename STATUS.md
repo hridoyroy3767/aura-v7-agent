@@ -1,6 +1,6 @@
 # AURA — build status (final-version cleanup round)
 
-Last updated: 2026-12-25 · v13.14.2 round · every number below is reproducible with the
+Last updated: 2026-12-25 · v13.14.3 round · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -25,6 +25,21 @@ commands in `README.md`.
   fallback; R1 — the user's directive: the click they asked for runs directly,
   no approval card), `verify_action` (re-read the screen; `checked:false`
   is never a pass).
+
+## v13.14.3 — Skills QA pass: many-way verification + pins (2026-12-25)
+
+- **Verified end-to-end in many ways:** policy registry ⇄ contract ⇄ desktop registry
+  field parity for all 55 verbs (risk class / verdict / approval / category /
+  description), voice lists mirror (28 = 28), all 55 humanized titles eyeballed
+  (`wifi` → `Wi-Fi` fixed), no stale approval wording left on the page.
+- **Fix:** `open_folder` sat alone in an "Other" group — now under Files & shell
+  (10 groups, no orphans; pinned by test).
+- **Pins added so it cannot drift silently:** Python parity tests (registry fields +
+  voice-list mirror) and 3 new Skills page tests (group subtitles, Needs-line only
+  when the verb takes arguments, per-row voice chip, case-insensitive/category search,
+  honest empty state).
+- Gates: pytest 696 passed / 19 skipped, vitest 156/156, tsc clean, audit 92/0/1,
+  dev_bridge 13/13. Installer still on HOLD per user directive.
 
 ## v13.14.2 — approval card removed system-wide; Skills redesigned (2026-12-25)
 

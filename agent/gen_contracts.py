@@ -746,7 +746,7 @@ def _category(verb: str, cls: str) -> str:
         return "Memory"
     if v in ("draft_message", "send_message", "search_contact", "fill_form", "submit_form"):
         return "Messaging & forms"
-    if v in ("read_file", "write_file", "trash", "run_shell"):
+    if v in ("read_file", "write_file", "trash", "run_shell", "open_folder"):
         return "Files & shell"
     return "Other"
 

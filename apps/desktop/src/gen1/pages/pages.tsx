@@ -39,7 +39,7 @@ const SKILL_GROUPS: Record<string, { label: string; sub: string }> = {
 const humanizeVerb = (verb: string) =>
   verb.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()
     .replace(/\burl\b/g, "URL").replace(/\bui\b/g, "UI").replace(/\bapi\b/g, "API")
-    .replace(/\byoutube\b/g, "YouTube")
+    .replace(/\byoutube\b/g, "YouTube").replace(/\bwifi\b/g, "Wi-Fi")
     .replace(/^./, (c) => c.toUpperCase());
 
 export function SkillsPage() {

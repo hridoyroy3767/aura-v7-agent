@@ -181,3 +181,36 @@ def test_close_browser_tab_refuses_honestly():
     from myagent.tools.executor import TOOLS
     with pytest.raises(ToolFailed, match="no longer has its own browser"):
         TOOLS["close_browser_tab"](Executor(), {"tab": "Gmail"})
+
+
+# ── 6. Skills data parity: the page can never drift from the policy contract ──
+def test_desktop_tool_registry_mirrors_the_policy_registry():
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    desk = {t["verb"]: t for t in json.loads(
+        (root / "apps/desktop/src/lib/tool-registry.json").read_text(encoding="utf-8"))}
+    reg = PolicyEngine().registry
+    assert set(desk) == set(reg)
+    for verb, spec in reg.items():
+        row = desk[verb]
+        assert row["risk_class"] == spec["riskClass"], verb
+        assert row["verdict"] == spec["verdict"], verb
+        assert row["requires_approval"] == spec["requiresApproval"], verb
+        assert row["category"] and row["category"] != "Other", verb   # grouped, never orphaned
+        assert row["description"], verb          # the page never renders a blank row
+
+
+def test_desktop_voice_list_mirrors_the_contract_voice_list():
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+
+    def names(path):
+        x = json.loads(Path(path).read_text(encoding="utf-8"))
+        return [t["name"] for t in (x if isinstance(x, list) else x.get("tools", []))]
+
+    assert names(root / "apps/desktop/src/lib/voice-tools.json") == \
+        names(root / "contracts/voice_tools.json")

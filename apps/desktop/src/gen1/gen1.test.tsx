@@ -149,4 +149,43 @@ describe('Skills page (capability registry)', () => {
     expect(await screen.findByText('Get weather')).toBeTruthy();
     expect(screen.queryByText('Run shell')).toBeNull();
   });
+
+  it('groups render with plain subtitles and there is no leftover Other group', async () => {
+    render(<SkillsPage />);
+    await screen.findByText('55 things AURA can do');
+    expect(screen.getByText('Apps & windows')).toBeTruthy();
+    expect(screen.getByText('Open apps and bring windows to the front.')).toBeTruthy();
+    expect(screen.getByText('Files & folders')).toBeTruthy();
+    expect(screen.getByText('Create, read, move and tidy files.')).toBeTruthy();
+    expect(screen.queryByText('Other useful jobs.')).toBeNull();
+    expect(screen.getByText('Connect Wi-Fi')).toBeTruthy();
+    expect(screen.getByText('Open folder')).toBeTruthy();
+  });
+
+  it('shows the Needs line only when a verb takes arguments; voice chip is per-row', async () => {
+    render(<SkillsPage />);
+    await screen.findByText('55 things AURA can do');
+    const newsRow = screen.getByText('Get latest news').closest('.row-item') as HTMLElement;
+    expect(within(newsRow).getByText(/Needs: topic/)).toBeTruthy();
+    const volRow = screen.getByText('Get volume').closest('.row-item') as HTMLElement;
+    expect(within(volRow).queryByText(/Needs:/)).toBeNull();
+    const weatherRow = screen.getByText('Get weather').closest('.row-item') as HTMLElement;
+    expect(within(weatherRow).getByText('by voice')).toBeTruthy();
+    const shellRow = screen.getByText('Run shell').closest('.row-item') as HTMLElement;
+    expect(within(shellRow).queryByText('by voice')).toBeNull();
+    expect(within(shellRow).getByText('not allowed')).toBeTruthy();
+  });
+
+  it('search is case-insensitive, matches titles and categories, and empties honestly', async () => {
+    render(<SkillsPage />);
+    await screen.findByText('55 things AURA can do');
+    const box = screen.getByPlaceholderText('Search what AURA can do…');
+    fireEvent.change(box, { target: { value: 'WEATHER' } });
+    expect(await screen.findByText('Get weather')).toBeTruthy();
+    fireEvent.change(box, { target: { value: 'memory' } });
+    expect(await screen.findByText('Remember memory')).toBeTruthy();
+    expect(screen.queryByText('Get weather')).toBeNull();
+    fireEvent.change(box, { target: { value: 'zzzz-nothing' } });
+    expect(await screen.findByText('Nothing matches — try different words.')).toBeTruthy();
+  });
 });
