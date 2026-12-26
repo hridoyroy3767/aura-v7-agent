@@ -5,9 +5,10 @@ commands in `README.md`.
 
 ## Current state
 
-- **Installed product:** the GitHub `windows-msi-latest` release carries the v13.25.6
-  EXE/MSI (built 2026-12-26 on explicit user order). Source is at v13.25.12; a new
-  installer is produced only on explicit user request — never by default.
+- **Installed product:** the GitHub `windows-msi-latest` release carries the v13.25.12
+  EXE/MSI (built 2026-12-26 on explicit user order; CI-verified: frozen-runtime
+  self-test, silent install + uninstall, version-rollback e2e). Source is at v13.25.12;
+  a new installer is produced only on explicit user request — never by default.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
   Logs & Diagnostics. 267 vitest tests / 34 files, `tsc --noEmit` clean.
