@@ -19,7 +19,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from .api.ipc import Bridge, IpcError, require_payload_fields
+from .api.ipc import Bridge
 from .errors import AuraError, Code, StepBudgetExceeded, UpgradeRefused
 from .diagnostics.audit import AuditLog
 from .diagnostics.health import health_report
@@ -34,10 +34,10 @@ from .emotion.emotion_engine import EmotionEngine
 from .memory.manager import MemoryManager, load_memory_prefs, save_memory_prefs
 from .perception.capture import Frame
 from .perception.ocr import ContextExtractor
-from .policy.policy import Approval, PolicyEngine, Verdict, load_registry
+from .policy.policy import PolicyEngine, Verdict, load_registry
 from .providers.router import Message, Router
 from .storage.db import Store
-from .task import TRANSITIONS, IllegalTransition, State, Task
+from .task import State, Task
 from .tools.executor import Evidence, Executor
 
 log = logging.getLogger("aura.runtime")

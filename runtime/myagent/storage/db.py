@@ -19,7 +19,7 @@ import secrets
 from dataclasses import dataclass
 
 try:
-    from cryptography.fernet import Fernet, InvalidToken  # type: ignore
+    from cryptography.fernet import Fernet  # type: ignore
     _HAVE_FERNET = True
 except ImportError:  # pragma: no cover
     _HAVE_FERNET = False
@@ -595,7 +595,6 @@ class RecipeStore:
         return best
 
     def list_recipes(self, limit: int = 50) -> list[dict]:
-        import json as _json  # noqa: F401 (kept for symmetry with _row)
         rows = self.conn.execute(
             f"SELECT {self._COLS} FROM recipes ORDER BY last_used DESC LIMIT ?",
             (int(limit),)).fetchall()

@@ -12,7 +12,6 @@ import json
 import logging
 import os
 import pathlib
-import sys
 import threading
 import time
 from concurrent.futures import TimeoutError as FuturesTimeoutError

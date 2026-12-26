@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import os
+from typing import TYPE_CHECKING
 import pathlib
 from dataclasses import dataclass, field
 
@@ -272,6 +273,10 @@ def build_extractor(report: WiringReport) -> ContextExtractor:
         report.ocr = False
         report.degraded.append(f"ocr: {exc}")
         return ContextExtractor()
+
+
+if TYPE_CHECKING:
+    from .runtime import Runtime
 
 
 def build_runtime() -> tuple["Runtime", WiringReport]:

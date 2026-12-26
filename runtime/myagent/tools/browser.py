@@ -35,7 +35,7 @@ import hashlib
 import re
 from html.parser import HTMLParser
 from dataclasses import dataclass, field
-from typing import Any, Callable, Protocol
+from typing import Callable, Protocol
 
 from ..errors import (ApprovalInvalid, AuraError, Code, PolicyDenied, SchemaInvalid,
                       ScopeDenied, ToolFailed)

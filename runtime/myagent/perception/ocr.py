@@ -22,7 +22,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from ..errors import AuraError, Code, ToolFailed
+from ..errors import ToolFailed
 from .capture import Frame
 from .untrusted import Untrusted, label
 

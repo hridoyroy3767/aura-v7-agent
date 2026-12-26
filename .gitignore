@@ -44,3 +44,7 @@ Thumbs.db
 uploads/
 dropbox/
 review_assets/raw/
+
+# v13.25.8 cleanup — local drop zone + generated test homes (test_v74/test_v79 scratch)
+_incoming/
+tests/work-v74/

@@ -168,7 +168,8 @@ class ScreenCapture:
 
     def _record_mp4(self, seconds: int) -> dict:
         """Stream grabbed frames into a real H.264 mp4 (half-res, 8 fps)."""
-        import imageio_ffmpeg
+        # imageio_ffmpeg is the module-level probe import above; the caller
+        # (_record) only routes here when _HAS_FFMPEG is True.
 
         img0, _w, _h = self._grab_frame()
         img0 = self._fit(img0)

@@ -5,10 +5,10 @@ This is the first real step of P0: turn the human-readable build contract into
 files a compiler and a test suite can hold you to. Run it again after any change
 to the model — the generated files are never edited by hand.
 """
-import json, pathlib, re, sys
+import json, pathlib, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent
-MODEL = ROOT.parent / 'review_assets' / 'AURA_v7_model.json'
+MODEL = ROOT / 'aura_model.json'
 OUT = ROOT.parent / 'contracts'
 
 # policy derived from risk class — one place, no per-verb exceptions
@@ -48,8 +48,8 @@ PROSE_EN = {
 }
 
 # ── v13.0 verbs added on top of the v7 model export ──────────────────────────
-# The export in review_assets is the user's own reference input and is never
-# edited; new capabilities are appended here, in English, same shape as a model
+# The model export (agent/aura_model.json, moved from review_assets in
+# v13.25.8) is the user's own reference input and is never edited; new capabilities are appended here, in English, same shape as a model
 # tool entry. Screen control by vision: look at the screen, find what the user
 # described, act on it (R2 — the human approves exactly what will run).
 EXTRA_VERBS = [

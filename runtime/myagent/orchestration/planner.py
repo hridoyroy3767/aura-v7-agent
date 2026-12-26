@@ -7,10 +7,9 @@ Deliberate limits, all from the contract:
 """
 from __future__ import annotations
 
-import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
-from ..errors import AuraError, Code, StepBudgetExceeded
+from ..errors import StepBudgetExceeded
 from ..policy.policy import Decision, PolicyEngine, Verdict
 from ..providers.router import Completion, Plan, Router, build_messages, Message
 from .local_intents import local_plan

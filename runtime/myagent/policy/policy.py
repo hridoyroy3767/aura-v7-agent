@@ -26,7 +26,6 @@ import secrets
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
 
 try:  # optional at first run: the engine still works, the schema step is skipped loudly
     import jsonschema

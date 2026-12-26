@@ -28,7 +28,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import pathlib
 import re
 import time
 from dataclasses import dataclass, field
@@ -159,7 +158,7 @@ class CloudApiBackend:
                 message_id = str(messages[0].get("id") or "")
         if not message_id:
             err = data.get("error", {}).get("message") if isinstance(data, dict) else None
-            raise ToolFailed(f"whatsapp cloud api did not accept the message"
+            raise ToolFailed("whatsapp cloud api did not accept the message"
                              + (f": {err}" if err else f" (HTTP {status})"))
         return message_id
 

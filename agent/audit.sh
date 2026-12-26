@@ -23,7 +23,7 @@ chk_nonempty 'def decide\(' 'a single policy decision function exists'
 chk_nonempty 'E_APPROVAL_EXPIRED' 'expiry is fail-closed'
 chk_nonempty 'def path_allowed' 'file verbs are allow-listed'
 grep -q '"x-verbs"' contracts/tools.schema.json && ok 'tool schema is generated from the contract' || no 'tool schema missing x-verbs'
-python3 -c "import json,sys; c=json.load(open('contracts/tools.schema.json')); m=json.load(open('review_assets/AURA_v7_model.json')); sys.exit(0 if len(c['x-verbs'])==len(m['tools']) else 1)" \
+python3 -c "import json,sys; c=json.load(open('contracts/tools.schema.json')); m=json.load(open('agent/aura_model.json')); sys.exit(0 if len(c['x-verbs'])==len(m['tools']) else 1)" \
   && ok 'tool count matches the model contract (no extra capability)' || no 'verb count drifted from the contract'
 test -f contracts/permission_matrix.md && ok 'permission matrix present' || no 'permission matrix missing'
 

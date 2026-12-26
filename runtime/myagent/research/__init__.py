@@ -16,3 +16,9 @@ from .providers import (  # noqa: F401 — re-exported vocabulary
 )
 from .search import WebResearcher  # noqa: F401
 from .summarize import compose, parse_answer  # noqa: F401
+
+__all__ = [
+    "DuckDuckGoProvider", "OpenRouterProvider", "SearchError",
+    "SearchProvider", "SearchResult", "provider_from_env",
+    "WebResearcher", "compose", "parse_answer",
+]

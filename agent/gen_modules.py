@@ -17,7 +17,7 @@ from __future__ import annotations
 import json, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-MODEL = ROOT / 'review_assets' / 'AURA_v7_model.json'
+MODEL = ROOT / 'agent' / 'aura_model.json'
 OUT = ROOT / 'contracts' / 'modules.json'
 
 

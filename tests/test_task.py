@@ -63,8 +63,7 @@ def test_step_budget_stops_the_task():
 
 def test_this_file_agrees_with_the_contract():
     """The contract's arrows and this file's arrows must be identical, extension apart."""
-    model = json.loads((pathlib.Path(__file__).resolve().parents[1] / 'review_assets' /
-                        'AURA_v7_model.json').read_text(encoding='utf-8'))
+    model = json.loads((pathlib.Path(__file__).resolve().parents[1] / 'agent' / 'aura_model.json').read_text(encoding='utf-8'))
     derived = from_contract(model['stateMachine'])
     assert derived == _TRANSITIONS, (
         'task.py drifted from AURA_v7_model.json stateMachine — fix whichever is wrong')
@@ -74,8 +73,7 @@ def test_this_file_agrees_with_the_contract():
 
 def test_every_extension_is_declared_and_justified():
     """No silent extra arrows: every difference from the diagram lives in CONTRACT_EXTENSIONS."""
-    model = json.loads((pathlib.Path(__file__).resolve().parents[1] / 'review_assets' /
-                        'AURA_v7_model.json').read_text(encoding='utf-8'))
+    model = json.loads((pathlib.Path(__file__).resolve().parents[1] / 'agent' / 'aura_model.json').read_text(encoding='utf-8'))
     derived = from_contract(model['stateMachine'])
     for state, extra in CONTRACT_EXTENSIONS.items():
         assert extra, f'{state} declares an empty extension'

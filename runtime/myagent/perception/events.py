@@ -21,7 +21,7 @@ import collections
 import os
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Callable
 
 from ..errors import AuraError, Code
 
@@ -54,7 +54,6 @@ def windows_foreground() -> str | None:
         return None
     try:
         import ctypes
-        from ctypes import wintypes
 
         from ..tools.window_manager import _configure_user32   # P0.1 FIX 2
         user32 = _configure_user32(ctypes.windll.user32, ctypes)  # type: ignore[attr-defined]

@@ -30,6 +30,25 @@ commands in `README.md`.
   `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
   user's Chrome).
 
+## v13.25.8 — Full A→Z audit cleanup (2026-12-26)
+
+User-ordered complete audit + cleanup. REAL BUG fixed: `tools/business.py`
+and `tools/plugins.py` were imported by tracked tests but never committed
+(fresh clone = import failure) — now tracked. Removed ~216 obsolete tracked
+files: review_assets screenshots/specs (28MB of v4–v7 UI captures), root
+one-off reports (AURA_V7_1_*, BUG_TRACKER, DEEP_AUDIT, FEATURE_MATRIX,
+SECURITY_AUDIT), tests/work-v74 generated screenshots, scripts/smoke_e2e.py;
+deleted untracked _incoming capture dump; .gitignore now covers both.
+The contract source model moved review_assets/AURA_v7_model.json →
+agent/aura_model.json with all references updated (generators, audits,
+tests) — regeneration shows zero contract drift. Kept deliberately: logs/
+(user directive v9.8). pyflakes sweep: every unused import removed across
+runtime/agent/scripts (only 3 documented presence-probe imports remain:
+winsdk×2, PIL.Image); vulture ≥80%: zero dead code; wiring.py gained a
+TYPE_CHECKING Runtime import. Module reachability verified (78 modules, no
+orphans; skips are all Windows-only tests). Hardware (user PC) verification
+still pending an ordered EXE build — NO EXE built this round.
+
 ## v13.25.7 — Field fixes: Chrome-first, foreground fallback, direct song play, faster voice start (2026-12-26)
 
 User field report after v13.25.6 (voice starts again): (a) start felt slow,

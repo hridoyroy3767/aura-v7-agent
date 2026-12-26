@@ -17,13 +17,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import pathlib
 import secrets
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable
+from typing import Awaitable, Callable
 
 from ..errors import Code, AuraError
 

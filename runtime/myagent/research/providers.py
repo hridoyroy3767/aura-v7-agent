@@ -13,7 +13,6 @@ into `E_TOOL_FAILED` with the same message — never into an empty "no results".
 from __future__ import annotations
 
 import html as html_mod
-import json
 import os
 import re
 import time
@@ -23,7 +22,6 @@ from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
 from typing import Protocol
 from urllib import parse as urlparse
-from urllib import request as urlrequest
 
 
 class SearchError(Exception):

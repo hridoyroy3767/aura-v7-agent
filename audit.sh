@@ -37,7 +37,7 @@ r5_not_denied = [v for v, s in verbs.items() if s['riskClass'] == 'R5' and s['ve
 print(f"  verbs={len(verbs)} typed={len(typed)} ipc_ops={len(i['properties']['op']['enum'])} "
       f"approval_required={len(appr)} unexpected_appr={unexpected_appr} missing_appr={missing_appr} "
       f"not_allowed={len(not_allowed)} r5_not_denied={len(r5_not_denied)}")
-model = json.load(open('review_assets/AURA_v7_model.json', encoding='utf-8'))
+model = json.load(open('agent/aura_model.json', encoding='utf-8'))
 expected = {item['verb'] for item in model['tools']}
 actual = set(verbs)
 missing, extra = sorted(expected - actual), sorted(actual - expected)
@@ -197,7 +197,7 @@ else ok "the five P5 verbs are implemented (not stubs)"; fi
 echo "── P7 release & limits ──────────────────────────────────────────"
 python3 - <<'PY2'
 import json, re, pathlib, sys
-model = json.loads(pathlib.Path('review_assets/AURA_v7_model.json').read_text())
+model = json.loads(pathlib.Path('agent/aura_model.json').read_text())
 codes = sorted({e['code'] for e in model['errors']})
 src = pathlib.Path('runtime/myagent/errors.py').read_text()
 enum = set(re.findall(r'^\s+(E_[A-Z0-9_]+)\s*=', src, re.M))
