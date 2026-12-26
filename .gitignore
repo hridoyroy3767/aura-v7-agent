@@ -26,8 +26,10 @@ target/
 *.sqlite3
 *.sqlite-*
 *.log
-# ...except the source-code logs folder the user asked to keep (v9.8)
-!logs/*.log
+# v13.25.12 audit: runtime logs are NEVER tracked — this repo is public and
+# logs can contain private conversation content. The logs/ folder itself
+# stays on disk untouched (v9.8); only git tracking ends. logs/README.md
+# stays tracked (it is not a .log file).
 
 # OS/editor files
 .DS_Store

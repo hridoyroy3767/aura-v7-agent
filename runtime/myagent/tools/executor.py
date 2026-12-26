@@ -994,6 +994,19 @@ def _calculate(ex: Executor, a: dict) -> dict:
             if not isinstance(exp, _ast.Constant) or isinstance(exp.value, bool) \
                     or not isinstance(exp.value, int) or abs(exp.value) > 1000:
                 raise ToolFailed("exponents must be plain numbers up to 1000")
+    # v13.25.12 audit: LEFT-nested towers ((9**1000)**1000)**1000 pass the
+    # exponent-literal rule (every exponent IS a plain literal) yet ask
+    # Python for a ~3-billion-bit integer — minutes of CPU and hundreds of
+    # MB before the bit-length check below can refuse it. A power's base
+    # may be ordinary arithmetic, never another power. Expression size is
+    # capped too, so multiplication chains stay trivially bounded.
+    if len(expr) > 200 or sum(1 for _ in _ast.walk(tree)) > 100:
+        raise ToolFailed("that expression is too long to be useful math")
+    for node in _ast.walk(tree):
+        if isinstance(node, _ast.BinOp) and isinstance(node.op, _ast.Pow):
+            if any(isinstance(n, _ast.BinOp) and isinstance(n.op, _ast.Pow)
+                   for n in _ast.walk(node.left)):
+                raise ToolFailed("nested powers are not allowed — keep each exponent simple")
     try:
         value = eval(compile(tree, "<calc>", "eval"), {"__builtins__": {}}, {})  # noqa: S307 — AST-whitelisted above
     except (ArithmeticError, ValueError) as exc:  # division by zero, overflow, ...

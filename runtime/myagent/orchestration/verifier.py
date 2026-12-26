@@ -7,6 +7,7 @@ example `open_app`, where the host launch has not happened yet) remain explicitl
 """
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -108,6 +109,29 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "empty_recycle_bin": ("emptied", "hresult", "note"),
     "shutdown_pc": ("in_minutes", "seconds", "accepted", "note"),
     "cancel_shutdown": ("cancelled", "accepted"),
+    # v13.25.12 audit — the last 19 verbs finally carry shapes, so a
+    # successful run reports "ok" instead of a bogus evidence-shape failure.
+    # Full TOOLS coverage is pinned by test (set(TOOLS) ⊆ _REQUIRED); every
+    # shape mirrors its executor handler's actual evidence dict.
+    "browser_key": ("window", "action", "keys_sent"),
+    "calculate": ("expression", "result"),
+    "forget_recipe": ("forgotten", "app", "goal"),
+    "get_clipboard": ("text", "characters"),
+    "list_app_recipes": ("count", "recipes"),
+    "list_windows": ("count", "windows"),
+    "lock_pc": ("locked",),
+    "office_insert_text": ("document", "inserted_chars", "expected_chars", "via"),
+    "office_set_cell": ("workbook", "sheet", "address", "value_set", "via"),
+    "office_status": ("word", "excel", "via"),
+    "open_folder": ("folder", "opened", "path", "pid"),
+    "play_media": ("path", "opened", "from_folder", "note"),
+    "read_document": ("path", "format", "characters", "text", "truncated"),
+    "read_image_file": ("path", "description", "label"),
+    "search_browser": ("url", "shell_accepted"),
+    "search_files": ("query", "count", "matches", "truncated"),
+    "set_clipboard": ("characters",),
+    "set_reminder": ("id", "text", "due_at", "pending"),
+    "set_window_state": ("window", "state_before", "state_after", "applied"),
 }
 
 
@@ -210,6 +234,76 @@ def _valid(result: Mapping, verb: str, data: Mapping) -> bool:
         return (_nonempty_string(data, "name")
                 and isinstance(data.get("matches"), list) and len(data["matches"]) >= 1
                 and isinstance(data.get("exact"), bool))
+    # v13.25.12 — the last 19 verbs, each rule mirroring its handler.
+    if verb == "browser_key":
+        return (isinstance(data.get("keys_sent"), str) and bool(data["keys_sent"])
+                and _nonempty_string(data, "action"))
+    if verb == "calculate":
+        r = data.get("result")
+        return (_nonempty_string(data, "expression")
+                and isinstance(r, (int, float)) and not isinstance(r, bool)
+                and math.isfinite(r))
+    if verb == "forget_recipe":
+        return (data.get("forgotten") is True and _nonempty_string(data, "app")
+                and _nonempty_string(data, "goal"))
+    if verb == "get_clipboard":
+        return (isinstance(data.get("text"), str)
+                and data.get("characters") == len(data["text"]))
+    if verb == "list_app_recipes":
+        return (isinstance(data.get("recipes"), list)
+                and data.get("count") == len(data["recipes"]))
+    if verb == "list_windows":
+        return (isinstance(data.get("windows"), list)
+                and data.get("count") == len(data["windows"]))
+    if verb == "lock_pc":
+        return data.get("locked") is True
+    if verb == "office_insert_text":
+        return (_nonempty_string(data, "document")
+                and isinstance(data.get("inserted_chars"), int)
+                and not isinstance(data.get("inserted_chars"), bool)
+                and data["inserted_chars"] >= 1
+                and data.get("inserted_chars") == data.get("expected_chars"))
+    if verb == "office_set_cell":
+        return all(_nonempty_string(data, k) for k in ("workbook", "sheet", "address"))
+    if verb == "office_status":
+        return (all(isinstance(data.get(k), Mapping)
+                    and isinstance(data[k].get("running"), bool)
+                    for k in ("word", "excel"))
+                and _nonempty_string(data, "via"))
+    if verb == "open_folder":
+        return (data.get("opened") is True and _nonempty_string(data, "folder")
+                and _nonempty_string(data, "path")
+                and isinstance(data.get("pid"), int)
+                and not isinstance(data.get("pid"), bool) and data["pid"] > 0)
+    if verb == "play_media":
+        return data.get("opened") is True and isinstance(data.get("from_folder"), bool)
+    if verb == "read_document":
+        return (isinstance(data.get("text"), str)
+                and isinstance(data.get("truncated"), bool)
+                and _nonempty_string(data, "format"))
+    if verb == "read_image_file":
+        return (isinstance(data.get("description"), str)
+                and isinstance(data.get("label"), str))
+    if verb == "search_browser":
+        url = data.get("url")
+        return (isinstance(url, str) and url.startswith(("http://", "https://"))
+                and data.get("shell_accepted") is True)
+    if verb == "search_files":
+        return (isinstance(data.get("matches"), list)
+                and data.get("count") == len(data["matches"])
+                and isinstance(data.get("truncated"), bool)
+                and _nonempty_string(data, "query"))
+    if verb == "set_clipboard":
+        return (isinstance(data.get("characters"), int)
+                and not isinstance(data.get("characters"), bool)
+                and data["characters"] >= 0)
+    if verb == "set_reminder":
+        return (data.get("pending") is True and _nonempty_string(data, "id")
+                and _nonempty_string(data, "text")
+                and _nonempty_string(data, "due_at"))
+    if verb == "set_window_state":
+        return (data.get("applied") is True
+                and data.get("state_after") in ("normal", "minimized", "maximized"))
     # v8.1 — the shapes above, enforced
     if verb == "remember_memory":
         return (_nonempty_string(data, "memory_id") and _nonempty_string(data, "text")

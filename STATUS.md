@@ -1,12 +1,12 @@
 # AURA — build status
 
-Last updated: 2026-12-26 · v13.25.11 · every number below is reproducible with the
+Last updated: 2026-12-26 · v13.25.12 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
 
 - **Installed product:** the GitHub `windows-msi-latest` release carries the v13.25.6
-  EXE/MSI (built 2026-12-26 on explicit user order). Source is at v13.25.11; a new
+  EXE/MSI (built 2026-12-26 on explicit user order). Source is at v13.25.12; a new
   installer is produced only on explicit user request — never by default.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
@@ -18,7 +18,7 @@ commands in `README.md`.
   (schema v7, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  966 pytest passed, 20 skipped
+  1012 pytest passed, 20 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -65,6 +65,51 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.25.12 — Senior re-audit fixes: calculator DoS, verifier coverage, public-logs hygiene (2026-12-26)
+
+Complete re-audit on explicit order (security, correctness, tests, docs,
+dependencies), fixes below, installer rebuilt from this source on explicit
+order. No EXE had been built since v13.25.6 before this round.
+
+- **Calculator left-nested power tower (real hang/OOM).** `_calculate`
+  refused right-nested towers (9**9**9) but ((9**1000)**1000)**1000 passed
+  every check (each exponent is a plain literal) and asked Python for a
+  ~3-billion-bit integer before any size check could run. Now: nested
+  powers refused, expression length/node caps — all before evaluation.
+- **Verifier coverage completed.** 19 of 82 verbs (lock_pc, calculate,
+  open_folder, search_files, office_*, set_reminder, ...) had no evidence
+  shape, so successful runs reported uncertain/"evidence shape" failures.
+  All 82 TOOLS verbs now carry shapes mirroring their handlers, with
+  discriminating rules (lock_pc requires locked=True; open_folder requires
+  foreground-verified activation — the executor's own unverified verdict
+  still wins). Pinned by test: set(TOOLS) ⊆ _REQUIRED.
+- **Public-repo log hygiene.** logs/*.log (24 MB of runtime logs across
+  three days) were TRACKED in this public repository under a v9.8
+  gitignore exception. Content scan: no emails, API keys or tokens (the
+  phone-pattern hits were UUID substrings) — but runtime logs can contain
+  private conversation content. Runtime logs are no longer tracked; the
+  logs/ folder and files stay on disk untouched (v9.8 preserved where it
+  matters — locally). Historical blobs remain in git history; no history
+  rewrite was performed.
+- **installer/keys.json audited — safe by design, unchanged.** It holds
+  update-verification PUBLIC keys only (KeyRing stores pubkeys by
+  construction; the runtime loads its ring from the user's home directory,
+  not this path; scripts/msi_rollback_e2e.py asserts the same). Currently
+  empty; only ever committed as {"keys": {}}.
+- **Bangla calm lexicon.** "আমি শান্ত আছি" and "স্বস্তি লাগছে" missed every
+  calm marker and read neutral; markers added with word-boundary matching
+  ("শান্তি চুক্তি" still neutral, pinned by test).
+- **Firefox profile flag injection.** A profile name starting with "-"
+  landed raw after "-P" and would parse as a flag; invalid names (leading
+  dash, separators, surrounding whitespace) are now refused loudly.
+- Elsewhere clean: no eval outside the AST-whitelisted calculator, no
+  f-string SQL, subprocess always argv-list/shell=False, Tauri capabilities
+  window-only, no secrets in source, npm audit (production) 0
+  vulnerabilities, pyflakes clean (3 documented presence-probe imports),
+  skip reasons all platform/optional-dependency honest.
+- Gates: pytest 1012 passed / 20 skipped · vitest 267 passed · tsc clean ·
+  audit 93/0/1. Windows hardware NOT verified for this release (pending).
 
 ## v13.25.11 — Real audio emotion, audit serialization fix, provider correction (2026-12-26)
 

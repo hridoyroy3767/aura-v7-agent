@@ -231,6 +231,14 @@ def resolve_profile_dir(user_data_dir: str, profile_name: str) -> str:
 def browser_profile_arg(exe_id: str, profile_name: str) -> list[str]:
     """The argv fragment that opens `exe_id` in the named profile — or a loud refusal."""
     exe_id = exe_id.lower()
+    # v13.25.12 audit: the name lands verbatim in ONE argv slot. For Firefox
+    # ("-P", name) a name starting with "-" would be parsed as a FLAG, not a
+    # profile — and separators have no place in a profile name either.
+    if (not profile_name or profile_name.startswith("-")
+            or "/" in profile_name or "\\" in profile_name
+            or "\x00" in profile_name
+            or profile_name != profile_name.strip()):
+        raise ToolFailed(f"invalid browser profile name: {profile_name!r}")
     if exe_id not in PROFILE_ARG:
         raise ToolFailed(f"{exe_id} has no named profiles — only chrome/edge/firefox do")
     if exe_id == "firefox":

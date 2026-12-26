@@ -73,6 +73,9 @@ _LEXICON: dict[str, tuple[tuple[str, float], ...]] = {
         ("শান্ত লাগছে", 2.0), ("ভালো আছি", 1.5), ("ঠিক আছি", 1.5),
         ("শান্তি লাগছে", 1.5), ("relaxed", 1.5), ("calm", 1.0),
         ("peaceful", 1.5), ("feeling calm", 2.0),
+        # v13.25.12 audit: "আমি শান্ত আছি" / "স্বস্তি লাগছে" missed every
+        # marker above and fell through to neutral.
+        ("শান্ত আছি", 2.0), ("শান্ত", 1.0), ("স্বস্তি লাগছে", 1.5),
     ),
 }
 
