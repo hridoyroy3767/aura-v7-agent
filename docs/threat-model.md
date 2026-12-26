@@ -68,7 +68,7 @@ Legend: ✅ control implemented and tested · 🟡 implemented, needs the Window
 | Elevation | Pixel-coordinate click lands on "Delete" | No coordinate field exists in the schema | ✅ `tests.schema.json` rejects unknown keys |
 | Information disclosure | Trash used to hide evidence | Trash move is restorable and returns `trash_id` + original path | ✅ `test_executor.py` |
 
-## 7. Cloud zone (Gemini, Grok)
+## 7. Cloud zone (Gemini, Groq, OpenRouter)
 
 | Threat | Attack | Control | Proof |
 |---|---|---|---|
@@ -86,7 +86,7 @@ Legend: ✅ control implemented and tested · 🟡 implemented, needs the Window
 | Information disclosure | Secrets in traces | Redactor on `token/api_key/password/...` | ✅ `test_storage.py::test_traces_redact_secrets_and_replay_in_order` |
 | Elevation | Unsigned update installed | Signature + sha256 verified before install; refusal keeps the old version | ⬜ P7 |
 
-## 9. External zone (user, Windows, Gemini, Grok)
+## 9. External zone (user, Windows, Gemini, Groq, OpenRouter)
 
 | Threat | Attack | Control | Proof |
 |---|---|---|---|

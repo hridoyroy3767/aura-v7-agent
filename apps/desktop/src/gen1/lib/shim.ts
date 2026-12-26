@@ -224,57 +224,122 @@ let lastAudioLevelIn = 0;
    over the local level-frame counting below, which remains only as a
    pre-stats fallback (both are real signals now — no fabricated levels). */
 let latestAudioStats: Rec | null = null;
-/* v13.25.10 — utterance stores for DIAGNOSTICS ONLY. Completed utterances
-   (by engine id) are recorded so System Status can report honest counts
-   (completed / pending / expired). They are NEVER attached to transcripts —
-   see the correlation contract below. */
+/* v13.25.11 — completed-utterance queue + correlation (see contract below).
+   The engine re-sends the WHOLE completed list on every stats frame, so
+   consumed ids must be remembered or a matched segment would resurrect. */
 const utteranceLog = new Map<number, Rec>();
+const consumedUtterances = new Set<number>();
 let latestUtterance: Rec | null = null;
 let latestEmotionState: Rec | null = null;   // last state_view, for System Status
-const UTTERANCE_CORRELATION_WINDOW_MS = 20_000;
-/* v13.25.10 correlation contract (spec §3): Gemini Live inputTranscription
-   events carry {text} ONLY — no utterance id, no sequence, no reliable
-   ordering guarantee (verified against bridge/transcripts.ts). Without a
-   proven Transcript→Utterance identity, NO audio features are ever attached
-   to a transcript: uniqueness, freshness and rate-plausibility can reject
-   candidates but can never prove ownership (a delayed transcript arriving
-   during NEW speech would otherwise inherit the new utterance's audio).
-   Every final goes to text-only emotion analysis with voice features
-   explicitly unavailable (keys absent — never zero-filled). Counters are
-   diagnostics: completed heard, textOnly analyzed, ambiguous = finals that
-   arrived while candidates existed (attach refused), expired purged,
-   duplicate = identical final redelivered ≤2 s (counted; the transcript
-   pipeline still finalizes each turn once). */
-interface CorrStats { completed: number; ambiguous: number; expired: number; duplicate: number; textOnly: number; lastStatus: string }
-const freshCorrStats = (): CorrStats => ({ completed: 0, ambiguous: 0, expired: 0, duplicate: 0, textOnly: 0, lastStatus: 'TEXT_ONLY' });
+const UTTERANCE_CORRELATION_WINDOW_MS = 10_000;
+/* v13.25.11 correlation contract (spec §3, replaces v13.25.10 text-only):
+   Gemini Live inputTranscription carries {text} ONLY — no utterance ID —
+   so a Transcript→Utterance identity can never be PROVEN from the wire.
+   What CAN be used honestly: finals arrive over one ordered stream in
+   spoken order (transcription consumes audio left-to-right), our own
+   discard decisions are exact knowledge (muted/below-floor audio never
+   enters the completed queue), and segment timestamps are local facts.
+   So: the OLDEST unconsumed COMPLETED segment (FIFO by end time) is the
+   candidate owner — live audio is NEVER eligible, which kills the
+   delayed-transcript-during-new-speech wrong-attach. Rate plausibility
+   may only REJECT (implausible owners are dropped, never attached).
+   Every attach is labeled matched_inferred_order — inferred, never
+   proven. Residual risks are documented in STATUS.md (split/merge
+   finals degrade to partial/text-only; a never-transcribed segment
+   blocks the head until it expires or is rate-rejected).
+   Counters: completed heard · matched · textOnly · ambiguous (candidate
+   existed, attach refused) · expired · duplicate (same final ≤2 s). */
+interface CorrStats { completed: number; matched: number; ambiguous: number; expired: number; duplicate: number; textOnly: number; lastStatus: string }
+const freshCorrStats = (): CorrStats => ({ completed: 0, matched: 0, ambiguous: 0, expired: 0, duplicate: 0, textOnly: 0, lastStatus: 'TEXT_ONLY_NO_AUDIO' });
 let corrStats: CorrStats = freshCorrStats();
 let lastFinalKey = '';
 let lastFinalAt = 0;
+let transcriptSeq = 0;   // local transcript-event / turn ids (bookkeeping, not wire ids)
 
 function purgeExpiredUtterances(now: number): void {
   for (const [id, u] of [...utteranceLog.entries()]) {
     if (now - Number(u.endedAt ?? 0) > UTTERANCE_CORRELATION_WINDOW_MS) {
       utteranceLog.delete(id);
-      corrStats.expired += 1;   // never attached (by contract) — leaves as expired
+      consumedUtterances.add(id);
+      corrStats.expired += 1;   // window passed unconsumed — can never attach now
     }
   }
 }
 
-/** v13.25.10: correlation is diagnostics-only. Returns {} ALWAYS — the
- *  emotion payload carries text only; voice features stay explicitly
- *  unavailable. Utterance counts still update for System Status. */
-function correlateUtterance(spoken: string): Record<string, never> {
+function consumeUtterance(id: number): void {
+  consumedUtterances.add(id);
+  if (consumedUtterances.size > 256) {
+    let drop = 0;
+    for (const old of consumedUtterances) { if (drop++ >= 128) break; consumedUtterances.delete(old); }
+  }
+}
+
+/** v13.25.11: correlate a final transcript to the oldest unconsumed
+ *  COMPLETED segment (FIFO). Returns measured features + honest meta on a
+ *  match, or text-only meta (feature keys ABSENT) when no plausible owner
+ *  exists. Never touches live audio. See the contract comment above. */
+function correlateUtterance(spoken: string): Rec {
   const now = Date.now();
   purgeExpiredUtterances(now);
+  transcriptSeq += 1;
+  const meta = { transcript_event_id: transcriptSeq, turn_id: transcriptSeq };
   const textKey = spoken.trim().toLowerCase();
-  if (textKey && textKey === lastFinalKey && now - lastFinalAt <= 2000) corrStats.duplicate += 1;
+  if (textKey && textKey === lastFinalKey && now - lastFinalAt <= 2000) {
+    corrStats.duplicate += 1;
+    corrStats.textOnly += 1;
+    corrStats.lastStatus = 'TEXT_ONLY_DUPLICATE';
+    return { correlation_status: 'text_only_duplicate', ...meta };
+  }
   lastFinalKey = textKey; lastFinalAt = now;
+  const chars = spoken.length;
+  let sawCandidate = false;
+  while (utteranceLog.size > 0) {
+    let oldestId = -1;
+    let oldest: Rec | null = null;
+    for (const [id, u] of utteranceLog) {
+      if (consumedUtterances.has(id)) continue;
+      const end = Number(u.endedAt ?? 0);
+      if (!oldest || end < Number(oldest.endedAt ?? 0)
+        || (end === Number(oldest.endedAt ?? 0) && id < oldestId)) { oldest = u; oldestId = id; }
+    }
+    if (!oldest) break;
+    sawCandidate = true;
+    const frames = Number(oldest.frames ?? 0);
+    const windowSeconds = Number(oldest.windowSeconds ?? 0);
+    const spanSeconds = windowSeconds > 0 ? windowSeconds
+      : Math.max(0.3, (Number(oldest.endedAt ?? now) - Number(oldest.startedAt ?? now)) / 1000);
+    const rate = chars / Math.max(0.3, spanSeconds);
+    const energy = Number(oldest.energy ?? 0);
+    const peak = Number(oldest.peak ?? 0);
+    if (frames < 3 || (energy <= 0 && peak <= 0) || rate < 0.8 || rate > 45) {
+      // Implausible owner for this text — drop it permanently so it can
+      // neither block the queue head nor poison a later final.
+      utteranceLog.delete(oldestId);
+      consumeUtterance(oldestId);
+      corrStats.expired += 1;
+      continue;
+    }
+    utteranceLog.delete(oldestId);
+    consumeUtterance(oldestId);
+    corrStats.matched += 1;
+    corrStats.lastStatus = 'MATCHED_INFERRED_ORDER';
+    const activeRatio = frames > 0 ? Number(oldest.activeFrames ?? 0) / frames : 0;
+    return {
+      energy,
+      variation: Number(oldest.variation ?? 0),
+      peak,
+      rate: Math.round(rate * 1000) / 1000,
+      silence_s: Math.round(spanSeconds * (1 - activeRatio) * 1000) / 1000,
+      correlation_status: 'matched_inferred_order',
+      utterance_id: oldestId,
+      audio_segment_id: oldestId,
+      ...meta,
+    };
+  }
   corrStats.textOnly += 1;
-  const live = latestUtterance;
-  const liveActive = !!live && Number(live.id) > 0 && live.state !== 'idle';
-  if (liveActive || utteranceLog.size > 0) corrStats.ambiguous += 1;
-  corrStats.lastStatus = 'TEXT_ONLY';
-  return {};
+  if (sawCandidate) corrStats.ambiguous += 1;
+  corrStats.lastStatus = sawCandidate ? 'TEXT_ONLY_AMBIGUOUS' : 'TEXT_ONLY_NO_AUDIO';
+  return { correlation_status: sawCandidate ? 'text_only_ambiguous' : 'text_only_no_audio', ...meta };
 }
 
 /* voice channel → agent states + orb levels (the AURA voice engine reports) */
@@ -292,7 +357,7 @@ function wireVoice(): void {
       if (Array.isArray(doneList)) {
         for (const u of doneList as Rec[]) {
           const id = Number(u.id ?? 0);
-          if (id > 0) {
+          if (id > 0 && !consumedUtterances.has(id)) {
             if (!utteranceLog.has(id)) corrStats.completed += 1;
             utteranceLog.set(id, u);
           }
@@ -333,9 +398,9 @@ function wireVoice(): void {
           // fire-and-forget. The runtime's Automatic-memory toggle decides.
           const spoken = String(data.text ?? '').trim();
           if (spoken.length >= 8) void bridgeCall('POST', '/records/memory/extract', { text: spoken });
-          // v13.25.2 → v13.25.10 — voice emotion: the user's final words.
-          // Per the §3 contract NO audio features are attached (transcripts
-          // carry no utterance ID); analysis is text-only, honestly so.
+          // v13.25.11 — voice emotion: the user's final words + the FIFO-
+          // correlated measured features of their own utterance (or honest
+          // text-only meta when no plausible segment exists).
           // The runtime analysis returns the updated guidance, which is
           // pushed into the LIVE session as an emotionHint frame (VoiceEngine
           // turns it into a docs-supported contextUpdate) — so adaptation
@@ -370,8 +435,8 @@ function wireVoice(): void {
       const st = String(data.state ?? 'off');
       const detail = data.detail ? String(data.detail) : null;
       if (st === 'connecting') { resetTranscriptTurn(); audioFrameCount = 0; lastAudioFrameTs = 0; lastAudioLevelIn = 0; latestAudioStats = null; latestUtterance = null; latestEmotionState = null;
-        utteranceLog.clear();
-        corrStats = freshCorrStats(); lastFinalKey = ''; lastFinalAt = 0; }
+        utteranceLog.clear(); consumedUtterances.clear();
+        corrStats = freshCorrStats(); lastFinalKey = ''; lastFinalAt = 0; transcriptSeq = 0; }
       if (st === 'off') emitAgent('STOPPED');
       else if (st === 'connecting') emitAgent('STARTING', detail);
       else if (st === 'listening') emitAgent('LISTENING', detail);
@@ -873,7 +938,13 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             vad_status: diag?.endpointing ?? null,
             emotion_confidence: latestEmotionState ? Number(latestEmotionState.confidence ?? 0) : null,
             emotion_features: latestEmotionState?.features_available ?? null,
+            emotion_primary: latestEmotionState?.primary ?? null,
+            emotion_text: latestEmotionState?.text_emotion ?? null,
+            emotion_audio: latestEmotionState?.audio_emotion ?? null,
+            emotion_audio_available: latestEmotionState?.audio_available ?? null,
+            emotion_correlation: latestEmotionState?.correlation_status ?? null,
             corr_completed: corrStats.completed,
+            corr_matched: corrStats.matched,
             corr_ambiguous: corrStats.ambiguous,
             corr_expired: corrStats.expired,
             corr_duplicate: corrStats.duplicate,
@@ -899,7 +970,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             reason: vectorReason,
           },
         },
-        app: { version: '13.25.10', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
+        app: { version: '13.25.11', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
         secret_protection: 'provider keys: OS keyring \u00b7 memory vault: local encrypted',
       },
     };
@@ -1319,7 +1390,7 @@ export function installGen1Bridge(): void {
     },
     info: async () => ({
       service: 'ready',
-      version: '13.25.10', platform: navigator.platform || 'windows',
+      version: '13.25.11', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       shell: 'Tauri 2 (WebView2)',
     }),

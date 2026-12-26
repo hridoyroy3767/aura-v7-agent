@@ -193,11 +193,11 @@ def test_build_providers_prefers_the_configured_endpoint_first(monkeypatch, tmp_
     monkeypatch.setenv("GEMINI_API_KEY", "k")
     names = [p.name for p in router.build_providers()]
     assert names[0] == "openai-compat"
-    assert "gemini" in names and "grok" in names
+    assert "gemini" in names
 
     _aura_home(monkeypatch, tmp_path, None)   # nothing configured → old behaviour
     names = [p.name for p in router.build_providers()]
-    assert names == ["gemini", "grok"]
+    assert names == ["gemini"]
 
 
 def test_native_gemini_calls_go_through_certifi_and_config_timeout(monkeypatch, tmp_path):

@@ -1,10 +1,10 @@
 """v13.25.4 — emotion-side correlation contract (Python half).
 
-Correlation itself lives in the shell (shim.ts): since v13.25.10 audio
-features are NEVER attached to a transcript (transcripts carry no utterance
-ID, so identity is unprovable) — the emotion_voice payload is text-only and
-carries NO energy/variation/rate keys at all. This file pins the Python
-half of that contract:
+Correlation itself lives in the shell (shim.ts): since v13.25.11 the
+oldest unconsumed COMPLETED segment FIFO-matches each final (labeled
+matched_inferred_order — transcripts carry no utterance ID, so identity is
+order-inferred, never proven); with no plausible owner the payload is
+text-only (NO energy/variation/rate keys). This file pins the Python half:
 
 - omitted features == unavailable (voice arousal None), NEVER read as
   zero-energy evidence;
@@ -44,8 +44,11 @@ def test_text_only_bangla_english_mixed_still_classify():
         engine.analyze_turn(text, session_id="voice")   # no voice features at all
         view = engine.state_view("voice")
         assert view["primary"] == expected, (text, view)
+        # v13.25.11: peak/silence joined the availability map (still all
+        # honestly False for a text-only turn; pitch/prosody never measured).
         assert view["features_available"] == {
             "energy": False, "variation": False, "rate": False,
+            "peak": False, "silence": False,
             "pitch": False, "prosody": False,
         }
 

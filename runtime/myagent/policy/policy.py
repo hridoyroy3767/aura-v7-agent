@@ -315,7 +315,7 @@ class PolicyEngine:
                 return Decision(Verdict.ALLOW, verb, None,
                                 "new file — no confirmation needed", scope, risk)
             known = (tool_results or {}).get(verb) or ()
-            if os.path.abspath(target) in known:
+            if os.path.normcase(os.path.abspath(target)) in known:
                 return Decision(Verdict.ALLOW, verb, None,
                                 "file previously written by AURA — allowed", scope, risk)
             if approval is None:

@@ -40,8 +40,10 @@ def test_state_view_marks_neutral_turn_uncertain_without_acoustic_features():
     engine.analyze_turn("নোটপ্যাড খোলো", session_id="voice")
     view = engine.state_view("voice")
     assert view["uncertain"] is True
+    # v13.25.11: peak/silence joined the map (still honestly False here)
     assert view["features_available"] == {
         "energy": False, "variation": False, "rate": False,
+        "peak": False, "silence": False,
         "pitch": False, "prosody": False,
     }
 

@@ -1,4 +1,4 @@
-"""v13.25.10 — documentation truth pins (P1 §7/§8).
+"""v13.25.11 — documentation truth pins (P1 §7/§8).
 
 The docs are part of the product surface: if README/STATUS drift from the
 code (stale counts, fake approval scope, claimed-but-unrun Windows tests),
@@ -6,7 +6,7 @@ the next audit starts by distrusting everything. These pins keep the
 load-bearing claims honest:
 
 - one version everywhere (package.json == STATUS header == runtime);
-- test counts match the last full gate run (pytest 946 + vitest 263);
+- test counts match the last full gate run (pytest 966 + vitest 267);
 - the permission scope described in prose matches the generated contract;
 - Windows integration is documented as PENDING, never as passed.
 """
@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "13.25.10"
+VERSION = "13.25.11"
 
 
 def test_single_version_everywhere():
@@ -30,10 +30,10 @@ def test_single_version_everywhere():
 def test_counts_in_docs_match_last_full_gate():
     readme = (ROOT / "README.md").read_text()
     status = (ROOT / "STATUS.md").read_text()
-    assert "946 passing + 19" in readme
-    assert "946 pytest passed, 19 skipped" in status
-    assert "263 vitest tests / 34 files" in status
-    assert "pytest 946 passed / 19 skipped, vitest 263 passed" in readme
+    assert "966 passing + 20" in readme
+    assert "966 pytest passed, 20 skipped" in status
+    assert "267 vitest tests / 34 files" in status
+    assert "pytest 966 passed / 20 skipped, vitest 267 passed" in readme
 
 
 def test_permission_scope_prose_matches_contract():
@@ -52,7 +52,7 @@ def test_windows_integration_documented_as_pending_not_passed():
     readme = (ROOT / "README.md").read_text()
     assert "test_window_activation_win11.py" in readme
     assert "pending" in readme.lower()
-    assert "No result from" in readme and "is claimed for v13.25.10" in readme
+    assert "No result from" in readme and "is claimed for v13.25.11" in readme
 
 
 def test_no_hardcoded_fake_tool_count_remains():

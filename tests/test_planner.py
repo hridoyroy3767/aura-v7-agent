@@ -6,7 +6,7 @@ import pytest
 from myagent.errors import Code, StepBudgetExceeded
 from myagent.orchestration.planner import MAX_STEPS, Planner
 from myagent.policy.policy import ApprovalMinter, PolicyEngine, load_registry, Verdict
-from myagent.providers.router import (FixtureProvider, GeminiProvider, GrokProvider, Message,
+from myagent.providers.router import (FixtureProvider, GeminiProvider, Message,
                                       ProviderRateLimited, ProviderUnavailable, Router, build_messages)
 
 ROOT = pathlib.Path(tempfile.gettempdir()) / 'aura_test_docs'
@@ -91,14 +91,14 @@ def test_fallback_happens_on_429_and_is_reported():
         name = "gemini"
         async def complete(self, messages, **kw):
             raise ProviderRateLimited('429')
-    up = ScriptedProvider({"steps": []}); up.name = "grok"
+    up = ScriptedProvider({"steps": []}); up.name = "backup"
     r = run(Router([Down(None), up]).complete([Message('user', 'hi')]))
-    assert r.provider == "grok" and r.fallback_used is True
+    assert r.provider == "backup" and r.fallback_used is True
 
 
 def test_router_retries_transient_provider_failure_once_then_succeeds():
     class Flaky(ScriptedProvider):
-        name = "grok"
+        name = "primary"
         def __init__(self): super().__init__(None)
         async def complete(self, messages, **kw):
             self.calls += 1
@@ -111,7 +111,7 @@ def test_router_retries_transient_provider_failure_once_then_succeeds():
     provider = Flaky()
     result = run(Router([provider], retry_delay_s=0).complete([Message("user", "hi")]))
     assert provider.calls == 2
-    assert result.provider == "grok" and not result.fallback_used
+    assert result.provider == "primary" and not result.fallback_used
 
 
 def test_router_does_not_retry_permanent_failure_and_never_echoes_exception():
@@ -122,10 +122,10 @@ def test_router_does_not_retry_permanent_failure_and_never_echoes_exception():
             raise RuntimeError("private credential details")
 
     first, backup = PermanentFailure(None), ScriptedProvider({"steps": []})
-    backup.name = "grok"
+    backup.name = "backup"
     result = run(Router([first, backup], retry_delay_s=0).complete([Message("user", "hi")]))
     assert first.calls == 1
-    assert result.provider == "grok" and result.fallback_used
+    assert result.provider == "backup" and result.fallback_used
 
     with pytest.raises(ProviderUnavailable) as err:
         run(Router([first], retry_delay_s=0).complete([Message("user", "hi")]))
@@ -133,7 +133,7 @@ def test_router_does_not_retry_permanent_failure_and_never_echoes_exception():
 
 
 def test_no_provider_configured_says_so_instead_of_faking():
-    r_router = Router([GeminiProvider(api_key=None), GrokProvider(api_key=None)])
+    r_router = Router([GeminiProvider(api_key=None)])
     with pytest.raises(ProviderUnavailable) as err:
         run(r_router.complete([Message('user', 'hi')]))
     assert 'unconfigured' in str(err.value)
@@ -226,100 +226,10 @@ def test_gemini_http_and_malformed_failures_are_sanitized(monkeypatch):
         run(GeminiProvider(api_key="gemini-secret").complete([Message("user", "hi")]))
 
 
-def test_grok_responses_api_uses_structured_plan_format_and_parses_output(monkeypatch):
-    import urllib.request
-
-    response_payload = {
-        "status": "completed",
-        "output": [{"type": "message", "content": [
-            {"type": "output_text", "text": '{"steps":[],"blocked":[],"question":null}'}]}],
-    }
-    captured = {}
-
-    class Response:
-        def __enter__(self): return self
-        def __exit__(self, *args): return False
-        def read(self, limit):
-            captured["read_limit"] = limit
-            return json.dumps(response_payload).encode()
-
-    def fake_urlopen(request, timeout, **kwargs):
-        captured["url"] = request.full_url
-        captured["body"] = json.loads(request.data)
-        captured["auth"] = request.get_header("Authorization")
-        captured["timeout"] = timeout
-        return Response()
-
-    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
-    provider = GrokProvider(api_key="test-secret")
-    result = run(provider.complete([Message("system", "system prompt"), Message("user", "hi")],
-                                   json_mode=True, max_tokens=333))
-    assert result.text == '{"steps":[],"blocked":[],"question":null}'
-    assert result.model == "grok-4.7"
-    assert captured["url"] == "https://api.x.ai/v1/responses"
-    assert captured["auth"] == "Bearer test-secret"
-    assert captured["timeout"] == 60   # v9.9: the user-network floor (60s), was 45
-    assert captured["read_limit"] == 5 * 1024 * 1024 + 1
-    body = captured["body"]
-    assert body["max_output_tokens"] == 333 and body["store"] is False
-    assert body["input"] == [{"role": "system", "content": "system prompt"},
-                              {"role": "user", "content": "hi"}]
-    fmt = body["text"]["format"]
-    assert fmt["type"] == "json_schema" and fmt["name"] == "aura_plan" and fmt["strict"] is True
-    assert fmt["schema"]["required"] == ["steps", "blocked", "question"]
-    assert fmt["schema"]["additionalProperties"] is False
-
-
-def test_grok_rejects_incomplete_malformed_and_refusal_responses(monkeypatch):
-    import urllib.request
-    from myagent.providers.router import ProviderUnavailable
-
-    class Response:
-        def __init__(self, payload): self.payload = payload
-        def __enter__(self): return self
-        def __exit__(self, *args): return False
-        def read(self, limit): return json.dumps(self.payload).encode()
-
-    cases = [
-        ({"status": "incomplete", "output": []}, "incomplete"),
-        ({"status": "completed", "output": []}, "empty"),
-        ({"status": "completed", "output": [{"type": "message", "content": [
-            {"type": "refusal", "refusal": "private refusal detail"}]}]}, "declined"),
-        ({"status": "completed", "output": "not-an-array"}, "malformed"),
-    ]
-    provider = GrokProvider(api_key="secret")
-    for payload, expected in cases:
-        monkeypatch.setattr(urllib.request, "urlopen", lambda *a, _p=payload, **k: Response(_p))
-        with pytest.raises(ProviderUnavailable) as exc:
-            run(provider.complete([Message("user", "hi")]))
-        assert expected in str(exc.value)
-        assert "private refusal detail" not in str(exc.value)
-        assert "secret" not in str(exc.value)
-
-
-def test_grok_http_failures_map_and_redact_provider_details(monkeypatch):
-    import urllib.error
-    import urllib.request
-    from myagent.errors import Code, ProviderError
-
-    def reject(status):
-        def _urlopen(*args, **kwargs):
-            raise urllib.error.HTTPError("https://api.x.ai/v1/responses?credential=leak", status,
-                                         "sensitive server body", {}, None)
-        return _urlopen
-
-    provider = GrokProvider(api_key="test-secret")
-    for status, expected_type, expected_code in [
-        (429, ProviderRateLimited, Code.E_PROVIDER_429),
-        (503, ProviderError, Code.E_PROVIDER_5XX),
-    ]:
-        monkeypatch.setattr(urllib.request, "urlopen", reject(status))
-        with pytest.raises(expected_type) as exc:
-            run(provider.complete([Message("user", "hi")]))
-        assert exc.value.code is expected_code
-        assert "test-secret" not in str(exc.value)
-        assert "credential=leak" not in str(exc.value)
-        assert "sensitive server body" not in str(exc.value)
+# v13.25.11: the three GrokProvider (xAI) wire tests that stood here were
+# removed WITH the class — the provider architecture is Gemini primary +
+# Groq fallback; no xAI endpoint exists to test. Gemini's own wire and
+# redaction behavior remain pinned by the test_gemini_* tests above.
 
 
 def test_fixture_adapter_replays_a_recorded_plan():

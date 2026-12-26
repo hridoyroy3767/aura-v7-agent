@@ -1,18 +1,19 @@
 /**
- * v13.25.10 — transcript↔utterance correlation contract (spec §3).
+ * v13.25.11 — transcript↔utterance correlation contract (spec §3).
  *
- * Gemini Live inputTranscription carries {text} ONLY — no utterance id, no
- * sequence, no ordering guarantee (verified contract). Without a proven
- * Transcript→Utterance identity, audio features are NEVER attached to a
- * transcript: uniqueness/freshness/rate-plausibility can reject candidates
- * but can never prove ownership. Every final therefore goes to text-only
- * emotion analysis (energy/variation/rate keys ABSENT — explicit
- * unavailable, never zero). Utterance records still feed System Status
- * diagnostics (completed/pending/expired counts). Scenarios map spec §11:
- * normal, consecutive, delayed, missing, out-of-order, duplicate event,
- * legitimate repeat, transcript-during-new-live-utterance, ambiguous,
- * session restart, mute, interrupted, playback contamination, expiry,
- * text-only wording.
+ * Gemini inputTranscription carries {text} ONLY (no utterance ID), so a
+ * match can never be PROVEN from the wire. The honest mechanism: finals
+ * arrive in spoken order over the single ordered realtime stream; the
+ * engine's muted discards never enter the completed queue; so the OLDEST
+ * unconsumed COMPLETED segment (FIFO) is the candidate owner. Live audio
+ * is NEVER eligible. Rate plausibility may only REJECT (implausible
+ * owners are dropped so they cannot poison later finals). Every attach
+ * is labeled matched_inferred_order — inferred, never proven. When no
+ * plausible owner exists the payload is text-only (feature keys ABSENT).
+ * Residual risks (documented in STATUS.md): split/merge finals degrade
+ * to partial/text-only; a never-transcribed head segment can misattach
+ * until it expires (10 s) or is rate-rejected; out-of-order finals
+ * (S17) attach FIFO — the known limitation of ID-less transcription.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installGen1Bridge } from './shim';
@@ -79,24 +80,26 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); });
 
-describe('v13.25.10 correlation contract — audio is never attached', () => {
-  it('S1 normal single utterance → text-only, features absent, counts recorded', async () => {
+describe('v13.25.11 correlation contract — FIFO over completed segments', () => {
+  it('S1 normal: completed segment matches its final (features + ids + status)', async () => {
     emitCompleted(1, 0.31);
     TX('আজকে আমার মনটা ভালো নেই');
     await flush();
-    expect(lastPayload().text).toBe('আজকে আমার মনটা ভালো নেই');
-    expect(lastPayload().energy).toBeUndefined();
-    expect(lastPayload().variation).toBeUndefined();
-    expect(lastPayload().rate).toBeUndefined();
+    const pl = lastPayload();
+    expect(pl.text).toBe('আজকে আমার মনটা ভালো নেই');
+    expect(pl.energy).toBeCloseTo(0.31, 5);
+    expect(pl.correlation_status).toBe('matched_inferred_order');
+    expect(pl.utterance_id).toBe(1);
+    expect(pl.audio_segment_id).toBe(1);
+    expect(pl.transcript_event_id).toBe(1);
     const a = await audio();
-    expect(a.corr_last_status).toBe('TEXT_ONLY');
-    expect(a.corr_text_only).toBe(1);
+    expect(a.corr_last_status).toBe('MATCHED_INFERRED_ORDER');
+    expect(a.corr_matched).toBe(1);
     expect(a.corr_completed).toBe(1);
-    expect(a.corr_pending).toBe(1);   // record kept for diagnostics, never attached
-    expect(a.corr_ambiguous).toBe(1); // a candidate existed — attach refused
+    expect(a.corr_pending).toBe(0);
   });
 
-  it('S2 two consecutive utterances → both text-only, texts independent', async () => {
+  it('S2 consecutive utterances each match their own segment', async () => {
     emitCompleted(1, 0.31);
     TX('আজকে আমার মনটা ভালো নেই');
     await flush();
@@ -104,47 +107,71 @@ describe('v13.25.10 correlation contract — audio is never attached', () => {
     TX('আজকে আমার খুব ভালো লাগছে');
     await flush();
     expect(voiceCalls()).toHaveLength(2);
-    expect(voiceCalls()[0]!.payload.text).toBe('আজকে আমার মনটা ভালো নেই');
-    expect(voiceCalls()[1]!.payload.text).toBe('আজকে আমার খুব ভালো লাগছে');
-    expect(voiceCalls()[1]!.payload.energy).toBeUndefined();
-    const a = await audio();
-    expect(a.corr_text_only).toBe(2);
-    expect(a.corr_completed).toBe(2);
+    expect(voiceCalls()[0]!.payload.utterance_id).toBe(1);
+    expect(voiceCalls()[1]!.payload.utterance_id).toBe(2);
+    expect(voiceCalls()[1]!.payload.energy).toBeCloseTo(0.55, 5);
+    expect((await audio()).corr_matched).toBe(2);
   });
 
-  it('S3 delayed transcript (utterance ended 9 s ago) → text-only', async () => {
+  it('S3 delayed final (segment ended 9 s ago, inside window) still owns its segment', async () => {
     emitCompleted(1, 0.31, { startedAt: Date.now() - 11000, endedAt: Date.now() - 9000 });
     TX('আজকে আমার মনটা ভালো নেই');
     await flush();
-    expect(lastPayload().energy).toBeUndefined();
-    expect((await audio()).corr_last_status).toBe('TEXT_ONLY');
+    expect(lastPayload().utterance_id).toBe(1);
+    expect(lastPayload().energy).toBeCloseTo(0.31, 5);
   });
 
-  it('S4 missing transcript for A: B arrives → text-only, never A audio', async () => {
-    emitCompleted(1, 0.31);                    // A's transcript never arrives
-    emitCompleted(2, 0.55);
-    TX('আজকে আমার খুব ভালো লাগছে');            // B's transcript
+  it('S4 transcript without audio → text-only, explicit status + ids', async () => {
+    TX('আজকে আমার মনটা ভালো নেই');
     await flush();
     expect(lastPayload().energy).toBeUndefined();
+    expect(lastPayload().correlation_status).toBe('text_only_no_audio');
+    expect(lastPayload().transcript_event_id).toBe(1);
     const a = await audio();
-    expect(a.corr_ambiguous).toBeGreaterThanOrEqual(1);
+    expect(a.corr_last_status).toBe('TEXT_ONLY_NO_AUDIO');
     expect(a.corr_text_only).toBe(1);
+    expect(a.corr_matched).toBe(0);
   });
 
-  it('S5 out-of-order transcripts → both text-only', async () => {
+  it('S5 audio without transcript: implausible head segment is dropped, next final matches its own', async () => {
+    // A's transcript never arrives; A was a 0.4 s blip. B's long final
+    // cannot plausibly be A's words (rate), so A is dropped and B matches.
+    emitCompleted(1, 0.31, { windowSeconds: 0.4, startedAt: Date.now() - 2600, endedAt: Date.now() - 2200 });
+    emitCompleted(2, 0.55, { windowSeconds: 2 });
+    TX('আজকে আমার মনটা সত্যিই খুব বেশি খারাপ লাগছে আজকে');
+    await flush();
+    expect(lastPayload().utterance_id).toBe(2);
+    expect(lastPayload().energy).toBeCloseTo(0.55, 5);
+    const a = await audio();
+    expect(a.corr_matched).toBe(1);
+    expect(a.corr_expired).toBeGreaterThanOrEqual(1);   // A dropped as implausible
+  });
+
+  it('S6 KEY: delayed final A during NEW live B attaches A (completed), never live B', async () => {
+    emitCompleted(1, 0.31);
+    emitLive(2, 0.55);
+    TX('আজকে আমার মনটা ভালো নেই');   // A delayed final lands while B is live
+    await flush();
+    expect(lastPayload().utterance_id).toBe(1);
+    expect(lastPayload().energy).toBeCloseTo(0.31, 5);   // A's audio, NOT B's 0.55
+    emitCompleted(2, 0.55);
+    TX('আজকে আমার খুব ভালো লাগছে');
+    await flush();
+    expect(lastPayload().utterance_id).toBe(2);
+  });
+
+  it('S7 FIFO: two completed queued, finals consume oldest first', async () => {
     emitCompleted(1, 0.31);
     emitCompleted(2, 0.55);
-    TX('আজকে আমার খুব ভালো লাগছে');            // B first
+    TX('আজকে আমার মনটা ভালো নেই');
     await flush();
-    TX('আজকে আমার মনটা ভালো নেই');             // A second
+    TX('আজকে আমার খুব ভালো লাগছে');
     await flush();
-    expect(voiceCalls()).toHaveLength(2);
-    expect(voiceCalls()[0]!.payload.energy).toBeUndefined();
-    expect(voiceCalls()[1]!.payload.energy).toBeUndefined();
-    expect((await audio()).corr_text_only).toBe(2);
+    expect(voiceCalls()[0]!.payload.utterance_id).toBe(1);
+    expect(voiceCalls()[1]!.payload.utterance_id).toBe(2);
   });
 
-  it('S6 duplicate final event → counted, both text-only', async () => {
+  it('S8 duplicate final (same text ≤2 s) → second is text-only, no double-consume', async () => {
     emitCompleted(1, 0.31);
     TX('আজকে আমার মনটা ভালো নেই');
     await flush();
@@ -152,12 +179,13 @@ describe('v13.25.10 correlation contract — audio is never attached', () => {
     await flush();
     expect(voiceCalls()).toHaveLength(2);
     expect(voiceCalls()[1]!.payload.energy).toBeUndefined();
+    expect(voiceCalls()[1]!.payload.correlation_status).toBe('text_only_duplicate');
     const a = await audio();
     expect(a.corr_duplicate).toBe(1);
-    expect(a.corr_text_only).toBe(2);
+    expect(a.corr_matched).toBe(1);
   });
 
-  it('S7 legitimate repeated sentence (>2 s apart, two utterances) → two independent text analyses', async () => {
+  it('S9 legitimate repeated sentence (>2 s apart) → two independent matches', async () => {
     let now = Date.now();
     const spy = vi.spyOn(Date, 'now').mockImplementation(() => now);
     try {
@@ -169,90 +197,110 @@ describe('v13.25.10 correlation contract — audio is never attached', () => {
       TX('আজকে আমার মনটা ভালো নেই');
       await flush();
       expect(voiceCalls()).toHaveLength(2);
-      expect(voiceCalls()[1]!.payload.text).toBe('আজকে আমার মনটা ভালো নেই');
-      expect(voiceCalls()[1]!.payload.energy).toBeUndefined();
+      expect(voiceCalls()[1]!.payload.utterance_id).toBe(2);
       const a = await audio();
       expect(a.corr_duplicate).toBe(0);
-      expect(a.corr_text_only).toBe(2);
-    } finally {
-      spy.mockRestore();
-    }
+      expect(a.corr_matched).toBe(2);
+    } finally { spy.mockRestore(); }
   });
 
-  it('S8 KEY: delayed transcript A arriving DURING new live utterance B → B audio never attaches', async () => {
-    emitCompleted(1, 0.31);                    // A done, its transcript delayed…
-    emitLive(2, 0.55);                         // …while the user speaks B now
-    TX('আজকে আমার মনটা ভালো নেই');             // A's delayed final lands during B
-    await flush();
-    expect(lastPayload().energy).toBeUndefined();
-    const a = await audio();
-    expect(a.corr_last_status).toBe('TEXT_ONLY');
-    expect(a.corr_ambiguous).toBeGreaterThanOrEqual(1);
-  });
-
-  it('S9 ambiguous: two completed candidates → text-only', async () => {
-    emitCompleted(1, 0.31);
-    emitCompleted(2, 0.55);
+  it('S10 silent segment (energy 0, peak 0) → dropped, text-only', async () => {
+    emit('voice', {
+      type: 'audioStats', inputLevel: 0, outputLevel: 0, micFrames: 500,
+      lastMicFrameTs: Date.now(), voiceActive: false, rms: 0, peak: 0,
+      turn: { frames: 40, activeFrames: 0, energy: 0, variation: 0, peak: 0, windowSeconds: 2 },
+      utterance: { id: 1, state: 'idle', startedAt: Date.now() - 2000, frames: 40, activeFrames: 0, energy: 0, variation: 0, peak: 0, windowSeconds: 2 },
+      completedUtterances: [{ id: 1, startedAt: Date.now() - 2000, endedAt: Date.now(), interrupted: false, frames: 40, activeFrames: 0, energy: 0, variation: 0, peak: 0, windowSeconds: 2 }],
+      diagnostics: DIAG,
+    });
     TX('আজকে আমার মনটা ভালো নেই');
     await flush();
     expect(lastPayload().energy).toBeUndefined();
-    expect((await audio()).corr_text_only).toBe(1);
+    expect(lastPayload().correlation_status).toBe('text_only_ambiguous');
   });
 
-  it('S10 session restart clears records and counters', async () => {
+  it('S11 invalid PCM record (0 frames) → dropped, text-only', async () => {
+    emit('voice', {
+      type: 'audioStats', inputLevel: 0.2, outputLevel: 0, micFrames: 500,
+      lastMicFrameTs: Date.now(), voiceActive: true, rms: 0.01, peak: 0,
+      turn: { frames: 0, activeFrames: 0, energy: 0.2, variation: 0, peak: 0, windowSeconds: 0 },
+      utterance: { id: 1, state: 'idle', startedAt: Date.now(), frames: 0, activeFrames: 0, energy: 0.2, variation: 0, peak: 0, windowSeconds: 0 },
+      completedUtterances: [{ id: 1, startedAt: Date.now(), endedAt: Date.now(), interrupted: false, frames: 0, activeFrames: 0, energy: 0.2, variation: 0, peak: 0, windowSeconds: 0 }],
+      diagnostics: DIAG,
+    });
+    TX('আজকে আমার মনটা ভালো নেই');
+    await flush();
+    expect(lastPayload().energy).toBeUndefined();
+  });
+
+  it('S12 session restart clears queue, counters and transcript ids', async () => {
     emitCompleted(1, 0.31);
     TX('আজকে আমার মনটা ভালো নেই');
     await flush();
-    emit('voice', { type: 'state', state: 'connecting' });   // NEW session
+    emit('voice', { type: 'state', state: 'connecting' });
     let a = await audio();
-    expect(a.corr_text_only).toBe(0);
+    expect(a.corr_matched).toBe(0);
     expect(a.corr_completed).toBe(0);
     expect(a.corr_pending).toBe(0);
     TX('আজকে আমার খুব ভালো লাগছে');
     await flush();
     a = await audio();
     expect(a.corr_text_only).toBe(1);
+    expect(lastPayload().transcript_event_id).toBe(1);   // restarted sequence
     expect(lastPayload().energy).toBeUndefined();
   });
 
-  it('S11 mute during speech: transcript after mute stays text-only', async () => {
+  it('S13 mute/live-only: live utterance is never eligible', async () => {
     emitLive(3, 0.4);
     emit('voice', { type: 'state', state: 'muted' });
     TX('আজকে আমার মনটা ভালো নেই');
     await flush();
     expect(lastPayload().energy).toBeUndefined();
-    expect((await audio()).corr_last_status).toBe('TEXT_ONLY');
+    expect((await audio()).corr_last_status).toBe('TEXT_ONLY_NO_AUDIO');
   });
 
-  it('S12 interrupted (barge-in cut) utterance → still text-only', async () => {
+  it('S14 interrupted (barge-in cut) completed segment still matches its final', async () => {
     emitCompleted(4, 0.5, { interrupted: true });
     TX('আজকে আমার মনটা ভালো নেই');
     await flush();
-    expect(lastPayload().energy).toBeUndefined();
+    expect(lastPayload().utterance_id).toBe(4);
+    expect(lastPayload().energy).toBeCloseTo(0.5, 5);
   });
 
-  it('S13 assistant playback never produces a user emotion payload', async () => {
-    emitCompleted(5, 0.5);
-    emit('voice', { type: 'transcript', role: 'assistant', text: 'অবশ্যই বাবু, শুনছি', final: true });
-    await flush();
-    expect(voiceCalls()).toHaveLength(0);
-    TX('আজকে আমার মনটা ভালো নেই');
-    await flush();
-    expect(voiceCalls()).toHaveLength(1);
-    expect(lastPayload().energy).toBeUndefined();
-  });
-
-  it('S14 expired candidate cleanup: bounded log, expired counted, never attached', async () => {
+  it('S15 expired segment (ended 30 s ago) → text-only, counted expired', async () => {
     emitCompleted(40, 0.31, { startedAt: Date.now() - 32000, endedAt: Date.now() - 30000 });
     TX('আজকে আমার মনটা ভালো নেই');
     await flush();
     expect(lastPayload().energy).toBeUndefined();
     const a = await audio();
     expect(a.corr_expired).toBeGreaterThanOrEqual(1);
-    expect(a.corr_pending).toBe(0);
+    expect(a.corr_matched).toBe(0);
   });
 
-  it('S15 text-only fallback keeps Bangla/English/mixed wording intact, no fabricated audio', async () => {
+  it('S16 engine re-emission: consumed segment never resurrects for the next final', async () => {
+    emitCompleted(1, 0.31);
+    TX('আজকে আমার মনটা ভালো নেই');
+    await flush();
+    expect(lastPayload().utterance_id).toBe(1);
+    emitCompleted(1, 0.31);   // engine re-sends its whole completed queue
+    TX('কালকে আবার কথা হবে ঠিক আছে');
+    await flush();
+    expect(lastPayload().energy).toBeUndefined();
+    expect((await audio()).corr_matched).toBe(1);
+  });
+
+  it('S17 KNOWN LIMITATION pinned: out-of-order finals consume FIFO (inferred, not proven)', async () => {
+    emitCompleted(1, 0.31);
+    emitCompleted(2, 0.55);
+    TX('আজকে আমার খুব ভালো লাগছে');   // B words first (violates stream order)
+    await flush();
+    // Mechanism behavior: FIFO attaches A. This is precisely why the status
+    // is INFERRED_ORDER — with ID-less transcription this cannot be proven.
+    expect(lastPayload().utterance_id).toBe(1);
+    expect(lastPayload().correlation_status).toBe('matched_inferred_order');
+  });
+
+  it('S18 text-only fallback keeps Bangla/English/mixed wording intact', async () => {
     for (const text of [
       'আমার মনটা ভালো নেই।',
       'আজকে আমার খুব ভালো লাগছে।',
@@ -264,9 +312,19 @@ describe('v13.25.10 correlation contract — audio is never attached', () => {
       await flush();
       expect(lastPayload().text).toBe(text);
       expect(lastPayload().energy).toBeUndefined();
+      expect(lastPayload().correlation_status).toBe('text_only_no_audio');
     }
-    const a = await audio();
-    expect(a.corr_text_only).toBeGreaterThanOrEqual(5);
-    expect(a.corr_last_status).toBe('TEXT_ONLY');
+    expect((await audio()).corr_text_only).toBeGreaterThanOrEqual(5);
+  });
+
+  it('S19 assistant playback never produces a user emotion payload', async () => {
+    emitCompleted(5, 0.5);
+    emit('voice', { type: 'transcript', role: 'assistant', text: 'অবশ্যই বাবু, শুনছি', final: true });
+    await flush();
+    expect(voiceCalls()).toHaveLength(0);
+    TX('আজকে আমার মনটা ভালো নেই');
+    await flush();
+    expect(voiceCalls()).toHaveLength(1);
+    expect(lastPayload().utterance_id).toBe(5);
   });
 });

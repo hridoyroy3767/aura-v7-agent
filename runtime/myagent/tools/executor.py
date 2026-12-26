@@ -15,7 +15,6 @@ import logging
 log = logging.getLogger("aura.executor")
 
 import hashlib
-import json
 import os
 import pathlib
 import shutil
@@ -67,30 +66,51 @@ def _launch_fact(verb: str, data: dict) -> bool:
     return data.get("shell_accepted") is True
 
 
+def normalize_written_path(raw) -> str:
+    """Canonical written-path key (v13.25.11): absolute + normcase, so
+    relative/absolute spellings and (on Windows) case variants of the same
+    file compare equal. Unicode and spaces pass through untouched."""
+    return os.path.normcase(os.path.abspath(str(raw)))
+
+
+def written_path_records(store, verb: str) -> dict[str, dict]:
+    """v13.25.11 — provenance for paths AURA successfully wrote with `verb`:
+    normalized path -> {path (as recorded), action_id, created_at, tool}.
+    Latest write wins. Reads go through deserialize_action_result, so both
+    the standardized JSON rows and validated legacy repr rows count;
+    corrupt rows are skipped, never trusted."""
+    if store is None:
+        return {}
+    from ..diagnostics.audit import deserialize_action_result
+    try:
+        rows = store.conn.execute(
+            "SELECT id, result, created_at FROM actions WHERE verb=? "
+            "AND verdict='ALLOW' ORDER BY created_at DESC LIMIT 200",
+            (verb,)).fetchall()
+    except Exception:
+        return {}
+    out: dict[str, dict] = {}
+    for rid, raw, ts in rows:
+        data = deserialize_action_result(raw)
+        if not isinstance(data, dict):
+            continue
+        path = data.get("path")
+        if not isinstance(path, str) or not path.strip():
+            continue
+        key = normalize_written_path(path)
+        if key not in out:
+            out[key] = {"path": path, "action_id": rid,
+                        "created_at": ts, "tool": verb}
+    return out
+
+
 def known_written_paths(store, verb: str) -> set[str]:
-    """v13.25.10 — absolute paths this agent has successfully written with
-    `verb` before (latest ALLOW rows of the actions ledger). Feeds the
+    """v13.25.10/11 — normalized paths this agent has successfully written
+    with `verb` before (ALLOW rows of the actions ledger). Feeds the
     conditional overwrite-confirmation in policy.decide: re-writing AURA's
     own known file stays instant; overwriting anything else existing asks
     first. Empty set when no store is attached (strictest reading)."""
-    if store is None:
-        return set()
-    try:
-        rows = store.conn.execute(
-            "SELECT result FROM actions WHERE verb=? AND verdict='ALLOW' "
-            "ORDER BY created_at DESC LIMIT 200", (verb,)).fetchall()
-    except Exception:
-        return set()
-    out: set[str] = set()
-    for (raw,) in rows:
-        try:
-            data = json.loads(raw or "{}")
-        except (TypeError, ValueError):
-            continue
-        path = data.get("path") if isinstance(data, dict) else None
-        if path:
-            out.add(os.path.abspath(str(path)))
-    return out
+    return set(written_path_records(store, verb))
 
 
 @dataclass

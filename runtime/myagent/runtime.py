@@ -44,7 +44,7 @@ log = logging.getLogger("aura.runtime")
 
 
 def _describe_pending(verb: str, args: dict) -> str:
-    """v13.25.10 — one honest line for the approval banner: what will happen,
+    """v13.25.11 — one honest line for the approval banner: what will happen,
     to which target, and whether it is reversible. Derived ONLY from the
     pending verb+args (the exact payload the approval token binds), plus the
     target's current size/existence at park time — handle_confirm re-derives
@@ -1110,8 +1110,14 @@ class Runtime:
             engine = getattr(self, "emotion", None)
             if engine is None:
                 self.emotion = engine = EmotionEngine()
-            features = {k: payload[k] for k in ("energy", "variation", "rate")
+            # v13.25.11: measured features + correlation meta, type-validated.
+            features = {k: payload[k] for k in ("energy", "variation", "rate", "peak", "silence_s")
                         if isinstance(payload.get(k), (int, float)) and not isinstance(payload.get(k), bool)}
+            if isinstance(payload.get("correlation_status"), str):
+                features["correlation_status"] = payload["correlation_status"][:48]
+            for _k in ("utterance_id", "audio_segment_id", "transcript_event_id", "turn_id"):
+                if isinstance(payload.get(_k), int) and not isinstance(payload.get(_k), bool):
+                    features[_k] = payload[_k]
             turn = engine.analyze_turn(voice_text, session_id="voice",
                                        voice_features=features or None)
             log_emotion("voice", turn.fused, source=turn.snapshot.source)

@@ -1,30 +1,39 @@
 # AURA — build status
 
-Last updated: 2026-12-26 · v13.25.10 · every number below is reproducible with the
+Last updated: 2026-12-26 · v13.25.11 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
 
 - **Installed product:** the GitHub `windows-msi-latest` release carries the v13.25.6
-  EXE/MSI (built 2026-12-26 on explicit user order). Source is at v13.25.10; a new
+  EXE/MSI (built 2026-12-26 on explicit user order). Source is at v13.25.11; a new
   installer is produced only on explicit user request — never by default.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
-  Logs & Diagnostics. 263 vitest tests / 34 files, `tsc --noEmit` clean.
+  Logs & Diagnostics. 267 vitest tests / 34 files, `tsc --noEmit` clean.
 - **Runtime:** 83 verbs — 73 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), schema v7, generated
   from `agent/aura_model.json`; 14 IPC ops; deny-by-default policy engine (HMAC-bound
   approval tokens, 120 s, single-use); offline local intents (Bangla + English);
   OpenRouter-first web research with DuckDuckGo/Bing fallback; encrypted consented memory
-  (schema v7, sealed embeddings); self-healing sidecar. 946 pytest passed, 19 skipped
+  (schema v7, sealed embeddings); self-healing sidecar. Provider chain: the user's
+  OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
+  Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
+  966 pytest passed, 20 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
-  endpointing on measured PCM. Transcript↔audio correlation is TEXT-ONLY by contract
-  since v13.25.10 — Gemini transcripts carry `{text}` and no utterance ID, so identity
-  can never be proven: audio features are NEVER attached to a transcript (energy /
-  variation / rate keys absent = explicitly unavailable, never zero, never guessed).
-  Utterance records still feed System Status counters (completed / text-only / pending /
-  attach-refused / expired / duplicates). 82 curated voice tools (every non-DENY verb; the R5 DENY
+  endpointing on measured PCM. Transcript↔audio correlation (v13.25.11): Gemini
+  transcripts carry `{text}` and no utterance ID, so identity can never be PROVEN from
+  the wire. Finals arrive in spoken order over the single ordered stream and muted
+  audio never enters the completed queue, so the OLDEST unconsumed completed segment
+  FIFO-matches each final (`matched_inferred_order` — inferred, never proven; live
+  audio is never eligible; rate plausibility may only reject). Measured features
+  (energy / variation / peak / chars-per-second rate / in-segment silence) then fuse
+  with the text reading in the runtime (audio contributes an arousal band that
+  re-weights text candidates — it never invents an emotion). No plausible owner →
+  text-only with feature keys ABSENT. Pitch/F0 remains unavailable (no pitch tracker
+  exists). System Status counters: completed / matched / text-only / pending /
+  attach-refused / expired / duplicates. 82 curated voice tools (every non-DENY verb; the R5 DENY
   verb is never declared).
 - **Permissions (smart scope, v13.25.3 → v13.25.10):** nine verbs park for an Allow/Deny
   confirmation — `trash`, `send_message`, `submit_form`, `empty_recycle_bin`,
@@ -37,7 +46,10 @@ commands in `README.md`.
   exact target (overwrite + size / move source→destination / delete / send) derived
   from the pending payload, and `handle_confirm` fails closed if that target changed
   since the banner. `run_shell` stays DENY. Ordinary Chrome / YouTube / search /
-  volume actions remain instant.
+  volume actions remain instant. Known-file recognition (v13.25.11): the audit ledger
+  had been storing Python `repr` while readers expected JSON, so AURA-created files
+  were never recognized — one standardized JSON contract now serves every writer and
+  reader (legacy rows read back safely; corrupt rows skipped, never trusted).
 - **Computer Use Engine (v13.12, upgraded v13.17):** five verbs — `capture_screen`,
   `analyze_screen` (local OCR + UIA + Set-of-Marks numbered overlay from UIA rects —
   pixels never leave the machine), `find_ui_element` (exact UIA rect or an honest
@@ -53,6 +65,49 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.25.11 — Real audio emotion, audit serialization fix, provider correction (2026-12-26)
+
+Three P0 objectives, Phase-0 audit first. No architecture replacement, no new
+dependencies, no EXE (explicit-order rule stands).
+
+- **AuditLog serialization (root cause confirmed in source).** `AuditLog.record()`
+  stored `str(result)` (Python repr) while `known_written_paths()` parsed with
+  `json.loads` — on a real database every row failed silently, so AURA never
+  recognized files it had created and the v13.25.10 conditional-overwrite exemption
+  never fired (v13.25.10's unit test had hand-made JSON rows and missed it). Now one
+  contract serves all writers/readers: `serialize_action_result` /
+  `deserialize_action_result` / `validate_action_result` in `diagnostics/audit.py`
+  (JSON always; Path/datetime/unicode handled; oversized results collapse to a
+  marker that keeps the path but not the body). Legacy repr rows read back through
+  validated `ast.literal_eval` (never `eval`); corrupt/truncated rows are skipped
+  safely. No schema change → no migration; history preserved. Provenance:
+  `written_path_records()` returns normalized path → {action_id, created_at, tool};
+  paths normalized via abspath+normcase (relative/absolute and Windows case variants
+  compare equal). End-to-end pin: chat-create then chat-update of the same file now
+  stays instant through the REAL ledger; user-created files still park.
+- **Real audio emotion (spec §3).** Correlation is order-inferred FIFO over
+  COMPLETED segments (see Current state) with local utterance/audio-segment/
+  transcript-event/turn IDs carried through bridge → runtime → state_view.
+  Fusion result exposes text_emotion / audio_emotion (arousal band: calm /
+  moderate / activated — audio alone cannot name a valence) / final_emotion /
+  confidence / audio_available / correlation_status / evidence / utterance_id.
+  Audio re-weights text candidates only; neutral words + loud audio stays neutral
+  (uncertain), never over-classified. Response adaptation unchanged
+  (frustrated/angry → deescalate, sad → comfort, confused → clarify, excited →
+  mirror, happy → celebrate, calm → steady). Pitch/F0: still unavailable — no
+  reliable estimator exists in the stack; reported as such, never fabricated.
+  Residual correlation risks (documented, labeled inferred): split/merge finals
+  degrade to partial/text-only; a never-transcribed segment can misattach until
+  expiry (10 s) or rate-rejection; out-of-order finals consume FIFO.
+- **Provider correction.** The xAI Grok adapter (`GrokProvider`, api.x.ai) was
+  removed from `build_providers()` and the manual-run chain, and the class deleted;
+  the chain is now the user's Gemini/Groq/OpenRouter compat endpoints then native
+  Gemini. Vision (`describe_image`) is preserved via Gemini + compat providers.
+  No xAI dependency, endpoint, key, or config remains in runtime code (historical
+  ADR/changelog mentions left as records).
+- Gates: pytest 966 passed / 20 skipped · vitest 267 passed · `tsc --noEmit` clean ·
+  audit 93/0/1. Windows hardware again NOT verified for this release (pending suites).
 
 ## v13.25.10 — Voice reliability, permission hardening & runtime diagnostics (2026-12-26)
 

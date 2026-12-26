@@ -3,7 +3,10 @@
 The contract's rule: the model proposes, never executes. This module is therefore only
 about turning text into a *plan* and surviving the failure of whoever produced it.
 
-* one interface, two adapters (Gemini, Grok) + a replay fixture adapter for offline work
+* one interface: the native Gemini adapter + user-configured OpenAI-compatible
+  endpoints (Gemini/Groq/OpenRouter) + a replay fixture adapter for offline work.
+  v13.25.11: the former xAI Grok adapter was removed per the provider
+  architecture correction — chat fallback is Groq, vision is Gemini/compat.
 * fallback on 429 / 5xx / timeout, in the order the user configured
 * every prompt is built here, so "untrusted content" is marked in one place
 * a missing key is `awaiting configuration`, never a fabricated answer
@@ -283,165 +286,6 @@ class GeminiProvider:
         return text.strip()
 
 
-class GrokProvider:
-    name = "grok"
-    model = "grok-4.7"
-    VISION_MODEL = os.environ.get("AURA_XAI_VISION_MODEL", "grok-2-vision")
-
-    def __init__(self, api_key: str | None = None, client: Any = None):
-        self.api_key = api_key or os.environ.get("XAI_API_KEY")
-        self._client = client
-
-    def configured(self) -> bool:
-        return bool(self.api_key or self._client)
-
-    def describe_image(self, png: bytes, prompt: str) -> str:
-        """Vision via xAI's chat-completions image parts (same R2 gate as Gemini)."""
-        if not self.configured():
-            raise ConfigMissing("XAI_API_KEY not set — cannot describe images")
-        import base64
-        import urllib.error
-        import urllib.request
-        b64 = base64.b64encode(png).decode()
-        body = {"model": self.VISION_MODEL, "max_tokens": 512, "messages": [
-            {"role": "user", "content": [
-                {"type": "text", "text": prompt},
-                {"type": "image_url",
-                 "image_url": {"url": f"data:image/png;base64,{b64}"}},
-            ]}]}
-        req = urllib.request.Request(
-            "https://api.x.ai/v1/chat/completions", data=json.dumps(body).encode(),
-            headers={"content-type": "application/json",
-                     "authorization": f"Bearer {self.api_key}"},
-        )
-        try:
-            from ..net import urlopen_ctx
-            with urlopen_ctx(req, config_timeout(60)) as response:
-                raw = response.read(MAX_PROVIDER_RESPONSE_BYTES + 1)
-            if len(raw) > MAX_PROVIDER_RESPONSE_BYTES:
-                raise ProviderUnavailable("grok response exceeded the size limit")
-        except urllib.error.HTTPError as exc:
-            raise _http_failure(self.name, int(exc.code)) from None
-        except (urllib.error.URLError, TimeoutError, OSError):
-            raise ProviderUnavailable("grok transport unavailable", retryable=True) from None
-        except ProviderError:
-            raise
-        except Exception:
-            raise ProviderUnavailable("grok request failed") from None
-        try:
-            text = json.loads(raw)["choices"][0]["message"]["content"]
-        except (json.JSONDecodeError, KeyError, IndexError, TypeError):
-            raise ProviderUnavailable("grok returned a malformed response") from None
-        if not isinstance(text, str) or not text.strip():
-            raise ProviderUnavailable("grok returned an empty description")
-        return text.strip()
-
-    async def complete(self, messages, *, json_mode=False, max_tokens=1024) -> Completion:
-        if not self.configured():
-            raise ConfigMissing("XAI_API_KEY not set — adapter returns 'awaiting configuration'")
-        t0 = time.perf_counter()
-        try:
-            if self._client is not None:
-                text, raw = await self._client(messages, json_mode=json_mode, max_tokens=max_tokens)
-            else:
-                text, raw = await self._call_api(messages, json_mode, max_tokens)
-        except Exception as exc:
-            raise _sanitize_provider_error(self.name, exc) from None
-        if not isinstance(text, str) or not text.strip():
-            raise ProviderUnavailable("grok returned an empty response")
-        return Completion(text=text, provider=self.name, model=self.model,
-                          ms=int((time.perf_counter() - t0) * 1000), raw=raw)
-
-    async def _call_api(self, messages, json_mode, max_tokens):
-        return await asyncio.to_thread(self._call_api_sync, messages, json_mode, max_tokens)
-
-    def _call_api_sync(self, messages, json_mode, max_tokens):
-        import urllib.error
-        import urllib.request
-        body = {
-            "model": self.model,
-            "max_output_tokens": max_tokens,
-            "store": False,
-            "input": [{"role": m.role, "content": m.content} for m in messages],
-        }
-        if json_mode:
-            body["text"] = {"format": {
-                "type": "json_schema",
-                "name": "aura_plan",
-                "strict": True,
-                "schema": {
-                    "type": "object",
-                    "properties": {
-                        "steps": {"type": "array", "items": {"type": "object",
-                            "properties": {
-                                "verb": {"type": "string"},
-                                "args": {"type": "object"},
-                                "why": {"type": "string"},
-                            },
-                            "required": ["verb", "args", "why"],
-                            "additionalProperties": False,
-                        }},
-                        "blocked": {"type": "array", "items": {"type": "string"}},
-                        "question": {"type": ["string", "null"]},
-                    },
-                    "required": ["steps", "blocked", "question"],
-                    "additionalProperties": False,
-                },
-            }}
-        req = urllib.request.Request("https://api.x.ai/v1/responses",
-                                     data=json.dumps(body).encode(),
-                                     headers={"content-type": "application/json",
-                                              "authorization": f"Bearer {self.api_key}"})
-        try:
-            from ..net import urlopen_ctx
-            with urlopen_ctx(req, config_timeout(45)) as response:
-                raw = response.read(MAX_PROVIDER_RESPONSE_BYTES + 1)
-            if len(raw) > MAX_PROVIDER_RESPONSE_BYTES:
-                raise ProviderUnavailable("grok response exceeded the size limit")
-        except urllib.error.HTTPError as exc:
-            raise _http_failure(self.name, int(exc.code)) from None
-        except (urllib.error.URLError, TimeoutError, OSError):
-            raise ProviderUnavailable("grok transport unavailable", retryable=True) from None
-        except ProviderError:
-            raise
-        except Exception:
-            raise ProviderUnavailable("grok request failed") from None
-        try:
-            data = json.loads(raw)
-            if data.get("status") != "completed":
-                raise ProviderUnavailable("grok response was incomplete")
-            output = data.get("output")
-            if not isinstance(output, list):
-                raise ProviderUnavailable("grok returned a malformed response")
-            texts = []
-            for item in output:
-                if not isinstance(item, dict):
-                    raise ProviderUnavailable("grok returned a malformed response")
-                if item.get("type") != "message":
-                    continue
-                content = item.get("content")
-                if not isinstance(content, list):
-                    raise ProviderUnavailable("grok returned a malformed response")
-                for part in content:
-                    if not isinstance(part, dict):
-                        raise ProviderUnavailable("grok returned a malformed response")
-                    if part.get("type") == "refusal":
-                        raise ProviderUnavailable("grok declined the request")
-                    if part.get("type") == "output_text":
-                        value = part.get("text")
-                        if not isinstance(value, str):
-                            raise ProviderUnavailable("grok returned a malformed response")
-                        texts.append(value)
-            text = "".join(texts)
-            if not text.strip():
-                raise ProviderUnavailable("grok returned an empty response")
-        except ProviderError:
-            raise
-        except (json.JSONDecodeError, KeyError, IndexError, TypeError, AttributeError):
-            raise ProviderUnavailable("grok returned a malformed response") from None
-        return text, data
-
-
 class FixtureProvider:
     """Offline adapter: replays a recorded completion. Used by tests and by `--offline` runs.
 
@@ -683,9 +527,11 @@ def build_providers() -> list[Provider]:
     v10.0 — the user runs three reasoning APIs (their words: "Gemini, Groq, and
     open router"). The chain falls back across them in settings order: the
     nemotron slot (Gemini on its OpenAI-compatible endpoint), Groq, OpenRouter,
-    then the native Gemini and Grok adapters. A candidate only joins the chain
+    then the native Gemini adapter. A candidate only joins the chain
     when its endpoint + model + key are all present — nothing is guessed, and
-    with nothing configured the chain is exactly the v9.x ["gemini", "grok"]."""
+    with nothing configured the chain is exactly ["gemini"].
+    v13.25.11: xAI Grok removed from the chain (architecture correction);
+    Gemini primary, Groq fallback, OpenRouter after — no xAI dependency."""
     providers: list[Provider] = []
     compat = OpenAiCompatProvider()
     if compat.configured():
@@ -709,7 +555,7 @@ def build_providers() -> list[Provider]:
                                          env_key=env_key)
             if extra.configured():
                 providers.append(extra)
-    providers.extend([GeminiProvider(), GrokProvider()])
+    providers.append(GeminiProvider())
     return providers
 
 

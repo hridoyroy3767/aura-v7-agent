@@ -30,12 +30,28 @@ def _clamp01(v: float) -> float:
     return max(0.0, min(1.0, v))
 
 
+def arousal_band(arousal: float | None) -> str | None:
+    """v13.25.11 — honest audio-only label: an ACTIVATION band, never an
+    emotion name. Loud/fast cannot distinguish delighted from furious, so
+    the audio side reports calm/moderate/activated and fusion owns the
+    emotion word."""
+    if arousal is None:
+        return None
+    if arousal < 0.35:
+        return "calm"
+    if arousal < 0.65:
+        return "moderate"
+    return "activated"
+
+
 @dataclass
 class VoiceEmotion:
     arousal: float | None          # None = no usable voice signal
     energy: float = 0.0            # mean input level, 0..1-ish
     variation: float = 0.0         # level std-dev (expressiveness proxy)
     rate: float = 0.0              # transcript chars/sec (raw, unnormalized)
+    peak: float = 0.0              # v13.25.11: peak amplitude of the segment
+    silence_s: float | None = None  # v13.25.11: measured in-segment silence span
     signals: list[str] = field(default_factory=list)
     # v13.25.2 — which inputs actually contributed. Pitch/prosody are NOT
     # measured anywhere in AURA (no pitch tracker exists) and are reported
@@ -65,14 +81,20 @@ def analyze_voice_features(features: dict | None) -> VoiceEmotion:
     """
     if not features:
         return VoiceEmotion(arousal=None)
-    try:
-        energy = float(features.get("energy", 0.0) or 0.0)
-        variation = float(features.get("variation", 0.0) or 0.0)
-        rate = float(features.get("rate", 0.0) or 0.0)
-    except (TypeError, ValueError):
-        return VoiceEmotion(arousal=None)
+    def _num(key: str) -> float:
+        # v13.25.11: non-finite/garbage PCM aggregates are UNAVAILABLE,
+        # never silently coerced into a measurement.
+        try:
+            v = float(features.get(key, 0.0) or 0.0)
+        except (TypeError, ValueError):
+            return 0.0
+        return v if math.isfinite(v) else 0.0
+    energy, variation, rate = _num("energy"), _num("variation"), _num("rate")
+    peak = _num("peak")
+    silence_s = _num("silence_s") if "silence_s" in features else None
     if energy <= 0 and variation <= 0 and rate <= 0:
-        return VoiceEmotion(arousal=None, energy=energy, variation=variation, rate=rate)
+        return VoiceEmotion(arousal=None, energy=energy, variation=variation,
+                            rate=rate, peak=peak, silence_s=silence_s)
     energy_n = _clamp01(energy * 1.6)
     variation_n = _clamp01(variation * 2.5)
     rate_n = _clamp01((rate - 4.0) / 12.0)
@@ -87,7 +109,11 @@ def analyze_voice_features(features: dict | None) -> VoiceEmotion:
     elif rate_n < 0.1 and rate > 0:
         signals.append("slow")
     used = [name for name, val in (("energy", energy), ("variation", variation),
-                                    ("rate", rate)) if val > 0]
+                                    ("rate", rate), ("peak", peak)) if val > 0]
+    if silence_s is not None:
+        used.append("silence_s")
     return VoiceEmotion(arousal=arousal, energy=round(energy, 4),
                         variation=round(variation, 4), rate=round(rate, 3),
+                        peak=round(peak, 4),
+                        silence_s=(round(silence_s, 3) if silence_s is not None else None),
                         signals=signals, used=used)

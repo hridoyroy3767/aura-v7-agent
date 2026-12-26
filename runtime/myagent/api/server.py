@@ -381,7 +381,7 @@ def _windows_pipe_roundtrip(loop: asyncio.AbstractEventLoop, bridge: Bridge) -> 
 
 if __name__ == "__main__":                                  # pragma: no cover - manual run
     from ..policy.policy import PolicyEngine
-    from ..providers.router import Router, GeminiProvider, GrokProvider
+    from ..providers.router import Router, GeminiProvider
     from ..runtime import Runtime
     from ..storage.db import Store
 
@@ -390,7 +390,7 @@ if __name__ == "__main__":                                  # pragma: no cover -
     ensure_dpi_awareness()   # v13.17: screenshot/UIA/SendInput share physical pixels
     eng = PolicyEngine()
     data_dir = runtime_home()
-    rt = Runtime(router=Router([GeminiProvider(), GrokProvider()]), store=Store(data_dir / "aura.db"), engine=eng)
+    rt = Runtime(router=Router([GeminiProvider()]), store=Store(data_dir / "aura.db"), engine=eng)
     br = rt.wire(bridge_for_host())
 
     async def main() -> None:

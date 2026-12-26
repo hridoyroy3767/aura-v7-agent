@@ -10,7 +10,7 @@ Pinned here:
    one class serves every OpenAI-compatible reasoning API — while the
    no-argument constructor keeps the exact v9.8/v9.9 behaviour (nemotron slot).
 2. build_providers() falls back across nemotron → groq → openrouter → gemini →
-   grok, each joining only when endpoint + model + key are all present.
+   (v13.25.11: the xAI grok native was removed — Gemini is the only native).
 3. provider_config.json carries the groq/openrouter sections the settings page
    now writes.
 """
@@ -97,7 +97,8 @@ def test_build_providers_chains_three_user_apis_then_natives(monkeypatch, tmp_pa
     monkeypatch.setenv("GROQ_API_KEY", "gsk-key")
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-key")
     names = [p.name for p in router.build_providers()]
-    assert names == ["openai-compat", "groq-compat", "openrouter-compat", "gemini", "grok"]
+    # v13.25.11: xAI Grok removed (Gemini primary + Groq fallback architecture)
+    assert names == ["openai-compat", "groq-compat", "openrouter-compat", "gemini"]
 
 
 def test_each_candidate_needs_endpoint_model_and_key(monkeypatch, tmp_path):
@@ -111,7 +112,7 @@ def test_each_candidate_needs_endpoint_model_and_key(monkeypatch, tmp_path):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("XAI_API_KEY", raising=False)
     names = [p.name for p in router.build_providers()]
-    assert names == ["gemini", "grok"]
+    assert names == ["gemini"]
 
     # keys present but model empty → still excluded (nothing is guessed)
     _aura_home(monkeypatch, tmp_path, {
@@ -147,4 +148,4 @@ def test_nothing_configured_is_still_the_old_chain(monkeypatch, tmp_path):
     _aura_home(monkeypatch, tmp_path, None)
     for var in ("GROQ_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY", "XAI_API_KEY", "AURA_PROVIDER_KEY"):
         monkeypatch.delenv(var, raising=False)
-    assert [p.name for p in router.build_providers()] == ["gemini", "grok"]
+    assert [p.name for p in router.build_providers()] == ["gemini"]

@@ -177,7 +177,7 @@ async function buildStatus(): Promise<Status> {
     if (mr.ok && typeof mr.result?.stats?.total === 'number') memoryTotal = mr.result.stats.total;
   } catch { /* honest null — partial failure must not blank other diagnostics */ }
   return {
-    version: '13.25.10', health,
+    version: '13.25.11', health,
     activity,
     metrics,
     checks,
@@ -674,9 +674,17 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
     const text = String((body as { text?: string }).text ?? '').trim();
     if (!text) return fail(422, 'Nothing to analyze.');
     const payload: Record<string, unknown> = { action: 'emotion_voice', text };
-    for (const k of ['energy', 'variation', 'rate'] as const) {
+    // v13.25.11: measured features + correlation meta (validated passthrough —
+    // numbers must be finite, the status a short string, ids plain integers).
+    for (const k of ['energy', 'variation', 'rate', 'peak', 'silence_s'] as const) {
       const v = (body as Record<string, unknown>)[k];
       if (typeof v === 'number' && Number.isFinite(v)) payload[k] = v;
+    }
+    const cs = (body as Record<string, unknown>).correlation_status;
+    if (typeof cs === 'string' && cs.length <= 48) payload.correlation_status = cs;
+    for (const k of ['utterance_id', 'audio_segment_id', 'transcript_event_id', 'turn_id'] as const) {
+      const v = (body as Record<string, unknown>)[k];
+      if (typeof v === 'number' && Number.isFinite(v)) payload[k] = Math.trunc(v);
     }
     const reply = await (await pipe()).call<{ state?: unknown }>('MemoryManage', payload);
     if (!reply.ok) return fail(reply.error?.code === 'E_RUNTIME_DOWN' ? 503 : 422, reply.error?.message || 'Voice emotion analysis is unavailable right now.');
