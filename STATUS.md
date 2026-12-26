@@ -30,6 +30,19 @@ commands in `README.md`.
   `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
   user's Chrome).
 
+## v13.25.5 — Voice-seter field fix: mint 400 self-heal (2026-12-26)
+
+User field report on the v13.25.4 EXE: every voice START failed with
+`E_LIVE_TOKEN_REQUEST: HTTP 400` at token mint (session never opened).
+The only setup growth since the last working build (v13.25.1) was
+instruction length (base-prompt sentence + soul/guidance merge), so the
+mint path now self-heals: on HTTP 400 it retries with the soul capped at
+900 chars, then with no soul at all — the base prompt always rides in
+full. Non-400 failures fail fast. Error snippet widened 160 → 900 chars
+(the rejection reason previously clipped mid-message). Rust unit test
+pins the cap ladder (base byte-identical at every rung); verified by the
+CI installer build (no local Rust toolchain in the sandbox).
+
 ## v13.25.4 — Transcript↔utterance correlation reliability (2026-12-26)
 
 Focused fix for the v13.25.3 correlation seam. Root cause: the shim used an

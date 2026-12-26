@@ -930,7 +930,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
           items: memCount,
           vectors: { available: false, indexed: 0, model: null, reason: 'Vector index is not enabled in this version.' },
         },
-        app: { version: '13.25.4', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
+        app: { version: '13.25.5', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
         secret_protection: 'os-keyring',
       },
     };
@@ -1350,7 +1350,7 @@ export function installGen1Bridge(): void {
     },
     info: async () => ({
       service: 'ready',
-      version: '13.25.4', platform: navigator.platform || 'windows',
+      version: '13.25.5', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       shell: 'Tauri 2 (WebView2)',
     }),

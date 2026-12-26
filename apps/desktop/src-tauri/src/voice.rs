@@ -83,6 +83,13 @@ fn live_setup_with_voice_and_model(voice: Option<&str>, model: Option<&str>, sou
 /// v13.25.1 — the old 3-arg builder grew a 4th knob (VAD sensitivity). The
 /// 3-arg wrapper above keeps every existing caller/test untouched.
 fn live_setup_full(voice: Option<&str>, model: Option<&str>, soul: Option<&str>, vad_sensitivity: Option<&str>) -> Value {
+    live_setup_full_capped(voice, model, soul, vad_sensitivity, 2000)
+}
+
+/// v13.25.5 — same builder with an explicit soul budget. The mint path
+/// retries with a shrinking budget when Google rejects the setup (below);
+/// the base prompt is NEVER capped or trimmed in any variant.
+fn live_setup_full_capped(voice: Option<&str>, model: Option<&str>, soul: Option<&str>, vad_sensitivity: Option<&str>, soul_cap_chars: usize) -> Value {
     let model_id = model
         .map(str::trim)
         .map(|m| m.strip_prefix("models/").unwrap_or(m))
@@ -122,7 +129,7 @@ fn live_setup_full(voice: Option<&str>, model: Option<&str>, soul: Option<&str>,
     // failing at token mint on the build that sent two parts; one part
     // keeps the setup shape identical to the long-working pre-Soul form.
     if let Some(text) = soul.map(str::trim).filter(|t| !t.is_empty()) {
-        let capped: String = text.chars().take(2000).collect();
+        let capped: String = text.chars().take(soul_cap_chars.min(2000)).collect();
         let clean: String = capped.chars().filter(|c| !c.is_control() || *c == '\n').collect();
         let clean = clean.trim();
         if !clean.is_empty() {
@@ -225,7 +232,9 @@ fn mint_snippet(text: &str) -> String {
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     let collapsed = one_line.split_whitespace().collect::<Vec<_>>().join(" ");
-    collapsed.chars().take(160).collect()
+    // v13.25.5: 900 chars — the field-rejection reason ("value at '…'")
+    // sat beyond the old 160-char clip, making 400s undiagnosable.
+    collapsed.chars().take(900).collect()
 }
 
 #[tauri::command]
@@ -233,47 +242,68 @@ pub async fn create_gemini_live_token(voice: Option<String>, model: Option<Strin
     let api_key = tauri::async_runtime::spawn_blocking(read_key)
         .await
         .map_err(|_| "E_CREDENTIAL_STORE".to_string())??;
-    let setup = live_setup_full(voice.as_deref(), model.as_deref(), soul.as_deref(), vad_sensitivity.as_deref());
-    let body = live_token_request(setup.clone());
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(20))
         .build()
         .map_err(|_| "E_LIVE_TOKEN_REQUEST".to_string())?;
-    let response = client
-        .post(AUTH_TOKEN_ENDPOINT)
-        .header("x-goog-api-key", api_key.as_str())
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| mint_network_error(&e))?;
-    if !response.status().is_success() {
-        // v13.22.1: carry Google's status + a short sanitized message in
-        // the error — a bare code made the field voice loop undiagnosable.
-        let status = response.status();
-        let body_text = response.text().await.unwrap_or_default();
-        return Err(mint_http_error(status.as_u16(), &mint_snippet(&body_text)));
+    // v13.25.5 FIELD FIX (user report 2026-12-26: HTTP 400 at every voice
+    // start after v13.25.3). The only setup growth since the last working
+    // build was instruction length (base-prompt sentence + soul/guidance
+    // merge). If Google's validation rejects an over-long
+    // systemInstruction, shrink ONLY the soul and retry — the base prompt
+    // always rides in full. Non-400 statuses (auth/quota/server) fail
+    // immediately with Google's full message; no blind retries.
+    let mut last_err: Option<String> = None;
+    for soul_cap in [2000usize, 900, 0] {
+        let soul_variant: Option<String> = match soul.as_deref() {
+            None => None,
+            Some(_) if soul_cap == 0 => None,
+            Some(text) => Some(text.chars().take(soul_cap).collect()),
+        };
+        let setup = live_setup_full_capped(
+            voice.as_deref(), model.as_deref(), soul_variant.as_deref(),
+            vad_sensitivity.as_deref(), soul_cap);
+        let body = live_token_request(setup.clone());
+        let response = client
+            .post(AUTH_TOKEN_ENDPOINT)
+            .header("x-goog-api-key", api_key.as_str())
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| mint_network_error(&e))?;
+        if !response.status().is_success() {
+            let status = response.status();
+            let body_text = response.text().await.unwrap_or_default();
+            let err = mint_http_error(status.as_u16(), &mint_snippet(&body_text));
+            if status.as_u16() != 400 {
+                return Err(err);
+            }
+            last_err = Some(err);
+            continue;
+        }
+        let result: Value = response
+            .json()
+            .await
+            .map_err(|_| "E_LIVE_TOKEN_REQUEST".to_string())?;
+        let token = result
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|value| {
+                (16..=2048).contains(&value.len())
+                    && value.is_ascii()
+                    && !value.bytes().any(|b| b.is_ascii_whitespace())
+            })
+            .ok_or_else(|| "E_LIVE_TOKEN_REQUEST".to_string())?
+            .to_string();
+        return Ok(VoiceToken {
+            token,
+            model: LIVE_MODEL.to_string(),
+            setup,
+            websocket_url: websocket_endpoint().to_string(),
+        });
     }
-    let result: Value = response
-        .json()
-        .await
-        .map_err(|_| "E_LIVE_TOKEN_REQUEST".to_string())?;
-    let token = result
-        .get("name")
-        .and_then(Value::as_str)
-        .filter(|value| {
-            (16..=2048).contains(&value.len())
-                && value.is_ascii()
-                && !value.bytes().any(|b| b.is_ascii_whitespace())
-        })
-        .ok_or_else(|| "E_LIVE_TOKEN_REQUEST".to_string())?
-        .to_string();
-    Ok(VoiceToken {
-        token,
-        model: LIVE_MODEL.to_string(),
-        setup,
-        websocket_url: websocket_endpoint().to_string(),
-    })
+    Err(last_err.unwrap_or_else(|| "E_LIVE_TOKEN_REQUEST".to_string()))
 }
 
 pub const fn websocket_endpoint() -> &'static str {
@@ -292,6 +322,22 @@ mod tests {
             validate_key("fake key with spaces 0123456789").unwrap_err(),
             "E_SCHEMA_INVALID"
         );
+    }
+
+    #[test]
+    fn soul_cap_ladder_shrinks_only_the_soul_never_the_base() {
+        // v13.25.5 mint-retry ladder: 2000 → 900 → 0 soul chars; the base
+        // prompt must survive every rung byte-for-byte.
+        let long_soul = "x".repeat(5000);
+        let text_of = |s: &Value| s["systemInstruction"]["parts"][0]["text"].as_str().unwrap().to_string();
+        let full = text_of(&live_setup_full_capped(None, None, Some(&long_soul), None, 2000));
+        assert!(full.starts_with(VOICE_SYSTEM_PROMPT));
+        assert_eq!(full.chars().count(), VOICE_SYSTEM_PROMPT.chars().count() + 2 + 2000);
+        let trimmed = text_of(&live_setup_full_capped(None, None, Some(&long_soul), None, 900));
+        assert!(trimmed.starts_with(VOICE_SYSTEM_PROMPT));
+        assert_eq!(trimmed.chars().count(), VOICE_SYSTEM_PROMPT.chars().count() + 2 + 900);
+        let bare = text_of(&live_setup_full_capped(None, None, Some(&long_soul), None, 0));
+        assert_eq!(bare, VOICE_SYSTEM_PROMPT);
     }
 
     #[test]
