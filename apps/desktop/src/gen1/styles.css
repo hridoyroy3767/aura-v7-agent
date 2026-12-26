@@ -66,7 +66,7 @@ svg.wires{position:absolute;left:0;top:0;width:1920px;height:1024px;pointer-even
 .core canvas{position:absolute;left:92px;top:47px;width:200px;height:200px}
 .core .state{position:absolute;left:0;right:0;top:277px;text-align:center;color:#4b5459;font:500 9.5px var(--mono);letter-spacing:.3em;text-transform:uppercase;cursor:pointer;background:none;border:0}
 .core .state:hover{color:var(--accent-dim)}
-.core .reason{position:absolute;left:34px;right:34px;top:300px;text-align:center;color:#5a6a70;font:500 9.5px/1.4 var(--sans);max-height:30px;overflow:hidden}.core .reason.err{color:var(--red-bright)}
+.core .reason{position:absolute;left:34px;right:34px;top:300px;text-align:center;color:#5a6a70;font:500 9.5px/1.4 var(--sans);max-height:30px;overflow:hidden}.core .reason.err{color:var(--red-bright);max-height:110px;overflow-y:auto}
 .startbtn{position:absolute;left:100px;top:318px;width:182px;height:32px;border-radius:999px;background:var(--btn-start);border:1px solid rgba(132,221,223,.32);color:var(--accent);font:700 10px var(--mono);letter-spacing:.22em;text-transform:uppercase;box-shadow:0 0 14px rgba(132,221,223,.14);transition:all .2s}
 .startbtn:hover:not(:disabled){box-shadow:0 0 20px rgba(132,221,223,.3);border-color:rgba(132,221,223,.55)}.startbtn:disabled{opacity:.55;cursor:default}.startbtn.stop{color:#d9a0a7;border-color:rgba(149,68,77,.5);background:#1a1014}
 /* dock panels */

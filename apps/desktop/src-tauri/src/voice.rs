@@ -63,14 +63,18 @@ fn live_setup_with_voice(voice: Option<&str>) -> Value {
 /// [A-Za-z0-9._-]{1,64} — anything else falls back to the default, so a bad or
 /// hostile value can never steer the token request anywhere strange.
 /// v13.25.1 — Settings → Voice activity sensitivity → Gemini Live VAD enums.
-/// Allowlisted exactly like the model id (trim + lowercase + low|medium|high);
-/// anything else returns None and the setup simply omits the block, leaving
-/// Google's default activity detection in charge.
+/// Allowlisted exactly like the model id (trim + lowercase + low|medium|high).
+/// v13.25.6 FIELD FIX: Google's Live API defines ONLY HIGH/LOW sensitivity
+/// enums — there is no *_MEDIUM value. v13.25.1 sent
+/// START_SENSITIVITY_MEDIUM for the default 'medium' setting and Google
+/// rejected the entire setup with HTTP 400 at token mint (every voice
+/// START failed field-side since 13.25.1; 13.22.2, which sent no block,
+/// worked). So 'medium' now means "Google default": the block is omitted,
+/// exactly like absent/garbage values.
 fn vad_sensitivity_fields(vad: Option<&str>) -> Option<(&'static str, &'static str)> {
     let normalized = vad.map(str::trim)?.to_ascii_lowercase();
     match normalized.as_str() {
         "low" => Some(("START_SENSITIVITY_LOW", "END_SENSITIVITY_LOW")),
-        "medium" => Some(("START_SENSITIVITY_MEDIUM", "END_SENSITIVITY_MEDIUM")),
         "high" => Some(("START_SENSITIVITY_HIGH", "END_SENSITIVITY_HIGH")),
         _ => None,
     }
@@ -255,7 +259,9 @@ pub async fn create_gemini_live_token(voice: Option<String>, model: Option<Strin
     // always rides in full. Non-400 statuses (auth/quota/server) fail
     // immediately with Google's full message; no blind retries.
     let mut last_err: Option<String> = None;
-    for soul_cap in [2000usize, 900, 0] {
+    // v13.25.6: final rung also drops realtimeInputConfig (defense in depth:
+    // if a future model rejects the block, voice still opens).
+    for (soul_cap, include_vad) in [(2000usize, true), (900, true), (0, true), (0, false)] {
         let soul_variant: Option<String> = match soul.as_deref() {
             None => None,
             Some(_) if soul_cap == 0 => None,
@@ -263,7 +269,7 @@ pub async fn create_gemini_live_token(voice: Option<String>, model: Option<Strin
         };
         let setup = live_setup_full_capped(
             voice.as_deref(), model.as_deref(), soul_variant.as_deref(),
-            vad_sensitivity.as_deref(), soul_cap);
+            if include_vad { vad_sensitivity.as_deref() } else { None }, soul_cap);
         let body = live_token_request(setup.clone());
         let response = client
             .post(AUTH_TOKEN_ENDPOINT)
@@ -474,11 +480,11 @@ mod tests {
             low["realtimeInputConfig"]["automaticActivityDetection"]["startOfSpeechSensitivity"],
             "START_SENSITIVITY_LOW"
         );
+        // v13.25.6: 'medium' is Google-default — NO block may be emitted
+        // (START/END_SENSITIVITY_MEDIUM do not exist in Google's API and
+        // made every mint fail HTTP 400 since v13.25.1).
         let medium = live_setup_full(None, None, None, Some("medium"));
-        assert_eq!(
-            medium["realtimeInputConfig"]["automaticActivityDetection"]["endOfSpeechSensitivity"],
-            "END_SENSITIVITY_MEDIUM"
-        );
+        assert!(medium.get("realtimeInputConfig").is_none());
     }
 
     #[test]

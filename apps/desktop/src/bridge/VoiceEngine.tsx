@@ -293,7 +293,7 @@ export function VoiceEngine() {
           } catch (e) {
             // v13.8 field autopsy: the real reason (key missing, network,
             // consent refused) used to be swallowed by a generic sentence.
-            const reason = (e instanceof Error ? e.message : String(e ?? '')).trim().slice(0, 220);
+            const reason = (e instanceof Error ? e.message : String(e ?? '')).trim().slice(0, 900); // v13.25.6: full Google reason (was clipped mid-message at 220)
             reportVoiceState({
               running: false,
               detail: reason

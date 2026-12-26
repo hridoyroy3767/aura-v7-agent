@@ -19,6 +19,7 @@ export interface LiveVoiceSettings {
   modelId?: string;
   inputDeviceId: string | null;
   outputDeviceId: string | null;
+  // 'medium' = Google default (v13.25.6: Google has no MEDIUM enum — Rust omits the block)
   vadSensitivity: 'low' | 'medium' | 'high' | null;
   allowInterruption: boolean;
 }

@@ -30,6 +30,21 @@ commands in `README.md`.
   `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
   user's Chrome).
 
+## v13.25.6 — ROOT CAUSE fix: fake MEDIUM VAD enum broke every voice start (2026-12-26)
+
+Field diagnosis from the user's v13.25.5 install + provider_config.json
+(user-supplied): every START still failed HTTP 400 at mint. Root cause —
+v13.25.1 mapped the default Settings value `medium` to
+`START_SENSITIVITY_MEDIUM`/`END_SENSITIVITY_MEDIUM`, which **do not exist**
+in Google's Live API (only HIGH/LOW). Google validated the whole setup and
+rejected it 400. This is why voice worked on 13.22.2 (no realtimeInputConfig
+block) and broke from 13.25.1 onward. Fix: `medium` = Google default (block
+omitted); `low`/`high` unchanged. Defense in depth: the mint 400-ladder's
+last rung also drops realtimeInputConfig. Error visibility: frontend reason
+clip 220 → 900 chars; orb `.reason.err` now wraps/scrolls (max-height 110px)
+instead of clipping at 2 lines. Rust unit test flipped: medium asserts NO
+block. (v13.25.5's soul ladder was harmless but aimed at the wrong suspect.)
+
 ## v13.25.5 — Voice-seter field fix: mint 400 self-heal (2026-12-26)
 
 User field report on the v13.25.4 EXE: every voice START failed with
