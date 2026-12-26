@@ -100,7 +100,7 @@ def test_start_uri_activates_the_window_it_opened(monkeypatch):
 
     def fake_activate(self, pid, token, timeout: float = 1.5, **kw) -> dict:
         calls.append((pid, token))
-        return {"success": True, "foreground": True,
+        return {"success": True, "foreground": True, "window_found": True,
                 "activated_title": "YouTube - Google Chrome"}
 
     monkeypatch.setattr(apps.WindowsLauncher, "activate_window", fake_activate)

@@ -401,11 +401,30 @@ class WindowManager:
             for w in windows:
                 if w.get("pid") == pid and ok(w):
                     return w
-        if not token_cf:
-            return None
         classes = {str(c) for c in (prefer_classes or ())}
         suffixes = tuple(str(s).casefold() for s in (title_suffixes or ()) if s)
         fresh = {int(h) for h in (new_hwnds or ())}
+        if not token_cf:
+            # v13.25.7 — class-only mode (activation fallback): with NO title
+            # token but explicit window classes, the identity IS the class
+            # (a Chrome_WidgetWin_1 window can only be a Chromium browser).
+            # Right-suffix + appeared-during-this-launch rank; z-order breaks
+            # ties. Without classes an empty token still matches nothing.
+            if not classes:
+                return None
+            cands = [w for w in windows
+                     if ok(w) and str(w.get("class") or "") in classes]
+            if not cands:
+                return None
+            def class_score(w: dict) -> int:
+                title_cf = str(w.get("title") or "").casefold()
+                pts = 0
+                if suffixes and title_cf.endswith(suffixes):
+                    pts += 25
+                if fresh and int(w.get("hwnd") or 0) in fresh:
+                    pts += 100
+                return pts
+            return max(cands, key=class_score)
 
         def score(w: dict) -> int:
             title_cf = str(w.get("title") or "").casefold()

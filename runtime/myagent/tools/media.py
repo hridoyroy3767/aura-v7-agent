@@ -34,6 +34,46 @@ WATCH_HINTS = ("youtube.com/watch", "youtu.be/", "m.youtube.com/watch", "youtube
 _SEARCH_RESULTS_URL = "https://www.youtube.com/results?search_query={q}"
 
 
+def _fetch_first_watch(query: str) -> tuple[str, str] | None:
+    """v13.25.7 — resolve the TOP YouTube result directly: fetch the search
+    results page and take its first /watch?v= link (+ the video title).
+
+    Why: the researcher/search backend rows often carry NO watch URLs, so
+    play_youtube fell back to opening the results page and the user had to
+    press play themselves (field report 2026-12-26). The results page HTML
+    always carries the top hit's watch link; opening the watch URL starts
+    playback by itself. Returns (watch_url, title) or None on ANY failure —
+    callers keep the honest researcher/results fallbacks."""
+    import json as _json
+    import re
+    import urllib.request
+
+    url = "https://www.youtube.com/results?search_query=" + quote_plus(query)
+    req = urllib.request.Request(url, headers={
+        "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                       "AppleWebKit/537.36 (KHTML, like Gecko) "
+                       "Chrome/124.0.0.0 Safari/537.36"),
+        "Accept-Language": "en-US,en;q=0.9",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            html = resp.read().decode("utf-8", "ignore")[:1500000]
+    except Exception:  # noqa: BLE001 — network/HTTP failures fall back honestly
+        return None
+    m = re.search(r"/watch\?v=([A-Za-z0-9_-]{11})", html) \
+        or re.search(r'"videoId"\s*:\s*"([A-Za-z0-9_-]{11})"', html)
+    if not m:
+        return None
+    title = ""
+    tm = re.search(r'"title"\s*:\s*\{"runs"\s*:\s*\[\{"text"\s*:\s*"((?:[^"\\]|\\.)*)"', html)
+    if tm:
+        try:
+            title = _json.loads('"' + tm.group(1) + '"').strip()
+        except Exception:  # noqa: BLE001 — a title is best-effort evidence
+            title = tm.group(1).strip()
+    return (f"https://www.youtube.com/watch?v={m.group(1)}", title)
+
+
 class MediaLauncher:
     """The play flow. `researcher` and `launcher` are injected; None → real defaults."""
 
@@ -53,17 +93,26 @@ class MediaLauncher:
 
         matches: list[dict] = []
         search_error: str | None = None
-        try:
-            from ..research import WebResearcher
-            researcher = self.researcher if self.researcher is not None else WebResearcher()
-            evidence = researcher.search_web(f"site:youtube.com {q}", max_results=8)
-            for row in evidence.get("rows", []):
-                url = str(row.get("url", ""))
-                if any(hint in url for hint in WATCH_HINTS):
-                    matches.append({"url": url, "title": str(row.get("title", ""))})
-        except Exception as exc:            # noqa: BLE001 — search failure is not fatal
-            from ..net import classify_network_error
-            search_error = classify_network_error(exc)   # v9.8 — plain words, not a raw tuple
+        resolved_directly = False
+        # v13.25.7 — direct top-result resolution FIRST (see _fetch_first_watch):
+        # deterministic, no search-backend dependency. Only the top hit is
+        # resolvable this way, so an explicit index>1 keeps the old path.
+        direct = _fetch_first_watch(q) if index in (None, 1) else None
+        if direct:
+            matches = [{"url": direct[0], "title": direct[1]}]
+            resolved_directly = True
+        if not resolved_directly:
+            try:
+                from ..research import WebResearcher
+                researcher = self.researcher if self.researcher is not None else WebResearcher()
+                evidence = researcher.search_web(f"site:youtube.com {q}", max_results=8)
+                for row in evidence.get("rows", []):
+                    url = str(row.get("url", ""))
+                    if any(hint in url for hint in WATCH_HINTS):
+                        matches.append({"url": url, "title": str(row.get("title", ""))})
+            except Exception as exc:            # noqa: BLE001 — search failure is not fatal
+                from ..net import classify_network_error
+                search_error = classify_network_error(exc)   # v9.8 — plain words, not a raw tuple
 
         results = [{"index": i + 1, "title": m["title"], "url": m["url"]}
                    for i, m in enumerate(matches[:8])]
@@ -98,6 +147,7 @@ class MediaLauncher:
                           "opened in your browser; pick one there, or say the "
                           "song's name again more precisely.")
         return {"url": target, "query": q, "found_video": pick is not None,
+                "resolved_directly": resolved_directly,
                 "title": pick["title"] if pick else "",
                 "played_index": (index or 1) if pick else None,
                 "results": results,

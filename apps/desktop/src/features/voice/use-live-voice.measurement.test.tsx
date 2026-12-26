@@ -381,3 +381,44 @@ describe('v13.25.2 per-turn contextUpdate', () => {
     view.unmount();
   });
 });
+
+describe('v13.25.7 voice-start overlap + timings', () => {
+  it('opens the socket while the microphone is still pending, then reports phase timings', async () => {
+    let resolveMic: (s: unknown) => void = () => {};
+    const micGate = new Promise((res) => { resolveMic = res; });
+    const stream = {
+      getTracks: () => trackStops.map((stop) => ({ stop })),
+      getAudioTracks: () => trackStops.map((stop) => ({ stop })),
+    };
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    vi.stubGlobal('navigator', {
+      mediaDevices: {
+        getUserMedia: vi.fn(() => micGate),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+    vi.stubGlobal('AudioContext', FakeAudioContext);
+    const view = render(<VoiceHarness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    // The socket is created WITHOUT waiting for the microphone (the overlap).
+    await waitFor(() => expect(FakeWebSocket.latest).not.toBeNull());
+    const socket = FakeWebSocket.latest!;
+    socket.open();
+    await waitFor(() => expect(socket.send).toHaveBeenCalled());
+    act(() => { socket.serverSend({ setupComplete: {} }); });
+    // Activation waits for the mic — still connecting, not yet connected.
+    expect(screen.getByRole('status').textContent).not.toBe('connected');
+    resolveMic(stream);
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('connected'));
+    const conn = observed.find((e) => e.type === 'app.connected' && (e as { timings?: unknown }).timings);
+    expect(conn).toBeTruthy();
+    const timings = (conn as unknown as { timings: { totalMs: number; micMs: number | null; connectMs: number | null; setupMs: number } }).timings;
+    expect(typeof timings.totalMs).toBe('number');
+    expect(timings.totalMs).toBeGreaterThanOrEqual(0);
+    expect(timings.micMs).not.toBeNull();
+    expect(timings.connectMs).not.toBeNull();
+    expect(timings.setupMs).toBeGreaterThanOrEqual(0);
+    view.unmount();
+  });
+});

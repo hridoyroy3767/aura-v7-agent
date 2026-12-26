@@ -281,6 +281,12 @@ function createLiveVoice(options: VoiceOptions) {
   let source: MediaStreamAudioSourceNode | undefined;
   let muteNode: GainNode | undefined;
   let timeout: ReturnType<typeof setTimeout> | undefined;
+  // v13.25.7 — voice-start phase timings (performance.now marks; reported on
+  // app.connected so the status surface can show where start time went).
+  let startT0 = 0;
+  let micReadyAt = 0;
+  let socketOpenAt = 0;
+  let micPromise: Promise<MediaStream> | undefined;
   let muted = options.muted === true;
   let nextPlayTime = 0;
   const playing = new Set<AudioBufferSourceNode>();
@@ -570,16 +576,46 @@ function createLiveVoice(options: VoiceOptions) {
     processor.connect(muteNode);
     muteNode.connect(context.destination);
   }
-  function activate() {
+  async function activate() {
+    if (state !== "starting") return;
+    // v13.25.7 — the mic was acquired in PARALLEL with the socket handshake;
+    // by setupComplete it is normally already ready. A rejection here was
+    // already routed through failStartup() by the mic promise's own catch.
+    if (micPromise) {
+      try { stream = await micPromise; } catch { return; }
+    }
     if (state !== "starting") return;
     state = "active";
     clearTimeout(timeout);
     connectMicrophone();
     send({ realtimeInput: { text: "Start the conversation naturally. Greet the user briefly and ask how you can help. Speak in the language the user uses." } });
-    emit({ type: "app.connected" });
+    const now = performance.now();
+    emit({ type: "app.connected", timings: {
+      totalMs: Math.round(now - startT0),
+      micMs: micReadyAt ? Math.round(micReadyAt - startT0) : null,
+      connectMs: socketOpenAt ? Math.round(socketOpenAt - startT0) : null,
+      setupMs: Math.round(now - (socketOpenAt || startT0)),
+    } });
+  }
+
+  // v13.25.2 — a denied permission and a missing microphone are different
+  // problems with different fixes; say which one actually happened.
+  // v13.25.7 — shared by start()'s catch and the overlapped mic promise.
+  function failStartup(error: unknown) {
+    const errName = (error as { name?: string } | null)?.name ?? "";
+    if (errName === "NotAllowedError" || errName === "SecurityError") {
+      permissionState = "denied";
+      fail("Microphone permission denied — allow microphone access for AURA in Windows Settings (Privacy & security → Microphone), then press START AI again.", "startup");
+    } else if (errName === "NotFoundError" || errName === "OverconstrainedError") {
+      permissionState = "unavailable";
+      fail("No microphone found — connect a microphone, then press START AI again.", "startup");
+    } else {
+      fail(error instanceof Error ? error.message : "Microphone startup failed", "startup");
+    }
   }
 
   async function start() {
+    startT0 = performance.now();
     try {
       if (!navigator.mediaDevices?.getUserMedia) { permissionState = "unavailable"; throw new Error("This browser does not support microphone access"); }
       const AudioContextCtor = window.AudioContext;
@@ -612,30 +648,46 @@ function createLiveVoice(options: VoiceOptions) {
       // never a silent wrong-mic session.
       const wantedInput = (options.inputDeviceId ?? '').trim();
       const baseAudio: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true };
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: wantedInput ? { ...baseAudio, deviceId: { exact: wantedInput } } : baseAudio,
-        });
-      } catch (micErr) {
-        const name = (micErr as { name?: string } | null)?.name ?? '';
-        if (wantedInput && (name === 'OverconstrainedError' || name === 'NotFoundError')) {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: baseAudio });
-          inputFellBack = true;
-          emit({ type: 'app.device.fallback', reason: 'input-device-missing' } as LiveEvent);
-        } else {
-          throw micErr;
+      // v13.25.7 — acquire the microphone WITHOUT awaiting it here: the
+      // WebSocket handshake (TLS + setupComplete) runs concurrently, so a
+      // slow mic/warmup no longer serializes ahead of the network setup.
+      // activate() awaits this promise before connectMicrophone(); a
+      // rejection is routed to failStartup exactly like the old outer catch,
+      // and a stop pressed mid-acquisition stops the late tracks quietly.
+      micPromise = (async (): Promise<MediaStream> => {
+        let acquired: MediaStream;
+        try {
+          acquired = await navigator.mediaDevices.getUserMedia({
+            audio: wantedInput ? { ...baseAudio, deviceId: { exact: wantedInput } } : baseAudio,
+          });
+        } catch (micErr) {
+          const name = (micErr as { name?: string } | null)?.name ?? '';
+          if (wantedInput && (name === 'OverconstrainedError' || name === 'NotFoundError')) {
+            acquired = await navigator.mediaDevices.getUserMedia({ audio: baseAudio });
+            inputFellBack = true;
+            emit({ type: 'app.device.fallback', reason: 'input-device-missing' } as LiveEvent);
+          } else {
+            throw micErr;
+          }
         }
-      }
-      permissionState = "granted";
-      // v13.25.2 — unplug/plug during a session is reported (applies next
-      // START); the running stream is never silently re-routed.
-      deviceChangeHandler = () => { emit({ type: "app.device.changed" } as LiveEvent); };
-      try { navigator.mediaDevices?.addEventListener?.("devicechange", deviceChangeHandler); } catch { /* older hosts */ }
-      if (muted) stream.getAudioTracks().forEach((track) => { track.enabled = false; });
-      if (state !== "starting") return release();
+        permissionState = "granted";
+        micReadyAt = performance.now();
+        // v13.25.2 — unplug/plug during a session is reported (applies next
+        // START); the running stream is never silently re-routed.
+        deviceChangeHandler = () => { emit({ type: "app.device.changed" } as LiveEvent); };
+        try { navigator.mediaDevices?.addEventListener?.("devicechange", deviceChangeHandler); } catch { /* older hosts */ }
+        if (muted) acquired.getAudioTracks().forEach((track) => { track.enabled = false; });
+        if (state !== "starting") {
+          acquired.getAudioTracks().forEach((track) => track.stop());
+          throw new Error("voice start cancelled before the microphone opened");
+        }
+        return acquired;
+      })();
+      micPromise.catch((micErr) => { if (state === "starting") failStartup(micErr); });
       socket = new WebSocket(options.url);
       timeout = setTimeout(() => fail("Gemini Live setup timed out. Please try again.", "timeout"), 25_000);
       socket.onopen = () => {
+        socketOpenAt = performance.now();
         if (!options.direct) return;
         if (!options.setup) return fail("Gemini Live setup configuration is missing", "setup");
         send({ setup: options.setup });
@@ -651,12 +703,12 @@ function createLiveVoice(options: VoiceOptions) {
         }
         try {
           if (event.type === "app.connected") {
-            activate();
+            void activate();
             emit(event);
             return;
           }
           if (event.setupComplete) {
-            activate();
+            void activate();
             return;
           }
           if (event.type === "app.error") return fail(event.error?.message ?? "Gemini Live connection failed", "relay");
@@ -699,18 +751,7 @@ function createLiveVoice(options: VoiceOptions) {
       socket.onerror = () => fail("Could not connect to the Gemini Live server", "socket");
       socket.onclose = () => { if (state !== "stopping" && state !== "closed") fail("The Gemini Live connection closed", "socket"); };
     } catch (error) {
-      // v13.25.2 — a denied permission and a missing microphone are different
-      // problems with different fixes; say which one actually happened.
-      const errName = (error as { name?: string } | null)?.name ?? "";
-      if (errName === "NotAllowedError" || errName === "SecurityError") {
-        permissionState = "denied";
-        fail("Microphone permission denied — allow microphone access for AURA in Windows Settings (Privacy & security → Microphone), then press START AI again.", "startup");
-      } else if (errName === "NotFoundError" || errName === "OverconstrainedError") {
-        permissionState = "unavailable";
-        fail("No microphone found — connect a microphone, then press START AI again.", "startup");
-      } else {
-        fail(error instanceof Error ? error.message : "Microphone startup failed", "startup");
-      }
+      failStartup(error);
     }
   }
   function stop() {

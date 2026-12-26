@@ -612,13 +612,30 @@ class WindowsLauncher:
             raise ToolFailed(f"refusing unsafe uri: {uri}")
         import os
         before = self._hwnd_snapshot()   # P0.1: pre-launch window picture
-        try:
+        # v13.25.7 (user directive 2026-12-26): web links ALWAYS open in
+        # Chrome — never the system-default browser (Edge on this PC). Only
+        # when Chrome is genuinely not installed (or refuses to start) do we
+        # fall back to the shell default, and the evidence says which ran.
+        browser = "system-default"
+        proc_pid = None
+        launched = False
+        if uri.startswith(("http://", "https://")):
+            try:
+                chrome_path = installed_path(ALLOW["chrome"])
+            except ToolFailed:
+                chrome_path = None
+            if chrome_path:
+                import subprocess
+                try:
+                    proc = subprocess.Popen([chrome_path, uri], shell=False)
+                    proc_pid, launched, browser = proc.pid, True, "chrome"
+                except OSError:
+                    launched = False
+        if not launched:
             try:
                 os.startfile(uri)      # ShellExecute: ms-settings sections and http(s) links
             except OSError as exc:
-                raise ToolFailed(f"could not open {uri!r}: {exc}") from exc
-        except OSError as exc:
-            raise ToolFailed(f"Windows shell refused {uri}: {exc}") from exc
+                raise ToolFailed(f"Windows shell refused {uri}: {exc}") from exc
         # v13.12 P0 — os.startfile hands the URL to the browser's EXISTING
         # window, which stays behind everything. The central WindowManager
         # brings the target to the front AND verifies it (spec §4); the full
@@ -630,9 +647,22 @@ class WindowsLauncher:
         # that merely CONTAINS the host word is never activated.
         hints = self._uri_window_hints(uri)
         token = hints["token"]
-        act = (self.activate_window(None, token, hints=hints,
+        act = (self.activate_window(proc_pid, token, hints=hints, timeout=3.0,
                                     exclude_hwnds=before) if token
                else self._activation_unavailable(f"no window token for {uri!r}"))
-        return {"uri": uri, "shell_accepted": True,
+        # v13.25.7 — if the title token had not settled within the window
+        # (page still loading → title not yet the new page), activate the
+        # BROWSER window itself: class-only identity (Chrome_WidgetWin_1 /
+        # MozillaWindowClass), never a lookalike app. This is the field
+        # symptom "it opened but stayed behind AURA".
+        if uri.startswith(("http://", "https://")) and act.get("window_found") is False:
+            fb_hints = {"prefer_classes": self.BROWSER_CLASSES,
+                        "title_suffixes": self.BROWSER_SUFFIXES}
+            act2 = self.activate_window(proc_pid, "", hints=fb_hints,
+                                        exclude_hwnds=before)
+            if act2.get("window_found"):
+                act2["activation_fallback"] = "browser-class"
+                act = act2
+        return {"uri": uri, "shell_accepted": True, "browser": browser,
                 "activated_window": act.get("activated_title") or None,
                 "activation": act}

@@ -30,6 +30,23 @@ commands in `README.md`.
   `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
   user's Chrome).
 
+## v13.25.7 — Field fixes: Chrome-first, foreground fallback, direct song play, faster voice start (2026-12-26)
+
+User field report after v13.25.6 (voice starts again): (a) start felt slow,
+(b) opened windows stayed behind AURA, (c) links opened in Edge — directive:
+ALWAYS Chrome, (d) songs opened a results page instead of playing.
+Fixes: voice start overlaps mic acquisition with the WS handshake and runs
+Soul+emotion IPCs in parallel; per-phase timings (prep/mint/mic/socket/setup)
+ride the connected detail into the SAT-LINK feed. `start_uri` launches
+chrome.exe directly for http(s) (shell default only when Chrome is absent,
+evidence carries `browser`), passes the child pid + a 3s settle window to
+activation, and falls back to class-only browser-window activation
+(`find_window` gained token-less class mode) when the title token has not
+settled. `play_youtube` resolves the top hit directly from the results-page
+HTML (`/watch?v=` + title; `resolved_directly` in evidence) before the
+researcher fallback. Pins: tests/test_v13_25_7_field_fixes.py (8) + TS
+overlap/timings pin. NO EXE built — user ordered build-on-request only.
+
 ## v13.25.6 — ROOT CAUSE fix: fake MEDIUM VAD enum broke every voice start (2026-12-26)
 
 Field diagnosis from the user's v13.25.5 install + provider_config.json

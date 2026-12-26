@@ -205,6 +205,18 @@ export function VoiceEngine() {
       const described = describeVoiceEvent(event);
       if (!described) return;
       reportVoiceState(described.patch);
+      // v13.25.7 — one truthful timing line per voice start (prep/mint from
+      // here, mic/socket/setup offsets from the engine's app.connected).
+      if (event.type === 'app.connected') {
+        const marks = startMarksRef.current;
+        const t = (event as { timings?: { totalMs?: number; micMs?: number | null; connectMs?: number | null; setupMs?: number } }).timings;
+        if (marks && t) {
+          const sec = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
+          const total = Math.round(performance.now() - marks.requestedAt);
+          reportVoiceState({ running: true, muted: false, state: 'listening',
+            detail: `Listening. Voice start ${sec(total)} — prep ${sec(marks.prepMs)}, mint ${sec(marks.mintMs)}, mic ${t.micMs != null ? sec(t.micMs) : '?'}, socket ${t.connectMs != null ? sec(t.connectMs) : '?'}, setup ${t.setupMs != null ? sec(t.setupMs) : '?'}.` });
+        }
+      }
     },
   });
 
@@ -216,6 +228,10 @@ export function VoiceEngine() {
   const baseInstructionRef = useRef('');
   const lastInstructionRef = useRef('');
   const busyRef = useRef(false);
+  // v13.25.7 — voice-start phase marks (requested → prep → mint); the engine
+  // adds mic/socket/setup marks. Shown once in the connected detail so the
+  // SAT-LINK feed carries a truthful start-time breakdown.
+  const startMarksRef = useRef<{ requestedAt: number; prepMs: number; mintMs: number } | null>(null);
 
   useEffect(() => {
     const offCmd = subscribe('voice:cmd', (frame) => {
@@ -225,6 +241,7 @@ export function VoiceEngine() {
         if (busyRef.current) return;
         busyRef.current = true;
         void (async () => {
+          const requestedAt = performance.now();
           try {
             // v10.0/v13.3/v13.25.1 — the live-session settings (voice name,
             // model, mic/speaker picks, VAD sensitivity, barge-in) come from
@@ -240,13 +257,18 @@ export function VoiceEngine() {
             // rejects a session carrying the Soul, retry ONCE without it —
             // the Soul must never be able to take voice down with it. A
             // second failure surfaces the no-Soul error (the cleaner signal).
-            const soulPrompt = await soulPromptForVoice();
+            // v13.25.7 — Soul + emotion prep are independent IPCs: run them
+            // concurrently instead of serializing two round trips.
+            const prepStartedAt = performance.now();
+            const [soulPrompt, emotionPrompt] = await Promise.all([
+              soulPromptForVoice(), emotionPromptForVoice(),
+            ]);
             // v13.25 — the last voice turn's emotion steering (delivery +
             // tone hint) rides after the Soul. Best-effort '': a feelings
             // read must never delay or break the microphone. Rust caps
             // the merged text at 2000 chars, so a very long Soul simply
             // crowds the steering out — the Soul wins, voice still works.
-            const emotionPrompt = await emotionPromptForVoice();
+            const prepMs = Math.round(performance.now() - prepStartedAt);
             // v13.25.2 — wrapped in markers so per-turn contextUpdates can
             // strip/replace exactly this block (see withGuidanceBlock).
             const guidanceBlock = emotionPrompt.trim()
@@ -262,6 +284,7 @@ export function VoiceEngine() {
               voice: voiceName ?? null, model: liveModel ?? null,
               vadSensitivity: liveSettings.vadSensitivity,
             };
+            const mintStartedAt = performance.now();
             try {
               session = await invoke<NativeVoiceToken>('create_gemini_live_token',
                 { ...mintArgs, soul: fullSoul || null });
@@ -271,6 +294,7 @@ export function VoiceEngine() {
               session = await invoke<NativeVoiceToken>('create_gemini_live_token',
                 { ...mintArgs, soul: null });
             }
+            startMarksRef.current = { requestedAt, prepMs, mintMs: Math.round(performance.now() - mintStartedAt) };
             // v13.25.2 — capture the instruction exactly as minted (Rust
             // merged base + Soul + guidance into one part). Per-turn updates
             // rebuild from this base: strip guidance, append the new block.
