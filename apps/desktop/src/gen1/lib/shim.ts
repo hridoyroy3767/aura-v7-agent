@@ -228,8 +228,8 @@ const UTTERANCE_CORRELATION_WINDOW_MS = 20_000;
    candidate can own this transcript (uniqueness proof). Multiple
    candidates ⇒ AMBIGUOUS ⇒ text-only. The 20 s window is cleanup/expiry,
    never the matching mechanism. */
-interface CorrStats { completed: number; matched: number; ambiguous: number; expired: number; duplicate: number; textOnly: number; lastStatus: string }
-const freshCorrStats = (): CorrStats => ({ completed: 0, matched: 0, ambiguous: 0, expired: 0, duplicate: 0, textOnly: 0, lastStatus: 'TEXT_ONLY' });
+interface CorrStats { completed: number; matched: number; ambiguous: number; expired: number; duplicate: number; textOnly: number; stale: number; lastStatus: string }
+const freshCorrStats = (): CorrStats => ({ completed: 0, matched: 0, ambiguous: 0, expired: 0, duplicate: 0, textOnly: 0, stale: 0, lastStatus: 'TEXT_ONLY' });
 let corrStats: CorrStats = freshCorrStats();
 let lastMatchKey = '';
 let lastMatchAt = 0;
@@ -275,6 +275,29 @@ function purgeExpiredUtterances(now: number): void {
  *  - same final text redelivered with no new utterance → DUPLICATE
  *  - no candidate                                     → TEXT_ONLY
  */
+/* v13.25.9 — tightening (user P1, 2026-12-26): uniqueness alone is NOT proof
+   of identity. A sole pending candidate can be a STALE utterance whose own
+   transcript was lost, while the arriving transcript belongs to speech our
+   local endpointing never segmented (too quiet / too short). Two more
+   guards therefore gate every attach, and failure degrades to text-only:
+   (a) FRESHNESS — a completed candidate must have ended within
+       CORR_FRESH_MS of the transcript's arrival. Server final transcripts
+       normally land ~0–2 s after speech end (local hangover is 1.5 s), so
+       4 s is generous headroom that still rejects the stale-survivor case.
+   (b) RATE SANITY — words-per-second of (transcript, candidate duration)
+       must be speakable (0.5–8). A 20 s utterance cannot own a 2-word
+       transcript; a 0.3 s blip cannot own 15 words. Gross mismatches only —
+       normal speech (2–4 w/s) is never near the bounds.
+   Even with both guards the attach stays an INFERENCE (Gemini sends no
+   utterance id) — diagnostics say so; the counters count inferences. */
+const CORR_FRESH_MS = 4000;
+function rateImplausible(durationMs: number, words: number): boolean {
+  if (!Number.isFinite(durationMs) || durationMs <= 0) return words > 0;
+  const wps = words / (durationMs / 1000);
+  if (durationMs >= 700 && (wps < 0.5 || wps > 8)) return true;
+  if (words >= 5 && wps > 8) return true;
+  return false;
+}
 function correlateUtterance(spoken: string): { energy?: number; variation?: number; rate?: number } {
   const now = Date.now();
   purgeExpiredUtterances(now);
@@ -303,15 +326,41 @@ function correlateUtterance(spoken: string): { energy?: number; variation?: numb
     lastMatchKey = textKey; lastMatchAt = now;
     return utteranceFeaturesOf(snap, spoken);
   };
+  const words = spoken.trim() ? spoken.trim().split(/\s+/).length : 0;
   if (liveActive) {
     if (done.length) {
       corrStats.ambiguous += 1;
       corrStats.lastStatus = 'AMBIGUOUS';
       return {};
     }
+    // v13.25.9: even a lone live utterance must pass the rate sanity guard
+    // (a delayed final from PREVIOUS speech arriving during new speech must
+    // not inherit the new utterance's audio).
+    const liveDuration = now - Number(live.startedAt ?? now);
+    if (rateImplausible(liveDuration, words)) {
+      corrStats.ambiguous += 1;
+      corrStats.lastStatus = 'AMBIGUOUS';
+      return {};
+    }
     return matched(live);
   }
-  if (done.length === 1) return matched(done[0]!);
+  if (done.length === 1) {
+    const cand = done[0]!;
+    const endedAt = Number(cand.endedAt ?? 0);
+    if (now - endedAt > CORR_FRESH_MS) {
+      // v13.25.9: stale sole candidate — its transcript was probably lost
+      // and this text likely belongs to speech we never segmented. Text-only.
+      corrStats.stale += 1;
+      corrStats.lastStatus = 'STALE';
+      return {};
+    }
+    if (rateImplausible(endedAt - Number(cand.startedAt ?? endedAt), words)) {
+      corrStats.ambiguous += 1;
+      corrStats.lastStatus = 'AMBIGUOUS';
+      return {};
+    }
+    return matched(cand);
+  }
   if (done.length > 1) {
     corrStats.ambiguous += 1;
     corrStats.lastStatus = 'AMBIGUOUS';
@@ -916,6 +965,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             corr_expired: corrStats.expired,
             corr_duplicate: corrStats.duplicate,
             corr_text_only: corrStats.textOnly,
+            corr_stale: corrStats.stale,
             corr_pending: [...utteranceLog.keys()].filter((id) => !consumedUtterances.has(id)).length,
             corr_last_status: corrStats.lastStatus,
           };
@@ -930,7 +980,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
           items: memCount,
           vectors: { available: false, indexed: 0, model: null, reason: 'Vector index is not enabled in this version.' },
         },
-        app: { version: '13.25.8', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
+        app: { version: '13.25.9', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
         secret_protection: 'os-keyring',
       },
     };
@@ -1350,7 +1400,7 @@ export function installGen1Bridge(): void {
     },
     info: async () => ({
       service: 'ready',
-      version: '13.25.8', platform: navigator.platform || 'windows',
+      version: '13.25.9', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       shell: 'Tauri 2 (WebView2)',
     }),

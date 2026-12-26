@@ -47,15 +47,15 @@ async function audio() { return (await bridge().api('GET', '/v1/status')).data.a
 
 const DIAG = { permission: 'granted', audioContextState: 'running', socketState: 1, endpointing: 'local-hangover', hangoverMs: 1500 };
 
-function emitCompleted(id: number, energy: number, opts: { variation?: number; endedAt?: number; interrupted?: boolean; windowSeconds?: number } = {}) {
+function emitCompleted(id: number, energy: number, opts: { variation?: number; endedAt?: number; startedAt?: number; interrupted?: boolean; windowSeconds?: number } = {}) {
   const variation = opts.variation ?? 0.1;
   const windowSeconds = opts.windowSeconds ?? 2;
   emit('voice', {
     type: 'audioStats', inputLevel: energy, outputLevel: 0, micFrames: 500,
     lastMicFrameTs: Date.now(), voiceActive: true, rms: 0.07, peak: 0.5,
     turn: { frames: 40, activeFrames: 36, energy, variation, peak: 0.6, windowSeconds },
-    utterance: { id, state: 'idle', startedAt: Date.now() - 2000, frames: 40, activeFrames: 36, energy, variation, peak: 0.6, windowSeconds },
-    completedUtterances: [{ id, startedAt: Date.now() - 2000, endedAt: opts.endedAt ?? Date.now(), interrupted: opts.interrupted ?? false, frames: 40, activeFrames: 36, energy, variation, peak: 0.6, windowSeconds }],
+    utterance: { id, state: 'idle', startedAt: opts.startedAt ?? Date.now() - 2000, frames: 40, activeFrames: 36, energy, variation, peak: 0.6, windowSeconds },
+    completedUtterances: [{ id, startedAt: opts.startedAt ?? Date.now() - 2000, endedAt: opts.endedAt ?? Date.now(), interrupted: opts.interrupted ?? false, frames: 40, activeFrames: 36, energy, variation, peak: 0.6, windowSeconds }],
     diagnostics: DIAG,
   });
 }
@@ -108,11 +108,51 @@ describe('v13.25.4 correlation contract', () => {
     expect(a.corr_ambiguous).toBe(0);
   });
 
-  it('T3 delayed transcript (single candidate) still matches correctly', async () => {
-    emitCompleted(1, 0.31, { endedAt: Date.now() - 6000 });
+  it('T3 (v13.25.9) delayed transcript: within the freshness window still matches', async () => {
+    emitCompleted(1, 0.31, { startedAt: Date.now() - 4500, endedAt: Date.now() - 2500 });
     TX('আজকে আমার মনটা ভালো নেই');
     await flush();
     expect(lastPayload().energy).toBeCloseTo(0.31, 5);
+    expect((await audio()).corr_last_status).toBe('MATCHED');
+  });
+
+  it('T15 (v13.25.9) stale sole candidate: ended 9 s ago, transcript arrives → STALE text-only, never attached', async () => {
+    // User P1 scenario: A's transcript was lost; B (never segmented locally)
+    // spoke; B's transcript arrives with A as the ONLY pending candidate.
+    // Uniqueness alone must NOT attach A's audio to B's words.
+    emitCompleted(1, 0.31, { startedAt: Date.now() - 11000, endedAt: Date.now() - 9000 });
+    TX('আজকে আমার খুব ভালো লাগছে');
+    await flush();
+    expect(lastPayload().energy).toBeUndefined();
+    const a = await audio();
+    expect(a.corr_last_status).toBe('STALE');
+    expect(a.corr_stale).toBe(1);
+    expect(a.corr_matched).toBe(0);
+  });
+
+  it('T16 (v13.25.9) rate sanity: 2-word transcript cannot own a 20 s utterance', async () => {
+    emitCompleted(1, 0.31, { startedAt: Date.now() - 20000, endedAt: Date.now() - 100 });
+    TX('ভালো আছি');
+    await flush();
+    expect(lastPayload().energy).toBeUndefined();
+    const a = await audio();
+    expect(a.corr_last_status).toBe('AMBIGUOUS');   // implausible attach refused
+    expect(a.corr_matched).toBe(0);
+  });
+
+  it('T17 (v13.25.9) rate sanity: 15-word transcript cannot own a 0.4 s blip', async () => {
+    emitCompleted(1, 0.31, { startedAt: Date.now() - 500, endedAt: Date.now() - 100 });
+    TX('আজকে আমার মনটা অনেক বেশি খারাপ লাগছে তুমি কি আমাকে একটু সাহায্য করতে পারবে এখনই');
+    await flush();
+    expect(lastPayload().energy).toBeUndefined();
+    expect((await audio()).corr_matched).toBe(0);
+  });
+
+  it('T18 (v13.25.9) live match also passes rate sanity (normal speech unaffected)', async () => {
+    emitLive(7, 0.42);
+    TX('আজকে আমার মনটা ভালো নেই');   // 5 words over ~1.8 s live ≈ 2.8 w/s — plausible
+    await flush();
+    expect(lastPayload().energy).toBeCloseTo(0.42, 5);
     expect((await audio()).corr_last_status).toBe('MATCHED');
   });
 

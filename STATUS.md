@@ -1,34 +1,69 @@
-# AURA — build status (final-version cleanup round)
+# AURA — build status
 
-Last updated: 2026-12-25 · v13.14.4 round · every number below is reproducible with the
+Last updated: 2026-12-26 · v13.25.9 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
 
-- **Installed product:** the Windows EXE/MSI at the fixed release links contains the v10.1
-  build (2026-12-23). Later rounds (v11.0 OpenRouter internet research, v12.0 final cleanup)
-  are complete in source and tests; a new installer is produced on explicit user request.
+- **Installed product:** the GitHub `windows-msi-latest` release carries the v13.25.6
+  EXE/MSI (built 2026-12-26 on explicit user order). Source is at v13.25.9; a new
+  installer is produced only on explicit user request — never by default.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
-  Logs & Diagnostics. 16 vitest files / 108 tests, `tsc --noEmit` clean, production build
-  clean (bundle contains zero non-English UI text and zero legacy product names).
-- **Runtime:** 83 verbs (incl. vision screen control + Office + recipe memory), 14 IPC ops, deny-by-default policy engine, offline local intents
-  (Bangla + English input), OpenRouter-first web research with DuckDuckGo/Bing fallback,
-  encrypted consented memory, self-healing sidecar. 884 pytest passed, 19 skipped
+  Logs & Diagnostics. 266 vitest tests / 33 files, `tsc --noEmit` clean.
+- **Runtime:** 83 verbs — 77 ALLOW / 5 CONFIRM / 1 DENY (`run_shell`), schema v7, generated
+  from `agent/aura_model.json`; 14 IPC ops; deny-by-default policy engine (HMAC-bound
+  approval tokens, 120 s, single-use); offline local intents (Bangla + English);
+  OpenRouter-first web research with DuckDuckGo/Bing fallback; encrypted consented memory
+  (schema v7, sealed embeddings); self-healing sidecar. 924 pytest passed, 19 skipped
   (Windows-only prerequisites).
-- **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
-  editing, and 82 curated voice-to-PC tools (every ALLOW verb since v13.16;
-  no approval card exists anywhere — the user's instruction is the consent).
+- **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
+  (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
+  endpointing on measured PCM. Transcript↔audio correlation is INFERRED only — Gemini
+  transcripts carry no utterance ID, so audio attaches solely when one candidate is
+  unique AND fresh (ended ≤4 s before the transcript) AND rate-plausible; anything else
+  (ambiguous / stale / duplicate) degrades to text-only emotion analysis with feature
+  keys absent, never guessed. 82 curated voice tools (every ALLOW verb; the R5 DENY
+  verb is never declared).
+- **Permissions (smart scope, v13.25.3):** exactly five verbs park for an Allow/Deny
+  confirmation — `trash`, `send_message`, `submit_form`, `empty_recycle_bin`,
+  `shutdown_pc` (voice banner and chat card alike; cancel / reject / timeout = nothing
+  runs). All other ALLOW verbs execute on the spoken or typed instruction.
+  `run_shell` stays DENY.
 - **Computer Use Engine (v13.12, upgraded v13.17):** five verbs — `capture_screen`,
   `analyze_screen` (local OCR + UIA + Set-of-Marks numbered overlay from UIA rects —
   pixels never leave the machine), `find_ui_element` (exact UIA rect or an honest
   `found:false`; AutomationId fallback), `click_ui_element` (wait-until-enabled →
   scroll into view → UIA Invoke pattern → physical click → vision-ladder fallback;
-  R1 — the user's directive: the click they asked for runs directly, no approval
-  card), `verify_action` (re-read the screen; `checked:false` is never a pass).
+  ALLOW class — runs directly on the user's directive; confirmation applies only to
+  the five CONFIRM verbs above), `verify_action` (re-read the screen;
+  `checked:false` is never a pass).
   Window verbs: `set_window_state` (minimize/maximize/restore, HWND-verified),
   `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
   user's Chrome).
+- **Browser:** web links and YouTube always open in Chrome (user directive; the system
+  default browser is used only when Chrome is absent), brought to the foreground with a
+  browser-class activation fallback; `play_youtube` resolves the top hit directly so
+  playback starts without a manual click.
+
+## v13.25.9 — Correlation tightening + STATUS Current State rewrite (2026-12-26)
+
+User P1: uniqueness alone is necessary, not sufficient — a sole pending
+candidate may be a stale utterance whose transcript was lost, while the
+arriving text belongs to speech local endpointing never segmented.
+correlateUtterance now additionally requires (a) freshness: a completed
+candidate must have ended ≤4 s before the transcript arrived (else STALE →
+text-only), and (b) rate sanity: transcript words-per-second against the
+candidate's duration must be speakable (0.5–8 w/s; gross mismatches only) —
+applied to live and completed attaches alike. The attach remains an
+inference (Gemini sends no utterance id); System Status labels it so and
+counts `stale` separately. Tests: T3's premise reversed (6 s-old candidate
+is STALE, 2.5 s still matches) plus T15 stale-survivor, T16/T17 rate
+refusals, T18 live-rate regression guard (correlation suite 20/20).
+STATUS.md "Current state" rewritten to v13.25.9 truth (it still described
+v13.14.4 and claimed no approval card exists); README approval wording
+aligned to the five-verb smart scope. The 2 s duplicate-guard tradeoff is
+unchanged (safe direction). NO EXE built.
 
 ## v13.25.8 — Full A→Z audit cleanup (2026-12-26)
 

@@ -60,8 +60,8 @@ function emitTurnStats(turn: { frames: number; activeFrames: number; energy: num
     inputLevel: 0.3, outputLevel: 0.1, micFrames: 321, lastMicFrameTs: Date.now(),
     voiceActive: true, rms: 0.07, peak: 0.4,
     turn,
-    utterance: { id, state: 'idle', ...turn },
-    completedUtterances: [{ id, endedAt, interrupted: false, ...turn }],
+    utterance: { id, state: 'idle', startedAt: endedAt - turn.windowSeconds * 1000, ...turn },
+    completedUtterances: [{ id, startedAt: endedAt - turn.windowSeconds * 1000, endedAt, interrupted: false, ...turn }],
     diagnostics: DIAG,
   });
 }
@@ -73,7 +73,7 @@ function emitLiveUtterance(u: { id: number; energy: number; variation: number; w
     inputLevel: 0.3, outputLevel: 0.1, micFrames: 400, lastMicFrameTs: Date.now(),
     voiceActive: true, rms: 0.07, peak: 0.4,
     turn: { frames: 20, activeFrames: 18, energy: u.energy, variation: u.variation, peak: 0.5, windowSeconds: u.windowSeconds },
-    utterance: { id: u.id, state: 'active', frames: 20, activeFrames: 18, energy: u.energy, variation: u.variation, peak: 0.5, windowSeconds: u.windowSeconds },
+    utterance: { id: u.id, state: 'active', startedAt: Date.now() - u.windowSeconds * 1000, frames: 20, activeFrames: 18, energy: u.energy, variation: u.variation, peak: 0.5, windowSeconds: u.windowSeconds },
     completedUtterances: [],
     diagnostics: DIAG,
   });
@@ -108,7 +108,7 @@ describe('status counters from measured stats', () => {
       inputLevel: 0.33, outputLevel: 0.22, micFrames: 1234, lastMicFrameTs: Date.now(),
       voiceActive: true, rms: 0.08, peak: 0.5,
       turn: { frames: 40, activeFrames: 30, energy: 0.3, variation: 0.1, peak: 0.5, windowSeconds: 2 },
-      utterance: { id: 3, state: 'active', frames: 40, activeFrames: 30, energy: 0.3, variation: 0.1, peak: 0.5, windowSeconds: 2 },
+      utterance: { id: 3, state: 'active', startedAt: Date.now() - 2000, frames: 40, activeFrames: 30, energy: 0.3, variation: 0.1, peak: 0.5, windowSeconds: 2 },
       completedUtterances: [],
       diagnostics: {
         permission: 'granted', audioContextState: 'running', socketState: 1,

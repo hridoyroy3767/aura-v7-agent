@@ -2,10 +2,12 @@
 
 AURA is a voice-first desktop agent for Windows. You type or speak a request; AURA plans it,
 the runtime policy gate decides what is allowed, the approved step runs, and the result is
-verified and reported honestly. Nothing runs without passing the gate, and risky actions
-wait for an explicit approval card.
+verified and reported honestly. Nothing runs without passing the gate. Five destructive
+actions — deleting, sending a message, submitting a form, emptying the Recycle Bin and
+shutdown — wait for an explicit Allow/Deny confirmation; everything else the policy
+allows runs directly on your instruction, and shell access is denied outright.
 
-## What works today (v12.0)
+## What works today
 
 - **Chat + local commands.** Bangla and English input. Offline commands — open apps, YouTube
   playback ("play the first/second/third song"), volume, brightness, mute, settings, wifi /
@@ -13,7 +15,9 @@ wait for an explicit approval card.
   instantly, with no API key. Everything else goes to the AI provider you configure.
 - **Vision-based screen control (v13.0).** "Click the Settings gear" / "type hello" — spoken or
   typed, in Bangla or English: AURA looks at the screen through the configured vision-capable
-  AI, finds the target, and acts — after the approval card shows exactly what will run.
+  AI, finds the target, and acts on your directive. (Confirmation appears only for the five
+  destructive actions listed above — deleting, sending, submitting, emptying the Recycle
+  Bin, shutdown.)
 - **Three AI providers** — Google Gemini (reasoning + Gemini Live voice), Groq, OpenRouter —
   with real "Test connection" that lists the models your key can use as clickable chips.
 - **Voice** — Gemini Live conversation with push-to-talk, transcript editing, and voice-driven

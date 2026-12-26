@@ -133,8 +133,8 @@ describe('voice hook', () => {
       type: 'audioStats', inputLevel: 0.6, outputLevel: 0.05, micFrames: 900,
       lastMicFrameTs: Date.now(), voiceActive: true, rms: 0.15, peak: 0.7,
       turn: { frames: 40, activeFrames: 36, energy: 0.62, variation: 0.18, peak: 0.7, windowSeconds: 3 },
-      utterance: { id: 5, state: 'idle', frames: 40, activeFrames: 36, energy: 0.62, variation: 0.18, peak: 0.7, windowSeconds: 3 },
-      completedUtterances: [{ id: 5, endedAt: Date.now(), interrupted: false, frames: 40, activeFrames: 36, energy: 0.62, variation: 0.18, peak: 0.7, windowSeconds: 3 }],
+      utterance: { id: 5, state: 'idle', startedAt: Date.now() - 3000, frames: 40, activeFrames: 36, energy: 0.62, variation: 0.18, peak: 0.7, windowSeconds: 3 },
+      completedUtterances: [{ id: 5, startedAt: Date.now() - 3000, endedAt: Date.now(), interrupted: false, frames: 40, activeFrames: 36, energy: 0.62, variation: 0.18, peak: 0.7, windowSeconds: 3 }],
       diagnostics: { permission: 'granted' },
     });
     emit('voice', { type: 'transcript', role: 'user', text: 'মনটা ভালো নেই, একটু শুনবে', final: false });
