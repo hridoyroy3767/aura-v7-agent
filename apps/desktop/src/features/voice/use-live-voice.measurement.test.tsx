@@ -211,18 +211,104 @@ describe('engine measurement integration (synthetic PCM)', () => {
     view.unmount();
   });
 
-  it('turn aggregates accumulate over the utterance and reset at turnComplete', async () => {
-    const { view, socket } = await connect();
-    for (let i = 0; i < 6; i += 1) driveMic(constSamples(0.2));
+  // v13.25.3 — aggregates are UTTERANCE-scoped via local endpointing:
+  // pre-speech silence never enters; a sub-hangover pause stays inside;
+  // turnComplete (the MODEL's boundary) must not reset them.
+  it('utterance opens on speech, survives a natural pause, completes after the hangover', async () => {
+    const { view } = await connect();
+    driveMic(constSamples(0));                       // room silence first
     let m = lastMeasured();
-    expect(m?.turn.frames).toBeGreaterThanOrEqual(6);
-    expect(m?.turn.energy).toBeGreaterThan(0.5);
-    // onmessage is async (decode) — flush microtasks so the reset lands
-    // before the next driven frame starts the new turn's aggregates.
-    await act(async () => { socket.serverSend({ serverContent: { turnComplete: true } }); });
-    driveMic(constSamples(0.1));
+    expect(m?.utterance.state).toBe('idle');
+    expect(m?.utterance.frames).toBe(0);
+    driveMic(constSamples(0.2));                     // 1st speech frame: streak only
+    expect(lastMeasured()?.utterance.state).toBe('idle');
+    driveMic(constSamples(0.2));                     // 2nd consecutive: utterance opens
+    driveMic(constSamples(0.2));
     m = lastMeasured();
-    expect(m?.turn.frames).toBe(1);
+    expect(m?.utterance.state).toBe('active');
+    expect(m?.utterance.id).toBe(1);
+    expect(m?.turn.frames).toBeGreaterThanOrEqual(3);
+    expect(m?.turn.energy).toBeGreaterThan(0.3);
+    // natural pause well under the 1500 ms hangover → same utterance
+    driveMic(constSamples(0)); driveMic(constSamples(0)); driveMic(constSamples(0.2));
+    m = lastMeasured();
+    expect(m?.utterance.id).toBe(1);
+    expect(m?.utterance.state).toBe('active');
+    // silence past the hangover ends it; the completed snapshot is retained
+    for (let i = 0; i < 16; i += 1) driveMic(constSamples(0));
+    m = lastMeasured();
+    expect(m?.utterance.state).toBe('idle');
+    const done1 = (m?.completedUtterances ?? []).filter((u: any) => u.id === 1);
+    expect(done1).toHaveLength(1);
+    expect(done1[0].frames).toBeGreaterThanOrEqual(5);
+    expect(done1[0].interrupted).toBe(false);
+    view.unmount();
+  });
+
+  it('two consecutive utterances remain separate (ids, aggregates, queue)', async () => {
+    const { view } = await connect();
+    for (let i = 0; i < 3; i += 1) driveMic(constSamples(0.25));
+    for (let i = 0; i < 16; i += 1) driveMic(constSamples(0));
+    for (let i = 0; i < 3; i += 1) driveMic(constSamples(0.08));
+    let m = lastMeasured();
+    expect(m?.utterance.id).toBe(2);
+    expect(m?.completedUtterances.map((u: any) => u.id)).toEqual([1]);
+    for (let i = 0; i < 16; i += 1) driveMic(constSamples(0));
+    m = lastMeasured();
+    const done = m?.completedUtterances ?? [];
+    expect(done.map((u: any) => u.id)).toEqual([1, 2]);
+    const [u1, u2] = done;
+    expect(u1.energy).toBeGreaterThan(u2.energy);   // loud vs quiet kept apart
+    view.unmount();
+  });
+
+  it('server turnComplete does NOT reset user utterance aggregates', async () => {
+    const { view, socket } = await connect();
+    for (let i = 0; i < 3; i += 1) driveMic(constSamples(0.2));
+    await act(async () => { socket.serverSend({ serverContent: { turnComplete: true } }); });
+    driveMic(constSamples(0.2)); driveMic(constSamples(0.2));
+    const m = lastMeasured();
+    expect(m?.utterance.id).toBe(1);                  // same utterance, uninterrupted
+    expect(m?.turn.frames).toBeGreaterThanOrEqual(5);
+    expect(m?.completedUtterances).toEqual([]);       // nothing falsely completed
+    view.unmount();
+  });
+
+  it('server interrupt finalizes a substantial utterance; a lone onset frame is not split', async () => {
+    const { view, socket } = await connect();
+    driveMic(constSamples(0.2));                      // streak=1, no utterance yet
+    await act(async () => { socket.serverSend({ serverContent: { interrupted: true } }); });
+    expect(lastMeasured()?.completedUtterances).toEqual([]);
+    for (let i = 0; i < 5; i += 1) driveMic(constSamples(0.2));
+    await act(async () => { socket.serverSend({ serverContent: { interrupted: true } }); });
+    const m = lastMeasured();
+    expect(m?.utterance.state).toBe('idle');
+    expect(m?.completedUtterances).toHaveLength(1);
+    expect(m?.completedUtterances[0].interrupted).toBe(true);
+    view.unmount();
+  });
+
+  it('playback raises the start bar: quiet echo opens nothing, real speech still does', async () => {
+    const { view, socket } = await connect();
+    const loud = new Int16Array(2400).fill(16000);
+    const bytes = new Uint8Array(loud.buffer);
+    let binary = '';
+    bytes.forEach((b) => { binary += String.fromCharCode(b); });
+    act(() => {
+      socket.serverSend({
+        serverContent: { modelTurn: { parts: [{ inlineData: { data: btoa(binary), mimeType: 'audio/pcm;rate=24000' } }] } },
+      });
+    });
+    // wait until the assistant PCM is actually playing (decode is async)
+    await waitFor(() => expect(lastMeasured()?.outputLevel).toBeGreaterThan(0.3));
+    // level 0.048 — above the normal 0.04 floor, below the 0.064 playback bar
+    for (let i = 0; i < 3; i += 1) driveMic(constSamples(0.012));
+    expect(lastMeasured()?.utterance.state).toBe('idle');
+    expect(lastMeasured()?.utterance.frames).toBe(0);
+    // playback cut → the same quiet speech now opens an utterance
+    fireEvent.click(screen.getByRole('button', { name: 'Interrupt' }));
+    for (let i = 0; i < 3; i += 1) driveMic(constSamples(0.012));
+    expect(lastMeasured()?.utterance.state).toBe('active');
     view.unmount();
   });
 

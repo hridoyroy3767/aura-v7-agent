@@ -516,12 +516,16 @@ class Runtime:
 
         Always untrusted — a voice stream is not typed intent — so `decide()` does the
         whole job: contract check, jsonschema on the args, then execute. Since
-        v13.14.2 there is no approval card on either path, and since v13.16 the
-        user's spoken instruction is the consent for EVERY ALLOW verb: a refusal
-        that only comes from the untrusted-source guard re-decides as trusted
-        below and executes. R5 (run_shell) still refuses — its contract verdict
-        is DENY either way. Other refusals come back as `{ok: false, error}` for
-        the relay to say out loud, never as a silent no-op.
+        v13.16 the user's spoken instruction is the consent for every ALLOW verb:
+        a refusal that only comes from the untrusted-source guard re-decides as
+        trusted below and executes. v13.25.3: the five high-impact CONFIRM
+        verbs (trash / send_message / submit_form / empty_recycle_bin /
+        shutdown_pc) park as `pending_approval` instead of executing — the
+        frontend shows the same Allow/Deny banner as typed chat, waits, and
+        the real result (or an honest timeout-denial) comes back to the model.
+        R5 (run_shell) still refuses — its contract verdict is DENY either way.
+        Other refusals come back as `{ok: false, error}` for the relay to say
+        out loud, never as a silent no-op.
         """
         verb = payload.get("verb")
         args = payload.get("args")
@@ -549,8 +553,33 @@ class Runtime:
             trusted = self.engine.decide(verb, args, untrusted_source=False)
             if trusted.verdict in (Verdict.ALLOW, Verdict.CONFIRM):
                 decision = trusted
-        # v13.16.2 autopsy: the CONFIRM/park branch is gone — no verdict can be
-        # CONFIRM anymore (v13.14.2), so a non-ALLOW decision refuses below.
+        if decision.verdict is Verdict.CONFIRM:
+            # v13.25.3 — park, never execute: mint the payload-bound token and
+            # hand the frontend a pending approval (same shape as the chat
+            # path's `approvals`). VoiceEngine.awaitVoiceApproval shows the
+            # banner and waits ≤60 s; on timeout it denies via ConfirmResult,
+            # so a parked action can never fire later on its own. Execution
+            # happens only inside handle_confirm after a human "approve",
+            # under the minted token (expiry + replay enforced by the minter).
+            ap = self.engine.minter.mint(verb, args, decision.scope, self.engine.session)
+            aid = uuid.uuid4().hex
+            task = Task(uuid.uuid4().hex[:12])
+            self.tasks[task.id] = task
+            task.to(State.INTERPRETING)
+            task.to(State.PLANNING)
+            task.to(State.POLICY_CHECK)
+            task.to(State.AWAITING_APPROVAL)
+            self.pending[aid] = {"task_id": task.id, "verb": verb, "args": args,
+                                 "approval": ap, "step_index": 0,
+                                 "risk_class": decision.risk_class, "prefix": []}
+            self.store.conn.execute(
+                "INSERT INTO approvals(id,action_hash,nonce,expires_at,decision) VALUES(?,?,?,?,NULL)",
+                (aid, ap.action_hash, ap.nonce, ap.expires_at))
+            self.store.save_task(task.id, session_id="voice", goal=verb, state=task.state.value)
+            return {"ok": False, "pending_approval": True, "task_id": task.id,
+                    "approvals": [{"approval_id": aid, "verb": verb, "args": args,
+                                   "risk_class": decision.risk_class,
+                                   "expires_at": ap.expires_at}]}
         if decision.verdict is not Verdict.ALLOW:
             raise AuraError(decision.reason or "tool refused on the voice path",
                             code=decision.code or Code.E_POLICY_DENY)

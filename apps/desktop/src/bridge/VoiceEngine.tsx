@@ -41,11 +41,30 @@ export function withGuidanceBlock(base: string, guidance: string): string {
   return block ? `${cleanBase}\n\n${block}` : cleanBase;
 }
 
-/** Docs-verified (2026-12-20): mid-session contextUpdate exists on Gemini
-    3.8 Live, Gemini 4 Live and Live 1 over BidiGenerateContent — NOT on
-    2.5/3.1. Anything else keeps the startup hint only. */
+/** v13.25.3 — model capability REGISTRY for mid-session contextUpdate,
+ *  replacing the old broad regex. Each entry names its evidence basis;
+ *  UNKNOWN models default to NO (startup hint only) — a wrong guess here
+ *  would either silently drop updates or send a message the model rejects.
+ *  Basis: official Gemini Live docs fetched 2026-12-20 — contextUpdate is
+ *  documented for Gemini 3.8 Live / 4 Live / Live 1 over
+ *  BidiGenerateContent; 2.5/3.1 document only the (2.5-only) clientContent
+ *  system-role path, which 3.8+ explicitly rejects. */
+export const CONTEXT_UPDATE_REGISTRY: Array<{ idPrefix: string; supports: boolean; basis: string }> = [
+  { idPrefix: 'gemini-3.8-live', supports: true, basis: 'official docs 2026-12-20 (BidiGenerateContentContextUpdate)' },
+  { idPrefix: 'gemini-4-live', supports: true, basis: 'official docs 2026-12-20 (BidiGenerateContentContextUpdate)' },
+  { idPrefix: 'gemini-live-1', supports: true, basis: 'official docs 2026-12-20 (BidiGenerateContentContextUpdate)' },
+  { idPrefix: 'gemini-2.5', supports: false, basis: 'official docs 2026-12-20 (no contextUpdate; 2.5-only clientContent path)' },
+  { idPrefix: 'gemini-3.1', supports: false, basis: 'official docs 2026-12-20 (no contextUpdate documented)' },
+];
+
+/** The app's default model (shim prefs) — used when no model id is known. */
+export const DEFAULT_LIVE_MODEL = 'gemini-3.8-live';
+
 export function modelSupportsContextUpdate(modelId: string | undefined): boolean {
-  return /(3\.8|4-live|live-1)/i.test(modelId ?? 'gemini-3.8-live');
+  const raw = (modelId ?? '').trim().toLowerCase().replace(/^models\//, '');
+  const id = raw || DEFAULT_LIVE_MODEL;
+  const entry = CONTEXT_UPDATE_REGISTRY.find((e) => id === e.idPrefix || id.startsWith(`${e.idPrefix}-`));
+  return entry ? entry.supports : false;   // unknown → startup hint only
 }
 
 interface NativeVoiceToken {
@@ -157,6 +176,8 @@ export function VoiceEngine() {
           rms: num(measured.rms),
           peak: num(measured.peak),
           turn: measured.turn ?? null,
+          utterance: measured.utterance ?? null,
+          completedUtterances: measured.completedUtterances ?? [],
           diagnostics: measured.diagnostics ?? null,
         });
         return;
@@ -312,8 +333,11 @@ export function VoiceEngine() {
       const guidance = typeof data.text === 'string' ? data.text : '';
       const next = withGuidanceBlock(base, guidance);
       if (next === lastInstructionRef.current) return;
-      lastInstructionRef.current = next;
-      updateEmotionInstruction(next);
+      // v13.25.3 — commit the dedupe ref ONLY when the update actually went
+      // out (engine returns false on closed socket / unsupported model);
+      // a dropped update stays retryable on the next turn, and success is
+      // never reported for a message that was not sent.
+      if (updateEmotionInstruction(next)) lastInstructionRef.current = next;
     });
     return () => { offCmd(); offHint(); };
   }, [start, stop, setMuted, interrupt, updateEmotionInstruction]);

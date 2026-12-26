@@ -1026,18 +1026,30 @@ def load():
 # Risk-class overrides for verbs the v7 export pinned too strictly. The export
 # itself is the user's reference input and is never edited; overrides live here.
 # explain_screenshot: R2 -> R1 by the user's explicit directive (2026-12-25,
-def _verdict_approval(cls):
-    """v13.14.2 (user directive, 2026-12-25): the instruction IS the consent.
+# v13.25.3 (user directive — "smart" scope): a SMALL set of high-impact
+# verbs parks for an explicit human Allow/Deny again. The machinery never
+# left (ApprovalMinter HMAC tokens, AWAITING_APPROVAL, ConfirmResult, the
+# banner) — v13.14.2 had only flipped every verdict to ALLOW. R3/R4 always
+# CONFIRM; the two R2 verbs whose consequences can't be taken back by simply
+# redoing the step (empty_recycle_bin, shutdown_pc) CONFIRM too. Everything
+# else — including all other R2 writes/moves/clicks — stays instant: the
+# user's instruction is still the consent for normal work. R5 stays DENY.
+CONFIRM_VERBS = frozenset({
+    "trash", "send_message", "submit_form",          # R3 / R4
+    "empty_recycle_bin", "shutdown_pc",              # high-impact R2
+})
 
-    Remove the Allow/Deny card completely — the user gives the instruction,
-    so nothing parks for approval, on chat or voice. Every verb is therefore
-    ALLOW with no approval requirement, except R5 (run_shell) which stays
-    DENY. The risk class still describes the action (timeout/scope/idempotent
-    derivation unchanged). What does NOT go away: the policy engine's scope
-    guards in code (file allow-list, untrusted-content rule) still run.
+
+def _verdict_approval(cls, verb=""):
+    """Risk-class verdict + approval requirement (v13.25.3, see above).
+
+    The scope guards in policy.py (file allow-list, untrusted-content rule,
+    payload budget) run on every path regardless of verdict.
     """
     if cls == "R5":
         return "DENY", False
+    if cls in ("R3", "R4") or verb in CONFIRM_VERBS:
+        return "CONFIRM", True
     return "ALLOW", False
 
 
@@ -1050,7 +1062,7 @@ def tools_schema(m):
     verbs = {}
     for t in all_tools(m):
         p = POLICY[t['cls']]
-        verdict, needs_approval = _verdict_approval(t['cls'])
+        verdict, needs_approval = _verdict_approval(t['cls'], t['verb'])
         verbs[t['verb']] = {
             'verb': t['verb'],
             'riskClass': t['cls'],
@@ -1076,7 +1088,7 @@ def tools_schema(m):
             'task_id': {'type': 'string', 'minLength': 1},
             'verb': {'enum': sorted(verbs)},
             'args': {'type': 'object'},
-            'approval_token': {'type': ['string', 'null'], 'description': 'legacy field — always null since v13.14.2 (no verb needs an approval token)'},
+            'approval_token': {'type': ['string', 'null'], 'description': 'runtime-filled at execution for CONFIRM verbs after the human approves (v13.25.3); null otherwise'},
             'deadline_ms': {'type': 'integer', 'minimum': 0},
         },
         'x-verbs': verbs,
@@ -1087,14 +1099,14 @@ def permission_matrix(m):
             '|---|---|---|---|---|---|---|']
     for t in sorted(all_tools(m), key=lambda x: (x['cls'], x['verb'])):
         p = POLICY[t['cls']]
-        verdict, needs_approval = _verdict_approval(t['cls'])
+        verdict, needs_approval = _verdict_approval(t['cls'], t['verb'])
         rows.append(f"| `{t['verb']}` | {t['cls']} | {verdict} | {'yes' if needs_approval else 'no'} | "
                     f"{p['timeout_s']}s | {'yes' if p['idempotent'] else 'no'} | {p['scope']} |")
     head = ['# AURA — permission matrix (generated)', '',
             'Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.', '',
             f'- verbs: **{len(all_tools(m))}**',
-            f'- approval-required: **{sum(1 for t in all_tools(m) if _verdict_approval(t["cls"])[1])}**',
-            f'- denied: **{sum(1 for t in all_tools(m) if _verdict_approval(t["cls"])[0] == "DENY")}**', '']
+            f'- approval-required: **{sum(1 for t in all_tools(m) if _verdict_approval(t["cls"], t["verb"])[1])}**',
+            f'- denied: **{sum(1 for t in all_tools(m) if _verdict_approval(t["cls"], t["verb"])[0] == "DENY")}**', '']
     return '\n'.join(head + rows) + '\n'
 
 # ── IPC ops: the contract's prose lines, split into callable operations ─────
@@ -1304,7 +1316,7 @@ def tool_registry(m):
     rows = []
     for t in sorted(all_tools(m), key=lambda x: (x['cls'], x['verb'])):
         p = POLICY[t['cls']]
-        verdict, needs_approval = _verdict_approval(t['cls'])
+        verdict, needs_approval = _verdict_approval(t['cls'], t['verb'])
         rows.append({
             'verb': t['verb'],
             'risk_class': t['cls'],
@@ -1335,7 +1347,7 @@ def main():
     ui_reg.write_text(json.dumps(reg, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
     print(f"tools.schema.json     {len(all_tools(m))} verbs")
     print(f"ipc.schema.json       {len(IPC_OPS)} ops on {len(m['ipc'])} channels")
-    print(f"permission_matrix.md  {sum(1 for t in m['tools'] if _verdict_approval(t['cls'])[1])} need approval")
+    print(f"permission_matrix.md  {sum(1 for t in all_tools(m) if _verdict_approval(t['cls'], t['verb'])[1])} need approval")
     print(f"voice_tools.json      {len(vt)} curated voice tools: every ALLOW verb (R5 never)")
 
 if __name__ == '__main__':

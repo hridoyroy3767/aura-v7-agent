@@ -56,6 +56,14 @@ describe('modelSupportsContextUpdate (docs-verified gating)', () => {
     expect(modelSupportsContextUpdate(undefined)).toBe(true); // the default model is 3.8-live
   });
 
+  it('v13.25.3 registry: unknown models default to NO; known families match by prefix', () => {
+    expect(modelSupportsContextUpdate('gemini-9-live')).toBe(false);        // unknown → startup hint only
+    expect(modelSupportsContextUpdate('gemini-3.8-live-preview')).toBe(true); // dated variant of a known family
+    expect(modelSupportsContextUpdate('GEMINI-3.8-LIVE')).toBe(true);          // case-insensitive
+    expect(modelSupportsContextUpdate('models/gemini-4-live')).toBe(true);     // models/ prefix stripped
+    expect(modelSupportsContextUpdate('gemini-2.5-flash-live')).toBe(false);
+  });
+
   it('does not support 2.5 / 3.1 (startup hint only there)', () => {
     expect(modelSupportsContextUpdate('gemini-3.1-flash-live-preview')).toBe(false);
     expect(modelSupportsContextUpdate('gemini-2.5-flash-live-preview-12-2025')).toBe(false);

@@ -50,12 +50,32 @@ const flush = () => new Promise((r) => setTimeout(r, 25));
 
 const hintFrames: Array<Record<string, any>> = [];
 
-function emitTurnStats(turn: Record<string, unknown>) {
+const DIAG = { permission: 'granted', audioContextState: 'running', socketState: 1, inputDeviceId: 'mic-1', outputDeviceId: 'spk-1', inputFellBack: false, outputFellBack: false, outputUnsupported: false, playing: false, endpointing: 'local-hangover', hangoverMs: 1500 };
+
+/** v13.25.3: emit one COMPLETED utterance (the shape the engine sends after
+ *  local endpointing) — energy/variation/windowSeconds ride the snapshot. */
+function emitTurnStats(turn: { frames: number; activeFrames: number; energy: number; variation: number; peak: number; windowSeconds: number }, id = 1, endedAt = Date.now()) {
   emit('voice', {
     type: 'audioStats',
     inputLevel: 0.3, outputLevel: 0.1, micFrames: 321, lastMicFrameTs: Date.now(),
-    voiceActive: true, rms: 0.07, peak: 0.4, turn,
-    diagnostics: { permission: 'granted', audioContextState: 'running', socketState: 1, inputDeviceId: 'mic-1', outputDeviceId: 'spk-1', inputFellBack: false, outputFellBack: false, outputUnsupported: false, playing: false },
+    voiceActive: true, rms: 0.07, peak: 0.4,
+    turn,
+    utterance: { id, state: 'idle', ...turn },
+    completedUtterances: [{ id, endedAt, interrupted: false, ...turn }],
+    diagnostics: DIAG,
+  });
+}
+
+/** A still-LIVE utterance (transcript finalized before hangover elapsed). */
+function emitLiveUtterance(u: { id: number; energy: number; variation: number; windowSeconds: number }) {
+  emit('voice', {
+    type: 'audioStats',
+    inputLevel: 0.3, outputLevel: 0.1, micFrames: 400, lastMicFrameTs: Date.now(),
+    voiceActive: true, rms: 0.07, peak: 0.4,
+    turn: { frames: 20, activeFrames: 18, energy: u.energy, variation: u.variation, peak: 0.5, windowSeconds: u.windowSeconds },
+    utterance: { id: u.id, state: 'active', frames: 20, activeFrames: 18, energy: u.energy, variation: u.variation, peak: 0.5, windowSeconds: u.windowSeconds },
+    completedUtterances: [],
+    diagnostics: DIAG,
   });
 }
 
@@ -88,10 +108,13 @@ describe('status counters from measured stats', () => {
       inputLevel: 0.33, outputLevel: 0.22, micFrames: 1234, lastMicFrameTs: Date.now(),
       voiceActive: true, rms: 0.08, peak: 0.5,
       turn: { frames: 40, activeFrames: 30, energy: 0.3, variation: 0.1, peak: 0.5, windowSeconds: 2 },
+      utterance: { id: 3, state: 'active', frames: 40, activeFrames: 30, energy: 0.3, variation: 0.1, peak: 0.5, windowSeconds: 2 },
+      completedUtterances: [],
       diagnostics: {
         permission: 'granted', audioContextState: 'running', socketState: 1,
         inputDeviceId: 'mic-long-id-123456789', outputDeviceId: 'spk-9',
         inputFellBack: false, outputFellBack: true, outputUnsupported: true, playing: true,
+        endpointing: 'local-hangover', hangoverMs: 1500,
       },
     });
     const r = await bridge().api('GET', '/v1/status');
@@ -107,6 +130,11 @@ describe('status counters from measured stats', () => {
     expect(r.data.audio.output_fallback).toBe(true);
     expect(r.data.audio.output_unsupported).toBe(true);
     expect(r.data.audio.playing).toBe(true);
+    // v13.25.3 diagnostics: live utterance + endpointing + emotion honesty
+    expect(r.data.audio.utterance_state).toBe('active');
+    expect(r.data.audio.utterance_id).toBe(3);
+    expect(r.data.audio.vad_status).toBe('local-hangover');
+    expect(r.data.audio.emotion_confidence).toBeNull();   // no analysis yet — never fabricated
   });
 
   it('without measured stats, output_level is honestly null (never fabricated)', async () => {
@@ -143,6 +171,40 @@ describe('emotion features from real turn aggregates', () => {
     emit('voice', { type: 'transcript', role: 'user', text: 'আজকে আমার মনটা ভালো নেই', final: true });
     await vi.waitFor(() => expect(hintFrames.length).toBeGreaterThan(0));
     expect(hintFrames[hintFrames.length - 1]!.text).toBe('DELIV-TEXT\n\nHINT-TEXT');
+  });
+
+  it('a consumed utterance is never reused by the next transcript (no stale audio)', async () => {
+    emitTurnStats({ frames: 50, activeFrames: 45, energy: 0.31, variation: 0.12, peak: 0.8, windowSeconds: 2 }, 11);
+    emit('voice', { type: 'transcript', role: 'user', text: 'আজকে আমার মনটা ভালো নেই একদম', final: true });
+    await flush();
+    expect(emotionVoiceCalls()).toHaveLength(1);
+    expect(emotionVoiceCalls()[0]!.payload.energy).toBeCloseTo(0.31, 5);
+    // second final transcript, NO new utterance → text-only (no energy key)
+    emit('voice', { type: 'transcript', role: 'user', text: 'কালকে আবার কথা হবে ঠিক আছে', final: true });
+    await flush();
+    expect(emotionVoiceCalls()).toHaveLength(2);
+    expect(emotionVoiceCalls()[1]!.payload.energy).toBeUndefined();
+    expect(emotionVoiceCalls()[1]!.payload.variation).toBeUndefined();
+  });
+
+  it('a completed utterance older than the correlation window is not attached', async () => {
+    emitTurnStats({ frames: 50, activeFrames: 45, energy: 0.31, variation: 0.12, peak: 0.8, windowSeconds: 2 }, 12, Date.now() - 60_000);
+    emit('voice', { type: 'transcript', role: 'user', text: 'আজকে আমার মনটা ভালো নেই একদম', final: true });
+    await flush();
+    expect(emotionVoiceCalls()[0]!.payload.energy).toBeUndefined();
+  });
+
+  it('live utterance snapshot is used when the transcript lands before hangover — once', async () => {
+    emitLiveUtterance({ id: 7, energy: 0.22, variation: 0.06, windowSeconds: 1.2 });
+    emit('voice', { type: 'transcript', role: 'user', text: 'আজকে আমার মনটা ভালো নেই একদম', final: true });
+    await flush();
+    expect(emotionVoiceCalls()[0]!.payload.energy).toBeCloseTo(0.22, 5);
+    // the utterance later completes; a NEW transcript must not re-consume id 7
+    emitTurnStats({ frames: 30, activeFrames: 28, energy: 0.22, variation: 0.06, peak: 0.5, windowSeconds: 1.6 }, 7);
+    emit('voice', { type: 'transcript', role: 'user', text: 'এবার একটু ভালো লাগছে আগের চেয়ে', final: true });
+    await flush();
+    expect(emotionVoiceCalls()).toHaveLength(2);
+    expect(emotionVoiceCalls()[1]!.payload.energy).toBeUndefined();
   });
 
   it('toggle OFF: nothing posted, guidance cleared', async () => {

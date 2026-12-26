@@ -179,11 +179,17 @@ def test_fill_form_runs_on_the_instruction(tmp_path):
 
 
 # ── submit_form ──────────────────────────────────────────────────────────────
-def test_submit_form_runs_on_the_instruction(tmp_path):
+def test_submit_form_needs_approval_then_runs(tmp_path):
+    # v13.25.3: submit_form is R4/CONFIRM — the executor refuses without the
+    # human's payload-bound token, and submits exactly once with it.
     be = FakeBrowser()
     ex, _ = build(tmp_path, be, guard=lambda u: (True, ""))
     filled = ex.execute("fill_form", {"selector": "#order", "values": {"fullname": "x"}})
-    ev = ex.execute("submit_form", {"form_id": filled.data["form_id"]})
+    sargs = {"form_id": filled.data["form_id"]}
+    with pytest.raises(AuraError):
+        ex.execute("submit_form", sargs)                     # no human approval yet
+    assert be.submitted == []
+    ev = ex.execute("submit_form", sargs, approval=approved(ex, "submit_form", sargs))
     assert ev.ok and be.submitted == ["#order"]
 
 
@@ -211,12 +217,13 @@ def test_submit_form_of_an_unobserved_form_is_refused(tmp_path):
 
 
 def test_submit_sends_only_the_named_form(tmp_path):
-    # v13.14.2: no-token world — form_id still picks exactly which form goes.
+    # v13.25.3: submit is CONFIRM — approved for the NAMED form only.
     be = FakeBrowser()
     ex, _ = build(tmp_path, be, guard=lambda u: (True, ""))
     f1 = ex.execute("fill_form", {"selector": "#one", "values": {"x": "1"}})
     f2 = ex.execute("fill_form", {"selector": "#two", "values": {"y": "2"}})
-    ex.execute("submit_form", {"form_id": f2.data["form_id"]})
+    sargs = {"form_id": f2.data["form_id"]}
+    ex.execute("submit_form", sargs, approval=approved(ex, "submit_form", sargs))
     assert be.submitted == ["#two"]
 
 

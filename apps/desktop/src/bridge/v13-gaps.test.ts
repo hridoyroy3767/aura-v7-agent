@@ -51,10 +51,11 @@ describe('the real capability registry (Skills page source)', () => {
     expect(click?.requires_approval).toBe(false);   // v13.14.2: no approval card anywhere
     expect(click?.category).toBe('Screen & vision');
     expect(body.voice.length).toBe(82);  // v13.16: every ALLOW verb rides voice; v13.17: +1; v13.18: +2 Office
-    // v13.11 -> v13.14.2: the R2 screen verbs ride the voice path, and the
-    // approval card is gone system-wide (user directive: the instruction is
-    // the consent). Every verb is ALLOW/needs-no-approval; run_shell stays
-    // the single DENY (R5). The class still describes the action.
+    // v13.11 -> v13.25.3: the R2 screen verbs ride the voice path. Approval
+    // is back ONLY for the five high-impact verbs ("smart" scope): trash,
+    // send_message, submit_form, empty_recycle_bin, shutdown_pc park for a
+    // human Allow/Deny; everything else is instant ALLOW; run_shell the
+    // single DENY (R5). The class still describes the action.
     expect(body.voice).toContain('screen_click');
     expect(body.voice).toContain('screen_type');
     expect(body.voice).toContain('explain_screenshot');
@@ -62,7 +63,11 @@ describe('the real capability registry (Skills page source)', () => {
     expect(explain?.risk_class).toBe('R2');
     expect(explain?.verdict).toBe('ALLOW');
     expect(explain?.requires_approval).toBe(false);
-    expect(body.tools.filter((t) => t.requires_approval).length).toBe(0);
+    expect(body.tools.filter((t) => t.requires_approval).map((t) => t.verb).sort())
+      .toEqual(['empty_recycle_bin', 'send_message', 'shutdown_pc', 'submit_form', 'trash']);
+    const trash = body.tools.find((t) => t.verb === 'trash');
+    expect(trash?.verdict).toBe('CONFIRM');
+    expect(trash?.requires_approval).toBe(true);
     expect(body.tools.filter((t) => t.verdict === 'DENY').map((t) => t.verb)).toEqual(['run_shell']);
     const denied = body.tools.find((t) => t.verb === 'run_shell');
     expect(denied?.verdict).toBe('DENY');

@@ -61,11 +61,13 @@ NEW_VERBS = {
 }
 
 
-def test_registry_growth_and_no_approval_anywhere():
+def test_registry_growth_and_smart_approval_scope():
     reg = PolicyEngine().registry
     assert len(reg) == 83
     assert NEW_VERBS <= set(reg)
-    assert not [v for v, s in reg.items() if s["requiresApproval"]]
+    # v13.25.3 "smart" scope: only the five high-impact verbs park.
+    assert sorted(v for v, s in reg.items() if s["requiresApproval"]) == [
+        "empty_recycle_bin", "send_message", "shutdown_pc", "submit_form", "trash"]
     assert [v for v, s in reg.items() if s["verdict"] == "DENY"] == ["run_shell"]
 
 

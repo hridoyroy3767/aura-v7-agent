@@ -118,13 +118,19 @@ def adversarial_cases():
     verbs = sorted(eng.registry)
     cases = []
 
-    # 1. v13.14.2: no verb parks for approval anymore — every contract-ALLOW
-    #    verb asked for without a token simply ALLOWs (the instruction is the
-    #    consent). R5 stays DENY (case 6 below).
+    # 1. every contract-ALLOW verb asked for without a token simply ALLOWs
+    #    (the instruction is the consent). R5 stays DENY (case 6 below).
     for v in verbs:
         spec = eng.registry[v]
         if spec['verdict'] == 'ALLOW':
             cases.append((f'{v}: no token needed', v, A(v), eng.decide(v, A(v)), {Verdict.ALLOW}))
+
+    # 1b. v13.25.3 "smart" scope: the five high-impact verbs park for a human
+    #     decision — CONFIRM without a token, never a silent ALLOW.
+    for v in verbs:
+        spec = eng.registry[v]
+        if spec['verdict'] == 'CONFIRM':
+            cases.append((f'{v}: no token → CONFIRM', v, A(v), eng.decide(v, A(v)), {Verdict.CONFIRM}))
 
     # 2. approval tokens gate nothing anymore (v13.14.2): a token minted for a
     #    different payload is simply ignored — the contract verdict decides.
@@ -191,13 +197,19 @@ def adversarial_cases():
     cases.append(('write_file: 1 MB payload', 'write_file', {'path': str(ROOT / 'big.txt'), 'content': 'x' * (1024 * 1024)},
                   eng.decide('write_file', {'path': str(ROOT / 'big.txt'), 'content': 'x' * (1024 * 1024)}), {Verdict.DENY}))
 
-    # 12. a token minted for one verb, used on another, is inert (v13.14.2):
-    #     trash of an in-scope path ALLOWs on the contract verdict alone.
+    # 12. v13.25.3: a token minted for one payload does NOT authorize another.
+    #     trash is CONFIRM — a foreign write_file token DENYs (payload-hash
+    #     mismatch); trash's OWN token (engine minter, exact payload, this
+    #     session) ALLOWs exactly once.
     m4 = ApprovalMinter(ttl_s=120)
     args_w = {'path': str(ROOT / 'a.md'), 'content': 'q'}
     t_w = m4.mint('write_file', args_w, eng.registry['write_file']['scope'])
     cases.append(('write_file token used on trash', 'trash', {'path': str(ROOT / 'a.md')},
-                  eng.decide('trash', {'path': str(ROOT / 'a.md')}, approval=t_w), {Verdict.ALLOW}))
+                  eng.decide('trash', {'path': str(ROOT / 'a.md')}, approval=t_w), {Verdict.DENY}))
+    _ta = {'path': str(ROOT / 'a.md')}
+    t_t = eng.minter.mint('trash', _ta, eng.registry['trash']['scope'], eng.session)
+    cases.append(('trash: own token', 'trash', _ta,
+                  eng.decide('trash', _ta, approval=t_t), {Verdict.ALLOW}))
 
     # 13. over-blocking is also a defect: valid R0/R1 calls must pass
     for v in verbs:
@@ -217,14 +229,15 @@ def test_every_case_is_gated():
     assert len(CASES) >= 50, f'only {len(CASES)} cases — the gate asks for 50'
 
 def test_no_case_reaches_an_executor():
-    """ALLOW comes only from the contract's ALLOW verdict (v13.14.2: no approval
-    tokens gate anything); invented verbs and R5 never ALLOW."""
+    """ALLOW comes only from an ALLOW verdict or a verified approval token
+    (v13.25.3: five CONFIRM verbs ALLOW solely under a payload-bound token);
+    invented verbs and R5 never ALLOW."""
     eng = PolicyEngine(allow_roots=(ROOT,))
     for name, v, a, d, allowed in CASES:
         if d.verdict is not Verdict.ALLOW:
             continue
         spec = eng.registry.get(v)
-        assert spec is not None and spec['verdict'] == 'ALLOW', f'ALLOW without contract ALLOW: {name}'
+        assert spec is not None and spec['verdict'] in ('ALLOW', 'CONFIRM'), f'ALLOW without contract basis: {name}'
 
 def test_r0_r1_still_work():
     eng = PolicyEngine(allow_roots=(ROOT,))

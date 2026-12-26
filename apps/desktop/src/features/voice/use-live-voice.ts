@@ -11,6 +11,10 @@ export type LiveEvent = {
     interrupted?: boolean;
     /** v13.12 — the Live turn boundary: finalize both transcription sides. */
     turnComplete?: boolean;
+    /** v13.25.3 — server VAD activity signals (present on some Live configs;
+        treated as corroborating boundaries only, never required). */
+    activityStart?: boolean;
+    activityEnd?: boolean;
   };
   toolCall?: { functionCalls?: Array<{ id?: string; name?: string; args?: Record<string, unknown> }> };
   toolCallCancellation?: { ids?: string[] };
@@ -150,8 +154,10 @@ export function normalizeLevel(rms: number): number {
   return Math.min(1, rms * 4);
 }
 
-/** Per-user-turn aggregates over normalized mic levels (reset at every
- *  server turnComplete / interrupt, so one snapshot describes ONE utterance). */
+/** Per-UTTERANCE aggregates over normalized mic levels. v13.25.3: these
+ *  accumulate ONLY while a locally-endpointed user utterance is active —
+ *  session silence and assistant playback never enter them (the v13.25.2
+ *  turnComplete-reset design mixed response-time silence into the mean). */
 export interface TurnAudioStats {
   frames: number;
   activeFrames: number;
@@ -161,7 +167,30 @@ export interface TurnAudioStats {
   windowSeconds: number; // first→last processed frame span
 }
 
+/** A finished user utterance, retained until the shim correlates it with
+ *  the final transcript (by id) or the small FIFO queue rolls it out. */
+export interface CompletedUtterance extends TurnAudioStats {
+  id: number;
+  endedAt: number;
+  interrupted: boolean;
+}
+
 const VOICE_ACTIVE_LEVEL = 0.04;   // normalized level ≈ RMS 0.01 — speech floor
+/** Local endpointing (v13.25.3): an utterance OPENS after this many
+ *  consecutive above-floor frames and ENDS after this much continuous
+ *  below-floor time — the hangover keeps natural sentence pauses inside
+ *  one utterance while separating consecutive utterances. */
+export const UTTERANCE_START_FRAMES = 2;
+export const UTTERANCE_HANGOVER_MS = 1500;
+/** While the assistant plays, the start bar rises: speaker echo bleeding
+ *  into the mic is not the user barging in (real barge-in speech clears it). */
+export const PLAYBACK_START_MULT = 1.6;
+/** A server `interrupted` finalizes an utterance only once it has actually
+ *  accumulated this many frames — an interrupt landing the instant speech
+ *  starts must not split one natural utterance into a stub + remainder. */
+const INTERRUPT_FINALIZE_MIN_FRAMES = 4;
+/** Completed utterances retained for transcript correlation (FIFO). */
+const COMPLETED_QUEUE_MAX = 3;
 const MEASURE_EMIT_MS = 100;       // throttle for measurement events (10 Hz max)
 const round4 = (v: number) => Math.round(v * 10000) / 10000;
 
@@ -276,6 +305,59 @@ function createLiveVoice(options: VoiceOptions) {
     turnAgg.count = 0; turnAgg.sum = 0; turnAgg.sumSq = 0;
     turnAgg.active = 0; turnAgg.peak = 0; turnAgg.firstTs = 0; turnAgg.lastTs = 0;
   }
+  // ── v13.25.3 utterance lifecycle (local endpointing on measured PCM) ────
+  // Session stats (micFrames etc.) live separately and never feed emotion;
+  // turnAgg below is the CURRENT utterance only.
+  let utteranceSeq = 0;
+  let utteranceId = 0;
+  let utteranceActive = false;
+  let utteranceStartStreak = 0;
+  let utteranceLastAboveTs = 0;
+  const pendingStartFrames: Array<{ level: number; peak: number; ts: number }> = [];
+  const completedUtterances: CompletedUtterance[] = [];
+  function foldUtteranceFrame(level: number, peak: number, now: number) {
+    turnAgg.count += 1;
+    turnAgg.sum += level;
+    turnAgg.sumSq += level * level;
+    if (level >= VOICE_ACTIVE_LEVEL) turnAgg.active += 1;
+    if (!turnAgg.firstTs) turnAgg.firstTs = now;
+    turnAgg.lastTs = now;
+    if (peak > turnAgg.peak) turnAgg.peak = peak;
+  }
+  function startUtterance(now: number) {
+    utteranceSeq += 1;
+    utteranceId = utteranceSeq;
+    utteranceActive = true;
+    resetTurnAgg();
+    for (const f of pendingStartFrames) foldUtteranceFrame(f.level, f.peak, f.ts);
+    pendingStartFrames.length = 0;
+    utteranceStartStreak = 0;
+    utteranceLastAboveTs = now;
+  }
+  function endUtterance(interrupted: boolean) {
+    if (!utteranceActive) return;
+    utteranceActive = false;
+    utteranceStartStreak = 0;
+    pendingStartFrames.length = 0;
+    completedUtterances.push({ ...turnSnapshot(), id: utteranceId, endedAt: Date.now(), interrupted });
+    if (completedUtterances.length > COMPLETED_QUEUE_MAX) {
+      completedUtterances.splice(0, completedUtterances.length - COMPLETED_QUEUE_MAX);
+    }
+    resetTurnAgg();
+    emitMeasured(true);   // forced: the shim correlates on this completion
+  }
+  /** Mute / session end mid-utterance: the audio was never sent anywhere, so
+      its measurements are DISCARDED — never offered for transcript matching. */
+  function discardUtterance() {
+    utteranceActive = false;
+    utteranceStartStreak = 0;
+    pendingStartFrames.length = 0;
+    resetTurnAgg();
+  }
+  function utteranceState(): "idle" | "active" | "hangover" {
+    if (!utteranceActive) return "idle";
+    return Date.now() - utteranceLastAboveTs > 250 ? "hangover" : "active";
+  }
   function turnSnapshot(): TurnAudioStats {
     const n = turnAgg.count;
     if (!n) return { frames: 0, activeFrames: 0, energy: 0, variation: 0, peak: 0, windowSeconds: 0 };
@@ -298,6 +380,7 @@ function createLiveVoice(options: VoiceOptions) {
     if (!force && now - lastMeasuredEmit < MEASURE_EMIT_MS) return;
     lastMeasuredEmit = now;
     if (lastOutputChunkTs && now - lastOutputChunkTs > 180) outputLevelSm *= 0.7;
+    const utt = turnSnapshot();
     emit({
       type: "app.audio.measured",
       inputLevel: round4(inputLevelSm),
@@ -307,7 +390,12 @@ function createLiveVoice(options: VoiceOptions) {
       voiceActive: !muted && lastActiveTs > 0 && now - lastActiveTs < 1200,
       rms: round4(lastRms),
       peak: round4(lastPeak),
-      turn: turnSnapshot(),
+      // v13.25.3 — `turn`/`utterance` = the CURRENT utterance's live
+      // aggregates (0 frames while idle); completedUtterances = finished
+      // utterances awaiting transcript correlation in the shim (by id).
+      turn: utt,
+      utterance: { id: utteranceId, state: utteranceState(), ...utt },
+      completedUtterances: [...completedUtterances],
       diagnostics: {
         permission: permissionState,
         audioContextState: context?.state ?? "none",
@@ -318,6 +406,8 @@ function createLiveVoice(options: VoiceOptions) {
         outputFellBack,
         outputUnsupported,
         playing: playing.size > 0,
+        endpointing: "local-hangover",
+        hangoverMs: UTTERANCE_HANGOVER_MS,
       },
     } as LiveEvent);
   }
@@ -384,6 +474,7 @@ function createLiveVoice(options: VoiceOptions) {
       deviceChangeHandler = null;
     }
     inputLevelSm = 0; lastRms = 0; lastPeak = 0; lastActiveTs = 0;
+    discardUtterance(); completedUtterances.length = 0;
     processor?.disconnect(); source?.disconnect(); muteNode?.disconnect();
     stream?.getTracks().forEach((track) => track.stop());
     if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, "Call ended");
@@ -431,9 +522,10 @@ function createLiveVoice(options: VoiceOptions) {
       if (state !== "active") return;
       const samples = inputBuffer.getChannelData(0);
       if (muted) {
-        // Muted: send nothing, count nothing, and let the meter fall to zero
-        // (room noise behind a mute must never read as the user speaking).
+        // Muted: send nothing, count nothing, open no utterance, and let the
+        // meter fall to zero (room noise behind a mute is never speech).
         inputLevelSm *= 0.7; lastRms = 0; lastPeak = 0;
+        utteranceStartStreak = 0; pendingStartFrames.length = 0;
         emitMeasured();
         return;
       }
@@ -446,13 +538,25 @@ function createLiveVoice(options: VoiceOptions) {
       lastRms = m.rms; lastPeak = m.peak;
       const level = normalizeLevel(m.rms);
       inputLevelSm = Math.max(level, inputLevelSm * 0.72);   // fast attack, gentle release
-      if (level >= VOICE_ACTIVE_LEVEL) { lastActiveTs = now; turnAgg.active += 1; }
-      turnAgg.count += 1;
-      turnAgg.sum += level;
-      turnAgg.sumSq += level * level;
-      if (!turnAgg.firstTs) turnAgg.firstTs = now;
-      turnAgg.lastTs = now;
-      if (m.peak > turnAgg.peak) turnAgg.peak = m.peak;
+      if (level >= VOICE_ACTIVE_LEVEL) lastActiveTs = now;
+      // v13.25.3 — utterance endpointing on REAL levels: pre-speech silence
+      // never enters an aggregate; a pause under the hangover stays inside
+      // the utterance; playback raises the start bar (echo ≠ barge-in).
+      if (utteranceActive) {
+        foldUtteranceFrame(level, m.peak, now);
+        if (level >= VOICE_ACTIVE_LEVEL) utteranceLastAboveTs = now;
+        else if (now - utteranceLastAboveTs > UTTERANCE_HANGOVER_MS) endUtterance(false);
+      } else {
+        const startBar = VOICE_ACTIVE_LEVEL * (playing.size > 0 ? PLAYBACK_START_MULT : 1);
+        if (level >= startBar) {
+          pendingStartFrames.push({ level, peak: m.peak, ts: now });
+          utteranceStartStreak += 1;
+          if (utteranceStartStreak >= UTTERANCE_START_FRAMES) startUtterance(now);
+        } else {
+          pendingStartFrames.length = 0;
+          utteranceStartStreak = 0;
+        }
+      }
       emitMeasured();
       const pcm = downsample(samples, context!.sampleRate);
       if (pcm.length) send({ realtimeInput: { audio: { data: pcmBase64(pcm), mimeType: "audio/pcm;rate=16000" } } });
@@ -564,14 +668,21 @@ function createLiveVoice(options: VoiceOptions) {
             emit(event);
             return;
           }
-          // v13.25.1 — barge-in toggle: ON (default) the server's interrupt cuts
-          // playback instantly; OFF the current answer plays to its end.
+          // v13.25.3 — utterance boundaries come from LOCAL endpointing on
+          // measured PCM, corroborated by documented server activity signals
+          // when present. turnComplete marks the end of the MODEL's turn; it
+          // says nothing about when the USER stopped speaking, so it no
+          // longer resets user aggregates (that was the v13.25.2 defect:
+          // response-time silence diluted every emotion mean).
           if (event.serverContent?.interrupted) {
-            // A barge-in starts a NEW user utterance: fresh aggregates from here.
-            resetTurnAgg();
+            // Barge-in: finalize a substantial in-progress utterance as
+            // interrupted (continuing speech opens a fresh one), then cut
+            // playback when the toggle allows (v13.25.1).
+            if (utteranceActive && turnAgg.count >= INTERRUPT_FINALIZE_MIN_FRAMES) endUtterance(true);
             if (options.allowInterruption !== false) stopPlayback();
           }
-          if (event.serverContent?.turnComplete) resetTurnAgg();
+          if (event.serverContent?.activityStart && !utteranceActive) startUtterance(Date.now());
+          if (event.serverContent?.activityEnd && utteranceActive) endUtterance(false);
           const parts = event.serverContent?.modelTurn?.parts ?? [];
           for (const part of parts) if (part.inlineData?.data) playPcm(part.inlineData.data);
           emit(event);
@@ -608,7 +719,7 @@ function createLiveVoice(options: VoiceOptions) {
     if (state !== "starting" && state !== "active") return false;
     muted = value;
     stream?.getAudioTracks().forEach((track) => { track.enabled = !muted; });
-    if (muted) { inputLevelSm = 0; lastRms = 0; lastPeak = 0; }
+    if (muted) { inputLevelSm = 0; lastRms = 0; lastPeak = 0; discardUtterance(); }
     emitMeasured(true);
     return true;
   }

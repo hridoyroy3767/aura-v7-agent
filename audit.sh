@@ -25,14 +25,18 @@ t = json.load(open('contracts/tools.schema.json'))
 i = json.load(open('contracts/ipc.schema.json'))
 verbs = t['x-verbs']
 typed = [v for v, s in verbs.items() if isinstance(s.get('argsSchema'), dict)]
-# v13.14.2 (user directive): no approval gates anywhere — the instruction is
-# the consent. The invariant flips: ZERO approval-required verbs, every
-# non-R5 verb ALLOW, R5 DENY.
+# v13.25.3 (user directive, "smart" scope): exactly five high-impact verbs
+# park for a human Allow/Deny (payload-bound tokens, policy.py); every other
+# non-R5 verb is instant ALLOW; R5 DENY. Any other approval shape is drift.
+CONFIRM_FIVE = {'trash', 'send_message', 'submit_form', 'empty_recycle_bin', 'shutdown_pc'}
 appr = [v for v, s in verbs.items() if s.get('requiresApproval')]
-not_allowed = [v for v, s in verbs.items() if s['riskClass'] != 'R5' and s['verdict'] != 'ALLOW']
+unexpected_appr = [v for v in appr if v not in CONFIRM_FIVE]
+missing_appr = [v for v in CONFIRM_FIVE if v not in appr]
+not_allowed = [v for v, s in verbs.items() if s['riskClass'] != 'R5' and s['verdict'] not in ('ALLOW', 'CONFIRM')]
 r5_not_denied = [v for v, s in verbs.items() if s['riskClass'] == 'R5' and s['verdict'] != 'DENY']
 print(f"  verbs={len(verbs)} typed={len(typed)} ipc_ops={len(i['properties']['op']['enum'])} "
-      f"approval_required={len(appr)} not_allowed={len(not_allowed)} r5_not_denied={len(r5_not_denied)}")
+      f"approval_required={len(appr)} unexpected_appr={unexpected_appr} missing_appr={missing_appr} "
+      f"not_allowed={len(not_allowed)} r5_not_denied={len(r5_not_denied)}")
 model = json.load(open('review_assets/AURA_v7_model.json', encoding='utf-8'))
 expected = {item['verb'] for item in model['tools']}
 actual = set(verbs)
@@ -61,9 +65,9 @@ allowed_extra = ['analyze_screen', 'capture_screen', 'click_ui_element',
                  'office_status', 'office_insert_text', 'office_set_cell',
                  # v13.20 app-recipe memory
                  'list_app_recipes', 'forget_recipe']
-sys.exit(0 if not missing and extra == sorted(allowed_extra) and len(typed) == len(verbs) and not appr and not not_allowed and not r5_not_denied else 1)
+sys.exit(0 if not missing and extra == sorted(allowed_extra) and len(typed) == len(verbs) and not unexpected_appr and not missing_appr and not not_allowed and not r5_not_denied else 1)
 PY
-[ $? -eq 0 ] && ok "model and generated contract match; all verbs typed; approval gates gone (v13.14.2), R5 denied" || no "contract drift"
+[ $? -eq 0 ] && ok "model and generated contract match; all verbs typed; smart approval scope (5 CONFIRM, v13.25.3), R5 denied" || no "contract drift"
 
 python3 agent/gen_modules.py >/dev/null && ok "module interfaces generated from edges (io retired)" || no "module generation failed"
 python3 - <<'PY2'

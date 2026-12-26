@@ -165,13 +165,17 @@ def test_messaging_plan_drafts_without_asking_and_sends_only_after_approval(tmp_
 
 
 def test_send_message_plan_without_a_real_draft_fails_loudly(tmp_path):
-    # v13.14.2: no card to stop at — the send runs on the instruction and the
-    # missing draft fails the task loudly instead of pretending to send.
+    # v13.25.3: send_message is CONFIRM — the plan parks for the user's
+    # Allow/Deny first (nothing runs, nothing pretends). Once the human
+    # approves, the missing draft fails the task loudly as before.
     rt, _ = build(tmp_path, {"steps": [{
         "verb": "send_message", "args": {"draft_id": "d_missing"}, "why": "পাঠাও"}]})
     out = run(rt.handle_command("মেইল পাঠাও"))
-    assert out["state"] == "failed" and "approvals" not in out
-    assert out["error"]["code"] == "E_TOOL_FAILED"
+    assert out["approvals"] and out["approvals"][0]["verb"] == "send_message"
+    assert out["state"].endswith("approval")
+    res = rt.handle_confirm(out["approvals"][0]["approval_id"], "approve")
+    assert res["state"] == "failed"
+    assert res["error"]["code"] == "E_TOOL_FAILED"
 
 
 def test_plan_steps_run_in_order_on_the_instruction(tmp_path):

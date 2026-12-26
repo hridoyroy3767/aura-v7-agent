@@ -115,9 +115,12 @@ def test_read_document_includes_docx_table_text(tmp_path):
 
 # ── 6. dead park machinery is gone ───────────────────────────────────────────
 
-def test_no_park_machinery_remains():
+def test_voice_park_machinery_back_for_high_impact_verbs():
+    # v13.25.3: the park machinery the v13.16.2 autopsy found dead (and
+    # removed) is the live path again for the five CONFIRM verbs — chat parks
+    # via `approvals`, voice via `pending_approval`. ipc.py itself stays
+    # free of the mechanism (it is runtime-level, not transport-level).
     runtime = (ROOT / "runtime/myagent/runtime.py").read_text(encoding="utf-8")
     ipc = (ROOT / "runtime/myagent/api/ipc.py").read_text(encoding="utf-8")
-    assert "_park_voice_approval" not in runtime
-    assert "pending_approval" not in runtime
+    assert "pending_approval" in runtime
     assert "pending_approval" not in ipc

@@ -126,11 +126,17 @@ describe('emotion flag mirror', () => {
 // ── shim voice hook ────────────────────────────────────────────────────────
 
 describe('voice hook', () => {
-  it('final USER words post emotion_voice with level features; partials/assistant never do', async () => {
-    // feed mic levels as if the user were speaking energetically
-    const t0 = Date.now();
-    for (let i = 0; i < 8; i += 1) emit('voice', { type: 'level', in: 0.7, out: 0.05 });
-    void t0;
+  it('final USER words post emotion_voice with correlated utterance features; partials/assistant never do', async () => {
+    // v13.25.3: features come from the COMPLETED utterance (engine-endpointed,
+    // correlated by id) — loose level frames no longer qualify as evidence.
+    emit('voice', {
+      type: 'audioStats', inputLevel: 0.6, outputLevel: 0.05, micFrames: 900,
+      lastMicFrameTs: Date.now(), voiceActive: true, rms: 0.15, peak: 0.7,
+      turn: { frames: 40, activeFrames: 36, energy: 0.62, variation: 0.18, peak: 0.7, windowSeconds: 3 },
+      utterance: { id: 5, state: 'idle', frames: 40, activeFrames: 36, energy: 0.62, variation: 0.18, peak: 0.7, windowSeconds: 3 },
+      completedUtterances: [{ id: 5, endedAt: Date.now(), interrupted: false, frames: 40, activeFrames: 36, energy: 0.62, variation: 0.18, peak: 0.7, windowSeconds: 3 }],
+      diagnostics: { permission: 'granted' },
+    });
     emit('voice', { type: 'transcript', role: 'user', text: 'মনটা ভালো নেই, একটু শুনবে', final: false });
     emit('voice', { type: 'transcript', role: 'assistant', text: 'অবশ্যই বাবু', final: true });
     expect(memCalls('emotion_voice')).toHaveLength(0);
@@ -140,8 +146,8 @@ describe('voice hook', () => {
     expect(memCalls('emotion_voice')).toHaveLength(1);
     const payload = memCalls('emotion_voice')[0]!.payload;
     expect(payload.text).toContain('মনটা ভালো নেই');
-    expect(payload.energy).toBeGreaterThan(0.5);
-    expect(typeof payload.variation).toBe('number');
+    expect(payload.energy).toBeCloseTo(0.62, 5);
+    expect(payload.variation).toBeCloseTo(0.18, 5);
     expect(typeof payload.rate).toBe('number');
   });
 

@@ -33,7 +33,8 @@ _LEXICON: dict[str, tuple[tuple[str, float], ...]] = {
         ("superb", 1.5),
     ),
     "sad": (
-        ("মন খারাপ", 2.0), ("মনটা ভালো নেই", 2.0), ("মন ভালো নেই", 2.0),
+        ("মন খারাপ", 2.0), ("মনটা খারাপ", 2.0), ("মনটা ভালো নেই", 2.0), ("মন ভালো নেই", 2.0),
+        ("খারাপ লাগছে", 1.5),
         ("খুব খারাপ লাগছে", 2.0), ("দুঃখ", 1.0), ("কষ্ট হচ্ছে", 1.5),
         ("কাঁদতে", 1.0), ("একা লাগছে", 1.5), ("অসহায়", 1.5),
         ("মিস করছি", 1.0), ("ভালো নেই", 1.5),
@@ -48,6 +49,7 @@ _LEXICON: dict[str, tuple[tuple[str, float], ...]] = {
         ("i am angry", 2.0),
     ),
     "frustrated": (
+        ("boring", 1.5), ("বোরিং", 1.5), ("বিরক্তিকর", 1.0),
         ("কতবার বললাম", 2.0), ("কাজ করছে না", 2.0), ("কাজ হচ্ছে না", 2.0),
         ("আবার সেই", 1.5), ("বারবার একই", 2.0), ("বিরক্ত হয়ে গেছি", 2.0),
         ("বিরক্ত", 1.0), ("উফফ", 1.0), ("uff", 1.0), ("ধুর", 1.0),
@@ -138,6 +140,27 @@ def analyze_text(text: str) -> TextEmotion:
     for emotion, markers in _LEXICON.items():
         for marker, weight in markers:
             bump(emotion, marker, weight)
+
+    # v13.25.3 — negation. A marker that is immediately negated must not
+    # score for its emotion: Bangla negates AFTER the verb phrase
+    # ("ভালো লাগছে না" ≠ happy), English BEFORE the adjective
+    # ("not happy"). Without this, "কিছুই ভালো লাগছে না" alone scored
+    # happy 2.0 and outranked the sadness around it. Subtraction is per
+    # negated occurrence (capped like the bump, floored at zero) and is
+    # recorded in signals — never a flip into the opposite emotion.
+    _NEG_PHONE_AFTER = (" না ", " নেই ", " নয় ", " not ")
+    _NEG_PHONE_BEFORE = ("not ", "no ", "never ")
+    for emotion, markers in _LEXICON.items():
+        for marker, weight in markers:
+            neg = 0
+            for suf in _NEG_PHONE_AFTER:
+                neg += normalized.count(" " + marker + suf)
+            for pre in _NEG_PHONE_BEFORE:
+                neg += normalized.count(" " + pre + marker + " ")
+            if neg:
+                cut = weight * min(neg, 2)
+                scores[emotion] = max(0.0, scores[emotion] - cut)
+                signals.append(f"neg:{marker}")
 
     for emoji, (emotion,) in ((e, (emo,)) for emo, es in _EMOJI.items() for e in es):
         hits = raw.count(emoji)

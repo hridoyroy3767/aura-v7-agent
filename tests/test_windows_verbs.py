@@ -247,7 +247,7 @@ class FakeMail:
         return f"msg_{len(self.sent)}"
 
 
-def test_draft_is_stored_and_send_runs_on_the_instruction(tmp_path):
+def test_draft_is_stored_and_send_runs_after_approval(tmp_path):
     be = FakeMail()
     ex = build(tmp_path, outbox_backend=be)
     args = {"channel": "mail", "target": "rafiq@example.com", "body": "সারসংক্ষেপ"}
@@ -255,7 +255,11 @@ def test_draft_is_stored_and_send_runs_on_the_instruction(tmp_path):
     draft_id = ev.data["draft_id"]
     assert ev.data["sha256"] and ev.data["body_bytes"] > 0
 
-    ev2 = ex.execute("send_message", {"draft_id": draft_id})   # v13.14.2: runs on the instruction
+    sargs = {"draft_id": draft_id}                          # v13.25.3: R4 parks for a human
+    with pytest.raises(AuraError):
+        ex.execute("send_message", sargs)
+    assert be.sent == []
+    ev2 = ex.execute("send_message", sargs, approval=approved(ex, "send_message", sargs))
     assert ev2.ok and len(be.sent) == 1 and be.sent[0].body == "সারসংক্ষেপ"
 
 
@@ -274,12 +278,13 @@ def test_approved_send_sends_the_exact_draft_once(tmp_path):
 
 
 def test_send_sends_only_the_named_draft(tmp_path):
-    # v13.14.2: no-token world — draft_id still picks exactly which draft goes.
+    # v13.25.3: send is CONFIRM — approved for the NAMED draft only.
     be = FakeMail()
     ex = build(tmp_path, outbox_backend=be)
     d1 = ex.execute("draft_message", {"channel": "mail", "target": "a@b.co", "body": "প্রথম"})
     d2 = ex.execute("draft_message", {"channel": "mail", "target": "a@b.co", "body": "দ্বিতীয়"})
-    ex.execute("send_message", {"draft_id": d2.data["draft_id"]})
+    sargs = {"draft_id": d2.data["draft_id"]}
+    ex.execute("send_message", sargs, approval=approved(ex, "send_message", sargs))
     assert [m.body for m in be.sent] == ["দ্বিতীয়"]
 
 

@@ -115,7 +115,7 @@
         "string",
         "null"
       ],
-      "description": "legacy field — always null since v13.14.2 (no verb needs an approval token)"
+      "description": "runtime-filled at execution for CONFIRM verbs after the human approves (v13.25.3); null otherwise"
     },
     "deadline_ms": {
       "type": "integer",
@@ -186,8 +186,8 @@
     "trash": {
       "verb": "trash",
       "riskClass": "R3",
-      "verdict": "ALLOW",
-      "requiresApproval": false,
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
       "timeoutMs": 30000,
       "idempotent": false,
       "scope": "local-destructive",
@@ -414,8 +414,8 @@
     "submit_form": {
       "verb": "submit_form",
       "riskClass": "R4",
-      "verdict": "ALLOW",
-      "requiresApproval": false,
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
       "timeoutMs": 20000,
       "idempotent": false,
       "scope": "external",
@@ -481,8 +481,8 @@
     "send_message": {
       "verb": "send_message",
       "riskClass": "R4",
-      "verdict": "ALLOW",
-      "requiresApproval": false,
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
       "timeoutMs": 20000,
       "idempotent": false,
       "scope": "external",
@@ -2433,8 +2433,8 @@
     "empty_recycle_bin": {
       "verb": "empty_recycle_bin",
       "riskClass": "R2",
-      "verdict": "ALLOW",
-      "requiresApproval": false,
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -2450,8 +2450,8 @@
     "shutdown_pc": {
       "verb": "shutdown_pc",
       "riskClass": "R2",
-      "verdict": "ALLOW",
-      "requiresApproval": false,
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",

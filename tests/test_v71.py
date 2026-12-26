@@ -366,19 +366,23 @@ def test_toolinvoke_executes_an_r0_verb_and_reports_the_evidence(tmp_path):
     assert out["verification"]["status"] == "ok"
 
 
-def test_toolinvoke_r3_executes_r5_and_unknown_still_refuse(tmp_path):
-    # v13.16 (user directive "আমিই তো বলব" — every skill by voice): an R3 verb
-    # re-decides as trusted on the audio path and EXECUTES on the spoken
-    # instruction (the rescue used to cover R2 only, so the model improvised
-    # a permission apology — the field bug behind v13.16.1). R5 and unknown
-    # verbs still refuse with reasons.
+def test_toolinvoke_r3_parks_then_executes_on_approval(tmp_path):
+    # v13.25.3 (user directive "smart" scope): a spoken R3 now PARKS for the
+    # Allow/Deny banner instead of executing on the word. The v13.16 field
+    # bug (refusal → improvised permission apology) stays fixed because the
+    # park returns a real pending_approval the frontend resolves. Approval
+    # executes; R5 and unknown verbs still refuse outright.
     rt, _ = _runtime(tmp_path)
     target = tmp_path / "Documents" / "x.txt"
     target.write_text("bye", encoding="utf-8")
     out = asyncio.run(rt.handle_tool_invoke(
         {"verb": "trash", "args": {"path": str(target)}}))
-    assert out["ok"] is True
-    assert not target.exists()          # really trashed, on the spoken word
+    assert out["ok"] is False and out["pending_approval"] is True
+    assert out["approvals"][0]["verb"] == "trash"
+    assert target.exists()              # NOT executed before the human says yes
+    res = rt.handle_confirm(out["approvals"][0]["approval_id"], "approve")
+    assert res["state"] == "completed"
+    assert not target.exists()          # executed only after approval
     with pytest.raises(AuraError) as e:
         asyncio.run(rt.handle_tool_invoke({"verb": "run_shell", "args": {}}))
     assert e.value.code in (Code.E_POLICY_DENY, Code.E_UNTRUSTED_INSTRUCTION,

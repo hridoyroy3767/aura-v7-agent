@@ -3,7 +3,7 @@
 Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.
 
 - verbs: **83**
-- approval-required: **0**
+- approval-required: **5**
 - denied: **1**
 
 | verb | class | verdict | approval | timeout | idempotent | scope |
@@ -65,7 +65,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `connect_wifi` | R2 | ALLOW | no | 15s | no | local-modify |
 | `copy_file` | R2 | ALLOW | no | 15s | no | local-modify |
 | `edit_spreadsheet` | R2 | ALLOW | no | 15s | no | local-modify |
-| `empty_recycle_bin` | R2 | ALLOW | no | 15s | no | local-modify |
+| `empty_recycle_bin` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `explain_screenshot` | R2 | ALLOW | no | 15s | no | local-modify |
 | `fill_form` | R2 | ALLOW | no | 15s | no | local-modify |
 | `forget_memory` | R2 | ALLOW | no | 15s | no | local-modify |
@@ -81,13 +81,13 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `set_value` | R2 | ALLOW | no | 15s | no | local-modify |
 | `set_wifi_state` | R2 | ALLOW | no | 15s | no | local-modify |
 | `set_window_state` | R2 | ALLOW | no | 15s | no | local-modify |
-| `shutdown_pc` | R2 | ALLOW | no | 15s | no | local-modify |
+| `shutdown_pc` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `type_keys` | R2 | ALLOW | no | 15s | no | local-modify |
 | `unzip_archive` | R2 | ALLOW | no | 15s | no | local-modify |
 | `write_document` | R2 | ALLOW | no | 15s | no | local-modify |
 | `write_file` | R2 | ALLOW | no | 15s | no | local-modify |
 | `zip_folder` | R2 | ALLOW | no | 15s | no | local-modify |
-| `trash` | R3 | ALLOW | no | 30s | no | local-destructive |
-| `send_message` | R4 | ALLOW | no | 20s | no | external |
-| `submit_form` | R4 | ALLOW | no | 20s | no | external |
+| `trash` | R3 | CONFIRM | yes | 30s | no | local-destructive |
+| `send_message` | R4 | CONFIRM | yes | 20s | no | external |
+| `submit_form` | R4 | CONFIRM | yes | 20s | no | external |
 | `run_shell` | R5 | DENY | no | 0s | no | none |

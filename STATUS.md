@@ -30,6 +30,67 @@ commands in `README.md`.
   `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
   user's Chrome).
 
+## v13.25.3 — Utterance boundaries + smart permission scope (2026-12-26)
+
+Two P0s from the v13.25.3 master prompt. No EXE built (user instruction:
+build only on request).
+
+- **Real user utterance boundaries (engine):** v13.25.2 reset aggregates on
+  the model's `turnComplete`, mixing response-time silence/playback into
+  every emotion mean. Now the engine endpoints LOCALLY on measured PCM:
+  an utterance opens after 2 consecutive above-floor frames (floor =
+  normalized 0.04 ≈ RMS 0.01; the bar rises ×1.6 while the assistant plays,
+  so speaker echo alone opens nothing) and ends after 1500 ms of continuous
+  below-floor audio (hangover — natural pauses stay inside). Session stats,
+  live utterance, completed utterances (FIFO queue of 3, unique ids) and
+  assistant output are separate measurements; `turnComplete` no longer
+  touches user aggregates. Server `interrupted` finalizes a substantial
+  (≥4-frame) utterance as interrupted without splitting a fresh onset;
+  documented `activityStart`/`activityEnd` are honored as corroborating
+  boundaries when a model sends them. Mute discards an in-progress utterance
+  (its audio was never sent, so it can never be mis-correlated).
+- **Transcript correlation (shim):** a final user transcript consumes the
+  oldest unconsumed completed utterance inside a 20 s window — or the live
+  utterance snapshot if the transcript landed before hangover elapsed —
+  exactly once by id. Delayed/duplicate transcripts and expired snapshots
+  fall back to text-only analysis with voice features explicitly
+  unavailable; stale audio is never attached (the v13.25.2 level-buffer
+  fallback was removed for exactly this reason).
+- **Smart permission scope (user-chosen):** five high-impact verbs park for
+  an explicit human Allow/Deny — `trash` (R3), `send_message` +
+  `submit_form` (R4), `empty_recycle_bin` + `shutdown_pc` (high-impact R2).
+  The machinery never left (payload-bound HMAC tokens, 120 s expiry,
+  single-use, AWAITING_APPROVAL, ConfirmResult, the banner): v13.14.2 had
+  flipped every verdict to ALLOW; contracts now carry 77 ALLOW / 5 CONFIRM /
+  1 DENY (run_shell). Chat parks via `approvals` in the reply; voice parks
+  via `pending_approval` and VoiceEngine awaits the same banner (60 s →
+  auto-deny). Caller-forged `approval_token` args fail schema validation
+  (DENY) before verdict logic. Everything else — including all other R2
+  writes/moves/clicks — stays instant.
+- **Emotion accuracy:** negation handling in `text_emotion.py` — immediately
+  negated markers ("ভালো লাগছে না", "not happy") are subtracted per
+  occurrence, never flipped. Found by probe: a long sad Bangla utterance
+  previously classified happy (0.85). Lexicon gaps filled: মনটা খারাপ /
+  খারাপ লাগছে (sad), boring/বোরিং (frustrated). Sarcasm/ambiguous lines
+  stay neutral (abstain > confident misread). Pitch/prosody remain
+  officially unmeasured.
+- **contextUpdate capability registry:** the broad model-name regex is now
+  an evidence-based registry (3.8-live / 4-live / live-1 supported;
+  2.5/3.1 not; unknown → startup hint only). The dedupe ref commits only
+  when the engine actually sent the update.
+- **Diagnostics:** System Status shows utterance state/id, endpointing
+  mode, emotion confidence and per-feature availability (`null` =
+  unavailable, never fabricated).
+- **Gates:** pytest 911 passed / 19 skipped · vitest 245/245 · `tsc` clean ·
+  audit 93/0/1. 11 legacy tests re-pinned to the new directive; 22 new
+  Python pins (permissions + emotion accuracy) and 8 new TS pins
+  (utterance lifecycle + correlation + registry).
+- **Hardware truth:** NOT verified in the sandbox. On the user's PC:
+  speak → pause naturally → speak again: two utterances, correct levels;
+  ask to delete a file → Allow/Deny banner must appear before anything is
+  trashed; Deny → file stays; Allow → file trashed. Say a long sad sentence
+  → reply should be gentle, not cheerful.
+
 ## v13.25.2 — Voice intelligence: real measurement + per-turn emotion (2026-12-26)
 
 Follow-up to the user's P1 finding on v13.25.1: the "real" System Status

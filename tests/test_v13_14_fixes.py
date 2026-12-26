@@ -115,14 +115,19 @@ def test_explain_screenshot_needs_no_approval_in_the_contract():
     assert spec["requiresApproval"] is False
 
 
-def test_no_verb_needs_approval_and_only_run_shell_is_denied():
-    # v13.14.2 (user directive): "remove this option completely — I am the one
-    # giving the instruction". The whole registry: zero approval-required,
-    # run_shell the single DENY.
+CONFIRM_FIVE = ["empty_recycle_bin", "send_message", "shutdown_pc", "submit_form", "trash"]
+
+
+def test_only_the_five_high_impact_verbs_need_approval():
+    # v13.25.3 (user directive, "smart" scope): exactly five verbs park for a
+    # human Allow/Deny — trash (R3), send_message + submit_form (R4),
+    # empty_recycle_bin + shutdown_pc (high-impact R2). Everything else stays
+    # instant ALLOW on the user's instruction; run_shell is the single DENY.
     reg = PolicyEngine().registry
-    assert [v for v, s in reg.items() if s["requiresApproval"]] == []
+    assert sorted(v for v, s in reg.items() if s["requiresApproval"]) == CONFIRM_FIVE
+    assert sorted(v for v, s in reg.items() if s["verdict"] == "CONFIRM") == CONFIRM_FIVE
     assert [v for v, s in reg.items() if s["verdict"] == "DENY"] == ["run_shell"]
-    assert [v for v, s in reg.items() if s["verdict"] == "CONFIRM"] == []
+    assert sum(1 for s in reg.values() if s["verdict"] == "ALLOW") == 77
 
 
 def test_explain_screenshot_executes_without_any_approval(tmp_path, monkeypatch):

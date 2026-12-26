@@ -158,7 +158,7 @@ async function buildStatus(): Promise<Status> {
   };
   checks = [llm, memoryCheck, toolCheck];
   return {
-    version: '13.25.2', health,
+    version: '13.25.3', health,
     activity,
     metrics,
     checks,
@@ -279,9 +279,10 @@ export function formatReply(result: CommandResult): string {
     if (!text && !code && !actLine) parts.push(`${evidence.verb} → ${evidence.ok ? 'done' : 'failed'}`);
   }
   if (result.research?.answer) parts.push(result.research.answer);
-  // v13.22.2: no approval sentence — nothing parks anymore (v13.14.2 removed
-  // the card; the user's instruction is the consent), so `approvals` in a result
-  // is always empty and the chat never asks the user to Allow anything.
+  // v13.25.3: five high-impact verbs (trash, send_message, submit_form,
+  // empty_recycle_bin, shutdown_pc) park on approvals — the banner below
+  // surfaces each one; the reply text here stays arrival-only (the parked
+  // action has NOT run yet, so formatReply must not claim it did).
   if (!parts.length) {
     parts.push(result.state === 'completed' ? '✅ Done.' : `Task ${result.state}.`);
   }
