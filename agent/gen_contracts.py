@@ -1194,7 +1194,8 @@ IPC_OPS = {
         "direction": "ui→runtime", "kind": "user-owned memory management",
         "required": ["action"], "properties": {
             "action": {"type": "string", "enum": ["list", "search", "remember", "edit", "forget",
-                                                  "stats", "reindex", "prefs", "extract"]},
+                                                  "stats", "reindex", "prefs", "extract",
+                                                  "emotion_prefs", "emotion_state", "emotion_voice"]},
             "query": {"type": "string", "maxLength": 200},
             "text": {"type": "string", "minLength": 1, "maxLength": 2000},
             "kind": {"type": "string", "enum": ["fact", "preference", "project", "other"]},
@@ -1205,7 +1206,10 @@ IPC_OPS = {
             # v13.24 — automatic-memory prefs (Settings → Memory mirrors here)
             "automatic": {"type": "boolean"},
             "categories": {"type": "array", "items": {"type": "string"}},
-            "retention_days": {"type": "integer", "minimum": 0, "maximum": 3650}},
+            "retention_days": {"type": "integer", "minimum": 0, "maximum": 3650},
+            # v13.25 — voice-emotion features from the shell's level frames
+            "energy": {"type": "number"}, "variation": {"type": "number"},
+            "rate": {"type": "number"}},
     },
     "ScreenPreview": {
         "direction": "ui→runtime", "kind": "request",

@@ -20,6 +20,7 @@ import { handleTranscript, resetTranscriptTurn } from './transcript';
 import { subscribe } from '../../bridge/events';
 import type { AuraBridge } from './api';
 import { toast } from './store';
+import { emotionFlagOn, voiceLevels } from './emotionVoice';
 
 type Rec = Record<string, unknown>;
 export type AgentState =
@@ -207,6 +208,9 @@ function wireVoice(): void {
     try { data = JSON.parse(frame.data) as Rec; } catch { return; }
     if (data.type === 'level') {
       const inn = Number(data.in ?? 0), out = Number(data.out ?? 0);
+      // v13.25 — feed the mic level into the emotion buffer (coarse energy
+      // features only; cleared on each final user turn below).
+      voiceLevels.push(inn, Date.now());
       eventCh.emit({ type: 'voice.level', payload: { level: Math.max(inn, out), direction: out > inn ? 'out' : 'in' } });
       return;
     }
@@ -228,6 +232,15 @@ function wireVoice(): void {
           // fire-and-forget. The runtime's Automatic-memory toggle decides.
           const spoken = String(data.text ?? '').trim();
           if (spoken.length >= 8) void bridgeCall('POST', '/records/memory/extract', { text: spoken });
+          // v13.25 — voice emotion: the user's final words + coarse level
+          // features. Fire-and-forget; the runtime toggle + confidence gate
+          // decide whether anything is steered. Local flag mirrors the
+          // toggle so an OFF setting posts nothing at all.
+          if (spoken.length >= 8 && emotionFlagOn()) {
+            const feats = voiceLevels.features(Date.now());
+            void bridgeCall('POST', '/records/emotion/voice', { text: spoken, ...(feats ?? {}) });
+          }
+          voiceLevels.clear();
         }
       }
       return;
@@ -698,7 +711,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
           items: memCount,
           vectors: { available: false, indexed: 0, model: null, reason: 'Vector index is not enabled in this version.' },
         },
-        app: { version: '13.24.0', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
+        app: { version: '13.25.0', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
         secret_protection: 'os-keyring',
       },
     };
@@ -953,6 +966,13 @@ if (p === '/v1/memory/reindex' && m === 'POST') {
   /* visual hub */
   if (p === '/v1/visual/latest' && m === 'GET') return { status: 200, data: { visual: load('visual', null) } };
 
+  /* v13.25 — Emotion & empathy: page paths forward to the bridge records
+     routes (Settings toggle mirror, voice-state read, voice hook). */
+  if (p.startsWith('/records/emotion/') || p.startsWith('/v1/emotion/')) {
+    const target = p.startsWith('/v1/emotion/') ? '/records/emotion/' + p.slice('/v1/emotion/'.length) : p;
+    const r = await bridgeCall(m, target, body ?? {});
+    return r as { status: number; data: any };
+  }
   return { status: 404, data: { error: { code: 'E_NOT_FOUND', message: `No route for ${m} ${p}` } } };
 }
 
@@ -1090,7 +1110,7 @@ export function installGen1Bridge(): void {
     },
     info: async () => ({
       service: 'ready',
-      version: '13.24.0', platform: navigator.platform || 'windows',
+      version: '13.25.0', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       shell: 'Tauri 2 (WebView2)',
     }),

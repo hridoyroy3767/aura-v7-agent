@@ -28,7 +28,10 @@ and what can leave it. The product code enforces these rules; this document desc
 | Weather, web page reading, opening links | The URL or query you asked for | The website involved |
 
 When voice is off or muted, no microphone audio is sent. When you disable automatic memory,
-nothing new is written to the memory store. You can delete every memory from Settings → Memory,
+nothing new is written to the memory store. Emotion awareness (Settings → Emotion &
+empathy) reads emotional signals from your own words and coarse microphone energy to soften
+the reply's tone; those readings are never stored anywhere — they exist only in memory for
+the moment, one line in the diagnostic log, and turning the toggle off stops all of it. You can delete every memory from Settings → Memory,
 and `Clear all` removes the whole store.
 
 ## Logs

@@ -30,6 +30,7 @@ from .orchestration.recovery import Recovery
 from .orchestration.session import SessionManager
 from .orchestration.verifier import Verifier
 from .memory.embeddings import make_embedder
+from .emotion.emotion_engine import EmotionEngine
 from .memory.manager import MemoryManager, load_memory_prefs, save_memory_prefs
 from .perception.capture import Frame
 from .perception.ocr import ContextExtractor
@@ -70,6 +71,7 @@ class Runtime:
         # providers use). No key -> configured() False -> keyword-only search.
         self.memory_manager = self.memory_manager or MemoryManager(self.store, embedder=make_embedder())
         self._extraction_tasks: set = set()  # fire-and-forget automatic-memory passes
+        self.emotion = EmotionEngine()       # v13.25: in-memory emotion state (never persisted)
         self.executor.memory = self.memory_manager   # v7.9: verbs reach user-owned memories
         from .storage.db import RecipeStore, ReminderStore        # v13.15: set_reminder backs onto the store
         if getattr(self.executor, "reminders", None) is None:
@@ -363,6 +365,9 @@ class Runtime:
                                         f"from 1 to {have}.")
                         plan = PlanResult(steps=[], blocked=[], question=question, provider="local",
                                           needs_approval=0, denied=0)
+            # v13.25: defaults for the local-plan shortcut above (ordinal
+            # commands build their plan without the planner block below).
+            emotion_hint, emotion_state = None, None
             if plan is None:
                 # v13.20: offer the planner a proven recipe when this goal
                 # closely matches a past success (experience-memory hint,
@@ -382,6 +387,10 @@ class Runtime:
                 # exactly as the Soul page promises. Best-effort: a broken
                 # store must never break planning (load_soul already falls
                 # back to defaults; this guards the rest).
+                # v13.25 — emotion & empathy: read this trusted line's signals
+                # and hand the planner a tone hint (None when the toggle is off
+                # or the evidence is thin/neutral — never a guessed label).
+                emotion_hint, emotion_state = self._emotion_hint_for(text, history, sid)
                 try:
                     from .orchestration.soul import load_soul, soul_prompt
                     soul_text = soul_prompt(load_soul(self.store)) or None
@@ -389,6 +398,7 @@ class Runtime:
                     soul_text = None
                 plan = await self.planner.plan(text, lang=lang, persona_id=persona_id,
                                                        soul=soul_text,
+                                                       emotion_hint=emotion_hint,
                                                        context=history.messages if history else None,
                                                        untrusted_blocks=blocks or None,
                                                        memory_context=memory_context or None,
@@ -465,6 +475,8 @@ class Runtime:
         if auto_memories:
             # transparency: the reply says which saved memories it used
             result["memory"] = {"auto": [m["text"] for m in auto_memories]}
+        if emotion_state:
+            result["emotion"] = emotion_state
         # v7.1 research layer: after a search verb's rows are safely in `results`,
         # one bounded, citation-locked model call may restate them — never extend them.
         research = await self._summarize_search(plan, result)
@@ -938,7 +950,59 @@ class Runtime:
                 raise AuraError("extract requires text", code=Code.E_SCHEMA_INVALID)
             self._schedule_memory_extraction(text)
             return {"scheduled": True}
+
+        # v13.25 — Emotion & Empathy surface. Prefs/state/voice ride this op
+        # (no 15th IPC op); the Settings toggle gates every analysis.
+        if action == "emotion_prefs":
+            from .emotion.emotion_settings import load_emotion_prefs, save_emotion_prefs
+            if isinstance(payload.get("automatic"), bool):
+                return {"prefs": save_emotion_prefs(self.store, {"enabled": payload["automatic"]})}
+            return {"prefs": load_emotion_prefs(self.store)}
+        if action == "emotion_state":
+            engine = getattr(self, "emotion", None)
+            view = engine.state_view(str(payload.get("query") or "voice")) if engine else None
+            return {"state": view}
+        if action == "emotion_voice":
+            from .emotion.emotion_logger import log_emotion
+            from .emotion.emotion_settings import emotion_enabled
+            voice_text = str(payload.get("text") or "")
+            if not voice_text.strip():
+                raise AuraError("emotion_voice requires text", code=Code.E_SCHEMA_INVALID)
+            if not emotion_enabled(self.store):
+                return {"state": None}
+            engine = getattr(self, "emotion", None)
+            if engine is None:
+                self.emotion = engine = EmotionEngine()
+            features = {k: payload[k] for k in ("energy", "variation", "rate")
+                        if isinstance(payload.get(k), (int, float)) and not isinstance(payload.get(k), bool)}
+            turn = engine.analyze_turn(voice_text, session_id="voice",
+                                       voice_features=features or None)
+            log_emotion("voice", turn.fused, source=turn.snapshot.source)
+            return {"state": turn.state_view()}
         raise AuraError("unknown memory action", code=Code.E_SCHEMA_INVALID)
+
+    def _emotion_hint_for(self, text: str, history, session_id: str):
+        """v13.25 — (planner hint, small transparency dict) for one trusted
+        line, or (None, None). Toggle-gated and fail-silent: analysis must
+        never delay or break a reply. State stays in memory only."""
+        try:
+            from .emotion.emotion_logger import log_emotion
+            from .emotion.emotion_settings import emotion_enabled
+            if not emotion_enabled(self.store):
+                return None, None
+            engine = getattr(self, "emotion", None)
+            if engine is None:
+                self.emotion = engine = EmotionEngine()
+            history_texts = [m.content for m in (history.messages if history else [])
+                             if getattr(m, "role", "") == "user"
+                             and not getattr(m, "untrusted", False)][-4:]
+            turn = engine.analyze_turn(text, history_texts=history_texts,
+                                       session_id=session_id or "main")
+            log_emotion(session_id or "main", turn.fused, source=turn.snapshot.source)
+            small = {"primary": turn.fused.primary, "confidence": turn.fused.confidence}
+            return turn.hint, small
+        except Exception:  # noqa: BLE001 — feelings must never break a reply
+            return None, None
 
     def _schedule_memory_extraction(self, text: str) -> None:
         """v13.24 — fire-and-forget automatic extraction for one trusted user

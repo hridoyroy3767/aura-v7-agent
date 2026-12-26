@@ -47,6 +47,21 @@ export async function soulPromptForVoice(): Promise<string> {
   }
 }
 
+/** v13.25 — the last voice turn's emotion steering (delivery line + tone
+    hint) for the Live session setup. Best-effort like the Soul read: ''
+    on any failure — voice setup must never wait on feelings. */
+export async function emotionPromptForVoice(): Promise<string> {
+  try {
+    const reply = await (await pipe()).call<{ state?: { hint?: unknown; delivery?: unknown } | null }>('MemoryManage', { action: 'emotion_state', query: 'voice' });
+    const st = reply.ok ? reply.result?.state : null;
+    if (!st) return '';
+    const parts = [st.delivery, st.hint].filter((x): x is string => typeof x === 'string' && x.trim().length > 0);
+    return parts.join('\n\n');
+  } catch {
+    return '';
+  }
+}
+
 async function pipe(): Promise<Transport> {
   if (transport) return transport;
   transport = tauriTransport() ?? (await runtimeTransport()) ?? createMock();
@@ -143,7 +158,7 @@ async function buildStatus(): Promise<Status> {
   };
   checks = [llm, memoryCheck, toolCheck];
   return {
-    version: '13.24.0', health,
+    version: '13.25.0', health,
     activity,
     metrics,
     checks,
@@ -619,6 +634,33 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
     const reply = await (await pipe()).call<{ scheduled?: boolean }>('MemoryManage', { action: 'extract', text });
     if (!reply.ok) return fail(reply.error?.code === 'E_RUNTIME_DOWN' ? 503 : 422, reply.error?.message || 'Automatic memory is unavailable right now.');
     return { status: 200, body: { scheduled: true } };
+  }
+  // v13.25 — Emotion & Empathy surface: the Settings toggle mirror, the
+  // voice-session steering read, and the final-transcript voice hook. All
+  // ride MemoryManage (still 14 IPC ops); the runtime toggle gates analysis.
+  if (path === '/records/emotion/prefs' && m === 'POST') {
+    const payload: Record<string, unknown> = { action: 'emotion_prefs' };
+    if (typeof (body as { enabled?: unknown }).enabled === 'boolean') payload.automatic = (body as { enabled: boolean }).enabled;
+    const reply = await (await pipe()).call<{ prefs?: unknown }>('MemoryManage', payload);
+    if (!reply.ok) return fail(reply.error?.code === 'E_RUNTIME_DOWN' ? 503 : 422, reply.error?.message || 'Emotion preferences could not be loaded.');
+    return { status: 200, body: reply.result?.prefs ?? {} };
+  }
+  if (path === '/records/emotion/state' && m === 'POST') {
+    const reply = await (await pipe()).call<{ state?: unknown }>('MemoryManage', { action: 'emotion_state', query: String((body as { query?: unknown }).query ?? 'voice') });
+    if (!reply.ok) return fail(reply.error?.code === 'E_RUNTIME_DOWN' ? 503 : 502, reply.error?.message || 'Emotion state is unavailable right now.');
+    return { status: 200, body: { state: reply.result?.state ?? null } };
+  }
+  if (path === '/records/emotion/voice' && m === 'POST') {
+    const text = String((body as { text?: string }).text ?? '').trim();
+    if (!text) return fail(422, 'Nothing to analyze.');
+    const payload: Record<string, unknown> = { action: 'emotion_voice', text };
+    for (const k of ['energy', 'variation', 'rate'] as const) {
+      const v = (body as Record<string, unknown>)[k];
+      if (typeof v === 'number' && Number.isFinite(v)) payload[k] = v;
+    }
+    const reply = await (await pipe()).call<{ state?: unknown }>('MemoryManage', payload);
+    if (!reply.ok) return fail(reply.error?.code === 'E_RUNTIME_DOWN' ? 503 : 422, reply.error?.message || 'Voice emotion analysis is unavailable right now.');
+    return { status: 200, body: { state: reply.result?.state ?? null } };
   }
   if (path === '/records/memory' && m === 'POST') {
     const confirm = Boolean((body as { confirm_memory?: boolean }).confirm_memory);

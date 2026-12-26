@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react"; import { Page, Toggle } from "./shell";
-import { bridge, del, get, post, put } from "../lib/api"; import { errText, go, saveSettings, toast, useStore } from "../lib/store";
+import { bridge, del, get, post, put } from "../lib/api"; import { errText, go, saveSettings, toast, useStore } from "../lib/store"; import { setEmotionFlagLocal } from "../lib/emotionVoice";
 
 const SECTIONS = [
   { id: "providers", label: "Providers", kw: "nemotron sub-agent model gemini groq openrouter live tavily research internet search api key model endpoint credential test connection" },
   { id: "voice", label: "Voice", kw: "voice enable microphone input output device vad sensitivity interruption barge-in audio" },
+  { id: "emotion", label: "Emotion & empathy", kw: "emotion empathy mood feelings tone sad happy frustrated worried confused calm voice personality delivery" },
   { id: "memory", label: "Memory", kw: "memory retention automatic sensitive export reindex delete categories" },
   { id: "pc-control", label: "PC control", kw: "computer use screen observation overlay outline cursor pill monitor emergency stop shortcut" },
   { id: "agent", label: "Agent limits", kw: "concurrency replans limits subagents tasks" },
@@ -82,6 +83,16 @@ function MemorySet() {
     <Field label="Categories">{["semantic", "preference", "episodic", "task_outcome"].map((c) => <label key={c} style={{ marginRight: 16, color: "#8a969c", font: "500 12px var(--sans)" }}><input type="checkbox" checked={m.categories.includes(c)} onChange={(e) => saveSettings({ memory: { categories: e.target.checked ? [...m.categories, c] : m.categories.filter((x: string) => x !== c) } })} /> {c}</label>)}</Field>
     <button className="mini" onClick={() => go("memory")}>Open Memory page (search, edit, delete, export, reindex, clear)</button></div>;
 }
+function EmotionSet() {
+  const [on, setOn] = useState(true);
+  const [state, setState] = useState<any>(null);
+  useEffect(() => { post("/records/emotion/prefs", {}).then((r: any) => { if (r && typeof r.enabled === "boolean") setOn(r.enabled); }).catch(() => {}); post("/records/emotion/state", { query: "voice" }).then((r: any) => setState(r?.state ?? null)).catch(() => {}); }, []);
+  const set = async (v: boolean) => { setOn(v); setEmotionFlagLocal(v); try { await post("/records/emotion/prefs", { enabled: v }); toast(`Emotion awareness ${v ? "on" : "off"}.`); } catch (e) { toast(errText(e), true); } };
+  return <div className="card"><h4>Emotion &amp; empathy</h4>
+    <div className="hl-note" style={{ marginBottom: 10 }}>AURA notices emotional <b>signals</b> in your own words (and, in voice, coarse mic energy) and softens its tone to match — comfort when you are sad, calm steps when something keeps failing, simple options when you are confused. A signal is <b>not</b> a diagnosis: when the evidence is thin it says nothing and just replies normally. Detected emotions are <b>never stored</b> — they live in memory for the moment and only a line in the runtime log records them. Turning this off stops all analysis immediately.</div>
+    <Field label="Emotion awareness" hint="Applies to typed chat and voice. The Soul still sets AURA's personality; this only adjusts tone and pace."><Toggle on={on} label="Emotion awareness" set={set} /></Field>
+    <Field label="Last voice reading" hint={state ? `Signal: ${state.primary} · confidence ${Math.round((state.confidence ?? 0) * 100)}% · via ${state.source ?? "text"}` : "No voice turn analyzed yet this session."}>{state ? <span style={{ color: "#8a969c" }}>{state.primary} ({Math.round((state.confidence ?? 0) * 100)}%)</span> : <span style={{ color: "#8a969c" }}>—</span>}</Field></div>;
+}
 function PcControl() {
   const s = useSet(); const sc = useStore((x) => x.shortcut); if (!s) return null; const c = s.computerUse; const T = (k: string, label: string, hint?: string) => <Field label={label} hint={hint}><Toggle on={c[k]} label={label} set={(v) => saveSettings({ computerUse: { [k]: v } })} /></Field>;
   return <div className="card"><h4>PC control &amp; overlays</h4>{T("enabled", "Enable PC control", "Lets AURA click, type and launch apps as your Windows user. It cannot bypass UAC or OS permissions.")}{T("screenObservation", "Screen observation", "Needed to take screenshots and to verify actions by observing the screen.")}{T("overlaysEnabled", "Show overlays while controlling the PC")}{T("screenOutlineEnabled", "Screen outline")}{T("activityPillEnabled", "Activity pill")}{T("customCursorEnabled", "Click marker")}
@@ -103,6 +114,6 @@ function About() { const [i, setI] = useState<any>(null); useEffect(() => { brid
 export function SettingsPage() {
   const arg = useStore((s) => s.routeArg); const [sec, setSec] = useState(arg || "providers"); const [q, setQ] = useState(""); useEffect(() => { if (arg) setSec(arg); }, [arg]);
   const list = useMemo(() => { const t = q.trim().toLowerCase(); return t ? SECTIONS.filter((s) => (s.label + " " + s.kw).toLowerCase().includes(t)) : SECTIONS; }, [q]);
-  const body = { providers: <Providers />, voice: <Voice />, memory: <MemorySet />, "pc-control": <PcControl />, agent: <Limits />, startup: <Startup />, interface: <Iface />, storage: <Storage />, diagnostics: <Diag />, about: <About /> }[sec] ?? <Providers />;
+  const body = { providers: <Providers />, voice: <Voice />, emotion: <EmotionSet />, memory: <MemorySet />, "pc-control": <PcControl />, agent: <Limits />, startup: <Startup />, interface: <Iface />, storage: <Storage />, diagnostics: <Diag />, about: <About /> }[sec] ?? <Providers />;
   return <Page title="Settings"><div className="set-layout"><div className="set-nav"><input className="smallin" placeholder="Search settings…" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginBottom: 12 }} />{list.map((s) => <button key={s.id} className={sec === s.id ? "on" : ""} onClick={() => setSec(s.id)}>{s.label}</button>)}{!list.length && <div className="hl-note">No matching settings.</div>}</div><div className="set-main">{body}</div></div></Page>;
 }

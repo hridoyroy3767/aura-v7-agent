@@ -346,7 +346,10 @@
             "stats",
             "reindex",
             "prefs",
-            "extract"
+            "extract",
+            "emotion_prefs",
+            "emotion_state",
+            "emotion_voice"
           ]
         },
         "query": {
@@ -393,6 +396,15 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 3650
+        },
+        "energy": {
+          "type": "number"
+        },
+        "variation": {
+          "type": "number"
+        },
+        "rate": {
+          "type": "number"
         }
       }
     },

@@ -67,10 +67,12 @@ class Planner:
                    persona_id: str | None = None,
                    memory_context: list[dict] | None = None,
                    memory_trusted: bool = False,
-                   soul: str | None = None) -> PlanResult:
+                   soul: str | None = None,
+                   emotion_hint: str | None = None) -> PlanResult:
         msgs = build_messages(goal, tools=list(self.tools.values()), context=context,
                               untrusted_blocks=untrusted_blocks, lang=lang, persona_id=persona_id,
-                              memory_context=memory_context, soul=soul)
+                              memory_context=memory_context, soul=soul,
+                              emotion_hint=emotion_hint)
         # v7.1.3 local-first: a pure "open YouTube / open Settings / status" request never
         # touches the network — the steps still flow through the same gate below.
         # v7.4: a consented screen-context request (untrusted_blocks carries the captured

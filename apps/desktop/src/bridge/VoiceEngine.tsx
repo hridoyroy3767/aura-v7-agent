@@ -14,7 +14,7 @@ import { useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useLiveVoice, type LiveEvent } from '../features/voice/use-live-voice';
 import { emit, emitVoiceLevel, subscribe } from './events';
-import { reportVoiceState, soulPromptForVoice } from './backend';
+import { emotionPromptForVoice, reportVoiceState, soulPromptForVoice } from './backend';
 import { registerVoiceApproval } from './voice-approvals';
 import { feedVoiceTranscript, finalizeVoiceTranscripts, resetVoiceTranscripts } from './transcripts';
 
@@ -154,13 +154,21 @@ export function VoiceEngine() {
             // the Soul must never be able to take voice down with it. A
             // second failure surfaces the no-Soul error (the cleaner signal).
             const soulPrompt = await soulPromptForVoice();
+            // v13.25 — the last voice turn's emotion steering (delivery +
+            // tone hint) rides after the Soul. Best-effort '': a feelings
+            // read must never delay or break the microphone. Rust caps
+            // the merged text at 2000 chars, so a very long Soul simply
+            // crowds the steering out — the Soul wins, voice still works.
+            const emotionPrompt = await emotionPromptForVoice();
+            const fullSoul = [soulPrompt, emotionPrompt]
+              .filter((x) => typeof x === 'string' && x.trim().length > 0).join('\n\n');
             let session: NativeVoiceToken;
             let soulDropped = false;
             try {
               session = await invoke<NativeVoiceToken>('create_gemini_live_token',
-                { voice: voiceName ?? null, model: liveModel ?? null, soul: soulPrompt || null });
+                { voice: voiceName ?? null, model: liveModel ?? null, soul: fullSoul || null });
             } catch (e) {
-              if (!soulPrompt) throw e;
+              if (!fullSoul) throw e;
               soulDropped = true;
               session = await invoke<NativeVoiceToken>('create_gemini_live_token',
                 { voice: voiceName ?? null, model: liveModel ?? null, soul: null });

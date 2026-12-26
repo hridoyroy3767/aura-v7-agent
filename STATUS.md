@@ -14,7 +14,7 @@ commands in `README.md`.
   clean (bundle contains zero non-English UI text and zero legacy product names).
 - **Runtime:** 83 verbs (incl. vision screen control + Office + recipe memory), 14 IPC ops, deny-by-default policy engine, offline local intents
   (Bangla + English input), OpenRouter-first web research with DuckDuckGo/Bing fallback,
-  encrypted consented memory, self-healing sidecar. 852 pytest passed, 19 skipped
+  encrypted consented memory, self-healing sidecar. 884 pytest passed, 19 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
   editing, and 82 curated voice-to-PC tools (every ALLOW verb since v13.16;
@@ -29,6 +29,39 @@ commands in `README.md`.
   Window verbs: `set_window_state` (minimize/maximize/restore, HWND-verified),
   `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
   user's Chrome).
+
+## v13.25.0 — Emotion & Empathy System (2026-12-26)
+
+A distinct system from the Soul (user-proposed design): AURA reads emotional
+**signals** from the user's own words and steers its reply tone to match.
+**Detection** (`runtime/myagent/emotion/`): a Bangla+English text lexicon
+over 9 emotions (happy/sad/angry/frustrated/worried/confused/excited/calm/
+neutral) with punctuation/caps signals; context trends over recent trusted
+turns (repeated frustration, sustained low mood, mood shift); voice arousal
+from coarse shell mic-level features only (energy mean/variation/rate —
+Gemini Live exposes no pitch/energy API). **Fusion** re-weights text
+candidates by voice closeness (voice never invents an emotion from loudness
+alone) and context only strengthens a reading the current words started.
+**Empathy** picks a strategy (comfort/deescalate/reassure/clarify/celebrate/
+mirror/steady) behind a 0.50 confidence gate with a margin discount for
+split evidence — thin or mixed evidence means no steering at all. The hint
+reaches the planner after the Soul, still under the safety preamble, and
+explicitly never announces the detected emotion; voice gets a short
+delivery line appended to the Live setup instruction (Rust caps it at 2000
+chars; the mint-retry-without-soul still protects voice start).
+**Privacy:** nothing is persisted — bounded in-memory state (max 32
+sessions), one `aura.emotion` log line per analyzed turn, the only store row
+is the on/off prefs key; Settings → Emotion & empathy toggle (mirrored to
+the runtime via MemoryManage `emotion_prefs`) gates chat hints, the voice
+hook and analysis alike. Contract: MemoryManage gained emotion_prefs/
+emotion_state/emotion_voice actions + energy/variation/rate fields (both
+validate mirrors updated); still 14 IPC ops / 83 verbs. This release also
+ships the foreground-window fix (14a3fc6): `activate_window` now scores
+windows opened AFTER the snapshot (`current − before`), not the old set.
+Pins: `tests/test_v13_25_emotion.py` (27), `v13-25-emotion.test.ts` (12).
+Gates: pytest 884/19, vitest 189/189, tsc clean, audit 93/0/1. Real
+foreground/voice behaviour is proven on the user's PC; the sandbox proves
+the scoring seam, the gate, and the wiring.
 
 ## v13.24.0 — memory Phase 2: semantic search + automatic memory (2026-12-26)
 
