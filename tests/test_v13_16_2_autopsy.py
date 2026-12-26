@@ -41,17 +41,19 @@ def test_dest_outside_allow_list_is_denied(tmp_path):
     eng = PolicyEngine(allow_roots=(tmp_path,))
     inside = str(tmp_path / "a.txt")
     outside = str(tmp_path.parent / "evil-out.txt")
-    assert eng.decide("copy_file", {"path": inside, "dest": str(tmp_path / "b.txt")}).allowed
+    # v13.25.10: inside-roots copy/move/zip now park for approval instead
+    # of executing instantly — the outside-roots DENY below is unchanged.
+    assert eng.decide("copy_file", {"path": inside, "dest": str(tmp_path / "b.txt")}).verdict is Verdict.CONFIRM
     assert eng.decide("copy_file", {"path": inside, "dest": outside}).verdict is Verdict.DENY
     assert eng.decide("move_file", {"path": inside, "dest": outside}).verdict is Verdict.DENY
     assert eng.decide("zip_folder", {"path": str(tmp_path), "dest": outside}).verdict is Verdict.DENY
     assert eng.decide("unzip_archive", {"path": inside, "dest": outside}).verdict is Verdict.DENY
-    # no explicit dest → default beside the source: allowed (path guard ran)
-    assert eng.decide("zip_folder", {"path": str(tmp_path)}).allowed
+    # no explicit dest → default beside the source: parks (path guard ran)
+    assert eng.decide("zip_folder", {"path": str(tmp_path)}).verdict is Verdict.CONFIRM
     # dest = an existing folder inside the roots is fine
     sub = tmp_path / "sub"
     sub.mkdir()
-    assert eng.decide("move_file", {"path": inside, "dest": str(sub)}).allowed
+    assert eng.decide("move_file", {"path": inside, "dest": str(sub)}).verdict is Verdict.CONFIRM
 
 
 # ── 2. calculate hardening ───────────────────────────────────────────────────

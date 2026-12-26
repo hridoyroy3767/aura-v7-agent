@@ -552,8 +552,8 @@
   {
     "verb": "copy_file",
     "risk_class": "R2",
-    "requires_approval": false,
-    "verdict": "ALLOW",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
     "scope": "local-modify",
     "category": "Files & shell",
     "description": "from + to + bytes + sha256",
@@ -612,8 +612,8 @@
   {
     "verb": "move_file",
     "risk_class": "R2",
-    "requires_approval": false,
-    "verdict": "ALLOW",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
     "scope": "local-modify",
     "category": "Files & shell",
     "description": "from + to + bytes",
@@ -662,8 +662,8 @@
   {
     "verb": "rename_file",
     "risk_class": "R2",
-    "requires_approval": false,
-    "verdict": "ALLOW",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
     "scope": "local-modify",
     "category": "Files & shell",
     "description": "from + to + bytes",
@@ -782,8 +782,8 @@
   {
     "verb": "zip_folder",
     "risk_class": "R2",
-    "requires_approval": false,
-    "verdict": "ALLOW",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
     "scope": "local-modify",
     "category": "Files & shell",
     "description": "archive path + bytes + file count",

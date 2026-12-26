@@ -155,14 +155,23 @@ class MemoryManager:
     def embedding_stats(self) -> dict:
         enabled = bool(self.embedder is not None and self.embedder.configured())
         indexed = 0
+        last_indexed_at = None
         if self.embedder is not None:
             try:
                 indexed = self.store.count_memory_embeddings(self.embedder.model)
             except Exception:  # noqa: BLE001
                 indexed = 0
+            try:  # v13.25.10: honest "last indexing" from the ledger column
+                row = self.store.conn.execute(
+                    "SELECT MAX(created_at) FROM memory_embeddings WHERE model=?",
+                    (self.embedder.model,)).fetchone()
+                last_indexed_at = row[0] if row and row[0] is not None else None
+            except Exception:  # noqa: BLE001
+                last_indexed_at = None
         return {"enabled": enabled,
                 "model": getattr(self.embedder, "model", None),
                 "indexed": indexed,
+                "last_indexed_at": last_indexed_at,
                 "total": self.store.count_memories()}
 
     def backfill_embeddings(self) -> dict:

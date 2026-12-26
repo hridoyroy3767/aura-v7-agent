@@ -31,7 +31,7 @@ export function App() {
   return <div className="viewport" ref={vp}><div className="stage" style={{ transform: `translate(${off.x}px,${off.y}px) scale(${scale})` }}>
     <TitleBar />
     {page ?? <><LeftPanel /><NodeGraph /><CoreCard /><Dock /><RightPanel /></>}
-    <Banner />{useStore((s) => s.confirm) && <div className="banner" role="alertdialog" aria-label="Confirm action" style={{ top: 70, zIndex: 50, display: "flex", gap: 14, alignItems: "center" }}><span>{store.get().confirm?.question}</span><button className="mini" onClick={() => answerConfirm(true)}>Allow</button><button className="mini danger" onClick={() => answerConfirm(false)}>Deny</button></div>}{toastS && <div className={"toast" + (toastS.err ? " err" : "")} role="status">{toastS.text}</div>}
+    <Banner />{useStore((s) => s.confirm) && <div className="banner" role="alertdialog" aria-label="Confirm action" style={{ top: 70, zIndex: 50, display: "flex", gap: 14, alignItems: "center" }}><span>{store.get().confirm?.question}</span>{store.get().confirm?.detail ? <span style={{ opacity: 0.85, fontSize: 12 }}>{store.get().confirm?.detail}</span> : null}<button className="mini" onClick={() => answerConfirm(true)}>Allow</button><button className="mini danger" onClick={() => answerConfirm(false)}>Deny</button></div>}{toastS && <div className={"toast" + (toastS.err ? " err" : "")} role="status">{toastS.text}</div>}
   </div></div>;
 }
 void toast;

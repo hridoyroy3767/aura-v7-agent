@@ -1037,6 +1037,10 @@ def load():
 CONFIRM_VERBS = frozenset({
     "trash", "send_message", "submit_form",          # R3 / R4
     "empty_recycle_bin", "shutdown_pc",              # high-impact R2
+    # v13.25.10: file operations that can destroy/move existing user data.
+    # (write_file / edit_spreadsheet stay contract-ALLOW but confirm
+    # CONDITIONALLY in policy.decide when overwriting an unknown file.)
+    "move_file", "rename_file", "copy_file", "zip_folder",
 })
 
 

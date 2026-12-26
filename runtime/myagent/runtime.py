@@ -38,9 +38,72 @@ from .policy.policy import PolicyEngine, Verdict, load_registry
 from .providers.router import Message, Router
 from .storage.db import Store
 from .task import State, Task
-from .tools.executor import Evidence, Executor
+from .tools.executor import Evidence, Executor, known_written_paths
 
 log = logging.getLogger("aura.runtime")
+
+
+def _describe_pending(verb: str, args: dict) -> str:
+    """v13.25.10 — one honest line for the approval banner: what will happen,
+    to which target, and whether it is reversible. Derived ONLY from the
+    pending verb+args (the exact payload the approval token binds), plus the
+    target's current size/existence at park time — handle_confirm re-derives
+    it and fails closed if it changed. The banner can never promise
+    something the execution will not do."""
+    def _p(key: str) -> str:
+        return str(args.get(key) or "")
+
+    def _exists(path: str) -> bool:
+        try:
+            return bool(path) and pathlib.Path(path).exists()
+        except OSError:
+            return False
+
+    if verb == "write_file":
+        t = _p("path")
+        if _exists(t):
+            try:
+                size = pathlib.Path(t).stat().st_size
+            except OSError:
+                size = -1
+            suffix = (f" ({size} bytes — will be replaced, not reversible)"
+                      if size >= 0 else " (will be replaced, not reversible)")
+            return f"Overwrite existing file {t}{suffix}"
+        n = len(str(args.get("content") or "").encode("utf-8", "replace"))
+        return f"Create new file {t} ({n} bytes)"
+    if verb == "edit_spreadsheet":
+        t = _p("path")
+        cells = args.get("cells") or {}
+        n = len(cells) if isinstance(cells, dict) else 0
+        return (f"Modify existing spreadsheet {t} ({n} cells — previous values replaced)"
+                if _exists(t) else f"Create spreadsheet {t} ({n} cells)")
+    if verb in ("move_file", "copy_file", "rename_file"):
+        src = _p("path")
+        if verb == "rename_file":
+            dst = str(pathlib.Path(src).parent / _p("new_name")) if src else _p("new_name")
+        else:
+            dst = _p("dest")
+            if src and dst and pathlib.Path(dst).is_dir():
+                dst = str(pathlib.Path(dst) / pathlib.Path(src).name)
+        label = {"move_file": "Move", "copy_file": "Copy",
+                 "rename_file": "Rename"}[verb]
+        note = " (destination already exists)" if _exists(dst) else ""
+        return f"{label} {src} → {dst}{note}"
+    if verb == "zip_folder":
+        return f"Zip folder {_p('path')} → {_p('dest')}"
+    if verb == "trash":
+        return f"Move to trash: {_p('path')} (recoverable from the Recycle Bin)"
+    if verb == "send_message":
+        text = str(args.get("text") or "")
+        return f"Send a message via {_p('channel') or 'messaging'}: “{text[:80]}”"
+    if verb == "submit_form":
+        return f"Submit the form at {_p('url')}"
+    if verb == "empty_recycle_bin":
+        return "Empty the Recycle Bin — permanently deletes everything in it"
+    if verb == "shutdown_pc":
+        return "Shut down this PC"
+    target = _p("path") or _p("url") or _p("dest")
+    return f"{verb} {target}".strip()
 
 
 @dataclass
@@ -66,6 +129,7 @@ class Runtime:
         self.executor = self.executor or Executor(engine=self.engine)
         # one store, one truth: drafts are written to the same SQLite the traces go to
         self.executor.outbox.store = self.store
+        self.executor.tool_results = self.store  # v13.25.10: known-written-paths for overwrite rule
         self.sessions = self.sessions or SessionManager(self.store)
         # v13.24: the manager gets the Gemini embedder (same key/env the chat
         # providers use). No key -> configured() False -> keyword-only search.
@@ -402,7 +466,8 @@ class Runtime:
                                                        context=history.messages if history else None,
                                                        untrusted_blocks=blocks or None,
                                                        memory_context=memory_context or None,
-                                                       memory_trusted=bool(auto_memories) and not selected_memories)
+                                                       memory_trusted=bool(auto_memories) and not selected_memories,
+                                                       tool_results=self._executor_tool_results())
         except StepBudgetExceeded as exc:
             task.to(State.FAILED); task.error_code = exc.code.value
             self.store.trace(task.id, 2, "failed", {"code": exc.code.value})
@@ -442,9 +507,11 @@ class Runtime:
                     self.pending[aid] = {"task_id": task.id, "verb": s.verb, "args": s.args,
                                          "approval": ap, "step_index": idx,
                                          "risk_class": s.decision.risk_class,
+                                         "detail": _describe_pending(s.verb, s.args),
                                          "prefix": plan.steps[:idx]}
                     approvals.append({"approval_id": aid, "verb": s.verb, "args": s.args,
-                                      "risk_class": s.decision.risk_class, "expires_at": ap.expires_at})
+                                      "risk_class": s.decision.risk_class, "expires_at": ap.expires_at,
+                                      "detail": _describe_pending(s.verb, s.args)})
                     self.store.conn.execute(
                         "INSERT INTO approvals(id,action_hash,nonce,expires_at,decision) VALUES(?,?,?,?,NULL)",
                         (aid, ap.action_hash, ap.nonce, ap.expires_at))
@@ -536,7 +603,8 @@ class Runtime:
         if spec is None:
             raise AuraError(f"unknown tool {verb!r} — not in contract",
                             code=Code.E_SCHEMA_INVALID)
-        decision = self.engine.decide(verb, args, untrusted_source=True)
+        decision = self.engine.decide(verb, args, untrusted_source=True,
+                                       tool_results=self._executor_tool_results())
         # v13.11 field fix (user report 2026-12-24: "screen observation still
         # does not work"): the voice path refused EVERY R2 with
         # E_UNTRUSTED_INSTRUCTION — so the spoken screen verbs
@@ -550,7 +618,8 @@ class Runtime:
         # trusted decision for run_shell is DENY itself.
         if decision.verdict is not Verdict.ALLOW \
                 and decision.code is Code.E_UNTRUSTED_INSTRUCTION:
-            trusted = self.engine.decide(verb, args, untrusted_source=False)
+            trusted = self.engine.decide(verb, args, untrusted_source=False,
+                                         tool_results=self._executor_tool_results())
             if trusted.verdict in (Verdict.ALLOW, Verdict.CONFIRM):
                 decision = trusted
         if decision.verdict is Verdict.CONFIRM:
@@ -571,7 +640,8 @@ class Runtime:
             task.to(State.AWAITING_APPROVAL)
             self.pending[aid] = {"task_id": task.id, "verb": verb, "args": args,
                                  "approval": ap, "step_index": 0,
-                                 "risk_class": decision.risk_class, "prefix": []}
+                                 "risk_class": decision.risk_class,
+                                 "detail": _describe_pending(verb, args), "prefix": []}
             self.store.conn.execute(
                 "INSERT INTO approvals(id,action_hash,nonce,expires_at,decision) VALUES(?,?,?,?,NULL)",
                 (aid, ap.action_hash, ap.nonce, ap.expires_at))
@@ -579,7 +649,8 @@ class Runtime:
             return {"ok": False, "pending_approval": True, "task_id": task.id,
                     "approvals": [{"approval_id": aid, "verb": verb, "args": args,
                                    "risk_class": decision.risk_class,
-                                   "expires_at": ap.expires_at}]}
+                                   "expires_at": ap.expires_at,
+                                   "detail": _describe_pending(verb, args)}]}
         if decision.verdict is not Verdict.ALLOW:
             raise AuraError(decision.reason or "tool refused on the voice path",
                             code=decision.code or Code.E_POLICY_DENY)
@@ -778,6 +849,14 @@ class Runtime:
                              error_code=(decision_result.get("error") or {}).get("code"),
                              ended=task.terminal)
 
+    def _executor_tool_results(self) -> dict[str, set[str]]:
+        """v13.25.10 — paths AURA has already successfully written, per verb,
+        from the actions ledger. Lets policy.decide's conditional overwrite
+        rule stay instant for AURA's own files while still asking before
+        replacing anything the user already had."""
+        return {v: known_written_paths(self.store, v)
+                for v in ("write_file", "edit_spreadsheet")}
+
     def handle_confirm(self, approval_id: str, decision: str) -> dict:
         entry = self.pending.get(approval_id)
         if entry is None:
@@ -798,6 +877,35 @@ class Runtime:
         # "approval is bound to the payload" means in practice.
         task.to(State.EXECUTING)
         self.pending.pop(approval_id, None)
+        # v13.25.10 — fail closed on a stale approval. The token binds the
+        # payload, but the WORLD can change between the banner and the yes:
+        # a write_file target that did not exist when shown may exist now
+        # (or the reverse), and a move/trash target may have been swapped.
+        # Re-derive both signals; any drift cancels the run untouched and
+        # the user simply confirms again with fresh eyes.
+        # NOTE: we must NOT re-decide with the approval here — minter.verify()
+        # CONSUMES the single-use nonce, and the executor's own decide() at
+        # execution time is the one authoritative verify. Nor may we re-decide
+        # without it: a parked conditional overwrite would fresh-CONFIRM by
+        # design. The staleness signal is therefore the detail comparison:
+        # it pins the target's existence+size at banner time (write_file /
+        # edit_spreadsheet) and the resolved source→destination for moves.
+        # Any drift fails closed below; the executor still verifies the token.
+        _stale = False
+        if not _stale and entry.get("detail") \
+                and _describe_pending(entry["verb"], entry["args"]) != entry["detail"]:
+            _stale = True
+        if _stale:
+            task.to(State.FAILED)
+            task.error_code = Code.E_APPROVAL_MISMATCH.value
+            self.store.trace(task.id, 4, "approval_stale",
+                             {"verb": entry["verb"], "id": approval_id,
+                              "reason": "action changed since approval — fresh confirmation needed"})
+            out = {"task_id": task.id, "state": task.state.value,
+                   "error": {"code": Code.E_APPROVAL_MISMATCH.value,
+                             "message": "This action changed since you approved it, so it was not run. Please ask again and confirm the new version."}}
+            self._confirm_persist(task, out)
+            return out
         # A plan like [read_page (ALLOW), fill_form (CONFIRM)] is one intention, not two. The
         # ALLOW steps before the approved one need no approval and must exist for the approved
         # one to make sense (the page has to be open before the form is filled), so they run

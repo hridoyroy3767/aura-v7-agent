@@ -145,7 +145,7 @@ describe('status counters from measured stats', () => {
 });
 
 describe('emotion features from real turn aggregates', () => {
-  it('final transcript posts engine energy/variation + chars/sec rate', async () => {
+  it('final transcript posts TEXT only — audio features are never attached (v13.25.10 §3)', async () => {
     emitTurnStats({ frames: 50, activeFrames: 45, energy: 0.31, variation: 0.12, peak: 0.8, windowSeconds: 2 });
     const text = 'আজকে আমার মনটা ভালো নেই, একটু শুনবে';
     emit('voice', { type: 'transcript', role: 'user', text, final: true });
@@ -153,9 +153,11 @@ describe('emotion features from real turn aggregates', () => {
     expect(emotionVoiceCalls()).toHaveLength(1);
     const payload = emotionVoiceCalls()[0]!.payload;
     expect(payload.text).toBe(text); // wording preserved verbatim (Bangla)
-    expect(payload.energy).toBeCloseTo(0.31, 5);
-    expect(payload.variation).toBeCloseTo(0.12, 5);
-    expect(payload.rate).toBeCloseTo(Math.round((text.length / 2) * 1000) / 1000, 5);
+    // Transcripts carry no utterance ID → identity is unprovable → audio
+    // features stay explicitly unavailable (keys absent, never zero).
+    expect(payload.energy).toBeUndefined();
+    expect(payload.variation).toBeUndefined();
+    expect(payload.rate).toBeUndefined();
   });
 
   it('mixed Bangla-English wording reaches analysis unchanged', async () => {
@@ -173,13 +175,13 @@ describe('emotion features from real turn aggregates', () => {
     expect(hintFrames[hintFrames.length - 1]!.text).toBe('DELIV-TEXT\n\nHINT-TEXT');
   });
 
-  it('a consumed utterance is never reused by the next transcript (no stale audio)', async () => {
+  it('no transcript ever receives audio features — first or later (v13.25.10)', async () => {
     emitTurnStats({ frames: 50, activeFrames: 45, energy: 0.31, variation: 0.12, peak: 0.8, windowSeconds: 2 }, 11);
     emit('voice', { type: 'transcript', role: 'user', text: 'আজকে আমার মনটা ভালো নেই একদম', final: true });
     await flush();
     expect(emotionVoiceCalls()).toHaveLength(1);
-    expect(emotionVoiceCalls()[0]!.payload.energy).toBeCloseTo(0.31, 5);
-    // second final transcript, NO new utterance → text-only (no energy key)
+    expect(emotionVoiceCalls()[0]!.payload.energy).toBeUndefined();
+    // second final transcript → also text-only (nothing is ever attached)
     emit('voice', { type: 'transcript', role: 'user', text: 'কালকে আবার কথা হবে ঠিক আছে', final: true });
     await flush();
     expect(emotionVoiceCalls()).toHaveLength(2);
@@ -194,12 +196,14 @@ describe('emotion features from real turn aggregates', () => {
     expect(emotionVoiceCalls()[0]!.payload.energy).toBeUndefined();
   });
 
-  it('live utterance snapshot is used when the transcript lands before hangover — once', async () => {
+  it('a transcript landing DURING a live utterance never inherits its audio (v13.25.10 §3)', async () => {
     emitLiveUtterance({ id: 7, energy: 0.22, variation: 0.06, windowSeconds: 1.2 });
     emit('voice', { type: 'transcript', role: 'user', text: 'আজকে আমার মনটা ভালো নেই একদম', final: true });
     await flush();
-    expect(emotionVoiceCalls()[0]!.payload.energy).toBeCloseTo(0.22, 5);
-    // the utterance later completes; a NEW transcript must not re-consume id 7
+    // The delayed-transcript-during-new-speech case: identity is unprovable,
+    // so the live utterance's features must NOT attach.
+    expect(emotionVoiceCalls()[0]!.payload.energy).toBeUndefined();
+    // the utterance later completes; a NEW transcript likewise stays text-only
     emitTurnStats({ frames: 30, activeFrames: 28, energy: 0.22, variation: 0.06, peak: 0.5, windowSeconds: 1.6 }, 7);
     emit('voice', { type: 'transcript', role: 'user', text: 'এবার একটু ভালো লাগছে আগের চেয়ে', final: true });
     await flush();

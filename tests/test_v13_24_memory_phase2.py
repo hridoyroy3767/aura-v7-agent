@@ -123,7 +123,9 @@ def test_keyword_fallback_unchanged_without_embedder(tmp_path):
     hits = manager.search("রং", limit=10)
     assert [h["text"] for h in hits] == ["আমার প্রিয় রং নীল"]
     assert manager.search("what is my favourite colour") == []
-    assert manager.embedding_stats() == {"enabled": False, "model": None, "indexed": 0, "total": 2}
+    # v13.25.10: embedding_stats gained last_indexed_at (None = never indexed)
+    assert manager.embedding_stats() == {"enabled": False, "model": None, "indexed": 0,
+                                         "last_indexed_at": None, "total": 2}
     store.close()
 
 

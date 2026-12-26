@@ -1,6 +1,6 @@
 export interface HealthCheck { id: string; name: string; status: 'ready'|'unavailable'|'unconfigured'|'degraded'|'initializing'|'recovering'|'failed'; detail: string }
-export interface Metrics { cpu_percent: number; memory_percent: number; memory_used_gb: number; memory_total_gb: number; disk_percent: number; uptime_seconds: number; platform: string; cpu_count: number; battery_percent: number|null }
-export interface Status { version: string; health: string; activity: string; metrics: Metrics; checks: HealthCheck[]; counts: {notes: number; tasks: number; memory: number} }
+export interface Metrics { cpu_percent: number; memory_percent: number; memory_used_gb: number; memory_total_gb: number; disk_percent: number; uptime_seconds: number; platform: string; cpu_count: number; battery_percent: number|null; agent_rss_mb: number | null; python_version: string | null; disk_free_gb: number | null; disk_total_gb: number | null }
+export interface Status { version: string; health: string; activity: string; metrics: Metrics; checks: HealthCheck[]; counts: {notes: number; tasks: number; memory: number | null} }
 export interface LogEvent { id: string; time: string; subsystem: string; level: string; message: string }
 export interface WorkspaceRecord { memory_type?: string; id: string; kind: string; title: string; content: string; status: 'open'|'done'; created_at: string; updated_at: string }
 export interface Message { id: string; session_id: string; role: string; content: string; created_at: string }

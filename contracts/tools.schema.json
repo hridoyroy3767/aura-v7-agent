@@ -1967,8 +1967,8 @@
     "rename_file": {
       "verb": "rename_file",
       "riskClass": "R2",
-      "verdict": "ALLOW",
-      "requiresApproval": false,
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -1998,8 +1998,8 @@
     "copy_file": {
       "verb": "copy_file",
       "riskClass": "R2",
-      "verdict": "ALLOW",
-      "requiresApproval": false,
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -2029,8 +2029,8 @@
     "move_file": {
       "verb": "move_file",
       "riskClass": "R2",
-      "verdict": "ALLOW",
-      "requiresApproval": false,
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -2060,8 +2060,8 @@
     "zip_folder": {
       "verb": "zip_folder",
       "riskClass": "R2",
-      "verdict": "ALLOW",
-      "requiresApproval": false,
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",

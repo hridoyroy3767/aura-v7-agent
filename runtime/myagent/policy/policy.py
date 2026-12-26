@@ -247,7 +247,8 @@ class PolicyEngine:
     def decide(self, verb: str, args: dict | None = None, *,
                approval: Approval | None = None,
                untrusted_source: bool = False,
-               requested_scope: str | None = None) -> Decision:
+               requested_scope: str | None = None,
+               tool_results: dict | None = None) -> Decision:
         args = args or {}
 
         if not VERB_RE.match(verb or ""):
@@ -298,6 +299,35 @@ class PolicyEngine:
 
         if risk == "R5" or spec["verdict"] == Verdict.DENY.value:
             return Decision(Verdict.DENY, verb, Code.E_POLICY_DENY, "class R5 is prohibited", scope, risk)
+
+        # v13.25.10 — conditional confirmation for in-place file mutation.
+        # Creating a NEW file is instant. Overwriting a file AURA has never
+        # written needs the human's confirmation (risk R2). Once AURA itself
+        # has written that exact path (tool_results carries the ledger-derived
+        # set), re-writing it under the user's instruction is instant again —
+        # the user already saw and approved that file's existence. This is the
+        # ONLY conditional in the engine; every other verb stays purely
+        # contract-driven, and the executor re-decides with the same rule, so
+        # a direct backend call cannot bypass it.
+        if verb in ("write_file", "edit_spreadsheet"):
+            target = str(args.get("path", ""))
+            if not target or not os.path.exists(target):
+                return Decision(Verdict.ALLOW, verb, None,
+                                "new file — no confirmation needed", scope, risk)
+            known = (tool_results or {}).get(verb) or ()
+            if os.path.abspath(target) in known:
+                return Decision(Verdict.ALLOW, verb, None,
+                                "file previously written by AURA — allowed", scope, risk)
+            if approval is None:
+                return Decision(Verdict.CONFIRM, verb, None,
+                                "overwriting an existing file needs your confirmation",
+                                scope, risk)
+            ok, code = self.minter.verify(approval, verb, args, scope, self.session)
+            if not ok:
+                return Decision(Verdict.DENY, verb, code,
+                                "approval does not match this payload", scope, risk)
+            return Decision(Verdict.ALLOW, verb, None, "approved payload, token verified",
+                            scope, risk)
 
         if spec.get("verdict") == Verdict.ALLOW.value:
             # v13.14.2 (user directive): the instruction IS the consent — no

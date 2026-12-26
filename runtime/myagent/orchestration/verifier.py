@@ -91,6 +91,23 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "find_ui_element": ("found", "name", "window"),
     "click_ui_element": ("clicked", "method", "name"),
     "verify_action": ("checked", "verified", "reason"),
+    # v13.25.10 — the now-confirming file verbs + their siblings carried no
+    # shape, so an approved move/copy/rename/zip (or edit_spreadsheet /
+    # write_document / unzip) executed successfully yet the task reported
+    # FAILED ("evidence shape") — worse than no approval at all. Shapes
+    # mirror the executor's actual evidence dicts; folder moves/renames
+    # report bytes=None and stay honestly "uncertain", never fake-ok.
+    "move_file": ("from", "to", "bytes"),
+    "copy_file": ("from", "to", "bytes", "sha256"),
+    "rename_file": ("from", "to", "bytes"),
+    "zip_folder": ("archive", "bytes", "files"),
+    "unzip_archive": ("archive", "to", "files"),
+    "write_document": ("path", "created", "verified", "title", "paragraphs", "via"),
+    "edit_spreadsheet": ("path", "created_file", "sheet", "cells_set",
+                         "cells_verified", "formulas_unverified", "verified", "via"),
+    "empty_recycle_bin": ("emptied", "hresult", "note"),
+    "shutdown_pc": ("in_minutes", "seconds", "accepted", "note"),
+    "cancel_shutdown": ("cancelled", "accepted"),
 }
 
 
@@ -104,7 +121,7 @@ def _valid(result: Mapping, verb: str, data: Mapping) -> bool:
         return False
     for k in ("path", "trash_id", "restorable_from", "original", "window", "field", "snapshot",
               "confirmation_id", "form_id", "selector", "url", "title", "window_title",
-              "message_id", "channel", "target", "to", "draft_id", "label"):
+              "message_id", "channel", "target", "to", "draft_id", "label", "from", "archive"):
         if k in required and not _nonempty_string(data, k):
             return False
     for k in ("sha256",):

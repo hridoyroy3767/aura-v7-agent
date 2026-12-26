@@ -41,12 +41,26 @@ class StatusProbe:
         if self.backend is None:
             raise ToolFailed("no system status backend installed (needs Windows: "
                              "kernel32 + Network List Manager)")
-        data = self.backend.snapshot()
+        data = dict(self.backend.snapshot())
         required = ("battery_percent", "on_ac", "disk_free_bytes", "disk_total_bytes",
                     "ram_percent", "cpu_percent", "network_connected", "checked_at")
         missing = [k for k in required if k not in data]
         if missing:
             raise ToolFailed(f"status backend returned no {', '.join(missing)}")
+        # v13.25.10: own-process facts for honest runtime diagnostics. These
+        # are process-local (not OS reads), so they stay OUT of the required
+        # backend keys — an unavailable read stays None, never invented.
+        try:
+            import platform
+            data["python_version"] = platform.python_version()
+        except Exception:  # noqa: BLE001 — diagnostics must never break status
+            data["python_version"] = None
+        try:
+            import psutil
+            data["process_rss_mb"] = round(
+                psutil.Process().memory_info().rss / 1_000_000, 1)
+        except Exception:  # noqa: BLE001
+            data["process_rss_mb"] = None
         return data
 
 

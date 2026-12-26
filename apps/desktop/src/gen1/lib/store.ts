@@ -8,7 +8,7 @@ export interface State {
   service: { state: "starting" | "ready" | "crashed" | "stopped" | "unavailable"; detail: string | null };
   agent: AgentSnap; settings: any | null; secrets: Record<string, { set: boolean; masked: string | null }>; dataRoot: string; secretProtection: string;
   tasks: any[]; subagents: any[]; feed: { t: string; type: string; text: string }[]; visual: any | null; route: string; routeArg: string | null;
-  conversationId: string | null; messages: ChatMsg[]; sending: boolean; toast: { text: string; err?: boolean; id: number } | null; chatDraft: string; voiceStreaming: boolean; shortcut: { accelerator: string | null; requested: string } | null; tab: "CHATS" | "LOGS" | "NOTES" | "TASKS"; confirm: { task_id: string; question: string } | null;
+  conversationId: string | null; messages: ChatMsg[]; sending: boolean; toast: { text: string; err?: boolean; id: number } | null; chatDraft: string; voiceStreaming: boolean; shortcut: { accelerator: string | null; requested: string } | null; tab: "CHATS" | "LOGS" | "NOTES" | "TASKS"; confirm: { task_id: string; question: string; detail?: string | null } | null;
 }
 const initial: State = { service: { state: "starting", detail: null }, agent: { state: "STOPPED", reason: null, error: null, voice_active: false, can_start: true, can_stop: false, active_tasks: 0 }, settings: null, secrets: {}, dataRoot: "", secretProtection: "",
   tasks: [], subagents: [], feed: [], visual: null, route: "home", routeArg: null, conversationId: null, messages: [], sending: false, toast: null, chatDraft: "", voiceStreaming: false, shortcut: null, tab: "CHATS", confirm: null };
@@ -75,7 +75,7 @@ export function initBridge() {
       // user answers it — never because a voice session changed state.
     if (ev.type === "chat.delta") { const { message_id, delta, conversation_id } = ev.payload; store.set((s) => { if (s.conversationId && conversation_id !== s.conversationId) return {}; const m = s.messages.slice(); const i = m.findIndex((x) => x.id === message_id); if (i >= 0 && m[i]) m[i] = { ...(m[i] as ChatMsg), content: (m[i] as ChatMsg).content + delta }; else m.push({ id: message_id, role: "assistant", content: delta, streaming: true }); return { messages: m }; }); return; }
     if (ev.type === "chat.message_complete") { const p = ev.payload; store.set((s) => { if (s.conversationId && p.conversation_id !== s.conversationId) return {}; const m = s.messages.filter((x) => x.id !== p.message_id); m.push({ id: p.message_id, role: "assistant", content: p.content, tools: p.tools }); return { messages: m }; }); return; }
-    if (ev.type === "task.confirmation") store.set({ confirm: { task_id: ev.payload.task_id || ev.task_id, question: String(ev.payload.question || "Allow this action?") } });
+    if (ev.type === "task.confirmation") store.set({ confirm: { task_id: ev.payload.task_id || ev.task_id, question: String(ev.payload.question || "Allow this action?"), detail: ev.payload.detail ? String(ev.payload.detail) : null } });
     if (/^task\.(completed|failed|cancelled)$/.test(ev.type) && store.get().confirm?.task_id === (ev.task_id || ev.payload?.task_id)) store.set({ confirm: null });
     if (ev.type.startsWith("task.")) refreshTasks(); if (ev.type === "settings.changed") loadSettings();
     if (ev.type === "visual.render") store.set({ visual: ev.payload });

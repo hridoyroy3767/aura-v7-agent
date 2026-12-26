@@ -15,6 +15,7 @@ import logging
 log = logging.getLogger("aura.executor")
 
 import hashlib
+import json
 import os
 import pathlib
 import shutil
@@ -66,6 +67,32 @@ def _launch_fact(verb: str, data: dict) -> bool:
     return data.get("shell_accepted") is True
 
 
+def known_written_paths(store, verb: str) -> set[str]:
+    """v13.25.10 — absolute paths this agent has successfully written with
+    `verb` before (latest ALLOW rows of the actions ledger). Feeds the
+    conditional overwrite-confirmation in policy.decide: re-writing AURA's
+    own known file stays instant; overwriting anything else existing asks
+    first. Empty set when no store is attached (strictest reading)."""
+    if store is None:
+        return set()
+    try:
+        rows = store.conn.execute(
+            "SELECT result FROM actions WHERE verb=? AND verdict='ALLOW' "
+            "ORDER BY created_at DESC LIMIT 200", (verb,)).fetchall()
+    except Exception:
+        return set()
+    out: set[str] = set()
+    for (raw,) in rows:
+        try:
+            data = json.loads(raw or "{}")
+        except (TypeError, ValueError):
+            continue
+        path = data.get("path") if isinstance(data, dict) else None
+        if path:
+            out.add(os.path.abspath(str(path)))
+    return out
+
+
 @dataclass
 class Executor:
     engine: PolicyEngine = field(default_factory=PolicyEngine)
@@ -85,6 +112,7 @@ class Executor:
     # fail loudly without it; secrets are refused inside MemoryManager.
     memory: Any = None
     reminders: Any = None    # v13.15 ReminderStore (set_reminder) — None fails loudly
+    tool_results: Any = None  # v13.25.10: actions-ledger store for known-written-paths
     # v7.1 backends — None means "not installed here" and every verb below fails
     # loudly at use time with that exact reason (same honesty rule as `system`).
     launcher: Any = None       # AppLauncher (apps.py) — open_app / ms-settings door
@@ -110,8 +138,18 @@ class Executor:
         args = fill_slots(verb, args, spec,
                           approval_token=approval.token if approval else "",
                           session_token=self.broker.token)
-        decision = self.engine.decide(verb, args, approval=approval, untrusted_source=untrusted_source)
-        if decision.verdict is Verdict.CONFIRM:  # unreachable since v13.14.2 (no CONFIRM verdicts exist)
+        # v13.25.10: the executor re-decides with the same conditional rule
+        # the planner/voice path used — overwriting an existing file AURA has
+        # never written is refused here unless a valid approval token rides
+        # along, so no caller can bypass the confirmation by skipping the
+        # planner.
+        known = ({v: known_written_paths(self.tool_results, v)
+                  for v in ("write_file", "edit_spreadsheet")}
+                 if verb in ("write_file", "edit_spreadsheet") else None)
+        decision = self.engine.decide(verb, args, approval=approval,
+                                      untrusted_source=untrusted_source,
+                                      tool_results=known)
+        if decision.verdict is Verdict.CONFIRM:  # conditional overwrite-confirm (v13.25.10)
             raise AuraError("refused by policy", code=Code.E_POLICY_DENY)
         if decision.verdict is Verdict.DENY:
             raise AuraError(decision.reason, code=decision.code or Code.E_POLICY_DENY)

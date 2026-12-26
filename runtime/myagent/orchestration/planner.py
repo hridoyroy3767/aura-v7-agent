@@ -67,7 +67,8 @@ class Planner:
                    memory_context: list[dict] | None = None,
                    memory_trusted: bool = False,
                    soul: str | None = None,
-                   emotion_hint: str | None = None) -> PlanResult:
+                   emotion_hint: str | None = None,
+                   tool_results: dict | None = None) -> PlanResult:
         msgs = build_messages(goal, tools=list(self.tools.values()), context=context,
                               untrusted_blocks=untrusted_blocks, lang=lang, persona_id=persona_id,
                               memory_context=memory_context, soul=soul,
@@ -103,7 +104,8 @@ class Planner:
                 continue
             d = self.engine.decide(s.verb, s.args,
                                    untrusted_source=bool(untrusted_blocks) or context_is_untrusted
-                                   or (bool(memory_context) and not memory_trusted))
+                                   or (bool(memory_context) and not memory_trusted),
+                                   tool_results=tool_results)
             steps.append(PlannedStep(s.verb, s.args, s.why, d))
         question = plan.question
         fallback = False

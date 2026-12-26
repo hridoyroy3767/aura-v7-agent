@@ -1,35 +1,43 @@
 # AURA — build status
 
-Last updated: 2026-12-26 · v13.25.9 · every number below is reproducible with the
+Last updated: 2026-12-26 · v13.25.10 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
 
 - **Installed product:** the GitHub `windows-msi-latest` release carries the v13.25.6
-  EXE/MSI (built 2026-12-26 on explicit user order). Source is at v13.25.9; a new
+  EXE/MSI (built 2026-12-26 on explicit user order). Source is at v13.25.10; a new
   installer is produced only on explicit user request — never by default.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
-  Logs & Diagnostics. 266 vitest tests / 33 files, `tsc --noEmit` clean.
-- **Runtime:** 83 verbs — 77 ALLOW / 5 CONFIRM / 1 DENY (`run_shell`), schema v7, generated
+  Logs & Diagnostics. 263 vitest tests / 34 files, `tsc --noEmit` clean.
+- **Runtime:** 83 verbs — 73 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), schema v7, generated
   from `agent/aura_model.json`; 14 IPC ops; deny-by-default policy engine (HMAC-bound
   approval tokens, 120 s, single-use); offline local intents (Bangla + English);
   OpenRouter-first web research with DuckDuckGo/Bing fallback; encrypted consented memory
-  (schema v7, sealed embeddings); self-healing sidecar. 924 pytest passed, 19 skipped
+  (schema v7, sealed embeddings); self-healing sidecar. 946 pytest passed, 19 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
-  endpointing on measured PCM. Transcript↔audio correlation is INFERRED only — Gemini
-  transcripts carry no utterance ID, so audio attaches solely when one candidate is
-  unique AND fresh (ended ≤4 s before the transcript) AND rate-plausible; anything else
-  (ambiguous / stale / duplicate) degrades to text-only emotion analysis with feature
-  keys absent, never guessed. 82 curated voice tools (every ALLOW verb; the R5 DENY
+  endpointing on measured PCM. Transcript↔audio correlation is TEXT-ONLY by contract
+  since v13.25.10 — Gemini transcripts carry `{text}` and no utterance ID, so identity
+  can never be proven: audio features are NEVER attached to a transcript (energy /
+  variation / rate keys absent = explicitly unavailable, never zero, never guessed).
+  Utterance records still feed System Status counters (completed / text-only / pending /
+  attach-refused / expired / duplicates). 82 curated voice tools (every non-DENY verb; the R5 DENY
   verb is never declared).
-- **Permissions (smart scope, v13.25.3):** exactly five verbs park for an Allow/Deny
+- **Permissions (smart scope, v13.25.3 → v13.25.10):** nine verbs park for an Allow/Deny
   confirmation — `trash`, `send_message`, `submit_form`, `empty_recycle_bin`,
-  `shutdown_pc` (voice banner and chat card alike; cancel / reject / timeout = nothing
-  runs). All other ALLOW verbs execute on the spoken or typed instruction.
-  `run_shell` stays DENY.
+  `shutdown_pc`, `move_file`, `rename_file`, `copy_file`, `zip_folder` (voice banner and
+  chat card alike; cancel / reject / timeout = nothing runs). Additionally `write_file`
+  and `edit_spreadsheet` confirm CONDITIONALLY in `policy.decide`: creating a new file
+  is instant, overwriting a file AURA has never written asks first, and re-writing
+  AURA's own known file (actions ledger) is instant again — the executor re-decides
+  with the same rule, so a direct backend call cannot bypass it. The banner names the
+  exact target (overwrite + size / move source→destination / delete / send) derived
+  from the pending payload, and `handle_confirm` fails closed if that target changed
+  since the banner. `run_shell` stays DENY. Ordinary Chrome / YouTube / search /
+  volume actions remain instant.
 - **Computer Use Engine (v13.12, upgraded v13.17):** five verbs — `capture_screen`,
   `analyze_screen` (local OCR + UIA + Set-of-Marks numbered overlay from UIA rects —
   pixels never leave the machine), `find_ui_element` (exact UIA rect or an honest
@@ -45,6 +53,52 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.25.10 — Voice reliability, permission hardening & runtime diagnostics (2026-12-26)
+
+Phase-0 audit first (Gemini contract, policy engine, executor overwrite paths, status
+channels), then three scoped fixes. No architecture replacement, no new dependencies,
+no EXE (built only on explicit order).
+
+- **Voice correlation → text-only contract (P0).** Verified again from the wire
+  contract: Gemini Live input transcripts carry `{text}` only — no utterance ID, no
+  sequence. Uniqueness/freshness/rate heuristics can reject a candidate but can never
+  prove Transcript→Utterance identity (the delayed-transcript-during-new-speech case
+  attaches the WRONG audio under every heuristic). So `correlateUtterance()` no longer
+  attaches anything: every final goes to text-only emotion analysis with feature keys
+  ABSENT (explicit unavailable, never zero). Counters remain as diagnostics
+  (completed / text-only / attach-refused / expired / duplicates, last status
+  `TEXT_ONLY`); session reset on reconnect clears records. The shell LevelBuffer that
+  fed level-derived features is removed. Losing valid audio features here is the safe
+  direction: a wrong-sounding emotion hint is worse than none.
+- **Permissions (P0).** (a) `move_file` / `rename_file` / `copy_file` / `zip_folder`
+  join the CONFIRM set (9 total; contracts regenerated, audit updated). (b)
+  `write_file` / `edit_spreadsheet` confirm conditionally in `policy.decide` when
+  overwriting an existing file AURA has never written (ledger-derived known-paths via
+  `tool_results`, threaded planner → policy → executor; the executor re-decides, so
+  direct backend calls cannot bypass). New files and AURA's own files stay instant.
+  (c) The approval banner now carries a `detail` line derived from the exact pending
+  payload (target, size, destination, reversibility), through chat + voice; the
+  runtime re-derives it at confirm time and fails closed (`E_APPROVAL_MISMATCH`,
+  nothing executes) if the target changed since the banner. Token semantics unchanged
+  (HMAC payload-bound, 120 s, single-use; expired/replayed/tampered → DENY).
+  (d) Latent bug fixed en route: the verifier had no evidence shapes for
+  move/copy/rename/zip (+ edit_spreadsheet / write_document / unzip / empty_recycle_bin
+  / shutdown_pc / cancel_shutdown), so approved runs reported FAILED after succeeding.
+- **Diagnostics (P1).** System Status no longer hardcodes numbers: tool counts derive
+  from the generated registry (83 total / 82 available / 9 approval-restricted /
+  1 blocked); vector state comes from the runtime probe (enabled, indexed, total,
+  last-indexed timestamp, honest keyword-only reason); `agent_rss_mb` and
+  `python_version` are real runtime process facts (new `get_system_status` fields) or
+  null — never fake 0; network throughput reads unavailable (not measured anywhere);
+  cpu/memory degrade to null when the runtime isn't answering; partial failures
+  degrade only their own block. `secret_protection` now distinguishes the two real
+  stores (provider keys: OS keyring; runtime memory vault: local encrypted).
+- **Docs (P1).** README/STATUS synced to v13.25.10 with real counts and an explicit
+  verification-tier section. Windows-integration suites are documented as PENDING
+  (real Windows + `AURA_WIN_IT=1` required) — not claimed as passed.
+- Gates: pytest 946 passed / 19 skipped · vitest 263 passed · `tsc --noEmit` clean ·
+  audit 93/0/1. No installer built (explicit-order rule).
 
 ## v13.25.9 — Correlation tightening + STATUS Current State rewrite (2026-12-26)
 

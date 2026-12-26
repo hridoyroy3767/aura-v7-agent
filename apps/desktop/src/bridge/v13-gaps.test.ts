@@ -63,8 +63,10 @@ describe('the real capability registry (Skills page source)', () => {
     expect(explain?.risk_class).toBe('R2');
     expect(explain?.verdict).toBe('ALLOW');
     expect(explain?.requires_approval).toBe(false);
+    // v13.25.10: the five high-impact verbs PLUS move/rename/copy/zip park.
     expect(body.tools.filter((t) => t.requires_approval).map((t) => t.verb).sort())
-      .toEqual(['empty_recycle_bin', 'send_message', 'shutdown_pc', 'submit_form', 'trash']);
+      .toEqual(['copy_file', 'empty_recycle_bin', 'move_file', 'rename_file',
+        'send_message', 'shutdown_pc', 'submit_form', 'trash', 'zip_folder']);
     const trash = body.tools.find((t) => t.verb === 'trash');
     expect(trash?.verdict).toBe('CONFIRM');
     expect(trash?.requires_approval).toBe(true);

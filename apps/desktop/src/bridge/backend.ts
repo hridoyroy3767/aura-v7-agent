@@ -120,6 +120,9 @@ async function buildStatus(): Promise<Status> {
     disk_percent: 0, uptime_seconds: Math.floor((Date.now() - startTime) / 1000),
     platform: navigator.platform || 'windows', cpu_count: navigator.hardwareConcurrency || 4,
     battery_percent: null,
+    // v13.25.10: real when the runtime answers, honest null otherwise —
+    // never a fabricated 0 dressed up as a measurement.
+    agent_rss_mb: null, python_version: null, disk_free_gb: null, disk_total_gb: null,
   };
   let checks: HealthCheck[] = [];
   let health = 'ready';
@@ -137,6 +140,15 @@ async function buildStatus(): Promise<Status> {
       metrics.disk_percent = num('disk_percent');
       if (d.uptime_seconds !== undefined) metrics.uptime_seconds = num('uptime_seconds');
       if (d.battery_percent !== undefined && d.battery_percent !== null) metrics.battery_percent = num('battery_percent');
+      if (typeof d.process_rss_mb === 'number') metrics.agent_rss_mb = d.process_rss_mb;
+      if (typeof d.python_version === 'string') metrics.python_version = d.python_version;
+      if (typeof d.disk_free_bytes === 'number') metrics.disk_free_gb = Math.round((d.disk_free_bytes / 1e9) * 10) / 10;
+      if (typeof d.disk_total_bytes === 'number') metrics.disk_total_gb = Math.round((d.disk_total_bytes / 1e9) * 10) / 10;
+    } else {
+      // v13.25.10: a refused/failed reply is degraded too — metrics stay at
+      // their no-reading defaults and the status page shows unavailable,
+      // never a healthy-looking fake 0% dashboard.
+      health = 'degraded';
     }
   } catch {
     health = 'degraded';
@@ -157,15 +169,22 @@ async function buildStatus(): Promise<Status> {
     detail: 'Policy-gated tool runtime is connected.',
   };
   checks = [llm, memoryCheck, toolCheck];
+  // v13.25.10: the real memory count from the runtime (never a fake 0);
+  // a failed probe leaves null and the rest of the status untouched.
+  let memoryTotal: number | null = null;
+  try {
+    const mr = await (await pipe()).call<{ stats?: { total?: number } }>('MemoryManage', { action: 'stats' });
+    if (mr.ok && typeof mr.result?.stats?.total === 'number') memoryTotal = mr.result.stats.total;
+  } catch { /* honest null — partial failure must not blank other diagnostics */ }
   return {
-    version: '13.25.9', health,
+    version: '13.25.10', health,
     activity,
     metrics,
     checks,
     counts: {
       notes: store.listRecords('notes').length,
       tasks: store.listRecords('tasks').length,
-      memory: 0,
+      memory: memoryTotal,
     },
   };
 }
@@ -296,7 +315,7 @@ const cancelled = new Set<string>();
 /** Approvals the runtime is waiting on, keyed by approval_id. The Allow/Deny
  *  banner in the UI confirms through POST /tasks/:id/confirm, which resolves
  *  here — one yes runs exactly the payload that was shown. */
-const pendingApprovals = new Map<string, { session: string; question: string }>();
+const pendingApprovals = new Map<string, { session: string; question: string; detail?: string | null }>();
 
 async function chat(content: string, session: string): Promise<ApiResponse> {
   if (content.trim() === '/status') {
@@ -357,8 +376,8 @@ async function chat(content: string, session: string): Promise<ApiResponse> {
   for (const ap of reply.result.approvals ?? []) {
     const argsText = JSON.stringify(ap.args ?? {});
     const question = `AURA wants to run ${ap.verb} with ${argsText} (risk ${ap.risk_class}). Allow or deny?`;
-    pendingApprovals.set(ap.approval_id, { session, question });
-    emit('events', { type: 'task.confirmation', payload: { task_id: ap.approval_id, question } });
+    pendingApprovals.set(ap.approval_id, { session, question, detail: ap.detail ?? null });
+    emit('events', { type: 'task.confirmation', payload: { task_id: ap.approval_id, question, detail: ap.detail ?? null } });
     log('policy', 'warn', `Approval required: ${ap.verb} ${argsText}`);
   }
   return messageResponse(session, 'user', content, answer);
@@ -785,7 +804,7 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
     // A multi-step plan parks on the next card instead of closing — surface it.
     if (result.state === 'awaiting_approval') {
       for (const [nextId, next] of pendingApprovals) {
-        emit('events', { type: 'task.confirmation', payload: { task_id: nextId, question: next.question } });
+        emit('events', { type: 'task.confirmation', payload: { task_id: nextId, question: next.question, detail: next.detail ?? null } });
         break;
       }
     }

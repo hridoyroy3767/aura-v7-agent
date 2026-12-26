@@ -53,6 +53,7 @@ export interface ApprovalView {
   args: Record<string, unknown>
   risk_class: string
   expires_at: number
+  detail?: string | null
 }
 
 export interface CommandResult {

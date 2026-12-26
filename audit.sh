@@ -25,13 +25,17 @@ t = json.load(open('contracts/tools.schema.json'))
 i = json.load(open('contracts/ipc.schema.json'))
 verbs = t['x-verbs']
 typed = [v for v, s in verbs.items() if isinstance(s.get('argsSchema'), dict)]
-# v13.25.3 (user directive, "smart" scope): exactly five high-impact verbs
-# park for a human Allow/Deny (payload-bound tokens, policy.py); every other
-# non-R5 verb is instant ALLOW; R5 DENY. Any other approval shape is drift.
-CONFIRM_FIVE = {'trash', 'send_message', 'submit_form', 'empty_recycle_bin', 'shutdown_pc'}
+# v13.25.3 (user directive, "smart" scope) + v13.25.10: exactly nine verbs
+# park for a human Allow/Deny (payload-bound tokens, policy.py) — the five
+# high-impact verbs plus move/rename/copy/zip file operations; write_file and
+# edit_spreadsheet confirm conditionally in policy.decide when overwriting an
+# existing file AURA has never written; every other non-R5 verb is instant
+# ALLOW; R5 DENY. Any other contract approval shape is drift.
+CONFIRM_NINE = {'trash', 'send_message', 'submit_form', 'empty_recycle_bin', 'shutdown_pc',
+              'move_file', 'rename_file', 'copy_file', 'zip_folder'}
 appr = [v for v, s in verbs.items() if s.get('requiresApproval')]
-unexpected_appr = [v for v in appr if v not in CONFIRM_FIVE]
-missing_appr = [v for v in CONFIRM_FIVE if v not in appr]
+unexpected_appr = [v for v in appr if v not in CONFIRM_NINE]
+missing_appr = [v for v in CONFIRM_NINE if v not in appr]
 not_allowed = [v for v, s in verbs.items() if s['riskClass'] != 'R5' and s['verdict'] not in ('ALLOW', 'CONFIRM')]
 r5_not_denied = [v for v, s in verbs.items() if s['riskClass'] == 'R5' and s['verdict'] != 'DENY']
 print(f"  verbs={len(verbs)} typed={len(typed)} ipc_ops={len(i['properties']['op']['enum'])} "
@@ -67,7 +71,7 @@ allowed_extra = ['analyze_screen', 'capture_screen', 'click_ui_element',
                  'list_app_recipes', 'forget_recipe']
 sys.exit(0 if not missing and extra == sorted(allowed_extra) and len(typed) == len(verbs) and not unexpected_appr and not missing_appr and not not_allowed and not r5_not_denied else 1)
 PY
-[ $? -eq 0 ] && ok "model and generated contract match; all verbs typed; smart approval scope (5 CONFIRM, v13.25.3), R5 denied" || no "contract drift"
+[ $? -eq 0 ] && ok "model and generated contract match; all verbs typed; smart approval scope (9 CONFIRM, v13.25.10), R5 denied" || no "contract drift"
 
 python3 agent/gen_modules.py >/dev/null && ok "module interfaces generated from edges (io retired)" || no "module generation failed"
 python3 - <<'PY2'

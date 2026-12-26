@@ -65,9 +65,11 @@ def test_registry_growth_and_smart_approval_scope():
     reg = PolicyEngine().registry
     assert len(reg) == 83
     assert NEW_VERBS <= set(reg)
-    # v13.25.3 "smart" scope: only the five high-impact verbs park.
+    # v13.25.10 supersedes the v13.25.3 five-verb "smart" scope: the five
+    # high-impact verbs PLUS the four data-moving file verbs park.
     assert sorted(v for v, s in reg.items() if s["requiresApproval"]) == [
-        "empty_recycle_bin", "send_message", "shutdown_pc", "submit_form", "trash"]
+        "copy_file", "empty_recycle_bin", "move_file", "rename_file",
+        "send_message", "shutdown_pc", "submit_form", "trash", "zip_folder"]
     assert [v for v, s in reg.items() if s["verdict"] == "DENY"] == ["run_shell"]
 
 
@@ -100,17 +102,20 @@ def test_new_file_verbs_guarded_by_allow_roots(tmp_path):
     eng = PolicyEngine(allow_roots=(tmp_path,))
     inside = str(tmp_path / "doc.pdf")
     outside = "/etc/passwd"
-    for verb, args in (
-        ("read_document", {"path": inside}),
-        ("read_image_file", {"path": inside}),
-        ("rename_file", {"path": inside, "new_name": "x.pdf"}),
-        ("copy_file", {"path": inside, "dest": str(tmp_path / "b.pdf")}),
-        ("move_file", {"path": inside, "dest": str(tmp_path / "b.pdf")}),
-        ("zip_folder", {"path": str(tmp_path)}),
-        ("unzip_archive", {"path": inside}),
+    # v13.25.10: inside the roots, the read verbs stay instant ALLOW while
+    # rename/copy/move/zip park for approval (CONFIRM) — allow-list guard
+    # still runs first either way (outside-roots DENY below is unchanged).
+    for verb, args, want in (
+        ("read_document", {"path": inside}, Verdict.ALLOW),
+        ("read_image_file", {"path": inside}, Verdict.ALLOW),
+        ("rename_file", {"path": inside, "new_name": "x.pdf"}, Verdict.CONFIRM),
+        ("copy_file", {"path": inside, "dest": str(tmp_path / "b.pdf")}, Verdict.CONFIRM),
+        ("move_file", {"path": inside, "dest": str(tmp_path / "b.pdf")}, Verdict.CONFIRM),
+        ("zip_folder", {"path": str(tmp_path)}, Verdict.CONFIRM),
+        ("unzip_archive", {"path": inside}, Verdict.ALLOW),
     ):
         d = eng.decide(verb, args)
-        assert d.verdict is Verdict.ALLOW, (verb, d.reason)
+        assert d.verdict is want, (verb, d.reason)
     for verb, args in (
         ("read_document", {"path": outside}),
         ("read_image_file", {"path": outside}),

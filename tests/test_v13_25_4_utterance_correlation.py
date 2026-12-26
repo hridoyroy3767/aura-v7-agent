@@ -1,9 +1,10 @@
 """v13.25.4 — emotion-side correlation contract (Python half).
 
-Correlation itself lives in the shell (shim.ts): audio features are attached
-to a transcript ONLY on a uniqueness-proven match, otherwise the
-emotion_voice payload carries NO energy/variation/rate keys at all. This
-file pins the Python half of that contract:
+Correlation itself lives in the shell (shim.ts): since v13.25.10 audio
+features are NEVER attached to a transcript (transcripts carry no utterance
+ID, so identity is unprovable) — the emotion_voice payload is text-only and
+carries NO energy/variation/rate keys at all. This file pins the Python
+half of that contract:
 
 - omitted features == unavailable (voice arousal None), NEVER read as
   zero-energy evidence;

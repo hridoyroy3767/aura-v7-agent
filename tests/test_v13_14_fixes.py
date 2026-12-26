@@ -115,19 +115,25 @@ def test_explain_screenshot_needs_no_approval_in_the_contract():
     assert spec["requiresApproval"] is False
 
 
-CONFIRM_FIVE = ["empty_recycle_bin", "send_message", "shutdown_pc", "submit_form", "trash"]
+# v13.25.10 scope (supersedes the v13.25.3 five): + move/rename/copy/zip.
+CONFIRM_NINE = ["copy_file", "empty_recycle_bin", "move_file", "rename_file",
+                "send_message", "shutdown_pc", "submit_form", "trash", "zip_folder"]
 
 
-def test_only_the_five_high_impact_verbs_need_approval():
-    # v13.25.3 (user directive, "smart" scope): exactly five verbs park for a
-    # human Allow/Deny — trash (R3), send_message + submit_form (R4),
-    # empty_recycle_bin + shutdown_pc (high-impact R2). Everything else stays
-    # instant ALLOW on the user's instruction; run_shell is the single DENY.
+def test_only_the_nine_approval_verbs_need_approval():
+    # v13.25.3 (user directive, "smart" scope) superseded by v13.25.10 (spec
+    # §4): nine verbs park for a human Allow/Deny — the original five
+    # (trash R3, send_message + submit_form R4, empty_recycle_bin +
+    # shutdown_pc high-impact R2) PLUS move_file / rename_file / copy_file /
+    # zip_folder, which can destroy or relocate user data. write_file and
+    # edit_spreadsheet confirm CONDITIONALLY in policy.decide (overwrite of
+    # an unknown existing file) while staying contract-ALLOW. Everything
+    # else stays instant ALLOW on the user's instruction; run_shell DENY.
     reg = PolicyEngine().registry
-    assert sorted(v for v, s in reg.items() if s["requiresApproval"]) == CONFIRM_FIVE
-    assert sorted(v for v, s in reg.items() if s["verdict"] == "CONFIRM") == CONFIRM_FIVE
+    assert sorted(v for v, s in reg.items() if s["requiresApproval"]) == CONFIRM_NINE
+    assert sorted(v for v, s in reg.items() if s["verdict"] == "CONFIRM") == CONFIRM_NINE
     assert [v for v, s in reg.items() if s["verdict"] == "DENY"] == ["run_shell"]
-    assert sum(1 for s in reg.values() if s["verdict"] == "ALLOW") == 77
+    assert sum(1 for s in reg.values() if s["verdict"] == "ALLOW") == 73
 
 
 def test_explain_screenshot_executes_without_any_approval(tmp_path, monkeypatch):

@@ -3,7 +3,7 @@
 Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.
 
 - verbs: **83**
-- approval-required: **5**
+- approval-required: **9**
 - denied: **1**
 
 | verb | class | verdict | approval | timeout | idempotent | scope |
@@ -63,18 +63,18 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `close_browser_tab` | R2 | ALLOW | no | 15s | no | local-modify |
 | `close_window` | R2 | ALLOW | no | 15s | no | local-modify |
 | `connect_wifi` | R2 | ALLOW | no | 15s | no | local-modify |
-| `copy_file` | R2 | ALLOW | no | 15s | no | local-modify |
+| `copy_file` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `edit_spreadsheet` | R2 | ALLOW | no | 15s | no | local-modify |
 | `empty_recycle_bin` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `explain_screenshot` | R2 | ALLOW | no | 15s | no | local-modify |
 | `fill_form` | R2 | ALLOW | no | 15s | no | local-modify |
 | `forget_memory` | R2 | ALLOW | no | 15s | no | local-modify |
-| `move_file` | R2 | ALLOW | no | 15s | no | local-modify |
+| `move_file` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `office_insert_text` | R2 | ALLOW | no | 15s | no | local-modify |
 | `office_set_cell` | R2 | ALLOW | no | 15s | no | local-modify |
 | `read_image_file` | R2 | ALLOW | no | 15s | no | local-modify |
 | `record_screen` | R2 | ALLOW | no | 15s | no | local-modify |
-| `rename_file` | R2 | ALLOW | no | 15s | no | local-modify |
+| `rename_file` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `screen_click` | R2 | ALLOW | no | 15s | no | local-modify |
 | `screen_type` | R2 | ALLOW | no | 15s | no | local-modify |
 | `set_bluetooth_state` | R2 | ALLOW | no | 15s | no | local-modify |
@@ -86,7 +86,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `unzip_archive` | R2 | ALLOW | no | 15s | no | local-modify |
 | `write_document` | R2 | ALLOW | no | 15s | no | local-modify |
 | `write_file` | R2 | ALLOW | no | 15s | no | local-modify |
-| `zip_folder` | R2 | ALLOW | no | 15s | no | local-modify |
+| `zip_folder` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `trash` | R3 | CONFIRM | yes | 30s | no | local-destructive |
 | `send_message` | R4 | CONFIRM | yes | 20s | no | external |
 | `submit_form` | R4 | CONFIRM | yes | 20s | no | external |

@@ -2,10 +2,12 @@
 
 AURA is a voice-first desktop agent for Windows. You type or speak a request; AURA plans it,
 the runtime policy gate decides what is allowed, the approved step runs, and the result is
-verified and reported honestly. Nothing runs without passing the gate. Five destructive
-actions — deleting, sending a message, submitting a form, emptying the Recycle Bin and
-shutdown — wait for an explicit Allow/Deny confirmation; everything else the policy
-allows runs directly on your instruction, and shell access is denied outright.
+verified and reported honestly. Nothing runs without passing the gate. Nine actions —
+deleting, sending a message, submitting a form, emptying the Recycle Bin, shutdown, and
+moving / renaming / copying / zipping files — wait for an explicit Allow/Deny confirmation
+that names the exact target; overwriting an existing file asks too (creating a new one
+does not). Everything else the policy allows runs directly on your instruction, and
+shell access is denied outright.
 
 ## What works today
 
@@ -15,9 +17,9 @@ allows runs directly on your instruction, and shell access is denied outright.
   instantly, with no API key. Everything else goes to the AI provider you configure.
 - **Vision-based screen control (v13.0).** "Click the Settings gear" / "type hello" — spoken or
   typed, in Bangla or English: AURA looks at the screen through the configured vision-capable
-  AI, finds the target, and acts on your directive. (Confirmation appears only for the five
-  destructive actions listed above — deleting, sending, submitting, emptying the Recycle
-  Bin, shutdown.)
+  AI, finds the target, and acts on your directive. (Confirmation appears only for the
+  actions listed above — the destructive/external verbs, file moves, and overwriting an
+  existing file; ordinary commands stay instant.)
 - **Three AI providers** — Google Gemini (reasoning + Gemini Live voice), Groq, OpenRouter —
   with real "Test connection" that lists the models your key can use as clickable chips.
 - **Voice** — Gemini Live conversation with push-to-talk, transcript editing, and voice-driven
@@ -39,11 +41,11 @@ commands and answers in the language you speak.
 
 - `apps/desktop/` — the installed desktop app: React UI (`src/gen1`), Tauri 2 + Rust host
   (`src-tauri`), the Gen-1 bridge and the real Gemini Live voice engine (`src/bridge`).
-- `runtime/myagent/` — the Python agent runtime: policy engine, planner, tools (47 verbs),
+- `runtime/myagent/` — the Python agent runtime: policy engine, planner, tools (83 verbs),
   research, memory, perception, diagnostics. Frozen into the installer by PyInstaller.
 - `contracts/` — generated JSON contracts (IPC ops, tool verbs, voice tools) — the single
-  source of truth; regenerate with `scripts/gen_contracts.py`, never hand-edit.
-- `tests/` — the Python suite (499 passing + 9 Windows-only skips).
+  source of truth; regenerate with `python agent/gen_contracts.py`, never hand-edit.
+- `tests/` — the Python suite (946 passing + 19 Windows-only skips, v13.25.10).
 - `docs/adr/` — architecture decision records; `PRIVACY.md`, `THIRD_PARTY_NOTICES.md`,
   `RELEASE.md`, `STATUS.md`.
 
@@ -65,3 +67,31 @@ PYTHONPATH=runtime python -m pytest -q
 
 Windows compilation of the Tauri host and the installer build run on the GitHub Actions
 Windows runner (`.github/workflows/windows-installer.yml`).
+
+## Verification status (v13.25.10)
+
+Evidence is reported in tiers — a lower tier never upgrades a claim to a higher one:
+
+- **Implemented + automated-test verified** (Linux sandbox, this release): policy gate and
+  approval flow (payload-bound tokens, conditional overwrite confirmation, stale-approval
+  fail-closed), chat + voice tool paths against fake transports, voice text-only emotion
+  contract, runtime diagnostics derivation, memory/keyword fallback, contract generation.
+  Counts: pytest 946 passed / 19 skipped, vitest 263 passed, `tsc --noEmit` clean,
+  `audit.sh` 93 passed / 0 failed / 1 skipped.
+- **Mock verified only**: provider HTTP shapes, Gemini Live token minting (error surfaces are
+  real HTTP errors; a successful live session needs a real key + network), screen capture /
+  OCR / UIA backends behind injected fakes.
+- **Windows-integration tested**: the gated suites `tests/test_window_activation_win11.py`
+  (real Chrome / YouTube / Settings / foreground) and `tests/test_windows_half.py` exist and
+  are **pending** — they skip unless run on real Windows with `AURA_WIN_IT=1`. No result from
+  them is claimed for v13.25.10.
+- **Not yet verified on hardware for this release**: microphone measurement, device
+  selection/fallback, voice interruption/reconnect, window foregrounding, volume/brightness
+  honesty on real devices. Each must be exercised on the target machine before it is
+  called working.
+
+Known limitations: voice emotion analysis is text-only (Gemini transcripts carry no
+utterance ID, so audio features are never attached — deliberately unavailable, never
+guessed); folder move/rename evidence reports bytes as unavailable; a same-size,
+different-content edit between the approval banner and the yes is not detected (target
+size + path are pinned, not a content hash).

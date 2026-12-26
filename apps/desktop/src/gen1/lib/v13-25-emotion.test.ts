@@ -1,7 +1,7 @@
 /**
  * v13.25 — Emotion & Empathy shell surface:
- *  - the mic-level rolling buffer yields coarse arousal features (or null
- *    when there is not enough signal yet);
+ *  - (v13.25.10) audio features are never attached to transcripts — voice
+ *    emotion analysis is text-only, features explicitly unavailable;
  *  - the local toggle mirror defaults ON and gates the voice hook;
  *  - the final USER transcript posts emotion_voice with those features —
  *    partials and assistant words never do;
@@ -11,9 +11,7 @@
  */
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { installGen1Bridge } from './shim';
-import {
-  LevelBuffer, emotionFlagOn, setEmotionFlagLocal, voiceLevels,
-} from './emotionVoice';
+import { emotionFlagOn, setEmotionFlagLocal } from './emotionVoice';
 import { emotionPromptForVoice, setTransport } from '../../bridge/backend';
 import { emit } from '../../bridge/events';
 import type { Transport } from '../../lib/ipc';
@@ -65,53 +63,9 @@ beforeEach(() => {
   enabled = true;
   lastVoiceState = null;
   window.localStorage.clear();
-  voiceLevels.clear();
 });
 
-// ── LevelBuffer ────────────────────────────────────────────────────────────
-
-describe('LevelBuffer', () => {
-  it('returns null until MIN_SAMPLES frames land in the window', () => {
-    const b = new LevelBuffer();
-    b.push(0.5, 1000);
-    b.push(0.6, 1100);
-    expect(b.features(1200)).toBeNull();
-  });
-
-  it('computes energy mean, variation and rate over the last 6s', () => {
-    const b = new LevelBuffer();
-    // steady loud-ish frames every 100ms for 1s → rate ≈ 10/s
-    for (let i = 0; i < 10; i += 1) b.push(0.8, 1000 + i * 100);
-    const f = b.features(1900);
-    expect(f).not.toBeNull();
-    expect(f!.energy).toBeCloseTo(0.8, 5);
-    expect(f!.variation).toBeCloseTo(0, 5);
-    expect(f!.rate).toBeGreaterThan(8);
-    expect(f!.rate).toBeLessThan(13);
-  });
-
-  it('variation grows with level swings; stale samples fall out of the window', () => {
-    const b = new LevelBuffer();
-    for (let i = 0; i < 6; i += 1) b.push(i % 2 === 0 ? 0.1 : 0.9, 1000 + i * 100);
-    const f = b.features(1500);
-    expect(f!.variation).toBeGreaterThan(0.3);
-    // 10s later every sample is outside the 6s window → null again
-    expect(b.features(11500)).toBeNull();
-  });
-
-  it('clamps levels to [0,1] and ignores non-finite input', () => {
-    const b = new LevelBuffer();
-    b.push(5, 1000);
-    b.push(Number.NaN, 1100);
-    b.push(-2, 1200);
-    expect(b.size).toBe(2);
-    b.clear();
-    expect(b.size).toBe(0);
-    expect(b.features(1200)).toBeNull();
-  });
-});
-
-// ── toggle flag mirror ─────────────────────────────────────────────────────
+// (LevelBuffer removed in v13.25.10 — level-derived features are never attached to transcripts.)
 
 describe('emotion flag mirror', () => {
   it('defaults ON and round-trips the local mirror', () => {
@@ -126,9 +80,9 @@ describe('emotion flag mirror', () => {
 // ── shim voice hook ────────────────────────────────────────────────────────
 
 describe('voice hook', () => {
-  it('final USER words post emotion_voice with correlated utterance features; partials/assistant never do', async () => {
-    // v13.25.3: features come from the COMPLETED utterance (engine-endpointed,
-    // correlated by id) — loose level frames no longer qualify as evidence.
+  it('final USER words post emotion_voice TEXT-ONLY; partials/assistant never do (v13.25.10)', async () => {
+    // v13.25.10 §3: transcripts carry no utterance ID, so even with a fresh
+    // completed utterance present, NO audio features attach — text-only.
     emit('voice', {
       type: 'audioStats', inputLevel: 0.6, outputLevel: 0.05, micFrames: 900,
       lastMicFrameTs: Date.now(), voiceActive: true, rms: 0.15, peak: 0.7,
@@ -146,9 +100,9 @@ describe('voice hook', () => {
     expect(memCalls('emotion_voice')).toHaveLength(1);
     const payload = memCalls('emotion_voice')[0]!.payload;
     expect(payload.text).toContain('মনটা ভালো নেই');
-    expect(payload.energy).toBeCloseTo(0.62, 5);
-    expect(payload.variation).toBeCloseTo(0.18, 5);
-    expect(typeof payload.rate).toBe('number');
+    expect(payload.energy).toBeUndefined();
+    expect(payload.variation).toBeUndefined();
+    expect(payload.rate).toBeUndefined();
   });
 
   it('posts nothing when the local toggle mirror is OFF', async () => {
