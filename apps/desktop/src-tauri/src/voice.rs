@@ -62,7 +62,27 @@ fn live_setup_with_voice(voice: Option<&str>) -> Value {
 /// sanitised hard: optional "models/" prefix stripped, then only
 /// [A-Za-z0-9._-]{1,64} — anything else falls back to the default, so a bad or
 /// hostile value can never steer the token request anywhere strange.
+/// v13.25.1 — Settings → Voice activity sensitivity → Gemini Live VAD enums.
+/// Allowlisted exactly like the model id (trim + lowercase + low|medium|high);
+/// anything else returns None and the setup simply omits the block, leaving
+/// Google's default activity detection in charge.
+fn vad_sensitivity_fields(vad: Option<&str>) -> Option<(&'static str, &'static str)> {
+    let normalized = vad.map(str::trim)?.to_ascii_lowercase();
+    match normalized.as_str() {
+        "low" => Some(("START_SENSITIVITY_LOW", "END_SENSITIVITY_LOW")),
+        "medium" => Some(("START_SENSITIVITY_MEDIUM", "END_SENSITIVITY_MEDIUM")),
+        "high" => Some(("START_SENSITIVITY_HIGH", "END_SENSITIVITY_HIGH")),
+        _ => None,
+    }
+}
+
 fn live_setup_with_voice_and_model(voice: Option<&str>, model: Option<&str>, soul: Option<&str>) -> Value {
+    live_setup_full(voice, model, soul, None)
+}
+
+/// v13.25.1 — the old 3-arg builder grew a 4th knob (VAD sensitivity). The
+/// 3-arg wrapper above keeps every existing caller/test untouched.
+fn live_setup_full(voice: Option<&str>, model: Option<&str>, soul: Option<&str>, vad_sensitivity: Option<&str>) -> Value {
     let model_id = model
         .map(str::trim)
         .map(|m| m.strip_prefix("models/").unwrap_or(m))
@@ -81,6 +101,18 @@ fn live_setup_with_voice_and_model(voice: Option<&str>, model: Option<&str>, sou
         },
         "tools": [{ "functionDeclarations": voice_declarations() }]
     });
+    // v13.25.1 — voice-activity sensitivity from Settings, stamped into the
+    // setup HERE so the minted token and the sent setup always agree (the
+    // client never patches the locked setup after minting).
+    if let Some((start_sensitivity, end_sensitivity)) = vad_sensitivity_fields(vad_sensitivity) {
+        setup["realtimeInputConfig"] = json!({
+            "automaticActivityDetection": {
+                "disabled": false,
+                "startOfSpeechSensitivity": start_sensitivity,
+                "endOfSpeechSensitivity": end_sensitivity
+            }
+        });
+    }
     // v13.21 — the user's Soul (rendered by the Python sidecar) joins the
     // instruction. Sanitized hard like the model id: trim, cap 2000 chars,
     // strip control chars (newlines kept) — a hostile or corrupt value can
@@ -197,11 +229,11 @@ fn mint_snippet(text: &str) -> String {
 }
 
 #[tauri::command]
-pub async fn create_gemini_live_token(voice: Option<String>, model: Option<String>, soul: Option<String>) -> Result<VoiceToken, String> {
+pub async fn create_gemini_live_token(voice: Option<String>, model: Option<String>, soul: Option<String>, vad_sensitivity: Option<String>) -> Result<VoiceToken, String> {
     let api_key = tauri::async_runtime::spawn_blocking(read_key)
         .await
         .map_err(|_| "E_CREDENTIAL_STORE".to_string())??;
-    let setup = live_setup_with_voice_and_model(voice.as_deref(), model.as_deref(), soul.as_deref());
+    let setup = live_setup_full(voice.as_deref(), model.as_deref(), soul.as_deref(), vad_sensitivity.as_deref());
     let body = live_token_request(setup.clone());
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -374,6 +406,45 @@ mod tests {
             body["bidiGenerateContentSetup"]["model"],
             "models/gemini-3.8-live"
         );
+    }
+
+    #[test]
+    fn vad_sensitivity_stamps_realtime_input_config() {
+        let high = live_setup_full(None, None, None, Some("high"));
+        assert_eq!(
+            high["realtimeInputConfig"]["automaticActivityDetection"]["startOfSpeechSensitivity"],
+            "START_SENSITIVITY_HIGH"
+        );
+        assert_eq!(
+            high["realtimeInputConfig"]["automaticActivityDetection"]["endOfSpeechSensitivity"],
+            "END_SENSITIVITY_HIGH"
+        );
+        assert_eq!(
+            high["realtimeInputConfig"]["automaticActivityDetection"]["disabled"],
+            false
+        );
+        let low = live_setup_full(None, None, None, Some(" Low "));
+        assert_eq!(
+            low["realtimeInputConfig"]["automaticActivityDetection"]["startOfSpeechSensitivity"],
+            "START_SENSITIVITY_LOW"
+        );
+        let medium = live_setup_full(None, None, None, Some("medium"));
+        assert_eq!(
+            medium["realtimeInputConfig"]["automaticActivityDetection"]["endOfSpeechSensitivity"],
+            "END_SENSITIVITY_MEDIUM"
+        );
+    }
+
+    #[test]
+    fn vad_sensitivity_unknown_or_absent_omits_the_block() {
+        // Absent (the 3-arg wrapper path) and garbage values both leave
+        // Google's default VAD in charge — the key must not appear at all.
+        let none = live_setup_full(None, None, None, None);
+        assert!(none.get("realtimeInputConfig").is_none());
+        let hostile = live_setup_full(None, None, None, Some("high\"; DROP"));
+        assert!(hostile.get("realtimeInputConfig").is_none());
+        let wrapped = live_setup_with_voice_and_model(None, None, None);
+        assert!(wrapped.get("realtimeInputConfig").is_none());
     }
 
     #[test]

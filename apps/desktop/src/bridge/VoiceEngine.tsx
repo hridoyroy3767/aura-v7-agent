@@ -15,6 +15,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useLiveVoice, type LiveEvent } from '../features/voice/use-live-voice';
 import { emit, emitVoiceLevel, subscribe } from './events';
 import { emotionPromptForVoice, reportVoiceState, soulPromptForVoice } from './backend';
+import { readLiveVoiceSettings } from './voiceSettings';
 import { registerVoiceApproval } from './voice-approvals';
 import { feedVoiceTranscript, finalizeVoiceTranscripts, resetVoiceTranscripts } from './transcripts';
 
@@ -110,6 +111,9 @@ export function VoiceEngine() {
       // v13.12 — dual-side live transcription: every Live event first feeds the
       // Transcript Manager (partials → chat draft / streaming bubble; the turn
       // boundary finalizes both sides exactly once). A fresh session resets it.
+      if (event.type === 'app.device.fallback') {
+        reportVoiceState({ detail: 'The selected microphone was not found — using the system default mic this session.' });
+      }
       if (event.type === 'app.connected') resetVoiceTranscripts();
       feedVoiceTranscript(event);
       if (event.type === 'app.closed') finalizeVoiceTranscripts(true);
@@ -122,7 +126,7 @@ export function VoiceEngine() {
 
   // start/stop/setMuted are stable callbacks and audioRef is stable, so one
   // subscription serves every render without re-binding.
-  const { start, stop, setMuted, audioRef } = voice;
+  const { start, stop, setMuted, interrupt, audioRef } = voice;
   const busyRef = useRef(false);
 
   useEffect(() => {
@@ -134,19 +138,14 @@ export function VoiceEngine() {
         busyRef.current = true;
         void (async () => {
           try {
-            // v10.0 — the voice picked in Settings → Providers drives the
-            // live session (read from the Gen-1 settings store).
-            let voiceName: string | undefined;
-            let liveModel: string | undefined;
-            try {
-              const raw = JSON.parse(localStorage.getItem('aura.gen1.v1') ?? '{}');
-              const v = raw?.settings?.providers?.geminiLive?.voice;
-              if (typeof v === 'string' && v.trim()) voiceName = v.trim();
-              // v13.3 — the Live model chosen in Settings drives the real voice
-              // session now (the token used to be pinned to the default model).
-              const m = raw?.settings?.providers?.geminiLive?.modelId;
-              if (typeof m === 'string' && m.trim()) liveModel = m.trim();
-            } catch { /* default voice + model */ }
+            // v10.0/v13.3/v13.25.1 — the live-session settings (voice name,
+            // model, mic/speaker picks, VAD sensitivity, barge-in) come from
+            // the one parser in voiceSettings.ts; before v13.25.1 only the
+            // name + model were read and the rest of the Voice section was
+            // display-only.
+            const liveSettings = readLiveVoiceSettings(localStorage.getItem('aura.gen1.v1'));
+            const voiceName = liveSettings.voiceName;
+            const liveModel = liveSettings.modelId;
             // v13.21 — the Soul joins the Live instruction (rendered by
             // Python, sanitized + capped in Rust); '' keeps the built-in only.
             // v13.22.1 FIELD FIX (2026-12-25 voice-start loop): if the mint
@@ -164,18 +163,28 @@ export function VoiceEngine() {
               .filter((x) => typeof x === 'string' && x.trim().length > 0).join('\n\n');
             let session: NativeVoiceToken;
             let soulDropped = false;
+            // v13.25.1 — vadSensitivity rides the mint so Rust stamps the
+            // matching realtimeInputConfig into the locked setup (the same
+            // setup object the token was minted with — no client-side drift).
+            const mintArgs = {
+              voice: voiceName ?? null, model: liveModel ?? null,
+              vadSensitivity: liveSettings.vadSensitivity,
+            };
             try {
               session = await invoke<NativeVoiceToken>('create_gemini_live_token',
-                { voice: voiceName ?? null, model: liveModel ?? null, soul: fullSoul || null });
+                { ...mintArgs, soul: fullSoul || null });
             } catch (e) {
               if (!fullSoul) throw e;
               soulDropped = true;
               session = await invoke<NativeVoiceToken>('create_gemini_live_token',
-                { voice: voiceName ?? null, model: liveModel ?? null, soul: null });
+                { ...mintArgs, soul: null });
             }
             const endpoint = new URL(session.websocketUrl);
             endpoint.searchParams.set('access_token', session.token);
-            start({ url: endpoint.href, direct: true, setup: session.setup, muted: false });
+            start({ url: endpoint.href, direct: true, setup: session.setup, muted: false,
+              inputDeviceId: liveSettings.inputDeviceId,
+              outputDeviceId: liveSettings.outputDeviceId,
+              allowInterruption: liveSettings.allowInterruption });
             if (soulDropped) {
               reportVoiceState({
                 detail: 'Voice connected without Soul — the token mint rejected it once (session started anyway).',
@@ -203,11 +212,15 @@ export function VoiceEngine() {
       } else if (cmd.action === 'ptt') {
         setMuted(!cmd.held);
       } else if (cmd.action === 'interrupt') {
-        // Barge-in: stop current audio and keep the session listening.
+        // v13.25.1 — explicit barge-in: actually CUT playback now (before it
+        // only unmuted) and keep the session listening. This is the user
+        // pressing interrupt — it beats the allowInterruption toggle, which
+        // only governs the SERVER-initiated interrupt.
+        interrupt();
         setMuted(false);
       }
     });
-  }, [start, stop, setMuted]);
+  }, [start, stop, setMuted, interrupt]);
 
   return <audio ref={audioRef} hidden />;
 }

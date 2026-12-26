@@ -30,6 +30,42 @@ commands in `README.md`.
   `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
   user's Chrome).
 
+## v13.25.1 — Voice settings: demo → wired (2026-12-26)
+
+Audit finding (user asked "is it just a demo?"): the Settings → Voice
+section saved five values and the live session read only two of them
+(voice name + model). Input device, output device, VAD sensitivity and
+barge-in were display-only — `getUserMedia` took no constraint, playback
+had no sink routing, the Rust setup carried no `realtimeInputConfig`, and
+the server-interrupt cut ignored the toggle. System Status audio counters
+were hardcoded 0/null. All fixed, STONIC-patterns adapted (their Python
+sounddevice picker + `automaticActivityDetection` block + measured output
+levels are the reference; AURA uses WebRTC equivalents):
+- **Input device:** exact `deviceId` constraint at session start; a
+  missing pick falls back to the system default AND surfaces a pill notice
+  (`app.device.fallback`), never a silent wrong mic.
+- **Output device:** `AudioContext.setSinkId` feature-detected (WebView2/
+  Chromium), failure keeps the system default.
+- **VAD sensitivity:** new `voiceSettings.ts` parser feeds the mint; Rust
+  stamps `realtimeInputConfig.automaticActivityDetection`
+  START/END_SENSITIVITY_* into the locked setup from an allowlisted
+  low|medium|high (garbage/absent omits the block → Google default).
+- **Barge-in:** toggle gates the server-interrupt playback cut; the
+  explicit UI interrupt now really cuts playback (`interrupt()` in the
+  engine) instead of only unmuting.
+- **Device list:** permission probe when ids are empty (fresh profile),
+  numbered names for unnamed devices, empty-id entries dropped, denied =
+  honest unavailable; Refresh devices button in Settings.
+- **Enable voice:** START AI with voice off now lands in an honest STOPPED
+  + reason (was: mint-less ERROR scream); typing keeps working.
+- **Status counters:** real frames_received / input_level /
+  last_frame_age_s from the level frames, reset per session.
+Pins: `voiceSettings.test.ts` (6), `use-live-voice.devices.test.tsx` (7),
+`v13-25-voice-settings.test.ts` (7), Rust unit tests in voice.rs (compile
+via installer CI; sandbox has no cargo). Gates: pytest 884/19, vitest
+209/209, tsc clean, audit 93/0/1. Device/sink behaviour is proven on the
+user's PC (WebView2), everything else is test-pinned here.
+
 ## v13.25.0 — Emotion & Empathy System (2026-12-26)
 
 A distinct system from the Soul (user-proposed design): AURA reads emotional

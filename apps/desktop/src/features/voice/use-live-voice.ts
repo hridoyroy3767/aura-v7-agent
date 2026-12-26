@@ -44,7 +44,13 @@ export function useLiveVoice(options: { url?: string; invokeTool?: (verb: string
     };
   }, []);
 
-  const start = useCallback((session?: { url?: string; direct?: boolean; setup?: Record<string, unknown>; muted?: boolean }) => {
+  const start = useCallback((session?: { url?: string; direct?: boolean; setup?: Record<string, unknown>; muted?: boolean;
+    /** v13.25.1 — Settings → Voice, wired for real: exact mic constraint. */
+    inputDeviceId?: string | null;
+    /** v13.25.1 — Settings → Voice output pick (AudioContext.setSinkId when available). */
+    outputDeviceId?: string | null;
+    /** v13.25.1 — barge-in toggle: false = never cut playback on server interrupt. */
+    allowInterruption?: boolean }) => {
     if (!mounted.current || controller.current) return;
     let endpoint: URL;
     try {
@@ -57,7 +63,10 @@ export function useLiveVoice(options: { url?: string; invokeTool?: (verb: string
       return;
     }
     const initiallyMuted = session?.muted === true
-    const voice = createLiveVoice({ url: endpoint.href, direct: session?.direct === true, setup: session?.setup, muted: initiallyMuted, invokeTool: latest.current.invokeTool, onEvent(event) {
+    const voice = createLiveVoice({ url: endpoint.href, direct: session?.direct === true, setup: session?.setup, muted: initiallyMuted,
+      inputDeviceId: session?.inputDeviceId ?? null, outputDeviceId: session?.outputDeviceId ?? null,
+      allowInterruption: session?.allowInterruption !== false,
+      invokeTool: latest.current.invokeTool, onEvent(event) {
       if (!mounted.current || controller.current !== voice) return;
       if (event.type === "app.connected") setCall((p) => ({ ...p, status: "connected" }));
       else if (event.type === "app.stopping") setCall((p) => ({ ...p, status: "stopping" }));
@@ -79,10 +88,14 @@ export function useLiveVoice(options: { url?: string; invokeTool?: (verb: string
     if (controller.current?.setMuted(muted)) setCall((p) => ({ ...p, muted }));
   }, []);
   const resumePlayback = useCallback(() => { void controller.current?.resumePlayback(); }, []);
-  return { ...call, audioRef, start, stop, setMuted, resumePlayback };
+  /** v13.25.1 — stop current playback NOW (the UI interrupt / barge-in button);
+      the session stays connected and listening. */
+  const interrupt = useCallback(() => { controller.current?.interrupt(); }, []);
+  return { ...call, audioRef, start, stop, setMuted, resumePlayback, interrupt };
 }
 
 type VoiceOptions = { url: string; direct?: boolean; setup?: Record<string, unknown>; muted?: boolean; onEvent: (event: LiveEvent) => void;
+  inputDeviceId?: string | null; outputDeviceId?: string | null; allowInterruption?: boolean;
   /** v7.5: packaged voice-to-PC bridge. A model `toolCall` runs through here — the
    *  caller wires it to the runtime's `ToolInvoke` IPC op (untrusted path; every
    *  ALLOW verb executes on the spoken instruction since v13.16 — there is no
@@ -297,7 +310,35 @@ function createLiveVoice(options: VoiceOptions) {
       if (!AudioContextCtor) throw new Error("This browser does not support live audio playback");
       context = new AudioContextCtor();
       await context.resume();
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      // v13.25.1 — Settings → Voice output device: route playback there when
+      // the host supports AudioContext.setSinkId (Chromium/WebView2 feature-
+      // detected; absence or rejection keeps the system default silently).
+      const wantedOutput = (options.outputDeviceId ?? '').trim();
+      if (wantedOutput) {
+        const sinkable = context as AudioContext & { setSinkId?: (id: string) => Promise<void> };
+        if (typeof sinkable.setSinkId === 'function') {
+          try { await sinkable.setSinkId(wantedOutput); } catch { /* device gone — default output */ }
+        }
+      }
+      // v13.25.1 — Settings → Voice input device: exact constraint first; a
+      // missing/unplugged device (Overconstrained/NotFound) falls back to the
+      // system default AND says so (app.device.fallback → voice pill detail),
+      // never a silent wrong-mic session.
+      const wantedInput = (options.inputDeviceId ?? '').trim();
+      const baseAudio: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true };
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: wantedInput ? { ...baseAudio, deviceId: { exact: wantedInput } } : baseAudio,
+        });
+      } catch (micErr) {
+        const name = (micErr as { name?: string } | null)?.name ?? '';
+        if (wantedInput && (name === 'OverconstrainedError' || name === 'NotFoundError')) {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: baseAudio });
+          emit({ type: 'app.device.fallback', reason: 'input-device-missing' } as LiveEvent);
+        } else {
+          throw micErr;
+        }
+      }
       if (muted) stream.getAudioTracks().forEach((track) => { track.enabled = false; });
       if (state !== "starting") return release();
       socket = new WebSocket(options.url);
@@ -340,7 +381,9 @@ function createLiveVoice(options: VoiceOptions) {
             emit(event);
             return;
           }
-          if (event.serverContent?.interrupted) stopPlayback();
+          // v13.25.1 — barge-in toggle: ON (default) the server's interrupt cuts
+          // playback instantly; OFF the current answer plays to its end.
+          if (event.serverContent?.interrupted && options.allowInterruption !== false) stopPlayback();
           const parts = event.serverContent?.modelTurn?.parts ?? [];
           for (const part of parts) if (part.inlineData?.data) playPcm(part.inlineData.data);
           emit(event);
@@ -373,5 +416,8 @@ function createLiveVoice(options: VoiceOptions) {
     try { await context.resume(); emit({ type: "app.playback.resumed" }); }
     catch { emit({ type: "app.playback.blocked" }); }
   }
-  return { start, stop, setMuted, resumePlayback };
+  function interrupt() {
+    stopPlayback();
+  }
+  return { start, stop, setMuted, resumePlayback, interrupt };
 }

@@ -201,6 +201,11 @@ function emitHello(): void {
   eventCh.emit({ type: 'hello', timestamp: nowIso(), state: snap() });
 }
 
+/* v13.25.1 — live audio counters for System Status (reset per session) */
+let audioFrameCount = 0;
+let lastAudioFrameTs = 0;
+let lastAudioLevelIn = 0;
+
 /* voice channel → agent states + orb levels (the AURA voice engine reports) */
 function wireVoice(): void {
   subscribe('voice', (frame) => {
@@ -208,6 +213,11 @@ function wireVoice(): void {
     try { data = JSON.parse(frame.data) as Rec; } catch { return; }
     if (data.type === 'level') {
       const inn = Number(data.in ?? 0), out = Number(data.out ?? 0);
+      // v13.25.1 — System Status audio counters are REAL now (they were
+      // hardcoded 0/null): count level frames, remember the last one.
+      audioFrameCount += 1;
+      lastAudioFrameTs = Date.now();
+      lastAudioLevelIn = Math.max(0, Math.min(1, inn));
       // v13.25 — feed the mic level into the emotion buffer (coarse energy
       // features only; cleared on each final user turn below).
       voiceLevels.push(inn, Date.now());
@@ -248,7 +258,7 @@ function wireVoice(): void {
     if (data.type === 'state') {
       const st = String(data.state ?? 'off');
       const detail = data.detail ? String(data.detail) : null;
-      if (st === 'connecting') resetTranscriptTurn();
+      if (st === 'connecting') { resetTranscriptTurn(); audioFrameCount = 0; lastAudioFrameTs = 0; lastAudioLevelIn = 0; }
       if (st === 'off') emitAgent('STOPPED');
       else if (st === 'connecting') emitAgent('STARTING', detail);
       else if (st === 'listening') emitAgent('LISTENING', detail);
@@ -467,6 +477,15 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
   /* agent + voice — the AURA Gemini Live engine */
   if (p === '/v1/agent/state' && m === 'GET') return { status: 200, data: snap() };
   if (p === '/v1/agent/start' && m === 'POST') {
+    // v13.25.1 — voice toggled OFF in Settings: START AI must not scream a
+    // consent ERROR (the old flow minted nothing but landed in ERROR state).
+    // Stay honestly STOPPED with the reason; text chat keeps working, and
+    // enabling voice + START opens the microphone normally.
+    const voiceOn = (normalizeSettings(load('settings', DEFAULT_SETTINGS)) as Rec).voice as Rec | undefined;
+    if (voiceOn?.enabled !== true) {
+      emitAgent('STOPPED', 'Voice is off (Settings → Voice) — typing still works. Enable voice, then press START AI.');
+      return { status: 200, data: snap() };
+    }
     emitAgent('STARTING');
     await syncVoiceConsent();
     const r = await bridgeCall('POST', '/voice/start', { session_id: 'gen1' });
@@ -605,7 +624,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             const sr = await bridgeCall('GET', '/soul');
             soulPrompt = String((sr.data as Rec)?.prompt ?? '');
           } catch { /* built-in instruction only */ }
-          const tok = (await invoke('create_gemini_live_token', { voice: gen1VoiceName(), model: chosen, soul: soulPrompt || null })) as Rec;
+          const tok = (await invoke('create_gemini_live_token', { voice: gen1VoiceName(), model: chosen, soul: soulPrompt || null, vadSensitivity: null })) as Rec;
           const token = String(tok?.token ?? '');
           // v10.1 field fix: the Rust VoiceToken is serialized camelCase
           // (websocketUrl — see #[serde(rename_all = "camelCase")] in
@@ -700,7 +719,9 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
         disk: { free_gb: 0, total_gb: 0, data_root: 'AURA data folder (per-user)' },
         providers,
         agent: { state: agentState, reason: agentReason },
-        audio: { voice_active: voiceActive, frames_received: 0, last_frame_age_s: null, input_level: 0 },
+        audio: { voice_active: voiceActive, frames_received: audioFrameCount,
+          last_frame_age_s: lastAudioFrameTs ? Math.round(((Date.now() - lastAudioFrameTs) / 1000) * 10) / 10 : null,
+          input_level: lastAudioLevelIn },
         workers: {
           active_tasks: load<any[]>('tasks', []).filter((t) => t.status === 'RUNNING').length,
           queued: load<any[]>('tasks', []).filter((t) => t.status === 'QUEUED').length,
@@ -711,7 +732,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
           items: memCount,
           vectors: { available: false, indexed: 0, model: null, reason: 'Vector index is not enabled in this version.' },
         },
-        app: { version: '13.25.0', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
+        app: { version: '13.25.1', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
         secret_protection: 'os-keyring',
       },
     };
@@ -933,15 +954,33 @@ if (p === '/v1/memory/reindex' && m === 'POST') {
   }
   if (p === '/v1/audio/devices' && m === 'GET') {
     try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      return {
-        status: 200,
-        data: {
-          available: true,
-          inputs: devices.filter((d) => d.kind === 'audioinput').map((d) => ({ id: d.deviceId, name: d.label || 'Microphone' })),
-          outputs: devices.filter((d) => d.kind === 'audiooutput').map((d) => ({ id: d.deviceId, name: d.label || 'Speaker' })),
-        },
+      // v13.25.1 — before the mic permission was ever granted, WebView2
+      // enumerates devices with EMPTY ids and labels, so the Settings picks
+      // showed unnamed duplicates that could not be selected. Probe once
+      // (open + immediately stop a mic stream) to unlock real ids/labels,
+      // the same trick voice apps use; denial stays honest (available:false
+      // with the reason) instead of a fake device list.
+      const enumerate = () => navigator.mediaDevices.enumerateDevices();
+      let devices = await enumerate();
+      const named = (list: MediaDeviceInfo[]) => list.filter((d) => d.deviceId);
+      if (!named(devices.filter((d) => d.kind === 'audioinput')).length
+        && !named(devices.filter((d) => d.kind === 'audiooutput')).length) {
+        try {
+          const probe = await navigator.mediaDevices.getUserMedia({ audio: true });
+          probe.getTracks().forEach((t) => t.stop());
+          devices = await enumerate();
+        } catch { /* denied — fall through to the honest unavailable below */ }
+      }
+      const pick = (kind: string, base: string) => {
+        const usable = named(devices.filter((d) => d.kind === kind));
+        return usable.map((d, i) => ({ id: d.deviceId, name: d.label || (i === 0 ? base : `${base} ${i + 1}`) }));
       };
+      const inputs = pick('audioinput', 'Microphone');
+      const outputs = pick('audiooutput', 'Speaker');
+      if (!inputs.length && !outputs.length) {
+        return { status: 200, data: { available: false, reason: 'No audio devices could be read — allow microphone access (press START AI once), then reopen this page.', inputs: [], outputs: [] } };
+      }
+      return { status: 200, data: { available: true, inputs, outputs } };
     } catch {
       return { status: 200, data: { available: false, reason: 'Audio device list is not available in this build.', inputs: [], outputs: [] } };
     }
@@ -1110,7 +1149,7 @@ export function installGen1Bridge(): void {
     },
     info: async () => ({
       service: 'ready',
-      version: '13.25.0', platform: navigator.platform || 'windows',
+      version: '13.25.1', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       shell: 'Tauri 2 (WebView2)',
     }),
