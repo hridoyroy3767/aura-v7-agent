@@ -30,6 +30,47 @@ commands in `README.md`.
   `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
   user's Chrome).
 
+## v13.25.4 — Transcript↔utterance correlation reliability (2026-12-26)
+
+Focused fix for the v13.25.3 correlation seam. Root cause: the shim used an
+oldest-unconsumed rule — utterance A's audio could attach to transcript B
+when A's transcript was missing/delayed or delivery was out of order.
+Audit finding: Gemini Live `inputTranscription` carries `{text}` only (no
+utterance/sequence id in the verified contract), so exact-id matching is
+impossible without inventing fields. The sound substitute is a
+**uniqueness proof**: audio attaches only when exactly one candidate can
+own the transcript.
+
+- **Correlation contract (`shim.ts` `correlateUtterance`)**: live utterance
+  + any completed candidate → AMBIGUOUS; live alone → MATCHED (live);
+  exactly one completed candidate → MATCHED; ≥2 → AMBIGUOUS; identical
+  final text redelivered within 2 s of its match → DUPLICATE (can never
+  steal a second utterance — legit repeats later still match); none →
+  TEXT_ONLY. Non-matches post WITHOUT energy/variation/rate keys (never
+  zero-filled, never stale). 20 s is expiry/cleanup only, not the matcher.
+- **Lifecycle**: engine utterances now carry `startedAt` alongside
+  `endedAt`, duration, mean energy, variation, peak, completion and
+  consumption state; session reset (`connecting`) clears the log, consumed
+  set and all counters — ids restarting at 1 in a new session cannot leak
+  into the old session's records.
+- **Diagnostics**: System Status shows correlation state + counters
+  (completed / matched / ambiguous / expired / duplicates / text-only /
+  pending) — real counts from the shim, never fabricated.
+- **Tests**: new `v13-25-4-utterance-correlation.test.ts` (16 scenarios:
+  normal, consecutive, delayed, missing→ambiguous, expired→fresh match,
+  out-of-order, duplicate×2, legitimate repeat, ambiguous, playback
+  isolation, hangover-live, interrupted-complete, session restart,
+  bounded expiry, Bangla/English text-only) and
+  `tests/test_v13_25_4_utterance_correlation.py` (5 Python pins: omitted
+  features = unavailable ≠ zero evidence; Bangla/English/mixed text-only).
+- **Gates:** pytest 916 passed / 19 skipped · vitest 261/261 · `tsc` clean ·
+  audit 93/0/1. No installer built (user instruction).
+- **Hardware truth:** NOT verified in the sandbox. Known residual: a
+  duplicate redelivered >2 s after its match with a new utterance pending
+  is indistinguishable from legitimate repetition at this seam (the
+  pipeline finalizes each turn exactly once, so this is defense-in-depth
+  territory, documented in code).
+
 ## v13.25.3 — Utterance boundaries + smart permission scope (2026-12-26)
 
 Two P0s from the v13.25.3 master prompt. No EXE built (user instruction:

@@ -219,6 +219,20 @@ const consumedUtterances = new Set<number>();
 let latestUtterance: Rec | null = null;
 let latestEmotionState: Rec | null = null;   // last state_view, for System Status
 const UTTERANCE_CORRELATION_WINDOW_MS = 20_000;
+/* v13.25.4 — correlation diagnostics (truthful counters for System Status).
+   The v13.25.3 oldest-unconsumed rule could attach utterance A's audio to
+   transcript B when A→transcript was missing/delayed and B's arrived first.
+   Gemini's inputTranscription carries NO utterance id (verified contract:
+   {text} only), so an exact-id match is impossible without inventing
+   fields. The sound rule instead: attach audio ONLY when exactly one
+   candidate can own this transcript (uniqueness proof). Multiple
+   candidates ⇒ AMBIGUOUS ⇒ text-only. The 20 s window is cleanup/expiry,
+   never the matching mechanism. */
+interface CorrStats { completed: number; matched: number; ambiguous: number; expired: number; duplicate: number; textOnly: number; lastStatus: string }
+const freshCorrStats = (): CorrStats => ({ completed: 0, matched: 0, ambiguous: 0, expired: 0, duplicate: 0, textOnly: 0, lastStatus: 'TEXT_ONLY' });
+let corrStats: CorrStats = freshCorrStats();
+let lastMatchKey = '';
+let lastMatchAt = 0;
 
 /* v13.25.3 — emotion features from the utterance CORRELATED with this final
    transcript. Order: the oldest unconsumed COMPLETED utterance inside the
@@ -238,22 +252,73 @@ function utteranceFeaturesOf(snap: Rec, spoken: string): { energy: number; varia
   };
 }
 
-function correlatedFeatures(spoken: string): { energy?: number; variation?: number; rate?: number } {
+function purgeExpiredUtterances(now: number): void {
+  for (const [id, u] of [...utteranceLog.entries()]) {
+    if (now - Number(u.endedAt ?? 0) > UTTERANCE_CORRELATION_WINDOW_MS) {
+      utteranceLog.delete(id);
+      // an unconsumed record reaching expiry never got its transcript —
+      // count it once, then it can never contaminate a later transcript
+      if (!consumedUtterances.has(id)) corrStats.expired += 1;
+      consumedUtterances.delete(id);
+    }
+  }
+}
+
+/**
+ * v13.25.4 correlation contract — see corrStats comment above. Returns
+ * measured features ONLY on a uniqueness-proven match; every other outcome
+ * is {} (text-only analysis, voice features explicitly unavailable):
+ *  - live utterance active + any completed candidate  → AMBIGUOUS
+ *  - live active, no completed candidate              → MATCHED (live)
+ *  - exactly one completed candidate                  → MATCHED
+ *  - ≥2 completed candidates                          → AMBIGUOUS
+ *  - same final text redelivered with no new utterance → DUPLICATE
+ *  - no candidate                                     → TEXT_ONLY
+ */
+function correlateUtterance(spoken: string): { energy?: number; variation?: number; rate?: number } {
   const now = Date.now();
+  purgeExpiredUtterances(now);
+  const textKey = spoken.trim().toLowerCase();
+  // Duplicate guard (v13.25.4): the identical final text redelivered within
+  // 2 s of the match that consumed its utterance can never take a SECOND
+  // utterance's audio — even if another utterance completed meanwhile.
+  // Legitimate repetition (≥2 s later, after actually speaking again) is
+  // unaffected; a faster-than-2s repeat degrades to text-only audio-wise —
+  // the safe direction. (The transcript pipeline already finalizes each
+  // turn exactly once; this is defense in depth at the correlation seam.)
+  if (textKey && textKey === lastMatchKey && now - lastMatchAt <= 2000) {
+    corrStats.duplicate += 1;
+    corrStats.lastStatus = 'DUPLICATE';
+    return {};
+  }
   const done = [...utteranceLog.values()]
-    .filter((u) => !consumedUtterances.has(Number(u.id))
-      && now - Number(u.endedAt ?? 0) <= UTTERANCE_CORRELATION_WINDOW_MS)
-    .sort((a, b) => Number(a.endedAt ?? 0) - Number(b.endedAt ?? 0));
-  if (done.length) {
-    const u = done[0]!;
-    consumedUtterances.add(Number(u.id));
-    return utteranceFeaturesOf(u, spoken);
-  }
+    .filter((u) => !consumedUtterances.has(Number(u.id)) && Number(u.endedAt ?? 0) <= now);
   const live = latestUtterance;
-  if (live && Number(live.id) > 0 && live.state !== 'idle' && !consumedUtterances.has(Number(live.id))) {
-    consumedUtterances.add(Number(live.id));
-    return utteranceFeaturesOf(live, spoken);
+  const liveActive = !!live && Number(live.id) > 0 && live.state !== 'idle'
+    && !consumedUtterances.has(Number(live.id));
+  const matched = (snap: Rec) => {
+    consumedUtterances.add(Number(snap.id));
+    corrStats.matched += 1;
+    corrStats.lastStatus = 'MATCHED';
+    lastMatchKey = textKey; lastMatchAt = now;
+    return utteranceFeaturesOf(snap, spoken);
+  };
+  if (liveActive) {
+    if (done.length) {
+      corrStats.ambiguous += 1;
+      corrStats.lastStatus = 'AMBIGUOUS';
+      return {};
+    }
+    return matched(live);
   }
+  if (done.length === 1) return matched(done[0]!);
+  if (done.length > 1) {
+    corrStats.ambiguous += 1;
+    corrStats.lastStatus = 'AMBIGUOUS';
+    return {};
+  }
+  corrStats.textOnly += 1;
+  corrStats.lastStatus = 'TEXT_ONLY';
   return {};
 }
 
@@ -272,7 +337,10 @@ function wireVoice(): void {
       if (Array.isArray(doneList)) {
         for (const u of doneList as Rec[]) {
           const id = Number(u.id ?? 0);
-          if (id > 0) utteranceLog.set(id, u);
+          if (id > 0) {
+            if (!utteranceLog.has(id)) corrStats.completed += 1;
+            utteranceLog.set(id, u);
+          }
         }
         while (utteranceLog.size > 8) {
           const oldest = Math.min(...utteranceLog.keys());
@@ -325,7 +393,7 @@ function wireVoice(): void {
               emit('voice', { type: 'emotionHint', text: '' });
             } else {
               void (async () => {
-                const feats = correlatedFeatures(spoken);
+                const feats = correlateUtterance(spoken);
                 const r = await bridgeCall('POST', '/records/emotion/voice', { text: spoken, ...feats });
                 const st = ((r.data ?? {}) as Rec).state as Rec | undefined;
                 // v13.25.3 — a failed/unreachable analysis emits NOTHING:
@@ -350,7 +418,8 @@ function wireVoice(): void {
       const st = String(data.state ?? 'off');
       const detail = data.detail ? String(data.detail) : null;
       if (st === 'connecting') { resetTranscriptTurn(); audioFrameCount = 0; lastAudioFrameTs = 0; lastAudioLevelIn = 0; latestAudioStats = null; latestUtterance = null; latestEmotionState = null;
-        utteranceLog.clear(); consumedUtterances.clear(); }
+        utteranceLog.clear(); consumedUtterances.clear();
+        corrStats = freshCorrStats(); lastMatchKey = ''; lastMatchAt = 0; }
       if (st === 'off') emitAgent('STOPPED');
       else if (st === 'connecting') emitAgent('STARTING', detail);
       else if (st === 'listening') emitAgent('LISTENING', detail);
@@ -841,6 +910,14 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             vad_status: diag?.endpointing ?? null,
             emotion_confidence: latestEmotionState ? Number(latestEmotionState.confidence ?? 0) : null,
             emotion_features: latestEmotionState?.features_available ?? null,
+            corr_completed: corrStats.completed,
+            corr_matched: corrStats.matched,
+            corr_ambiguous: corrStats.ambiguous,
+            corr_expired: corrStats.expired,
+            corr_duplicate: corrStats.duplicate,
+            corr_text_only: corrStats.textOnly,
+            corr_pending: [...utteranceLog.keys()].filter((id) => !consumedUtterances.has(id)).length,
+            corr_last_status: corrStats.lastStatus,
           };
         })(),
         workers: {
@@ -853,7 +930,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
           items: memCount,
           vectors: { available: false, indexed: 0, model: null, reason: 'Vector index is not enabled in this version.' },
         },
-        app: { version: '13.25.3', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
+        app: { version: '13.25.4', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
         secret_protection: 'os-keyring',
       },
     };
@@ -1273,7 +1350,7 @@ export function installGen1Bridge(): void {
     },
     info: async () => ({
       service: 'ready',
-      version: '13.25.3', platform: navigator.platform || 'windows',
+      version: '13.25.4', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       shell: 'Tauri 2 (WebView2)',
     }),

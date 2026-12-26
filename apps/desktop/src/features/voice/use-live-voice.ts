@@ -171,6 +171,7 @@ export interface TurnAudioStats {
  *  the final transcript (by id) or the small FIFO queue rolls it out. */
 export interface CompletedUtterance extends TurnAudioStats {
   id: number;
+  startedAt: number;
   endedAt: number;
   interrupted: boolean;
 }
@@ -339,7 +340,11 @@ function createLiveVoice(options: VoiceOptions) {
     utteranceActive = false;
     utteranceStartStreak = 0;
     pendingStartFrames.length = 0;
-    completedUtterances.push({ ...turnSnapshot(), id: utteranceId, endedAt: Date.now(), interrupted });
+    const endedAt = Date.now();
+    completedUtterances.push({
+      ...turnSnapshot(), id: utteranceId,
+      startedAt: turnAgg.firstTs || endedAt, endedAt, interrupted,
+    });
     if (completedUtterances.length > COMPLETED_QUEUE_MAX) {
       completedUtterances.splice(0, completedUtterances.length - COMPLETED_QUEUE_MAX);
     }
@@ -394,7 +399,7 @@ function createLiveVoice(options: VoiceOptions) {
       // aggregates (0 frames while idle); completedUtterances = finished
       // utterances awaiting transcript correlation in the shim (by id).
       turn: utt,
-      utterance: { id: utteranceId, state: utteranceState(), ...utt },
+      utterance: { id: utteranceId, state: utteranceState(), startedAt: turnAgg.firstTs || 0, ...utt },
       completedUtterances: [...completedUtterances],
       diagnostics: {
         permission: permissionState,
