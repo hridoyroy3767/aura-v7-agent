@@ -342,7 +342,11 @@
             "search",
             "remember",
             "edit",
-            "forget"
+            "forget",
+            "stats",
+            "reindex",
+            "prefs",
+            "extract"
           ]
         },
         "query": {
@@ -375,6 +379,20 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 300
+        },
+        "automatic": {
+          "type": "boolean"
+        },
+        "categories": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "retention_days": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3650
         }
       }
     },

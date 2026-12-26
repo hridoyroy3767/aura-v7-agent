@@ -24,7 +24,7 @@ try:
 except ImportError:  # pragma: no cover
     _HAVE_FERNET = False
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 MIGRATIONS: list[str] = [
     # v1 — the tables the contract names, plus the FTS index
@@ -87,6 +87,12 @@ MIGRATIONS: list[str] = [
     "goal TEXT NOT NULL, goal_norm TEXT NOT NULL, steps_json TEXT NOT NULL,"
     "success_count INTEGER NOT NULL DEFAULT 1, created REAL NOT NULL,"
     "last_used REAL NOT NULL);",
+    # v13.24 — semantic-search vectors, one row per memory, sealed with the same
+    # vault as the text (a leaked DB must not leak readable vectors either).
+    "CREATE TABLE IF NOT EXISTS memory_embeddings("
+    "memory_id TEXT PRIMARY KEY, model TEXT NOT NULL, dims INTEGER NOT NULL,"
+    "embedding BLOB NOT NULL, created_at REAL NOT NULL);"
+    "CREATE INDEX IF NOT EXISTS memory_embeddings_model ON memory_embeddings(model);",
 ]
 
 
@@ -122,20 +128,25 @@ class Vault:
                 self._f = Fernet(base64.urlsafe_b64encode(self.key[:32].ljust(32, b'0')))
         self.backend = "fernet" if self._f else "xor-fallback"
 
-    def seal(self, text: str) -> bytes:
-        raw = text.encode("utf-8")
+    def seal_bytes(self, raw: bytes) -> bytes:
         if self._f:
             return b"F1" + self._f.encrypt(raw)
         k = self.key if isinstance(self.key, bytes) else self.key.encode()
         return b"X1" + bytes(b ^ k[i % len(k)] for i, b in enumerate(raw))
 
-    def open(self, blob: bytes) -> str:
+    def open_bytes(self, blob: bytes) -> bytes:
         if blob[:2] == b"F1" and self._f:
-            return self._f.decrypt(blob[2:]).decode("utf-8")
+            return self._f.decrypt(blob[2:])
         if blob[:2] == b"X1":
             k = self.key if isinstance(self.key, bytes) else self.key.encode()
-            return bytes(b ^ k[i % len(k)] for i, b in enumerate(blob[2:])).decode("utf-8")
+            return bytes(b ^ k[i % len(k)] for i, b in enumerate(blob[2:]))
         raise ValueError("unknown Vault blob header")
+
+    def seal(self, text: str) -> bytes:
+        return self.seal_bytes(text.encode("utf-8"))
+
+    def open(self, blob: bytes) -> str:
+        return self.open_bytes(blob).decode("utf-8")
 
 
 @dataclass
@@ -274,6 +285,7 @@ class Store:
             "SELECT id FROM memories WHERE deleted_at IS NULL AND created_at<?", (cut,)).fetchall()
         for row in rows:
             self.conn.execute("UPDATE memories SET deleted_at=? WHERE id=?", (time.time(), row["id"]))
+            self.conn.execute("DELETE FROM memory_embeddings WHERE memory_id=?", (row["id"],))
         return len(rows)
 
     def _decode_memory_row(self, row) -> dict:
@@ -346,7 +358,60 @@ class Store:
                 "UPDATE memories SET deleted_at=?,consent_at=COALESCE(?,consent_at) "
                 "WHERE id=? AND deleted_at IS NULL",
                 (time.time(), consent_at, memory_id))
+            self.conn.execute("DELETE FROM memory_embeddings WHERE memory_id=?", (memory_id,))
         return cur.rowcount == 1
+
+    # ── semantic vectors (v13.24) ──────────────────────────────────────────
+    def set_memory_embedding(self, memory_id: str, model: str, values) -> None:
+        """Store one memory's vector (float32), sealed like its text."""
+        from array import array as _array
+        vec = _array("f", [float(v) for v in values])
+        blob = self.vault.seal_bytes(vec.tobytes())
+        with self.conn:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO memory_embeddings(memory_id,model,dims,embedding,created_at) "
+                "VALUES(?,?,?,?,?)",
+                (memory_id, model, len(vec), blob, time.time()))
+
+    def get_memory_embedding(self, memory_id: str) -> tuple[str, list[float]] | None:
+        row = self.conn.execute(
+            "SELECT model,embedding FROM memory_embeddings WHERE memory_id=?",
+            (memory_id,)).fetchone()
+        if row is None:
+            return None
+        from array import array as _array
+        vec = _array("f")
+        vec.frombytes(self.vault.open_bytes(bytes(row["embedding"])))
+        return str(row["model"]), list(vec)
+
+    def all_memory_embeddings(self, model: str) -> dict[str, list[float]]:
+        rows = self.conn.execute(
+            "SELECT memory_id,embedding FROM memory_embeddings WHERE model=?",
+            (model,)).fetchall()
+        from array import array as _array
+        out: dict[str, list[float]] = {}
+        for row in rows:
+            vec = _array("f")
+            vec.frombytes(self.vault.open_bytes(bytes(row["embedding"])))
+            out[str(row["memory_id"])] = list(vec)
+        return out
+
+    def count_memories(self) -> int:
+        row = self.conn.execute(
+            "SELECT COUNT(*) AS n FROM memories WHERE deleted_at IS NULL").fetchone()
+        return int(row["n"])
+
+    def delete_memory_embedding(self, memory_id: str) -> None:
+        with self.conn:
+            self.conn.execute("DELETE FROM memory_embeddings WHERE memory_id=?", (memory_id,))
+
+    def count_memory_embeddings(self, model: str | None = None) -> int:
+        if model is None:
+            row = self.conn.execute("SELECT COUNT(*) AS n FROM memory_embeddings").fetchone()
+        else:
+            row = self.conn.execute(
+                "SELECT COUNT(*) AS n FROM memory_embeddings WHERE model=?", (model,)).fetchone()
+        return int(row["n"])
 
     # ── task records (v13.0) ─────────────────────────────────────────────────
     def save_task(self, task_id: str, *, session_id: str, goal: str, state: str,

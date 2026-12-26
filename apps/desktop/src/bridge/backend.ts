@@ -143,7 +143,7 @@ async function buildStatus(): Promise<Status> {
   };
   checks = [llm, memoryCheck, toolCheck];
   return {
-    version: '13.23.0', health,
+    version: '13.24.0', health,
     activity,
     metrics,
     checks,
@@ -590,6 +590,36 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
     const items = reply.result?.items ?? [];
     return { status: 200, body: items.map(memoryToRecord) };
   }
+  // v13.24 — vector stats + honest reindex (backfill), the automatic-memory
+  // prefs mirror, and the voice extraction hook. All runtime-gated inside.
+  if (path === '/records/memory/stats' && m === 'POST') {
+    const reply = await (await pipe()).call<{ stats?: { enabled: boolean; model: string | null; indexed: number; total: number } }>('MemoryManage', { action: 'stats' });
+    if (!reply.ok) return fail(reply.error?.code === 'E_RUNTIME_DOWN' ? 503 : 502, reply.error?.message || 'Memory stats are unavailable right now.');
+    return { status: 200, body: reply.result?.stats ?? { enabled: false, model: null, indexed: 0, total: 0 } };
+  }
+  if (path === '/records/memory/reindex' && m === 'POST') {
+    const reply = await (await pipe()).call<{ stats?: { enabled: boolean; model: string | null; indexed: number; total: number; backfilled: number; mode: string } }>('MemoryManage', { action: 'reindex' });
+    if (!reply.ok) return fail(reply.error?.code === 'E_RUNTIME_DOWN' ? 503 : 502, reply.error?.message || 'Reindexing is unavailable right now.');
+    return { status: 200, body: reply.result?.stats ?? { enabled: false, model: null, indexed: 0, total: 0, backfilled: 0, mode: 'lexical' } };
+  }
+  if (path === '/records/memory/prefs' && m === 'POST') {
+    const payload: Record<string, unknown> = { action: 'prefs' };
+    if (typeof (body as { automatic?: unknown }).automatic === 'boolean') payload.automatic = (body as { automatic: boolean }).automatic;
+    if (Array.isArray((body as { categories?: unknown }).categories)) {
+      payload.categories = ((body as { categories: unknown[] }).categories).filter((c) => typeof c === 'string');
+    }
+    if (typeof (body as { retention_days?: unknown }).retention_days === 'number') payload.retention_days = (body as { retention_days: number }).retention_days;
+    const reply = await (await pipe()).call<{ prefs?: unknown }>('MemoryManage', payload);
+    if (!reply.ok) return fail(reply.error?.code === 'E_RUNTIME_DOWN' ? 503 : 422, reply.error?.message || 'Memory preferences could not be saved.');
+    return { status: 200, body: reply.result?.prefs ?? {} };
+  }
+  if (path === '/records/memory/extract' && m === 'POST') {
+    const text = String((body as { text?: string }).text ?? '').trim();
+    if (!text) return fail(422, 'Nothing to extract.');
+    const reply = await (await pipe()).call<{ scheduled?: boolean }>('MemoryManage', { action: 'extract', text });
+    if (!reply.ok) return fail(reply.error?.code === 'E_RUNTIME_DOWN' ? 503 : 422, reply.error?.message || 'Automatic memory is unavailable right now.');
+    return { status: 200, body: { scheduled: true } };
+  }
   if (path === '/records/memory' && m === 'POST') {
     const confirm = Boolean((body as { confirm_memory?: boolean }).confirm_memory);
     if (!confirm) return fail(422, 'Memory needs your explicit confirmation before it is stored.');
@@ -1021,7 +1051,7 @@ async function tauriCommand(name: string, args: Record<string, unknown>): Promis
   }
 }
 
-function memoryToRecord(item: { id: string; kind: string; text: string; created_at: number; provenance?: string; confidence?: number }): WorkspaceRecord & { text: string; confidence?: number } {
+function memoryToRecord(item: { id: string; kind: string; text: string; created_at: number; provenance?: string; confidence?: number }): WorkspaceRecord & { text: string; confidence?: number; provenance?: string } {
   const [title = '', ...rest] = item.text.split('\n');
   return {
     id: item.id, kind: 'memory', title: title.slice(0, 120), content: rest.join('\n'),
@@ -1030,6 +1060,7 @@ function memoryToRecord(item: { id: string; kind: string; text: string; created_
     text: item.text,
     status: 'open', memory_type: item.kind,
     ...(typeof item.confidence === 'number' ? { confidence: item.confidence } : {}),
+    ...(item.provenance ? { provenance: item.provenance } : {}),
     created_at: new Date(item.created_at * 1000).toISOString(),
     updated_at: new Date(item.created_at * 1000).toISOString(),
   };

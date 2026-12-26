@@ -1193,14 +1193,19 @@ IPC_OPS = {
     "MemoryManage": {
         "direction": "ui→runtime", "kind": "user-owned memory management",
         "required": ["action"], "properties": {
-            "action": {"type": "string", "enum": ["list", "search", "remember", "edit", "forget"]},
+            "action": {"type": "string", "enum": ["list", "search", "remember", "edit", "forget",
+                                                  "stats", "reindex", "prefs", "extract"]},
             "query": {"type": "string", "maxLength": 200},
             "text": {"type": "string", "minLength": 1, "maxLength": 2000},
             "kind": {"type": "string", "enum": ["fact", "preference", "project", "other"]},
             "memory_id": {"type": "string", "minLength": 1, "maxLength": 80},
             "consent": {"type": "boolean"},
             # v13.23 — the Memory page lists/searches with an explicit bound
-            "limit": {"type": "integer", "minimum": 1, "maximum": 300}},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 300},
+            # v13.24 — automatic-memory prefs (Settings → Memory mirrors here)
+            "automatic": {"type": "boolean"},
+            "categories": {"type": "array", "items": {"type": "string"}},
+            "retention_days": {"type": "integer", "minimum": 0, "maximum": 3650}},
     },
     "ScreenPreview": {
         "direction": "ui→runtime", "kind": "request",

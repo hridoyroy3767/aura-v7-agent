@@ -1,0 +1,119 @@
+"""v13.24 — automatic memory extraction (the Settings → Memory toggle).
+
+One job: read ONE line the user themselves said/typed and pull out the
+durable facts worth keeping (their name, preferences, projects, dates),
+in their own language, as standalone sentences. It is deliberately strict:
+
+* only what the line actually states — no inference, no guessing;
+* never commands/tasks/questions (nothing to remember in "open Notepad");
+* never secrets (the manager's credential patterns re-check every row);
+* at most 3 memories per line, kinds limited to the four runtime kinds;
+* categories come from the user's Settings checkboxes — an unchecked
+  category is never extracted;
+* the whole pass is fail-silent: no provider, bad JSON, timeout — the chat
+  reply already went out and is never delayed or broken by extraction.
+
+Writes go through MemoryManager.store_automatic (provenance "automatic"),
+so everything saved here is visible — and deletable — on the Memory page,
+exactly like a fact the user saved by hand.
+"""
+from __future__ import annotations
+
+import json
+from typing import Any, Awaitable, Callable
+
+from .manager import KIND_TO_UI_CATEGORY, MEMORY_KINDS, looks_like_secret
+
+MAX_PER_TURN = 3
+MIN_LINE_CHARS = 8
+
+EXTRACTION_SYSTEM = """You extract durable memories from ONE line the user just said to their computer assistant.
+
+Save ONLY facts the line itself states that will still matter later:
+- personal facts: their name, family, where they live/study/work, things they own;
+- preferences: likes, dislikes, habits, and how they want the assistant to behave or answer;
+- projects: ongoing work, studies, or goals they mention as theirs;
+- important dates (birthday, deadlines) stated as theirs.
+
+NEVER save:
+- passwords, keys, tokens, card numbers, or anything secret;
+- one-off commands or tasks ("open Notepad", "search for X") — nothing durable is stated;
+- questions ("what is my name?" states nothing);
+- momentary feelings or requests ("I'm tired", "hurry up");
+- anything about other people that the user did not state as a fact of their own life;
+- anything you are inferring or unsure about. When in doubt, leave it out.
+
+Write each memory as one short standalone sentence (max ~40 words) in the
+SAME language the user used (Bangla line -> Bangla memory). Give each a
+kind: "fact" (personal facts and dates), "preference" (likes and how they
+want things done), "project" (ongoing work/study), or "other".
+
+Reply with ONLY a JSON array of {"text": "...", "kind": "..."} objects,
+at most 3. Reply [] when the line states nothing durable."""
+
+CompleteFn = Callable[[list], Awaitable[Any]]
+
+
+def parse_extractions(raw: str) -> list[dict]:
+    """Defensively parse the model's reply into clean {text, kind} rows."""
+    text = raw or ""
+    start, end = text.find("["), text.rfind("]")
+    if start < 0 or end <= start:
+        return []
+    try:
+        data = json.loads(text[start:end + 1])
+    except (ValueError, TypeError):
+        return []
+    if not isinstance(data, list):
+        return []
+    out: list[dict] = []
+    seen: set[str] = set()
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        body = str(item.get("text") or "").strip()
+        kind = str(item.get("kind") or "fact").strip().lower()
+        if kind not in MEMORY_KINDS:
+            kind = "fact"
+        if not (8 <= len(body) <= 500) or looks_like_secret(body):
+            continue
+        key = body.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"text": body, "kind": kind})
+        if len(out) >= MAX_PER_TURN:
+            break
+    return out
+
+
+async def extract_and_store(manager: Any, complete: CompleteFn,
+                            user_text: str, prefs: dict) -> int:
+    """Run one extraction pass for one trusted user line. Returns rows saved;
+    every failure mode is a quiet 0 (extraction must never break a turn)."""
+    if not prefs.get("automatic", True):
+        return 0
+    line = (user_text or "").strip()
+    if len(line) < MIN_LINE_CHARS:
+        return 0
+    from ..providers.router import Message  # local: keeps import graph simple
+    messages = [Message(role="system", content=EXTRACTION_SYSTEM),
+                Message(role="user", content=line)]
+    try:
+        completion = await complete(messages)
+    except Exception:  # noqa: BLE001 — provider down: nothing saved, no harm
+        return 0
+    raw = getattr(completion, "text", completion if isinstance(completion, str) else "")
+    enabled_categories = set(prefs.get("categories") or [])
+    saved = 0
+    for item in parse_extractions(str(raw or "")):
+        if KIND_TO_UI_CATEGORY.get(item["kind"], "semantic") not in enabled_categories:
+            continue
+        try:
+            manager.store_automatic(item["text"], kind=item["kind"])
+            saved += 1
+        except Exception:  # noqa: BLE001 — one bad row never blocks the rest
+            continue
+        if saved >= MAX_PER_TURN:
+            break
+    return saved

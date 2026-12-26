@@ -29,7 +29,8 @@ from .orchestration.persona import get_persona
 from .orchestration.recovery import Recovery
 from .orchestration.session import SessionManager
 from .orchestration.verifier import Verifier
-from .memory.manager import MemoryManager
+from .memory.embeddings import make_embedder
+from .memory.manager import MemoryManager, load_memory_prefs, save_memory_prefs
 from .perception.capture import Frame
 from .perception.ocr import ContextExtractor
 from .policy.policy import Approval, PolicyEngine, Verdict, load_registry
@@ -65,7 +66,10 @@ class Runtime:
         # one store, one truth: drafts are written to the same SQLite the traces go to
         self.executor.outbox.store = self.store
         self.sessions = self.sessions or SessionManager(self.store)
-        self.memory_manager = self.memory_manager or MemoryManager(self.store)
+        # v13.24: the manager gets the Gemini embedder (same key/env the chat
+        # providers use). No key -> configured() False -> keyword-only search.
+        self.memory_manager = self.memory_manager or MemoryManager(self.store, embedder=make_embedder())
+        self._extraction_tasks: set = set()  # fire-and-forget automatic-memory passes
         self.executor.memory = self.memory_manager   # v7.9: verbs reach user-owned memories
         from .storage.db import RecipeStore, ReminderStore        # v13.15: set_reminder backs onto the store
         if getattr(self.executor, "reminders", None) is None:
@@ -473,6 +477,11 @@ class Runtime:
                              state=str(result.get("state", task.state.value)),
                              error_code=(result.get("error") or {}).get("code"),
                              ended=task.terminal)
+        # v13.24 — automatic memory: a trusted line may teach AURA a durable
+        # fact. Fire-and-forget (never delays this reply); the toggle and
+        # categories gate inside. Untrusted lines (screen text) NEVER extract.
+        if not untrusted:
+            self._schedule_memory_extraction(text)
         return result
 
     def _collect_due_reminders(self) -> list[str]:
@@ -910,7 +919,60 @@ class Runtime:
             if "memory_id" not in payload:
                 raise AuraError("forget requires memory_id", code=Code.E_SCHEMA_INVALID)
             return {"forgotten": manager.forget(payload["memory_id"], consent=consent)}
+        # v13.24 — semantic search surface + automatic-memory prefs/extraction.
+        if action == "stats":
+            return {"stats": manager.embedding_stats()}
+        if action == "reindex":
+            return {"stats": manager.backfill_embeddings()}
+        if action == "prefs":
+            given = {k: payload[k] for k in ("automatic", "categories", "retention_days") if k in payload}
+            if given:
+                merged = {**load_memory_prefs(self.store), **given}
+                return {"prefs": save_memory_prefs(self.store, merged)}
+            return {"prefs": load_memory_prefs(self.store)}
+        if action == "extract":
+            # The voice hook (shim) lands here: schedule the same pass chat
+            # turns use, reply immediately — extraction never blocks anyone.
+            text = str(payload.get("text") or "")
+            if not text.strip():
+                raise AuraError("extract requires text", code=Code.E_SCHEMA_INVALID)
+            self._schedule_memory_extraction(text)
+            return {"scheduled": True}
         raise AuraError("unknown memory action", code=Code.E_SCHEMA_INVALID)
+
+    def _schedule_memory_extraction(self, text: str) -> None:
+        """v13.24 — fire-and-forget automatic extraction for one trusted user
+        line. Toggle/categories gate inside the service; any failure at all
+        (no provider, no key, provider error) is a quiet no-op."""
+        try:
+            prefs = load_memory_prefs(self.store)
+            if not prefs.get("automatic", True):
+                return
+            router = getattr(self, "router", None)
+            providers = getattr(router, "providers", None) or []
+            if not any(getattr(p, "configured", lambda: False)() for p in providers):
+                return
+
+            async def _complete(messages):
+                return await router.complete(messages, json_mode=True, max_tokens=320)
+
+            async def _run() -> None:
+                try:
+                    from .memory.extract import extract_and_store
+                    saved = await extract_and_store(self.memory_manager, _complete, text, prefs)
+                    if saved:
+                        log.info("memory: automatic extraction saved %d fact(s)", saved)
+                except Exception:  # noqa: BLE001 — extraction must never surface
+                    return
+
+            tasks = getattr(self, "_extraction_tasks", None)
+            if tasks is None:
+                self._extraction_tasks = tasks = set()
+            task = asyncio.create_task(_run())
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+        except Exception:  # noqa: BLE001 — scheduling must never break a turn
+            return
 
     # ── ops ────────────────────────────────────────────────────────────────
     def health(self, deep: bool = False) -> dict:

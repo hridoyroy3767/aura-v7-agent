@@ -50,6 +50,12 @@ const stub: Transport = {
         if (typeof payload.kind === 'string') m.kind = payload.kind;
         return { v: 7, id: 'm', op, ok: true, result: { updated: true, item: pub(m) } } as never;
       }
+      if (action === 'stats') {
+        return { v: 7, id: 'm', op, ok: true, result: { stats: { enabled: false, model: null, indexed: 0, total: mems.length } } } as never;
+      }
+      if (action === 'reindex') {
+        return { v: 7, id: 'm', op, ok: true, result: { stats: { enabled: false, model: null, indexed: 0, total: mems.length, backfilled: 0, mode: 'lexical' } } } as never;
+      }
       if (action === 'forget') {
         const before = mems.length;
         mems = mems.filter((x) => x.id !== payload.memory_id);

@@ -29,6 +29,11 @@ def build(tmp_path, plan_payload):
     eng = PolicyEngine(allow_roots=(docs.resolve(),))
     rt = Runtime(router=Router([FixtureProvider(fix)]), store=store, engine=eng,
                  executor=Executor(engine=eng, trash_dir=tmp_path / "trash"))
+    # v13.24: automatic memory extraction fires a second provider call per
+    # trusted turn; these tests pin the PLANNER's messages, so the fixture
+    # keeps the toggle off (extraction itself is covered in its own suite).
+    from myagent.memory.manager import save_memory_prefs
+    save_memory_prefs(store, {"automatic": False})
     return rt, docs
 
 

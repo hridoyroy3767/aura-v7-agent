@@ -223,6 +223,12 @@ function wireVoice(): void {
       if (data.final) {
         eventCh.emit({ type: 'voice.transcript', timestamp: nowIso(),
                        payload: { role: String(data.role ?? 'user'), text: String(data.text ?? '').slice(0, 120) } });
+        if (String(data.role ?? 'user') !== 'assistant') {
+          // v13.24 — automatic memory from voice: the user's own final words,
+          // fire-and-forget. The runtime's Automatic-memory toggle decides.
+          const spoken = String(data.text ?? '').trim();
+          if (spoken.length >= 8) void bridgeCall('POST', '/records/memory/extract', { text: spoken });
+        }
       }
       return;
     }
@@ -322,7 +328,7 @@ function memToPage(r: Rec): Rec {
     memory_type: UI_TYPE_BY_KIND[kind] ?? 'semantic',
     importance: typeof r.confidence === 'number' ? r.confidence : 0.5,
     created_at: String(r.created_at ?? ''),
-    ...(r.provenance ? { source_type: String(r.provenance) } : {}),
+    ...(r.provenance === 'automatic' ? { source_type: 'automatic' } : {}),
   };
 }
 function memErrRoute(r: { status: number; data: unknown }): { status: number; data: Rec } {
@@ -346,6 +352,21 @@ async function migrateLegacyMemories(): Promise<void> {
     if (r.status >= 300) remaining.push(it);
   }
   save('memory', remaining);
+}
+
+/* v13.24 — Settings → Memory (automatic/categories/retention) mirrors into
+ * the runtime store: extraction and pruning obey exactly what this page
+ * shows. Called on every settings save and once at boot. */
+async function syncMemoryPrefs(): Promise<void> {
+  try {
+    const s = load('settings', DEFAULT_SETTINGS) as typeof DEFAULT_SETTINGS;
+    const mem = (s.memory ?? {}) as { automatic?: boolean; categories?: string[]; retentionDays?: number | null };
+    await bridgeCall('POST', '/records/memory/prefs', {
+      automatic: mem.automatic !== false,
+      categories: Array.isArray(mem.categories) ? mem.categories : ['semantic', 'preference', 'episodic', 'task_outcome'],
+      retention_days: typeof mem.retentionDays === 'number' ? mem.retentionDays : 0,
+    });
+  } catch { /* a settings mirror must never break the settings save itself */ }
 }
 
 /** The Gen-1 "Enable voice" toggle is the cloud-voice consent surface. */
@@ -460,6 +481,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
   if (p === '/v1/settings' && m === 'PUT') {
     const merged = normalizeSettings(deepMerge(normalizeSettings(load('settings', DEFAULT_SETTINGS)), body));
     save('settings', merged);
+    void syncMemoryPrefs();
     // v9.8/v10.0 — the provider options must reach the runtime, not just this
     // local store: endpoint/model/timeout are written to AURA_HOME/provider_config.json
     // (save_provider_config) and the runtime reads them at call time. v10.0 adds
@@ -676,7 +698,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
           items: memCount,
           vectors: { available: false, indexed: 0, model: null, reason: 'Vector index is not enabled in this version.' },
         },
-        app: { version: '13.23.0', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
+        app: { version: '13.24.0', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
         secret_protection: 'os-keyring',
       },
     };
@@ -690,7 +712,12 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     const r = await bridgeCall('GET', '/records/memory', { limit: 300 });
     if (r.status >= 300) return memErrRoute(r);
     const items = ((Array.isArray(r.data) ? r.data : []) as Rec[]).map(memToPage);
-    return { status: 200, data: { items, total: items.length, vector: { available: false, indexed: 0, reason: 'Vector index is not enabled in this version.' } } };
+    const statsR = await bridgeCall('POST', '/records/memory/stats', {});
+    const st = (statsR.status < 300 ? ((statsR.data ?? {}) as Rec) : {}) as Rec;
+    const vector = st.enabled === true
+      ? { available: true, indexed: Number(st.indexed ?? 0), model: String(st.model ?? ''), reason: '' }
+      : { available: false, indexed: 0, reason: 'No embedding key is configured, so search matches keywords only.' };
+    return { status: 200, data: { items, total: items.length, vector } };
   }
   if (p === '/v1/memory/search' && m === 'POST') {
     const query = String((body as Rec | undefined)?.query ?? '').trim();
@@ -737,14 +764,14 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     save('memory', []);
     return { status: 200, data: { deleted } };
   }
-  if (p === '/v1/memory/reindex' && m === 'POST') {
-    // Keyword search scans the live store — there is no index to rebuild.
-    // Report the real count honestly instead of fake vector numbers.
+if (p === '/v1/memory/reindex' && m === 'POST') {
+    // v13.24 — a real reindex now: backfill missing vectors in the runtime
+    // store (or an honest lexical-only report when no embedder is configured).
     await migrateLegacyMemories();
-    const r = await bridgeCall('GET', '/records/memory', { limit: 300 });
+    const r = await bridgeCall('POST', '/records/memory/reindex', {});
     if (r.status >= 300) return memErrRoute(r);
-    const total = (Array.isArray(r.data) ? r.data : []).length;
-    return { status: 200, data: { indexed: total, total, mode: 'lexical' } };
+    const st = (r.data ?? {}) as Rec;
+    return { status: 200, data: { indexed: Number(st.indexed ?? 0), total: Number(st.total ?? 0), backfilled: Number(st.backfilled ?? 0), mode: String(st.mode ?? 'lexical') } };
   }
   if (p === '/v1/memory/export' && m === 'GET') {
     await migrateLegacyMemories();
@@ -1063,7 +1090,7 @@ export function installGen1Bridge(): void {
     },
     info: async () => ({
       service: 'ready',
-      version: '13.23.0', platform: navigator.platform || 'windows',
+      version: '13.24.0', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       shell: 'Tauri 2 (WebView2)',
     }),
@@ -1093,6 +1120,7 @@ export function installGen1Bridge(): void {
   wireVoice();
   wireEvents();
   void syncVoiceConsent();
+  void syncMemoryPrefs();
   logLine('INFO', 'service', 'AURA bridge ready');
   serviceCh.emit({ state: 'ready', detail: null });
   emitHello();

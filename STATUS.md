@@ -14,7 +14,7 @@ commands in `README.md`.
   clean (bundle contains zero non-English UI text and zero legacy product names).
 - **Runtime:** 83 verbs (incl. vision screen control + Office + recipe memory), 14 IPC ops, deny-by-default policy engine, offline local intents
   (Bangla + English input), OpenRouter-first web research with DuckDuckGo/Bing fallback,
-  encrypted consented memory, self-healing sidecar. 839 pytest passed, 19 skipped
+  encrypted consented memory, self-healing sidecar. 852 pytest passed, 19 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live sessions with one-use locked tokens, push-to-talk, transcript
   editing, and 82 curated voice-to-PC tools (every ALLOW verb since v13.16;
@@ -29,6 +29,40 @@ commands in `README.md`.
   Window verbs: `set_window_state` (minimize/maximize/restore, HWND-verified),
   `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
   user's Chrome).
+
+## v13.24.0 — memory Phase 2: semantic search + automatic memory (2026-12-26)
+
+Both remaining memory gaps closed (user's call):
+**Semantic search.** Memories now carry vault-sealed embedding vectors
+(schema v7 `memory_embeddings`, float32, same Fernet vault as the text).
+Embeddings use the user's existing Gemini key (`gemini-embedding-001`,
+768 dims — the same env resolution the chat providers use); writes enqueue
+onto a background worker (save first, vectorize after), edits drop the
+stale vector, forget/prune purge it. `search` fuses the old keyword
+ranking with cosine similarity (vector-only hits need cosine >= 0.30 so
+recency never rescues irrelevance); with no embedder configured the old
+keyword order is bit-identical. The page chip shows the real indexed
+count, and Reindex is real again: a backfill that reports
+indexed/total/mode honestly. Files: `memory/embeddings.py` (embedder +
+worker, fail-soft everywhere), manager hybrid search/backfill/stats,
+schema v7.
+**Automatic memory.** The existing Settings → Memory toggle
+(automatic/categories/retention) now mirrors into the runtime
+(`memory_prefs` settings row via MemoryManage `prefs`) and actually works:
+after each trusted chat turn — and for each final user voice transcript —
+one strict extraction pass (`memory/extract.py`) pulls durable facts the
+user stated (name, preferences, projects, dates) in their own language,
+max 3/line, secrets re-filtered, categories honored, toggle off = zero
+provider calls. Rows land as provenance `automatic` (page-labeled,
+deletable, recallable); untrusted screen text can never extract. Retention
+days prune on save, as the Settings hint always promised. Contract:
+MemoryManage gained stats/reindex/prefs/extract actions + automatic/
+categories/retention_days fields (both validate mirrors updated).
+Pins: `tests/test_v13_24_memory_phase2.py` (13), `v13-24-memory.test.ts`
+(5). Gates: pytest 852/19, vitest 177/177, tsc clean, audit 93/0/1.
+Installer rebuilt (v13.24.0). Live embedding quality is proven on the
+user's PC (sandbox has no key); every code path degrades to keyword
+search without one.
 
 ## v13.23.0 — Memory page wired to the real store (Phase 1) (2026-12-25)
 
