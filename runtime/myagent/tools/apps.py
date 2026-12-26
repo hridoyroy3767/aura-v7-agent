@@ -393,15 +393,29 @@ class WindowsLauncher:
                         exclude_hwnds: set | None = None) -> dict:
         """THE activation seam (P0.1: hint-aware). `hints` carries the FIX 3
         identity constraints — prefer_classes / title_suffixes — and
-        `exclude_hwnds` is the pre-launch snapshot: windows that appeared
-        during this launch outrank every pre-existing lookalike."""
+        `exclude_hwnds` is the PRE-launch snapshot. What WindowManager ranks
+        as `new_hwnds` (+100 'appeared during this launch') is the DIFFERENCE:
+        windows on screen now that were NOT in that snapshot.
+
+        v13.24 field audit (user report): this seam used to forward the
+        before-set AS new_hwnds, so every pre-existing window received the
+        +100 fresh bonus and the genuinely new window received none —
+        exactly inverted. Fixed here, the one seam launch(), start_uri()
+        and open_folder() all pass through."""
         hints = hints or {}
+        new_hwnds = None
+        if exclude_hwnds is not None:
+            try:
+                before = {int(h) for h in exclude_hwnds}
+                new_hwnds = self._hwnd_snapshot() - before
+            except Exception:  # noqa: BLE001 — ranking degrades, honesty does not
+                new_hwnds = None
         try:
             return WindowManager().activate(
                 pid=pid, token=token or None, timeout=timeout,
                 prefer_classes=hints.get("prefer_classes"),
                 title_suffixes=hints.get("title_suffixes"),
-                new_hwnds=exclude_hwnds)
+                new_hwnds=new_hwnds)
         except Exception as exc:  # noqa: BLE001 — activation never breaks the launch
             return {"success": False, "window_found": False, "foreground": False,
                     "error": f"activation failed: {type(exc).__name__}: {exc}"[:200],
@@ -563,6 +577,7 @@ class WindowsLauncher:
         import subprocess
         explorer = installed_path(ALLOW["explorer"])
         resolved = str(path)
+        before = self._hwnd_snapshot()   # P0.1: pre-launch picture (fresh window first)
         try:
             proc = subprocess.Popen([explorer, resolved], shell=False)
         except OSError as exc:
@@ -574,7 +589,8 @@ class WindowsLauncher:
         # tab titled "Downloads" must never be activated for a folder open.
         token = title or pathlib.PureWindowsPath(resolved).name or "explorer"
         act = self.activate_window(proc.pid, token,
-                                   hints={"prefer_classes": ("CabinetWClass",)})
+                                   hints={"prefer_classes": ("CabinetWClass",)},
+                                   exclude_hwnds=before)
         return {"opened": True, "path": resolved, "pid": proc.pid,
                 "window_title": title or None,
                 "activated_window": act.get("activated_title") or None,
