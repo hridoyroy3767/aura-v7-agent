@@ -12,6 +12,9 @@ export interface VoiceFeatures {
   energy: number;
   variation: number;
   rate: number;
+  /** v13.25.2 — first→last sample span, so callers can derive a speaking
+      rate (transcript chars/sec) instead of misusing the frame rate. */
+  spanSec: number;
 }
 
 const FLAG_KEY = 'aura.emotion.enabled';
@@ -73,6 +76,7 @@ export class LevelBuffer {
       energy: mean,
       variation: Math.sqrt(variance),
       rate: win.length / spanSec,
+      spanSec,
     };
   }
 

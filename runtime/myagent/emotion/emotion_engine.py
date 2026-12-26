@@ -29,13 +29,25 @@ class TurnEmotion:
     snapshot: EmotionSnapshot
 
     def state_view(self) -> dict:
+        # v13.25.2 — honest uncertainty + feature availability. Pitch/prosody
+        # are never measured in AURA, so they are reported unavailable; the
+        # three level features are available only when a voice reading ran.
+        # `uncertain` mirrors the empathy gate: neutral or sub-0.50 readings
+        # steer nothing and must not be presented as findings.
+        from_voice = self.snapshot.source == "voice"
         return {"primary": self.fused.primary,
                 "confidence": self.fused.confidence,
                 "strategy": self.decision.strategy if self.decision else None,
                 "hint": self.hint or "",
                 "delivery": self.delivery,
                 "source": self.snapshot.source,
-                "updated_at": self.snapshot.updated_at}
+                "updated_at": self.snapshot.updated_at,
+                "uncertain": self.fused.primary == "neutral" or self.fused.confidence < 0.5,
+                "features_available": {"energy": from_voice,
+                                       "variation": from_voice,
+                                       "rate": from_voice,
+                                       "pitch": False,
+                                       "prosody": False}}
 
 
 class EmotionEngine:

@@ -37,6 +37,10 @@ class VoiceEmotion:
     variation: float = 0.0         # level std-dev (expressiveness proxy)
     rate: float = 0.0              # transcript chars/sec (raw, unnormalized)
     signals: list[str] = field(default_factory=list)
+    # v13.25.2 — which inputs actually contributed. Pitch/prosody are NOT
+    # measured anywhere in AURA (no pitch tracker exists) and are reported
+    # as unavailable by the engine's state view — never invented here.
+    used: list[str] = field(default_factory=list)
 
 
 def features_from_samples(samples: list[float], *, chars: int, seconds: float) -> dict:
@@ -82,6 +86,8 @@ def analyze_voice_features(features: dict | None) -> VoiceEmotion:
         signals.append("fast")
     elif rate_n < 0.1 and rate > 0:
         signals.append("slow")
+    used = [name for name, val in (("energy", energy), ("variation", variation),
+                                    ("rate", rate)) if val > 0]
     return VoiceEmotion(arousal=arousal, energy=round(energy, 4),
                         variation=round(variation, 4), rate=round(rate, 3),
-                        signals=signals)
+                        signals=signals, used=used)

@@ -54,3 +54,11 @@ export function emitVoiceState(state: Record<string, unknown>): void {
 export function emitVoiceLevel(levelIn: number, levelOut: number): void {
   emit('voice', { type: 'level', in: levelIn, out: levelOut });
 }
+
+/** v13.25.2 — real measured-audio stats from the engine (cumulative mic
+    frame counter, turn aggregates, device/session diagnostics). The shim
+    turns this into System Status + the emotion feature payload; kept as
+    data-only frames, never raw audio. */
+export function emitVoiceAudioStats(stats: Record<string, unknown>): void {
+  emit('voice', { type: 'audioStats', ...stats });
+}

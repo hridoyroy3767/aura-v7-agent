@@ -30,6 +30,59 @@ commands in `README.md`.
   `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
   user's Chrome).
 
+## v13.25.2 — Voice intelligence: real measurement + per-turn emotion (2026-12-26)
+
+Follow-up to the user's P1 finding on v13.25.1: the "real" System Status
+counters were counting fixed event flags (0.15/0.4/0.5 emitted per
+transcript/connection event), and the same fabricated level fed the emotion
+features — nothing measured the microphone PCM. Fixed at the source:
+- **Engine (`use-live-voice.ts`):** every mic callback now measures the REAL
+  Float32 samples before downsampling (RMS, peak, mean-abs), a normalized
+  0–1 level (`rms×4`, display only) is smoothed (attack instant, release
+  ×0.72), and throttled (100 ms) `app.audio.measured` events carry the live
+  level (in/out — out measured from the decoded assistant PCM), a cumulative
+  processed-mic-frame counter + last-frame timestamp, voice-active estimate,
+  per-UTTERANCE aggregates (mean energy, std-dev variation, peak, window
+  seconds — reset on `turnComplete`/`interrupted`), and session diagnostics
+  (mic permission, AudioContext state, socket state, chosen devices,
+  fallback flags, playing). Muted: nothing streamed, nothing counted, level
+  forced to 0 — mute can never read as speech. Raw audio is never retained.
+- **Fake flags deleted:** `describeVoiceEvent()` no longer emits any level;
+  levels reach the orb and the shim ONLY from measured events.
+- **System Status (`shim.ts` + card):** frames_received = engine-processed
+  mic frames, input/output levels = measured (output honestly `null` when
+  unavailable), plus permission/selected-device-truncated/context/socket/
+  fallback/playing rows; a fallback note explains itself. Device-list probe
+  now triggers when EITHER kind is unnamed (was: both).
+- **Emotion features honest:** each final user turn posts the engine's
+  measured aggregates (energy/variation) and `rate` = transcript
+  chars/second over the measured window (the Python contract — previously
+  frames/sec). `state_view` now reports `uncertain` (neutral or <0.50
+  confidence steers nothing) and `features_available` — pitch/prosody are
+  ALWAYS false (no tracker exists; never invented).
+- **Per-turn guidance (docs-verified):** Gemini 3.8 Live / 4 Live / Live 1
+  support mid-session `contextUpdate` (it replaces the system instruction;
+  tools untouched when omitted). The startup instruction's emotion block is
+  marker-wrapped at mint time; after each analyzed turn the shim's
+  `emotionHint` rebuilds base+new-block (old block stripped, never stacked)
+  and the engine sends one deduped `contextUpdate`. Older models keep the
+  startup hint only. Socket/model gates fail closed to a no-op.
+- **Device honesty:** speaker-routing failure/unsupported now emits
+  `app.device.fallback` + a pill notice and sets diagnostics (was silent);
+  mic-permission probing + `devicechange` notices; denied-permission vs
+  no-microphone produce different, fixable error messages.
+- **VAD audit:** `voice.rs` sensitivity enums verified against the official
+  Gemini Live docs (2026-12-26) — `START_SENSITIVITY_*`/`END_SENSITIVITY_*`
+  in `realtimeInputConfig.automaticActivityDetection` are exactly as
+  shipped; no Rust change needed. Barge-in lifecycle + cleanup paths pinned
+  by tests (repeated/interrupt/stop/mute/devicechange).
+- **Gates:** pytest 889 passed / 19 skipped · vitest 237/237 · `tsc` clean ·
+  audit 93/0/1. No installer built (user instruction: build only on request).
+- **Hardware truth:** NOT verified in the sandbox (no mic/speaker/WebView2).
+  On the user's PC: speak loud/quiet → System Status levels + frames move;
+  mute → zero; unplug mic → fallback note; sad turn → adapted reply same
+  session (3.8-live); speaker pick on a setSinkId-less host → honest note.
+
 ## v13.25.1 — Voice settings: demo → wired (2026-12-26)
 
 Audit finding (user asked "is it just a demo?"): the Settings → Voice

@@ -13,11 +13,40 @@
 import { useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useLiveVoice, type LiveEvent } from '../features/voice/use-live-voice';
-import { emit, emitVoiceLevel, subscribe } from './events';
+import { emit, emitVoiceAudioStats, emitVoiceLevel, subscribe } from './events';
 import { emotionPromptForVoice, reportVoiceState, soulPromptForVoice } from './backend';
 import { readLiveVoiceSettings } from './voiceSettings';
 import { registerVoiceApproval } from './voice-approvals';
 import { feedVoiceTranscript, finalizeVoiceTranscripts, resetVoiceTranscripts } from './transcripts';
+
+/** v13.25.2 — the emotion block inside the session instruction is wrapped in
+    markers so per-turn updates can strip/replace it exactly (contextUpdate
+    REPLACES the whole instruction; without markers, hints would accumulate). */
+const GUIDANCE_OPEN = '<emotion-guidance>';
+const GUIDANCE_CLOSE = '</emotion-guidance>';
+
+export function stripGuidanceBlock(text: string): string {
+  const open = text.indexOf(GUIDANCE_OPEN);
+  if (open < 0) return text.trimEnd();
+  const close = text.indexOf(GUIDANCE_CLOSE, open);
+  if (close < 0) return text.slice(0, open).trimEnd();
+  const before = text.slice(0, open).replace(/\n\n$/, '');
+  const after = text.slice(close + GUIDANCE_CLOSE.length).replace(/^\n\n/, '');
+  return (before + (before && after ? '\n\n' : '') + after).trimEnd();
+}
+
+export function withGuidanceBlock(base: string, guidance: string): string {
+  const cleanBase = stripGuidanceBlock(base);
+  const block = guidance.trim() ? `${GUIDANCE_OPEN}\n${guidance.trim()}\n${GUIDANCE_CLOSE}` : '';
+  return block ? `${cleanBase}\n\n${block}` : cleanBase;
+}
+
+/** Docs-verified (2026-12-20): mid-session contextUpdate exists on Gemini
+    3.8 Live, Gemini 4 Live and Live 1 over BidiGenerateContent — NOT on
+    2.5/3.1. Anything else keeps the startup hint only. */
+export function modelSupportsContextUpdate(modelId: string | undefined): boolean {
+  return /(3\.8|4-live|live-1)/i.test(modelId ?? 'gemini-3.8-live');
+}
 
 interface NativeVoiceToken {
   token: string;
@@ -33,33 +62,37 @@ interface NativeVoiceToken {
  *  English — you SEE your own words being understood in real time. */
 export function describeVoiceEvent(event: LiveEvent): {
   patch: Partial<Parameters<typeof reportVoiceState>[0]>;
-  level?: [number, number];
 } | null {
   const serverContent = event.serverContent;
   const caption = (prefix: string, text: string) => `${prefix}: “${text.trim().slice(0, 140)}”`;
+  // v13.25.2 — this mapper NEVER invents audio levels. The connected /
+  // heard / speaking branches used to attach fixed [0.15|0.4|0.5, …] levels
+  // that the status page and emotion features then consumed as if they were
+  // microphone measurements. Levels now come ONLY from app.audio.measured
+  // (real PCM RMS in the engine) — see onEvent below.
   if (event.type === 'app.connected') {
-    return { patch: { running: true, muted: false, detail: 'Listening.', state: 'listening' }, level: [0.15, 0] };
+    return { patch: { running: true, muted: false, detail: 'Listening.', state: 'listening' } };
   } else if (event.type === 'app.stopping') {
     return { patch: { detail: 'Stopping…', state: 'connecting' } };
   } else if (event.type === 'app.closed') {
-    return { patch: { running: false, muted: false, detail: 'Voice is off.', state: 'off' }, level: [0, 0] };
+    return { patch: { running: false, muted: false, detail: 'Voice is off.', state: 'off' } };
   } else if (event.type === 'app.error') {
     const message = event.error?.message ?? 'Voice request failed.';
     return { patch: { running: false, detail: `Voice: ${message}`, state: 'error' } };
   } else if (event.type === 'app.playback.blocked') {
     return { patch: { detail: 'Tap the microphone, then tap once to allow audio.', state: 'error' } };
   } else if (event.type === 'app.playback.finish') {
-    return { patch: { detail: 'Listening.', state: 'listening' }, level: [0.15, 0] };
+    return { patch: { detail: 'Listening.', state: 'listening' } };
+  } else if (serverContent?.interrupted) {
+    return { patch: { detail: 'Interrupted — listening.', state: 'listening' } };
   } else if (serverContent?.outputTranscription?.text || serverContent?.modelTurn?.parts) {
     const spoken = serverContent?.outputTranscription?.text;
     return {
       patch: { detail: spoken ? caption('Speaking', spoken) : 'Speaking.', state: 'speaking' },
-      level: [0, 0.5],
     };
   } else if (serverContent?.inputTranscription?.text) {
     return {
       patch: { detail: caption('Heard', serverContent.inputTranscription.text), state: 'listening' },
-      level: [0.4, 0],
     };
   } else if (event.type === 'toolCall') {
     return { patch: { detail: 'Working on it…', state: 'thinking' } };
@@ -108,11 +141,42 @@ export function VoiceEngine() {
       return await awaitVoiceApproval(result);
     },
     onEvent(event: LiveEvent) {
+      // v13.25.2 — REAL measured levels only: forward the engine's measured
+      // input/output levels to the orb (emitVoiceLevel) and the full stats
+      // frame to the shim (status counters + emotion features + diagnostics).
+      if (event.type === 'app.audio.measured') {
+        const measured = event as LiveEvent & Record<string, unknown>;
+        const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+        emitVoiceLevel(num(measured.inputLevel), num(measured.outputLevel));
+        emitVoiceAudioStats({
+          inputLevel: num(measured.inputLevel),
+          outputLevel: num(measured.outputLevel),
+          micFrames: num(measured.micFrames),
+          lastMicFrameTs: num(measured.lastMicFrameTs),
+          voiceActive: measured.voiceActive === true,
+          rms: num(measured.rms),
+          peak: num(measured.peak),
+          turn: measured.turn ?? null,
+          diagnostics: measured.diagnostics ?? null,
+        });
+        return;
+      }
+      if (event.type === 'app.device.changed') {
+        reportVoiceState({ detail: 'Audio devices changed — your selection applies the next time you press START AI.' });
+        return;
+      }
       // v13.12 — dual-side live transcription: every Live event first feeds the
       // Transcript Manager (partials → chat draft / streaming bubble; the turn
       // boundary finalizes both sides exactly once). A fresh session resets it.
       if (event.type === 'app.device.fallback') {
-        reportVoiceState({ detail: 'The selected microphone was not found — using the system default mic this session.' });
+        // v13.25.2 — input AND output fallbacks are visible in the pill; the
+        // diagnostics flags ride the measured-audio frames for System Status.
+        reportVoiceState({ detail:
+          event.reason === 'output-device-unsupported'
+            ? 'Selected speaker routing is not supported here — AURA plays through the system default speaker.'
+            : event.reason === 'output-device-failed'
+              ? 'Selected speaker was not found — AURA plays through the system default speaker.'
+              : 'The selected microphone was not found — using the system default mic this session.' });
       }
       if (event.type === 'app.connected') resetVoiceTranscripts();
       feedVoiceTranscript(event);
@@ -120,17 +184,20 @@ export function VoiceEngine() {
       const described = describeVoiceEvent(event);
       if (!described) return;
       reportVoiceState(described.patch);
-      if (described.level) emitVoiceLevel(described.level[0], described.level[1]);
     },
   });
 
   // start/stop/setMuted are stable callbacks and audioRef is stable, so one
   // subscription serves every render without re-binding.
-  const { start, stop, setMuted, interrupt, audioRef } = voice;
+  const { start, stop, setMuted, interrupt, updateEmotionInstruction, audioRef } = voice;
+  // v13.25.2 — per-turn instruction bookkeeping (base = setup text minus the
+  // guidance block; lastSent = last full instruction actually pushed).
+  const baseInstructionRef = useRef('');
+  const lastInstructionRef = useRef('');
   const busyRef = useRef(false);
 
   useEffect(() => {
-    return subscribe('voice:cmd', (frame) => {
+    const offCmd = subscribe('voice:cmd', (frame) => {
       let cmd: { action?: string; muted?: boolean; held?: boolean } = {};
       try { cmd = JSON.parse(frame.data) as typeof cmd; } catch { return; }
       if (cmd.action === 'start') {
@@ -159,7 +226,11 @@ export function VoiceEngine() {
             // the merged text at 2000 chars, so a very long Soul simply
             // crowds the steering out — the Soul wins, voice still works.
             const emotionPrompt = await emotionPromptForVoice();
-            const fullSoul = [soulPrompt, emotionPrompt]
+            // v13.25.2 — wrapped in markers so per-turn contextUpdates can
+            // strip/replace exactly this block (see withGuidanceBlock).
+            const guidanceBlock = emotionPrompt.trim()
+              ? `${GUIDANCE_OPEN}\n${emotionPrompt.trim()}\n${GUIDANCE_CLOSE}` : '';
+            const fullSoul = [soulPrompt, guidanceBlock]
               .filter((x) => typeof x === 'string' && x.trim().length > 0).join('\n\n');
             let session: NativeVoiceToken;
             let soulDropped = false;
@@ -179,12 +250,20 @@ export function VoiceEngine() {
               session = await invoke<NativeVoiceToken>('create_gemini_live_token',
                 { ...mintArgs, soul: null });
             }
+            // v13.25.2 — capture the instruction exactly as minted (Rust
+            // merged base + Soul + guidance into one part). Per-turn updates
+            // rebuild from this base: strip guidance, append the new block.
+            const setupText = ((session.setup?.systemInstruction as { parts?: Array<{ text?: unknown }> } | undefined)
+              ?.parts?.[0]?.text);
+            baseInstructionRef.current = typeof setupText === 'string' ? stripGuidanceBlock(setupText) : '';
+            lastInstructionRef.current = typeof setupText === 'string' ? setupText : '';
             const endpoint = new URL(session.websocketUrl);
             endpoint.searchParams.set('access_token', session.token);
             start({ url: endpoint.href, direct: true, setup: session.setup, muted: false,
               inputDeviceId: liveSettings.inputDeviceId,
               outputDeviceId: liveSettings.outputDeviceId,
-              allowInterruption: liveSettings.allowInterruption });
+              allowInterruption: liveSettings.allowInterruption,
+              supportsContextUpdate: modelSupportsContextUpdate(liveSettings.modelId) });
             if (soulDropped) {
               reportVoiceState({
                 detail: 'Voice connected without Soul — the token mint rejected it once (session started anyway).',
@@ -220,7 +299,24 @@ export function VoiceEngine() {
         setMuted(false);
       }
     });
-  }, [start, stop, setMuted, interrupt]);
+    // v13.25.2 — per-turn emotion guidance: the shim analyzes each final user
+    // turn (real measured features + transcript) and emits emotionHint; push
+    // the rebuilt instruction into the LIVE session via contextUpdate
+    // (docs-supported on 3.8/4/Live-1; engine gates socket + model + dedupe).
+    const offHint = subscribe('voice', (frame) => {
+      let data: { type?: string; text?: unknown } = {};
+      try { data = JSON.parse(frame.data) as typeof data; } catch { return; }
+      if (data.type !== 'emotionHint') return;
+      const base = baseInstructionRef.current;
+      if (!base) return;   // no live session instruction captured — startup hint already applied
+      const guidance = typeof data.text === 'string' ? data.text : '';
+      const next = withGuidanceBlock(base, guidance);
+      if (next === lastInstructionRef.current) return;
+      lastInstructionRef.current = next;
+      updateEmotionInstruction(next);
+    });
+    return () => { offCmd(); offHint(); };
+  }, [start, stop, setMuted, interrupt, updateEmotionInstruction]);
 
   return <audio ref={audioRef} hidden />;
 }

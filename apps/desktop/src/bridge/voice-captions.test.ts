@@ -16,7 +16,9 @@ describe('live voice captions', () => {
     } as LiveEvent);
     expect(out?.patch.state).toBe('listening');
     expect(out?.patch.detail).toBe('Heard: “গান চালাও ভাই”');
-    expect(out?.level).toEqual([0.4, 0]);
+    // v13.25.2 — NO fabricated level: heights come only from real PCM
+    // measurement events (app.audio.measured), never from caption events.
+    expect((out as { level?: unknown }).level).toBeUndefined();
   });
 
   it('shows what AURA is saying as a caption while speaking', () => {

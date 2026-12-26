@@ -50,7 +50,10 @@ export function useLiveVoice(options: { url?: string; invokeTool?: (verb: string
     /** v13.25.1 — Settings → Voice output pick (AudioContext.setSinkId when available). */
     outputDeviceId?: string | null;
     /** v13.25.1 — barge-in toggle: false = never cut playback on server interrupt. */
-    allowInterruption?: boolean }) => {
+    allowInterruption?: boolean;
+    /** v13.25.2 — true only for models with documented mid-session
+        contextUpdate support (Gemini 3.8 Live / 4 Live / Live 1). */
+    supportsContextUpdate?: boolean }) => {
     if (!mounted.current || controller.current) return;
     let endpoint: URL;
     try {
@@ -66,6 +69,7 @@ export function useLiveVoice(options: { url?: string; invokeTool?: (verb: string
     const voice = createLiveVoice({ url: endpoint.href, direct: session?.direct === true, setup: session?.setup, muted: initiallyMuted,
       inputDeviceId: session?.inputDeviceId ?? null, outputDeviceId: session?.outputDeviceId ?? null,
       allowInterruption: session?.allowInterruption !== false,
+      supportsContextUpdate: session?.supportsContextUpdate === true,
       invokeTool: latest.current.invokeTool, onEvent(event) {
       if (!mounted.current || controller.current !== voice) return;
       if (event.type === "app.connected") setCall((p) => ({ ...p, status: "connected" }));
@@ -91,11 +95,16 @@ export function useLiveVoice(options: { url?: string; invokeTool?: (verb: string
   /** v13.25.1 — stop current playback NOW (the UI interrupt / barge-in button);
       the session stays connected and listening. */
   const interrupt = useCallback(() => { controller.current?.interrupt(); }, []);
-  return { ...call, audioRef, start, stop, setMuted, resumePlayback, interrupt };
+  /** v13.25.2 — send a per-turn emotion instruction update (true = sent). */
+  const updateEmotionInstruction = useCallback(
+    (instruction: string) => controller.current?.updateEmotionInstruction(instruction) ?? false, []);
+  return { ...call, audioRef, start, stop, setMuted, resumePlayback, interrupt, updateEmotionInstruction };
 }
 
 type VoiceOptions = { url: string; direct?: boolean; setup?: Record<string, unknown>; muted?: boolean; onEvent: (event: LiveEvent) => void;
   inputDeviceId?: string | null; outputDeviceId?: string | null; allowInterruption?: boolean;
+  /** v13.25.2 — caller-computed (model-gated) contextUpdate support. */
+  supportsContextUpdate?: boolean;
   /** v7.5: packaged voice-to-PC bridge. A model `toolCall` runs through here — the
    *  caller wires it to the runtime's `ToolInvoke` IPC op (untrusted path; every
    *  ALLOW verb executes on the spoken instruction since v13.16 — there is no
@@ -104,6 +113,57 @@ type VoiceOptions = { url: string; direct?: boolean; setup?: Record<string, unkn
    *  success and never a silent hang. */
   invokeTool?: (verb: string, args: Record<string, unknown>) => Promise<unknown> };
 const TARGET_RATE = 16_000;
+
+/**
+ * v13.25.2 — REAL microphone measurement. Before this round the UI "levels"
+ * were fixed event flags (0.15 connected / 0.4 heard / 0.5 speaking) and no
+ * code ever measured the PCM that is streamed to Gemini. These helpers run
+ * on the actual Float32 samples in the mic callback (and on the decoded
+ * assistant PCM before playback) — nothing here retains audio.
+ */
+export interface FrameMeasurement { rms: number; peak: number; meanAbs: number }
+
+export function measureFrame(samples: Float32Array): FrameMeasurement {
+  if (!samples.length) return { rms: 0, peak: 0, meanAbs: 0 };
+  let sumSq = 0;
+  let sumAbs = 0;
+  let peak = 0;
+  for (let i = 0; i < samples.length; i += 1) {
+    const v = samples[i] ?? 0;
+    sumSq += v * v;
+    const a = Math.abs(v);
+    sumAbs += a;
+    if (a > peak) peak = a;
+  }
+  return { rms: Math.sqrt(sumSq / samples.length), peak, meanAbs: sumAbs / samples.length };
+}
+
+/**
+ * Display normalization ONLY (0..1 for meters/orb): speech RMS typically
+ * lands 0.02..0.25 on a laptop mic, so rms*4 maps conversational speech
+ * into the visible range. This is NOT an emotion score — the emotion
+ * pipeline receives the same normalized levels the Python side was already
+ * calibrated for (mean level / variation), now derived from real samples.
+ */
+export function normalizeLevel(rms: number): number {
+  if (!Number.isFinite(rms) || rms <= 0) return 0;
+  return Math.min(1, rms * 4);
+}
+
+/** Per-user-turn aggregates over normalized mic levels (reset at every
+ *  server turnComplete / interrupt, so one snapshot describes ONE utterance). */
+export interface TurnAudioStats {
+  frames: number;
+  activeFrames: number;
+  energy: number;        // mean normalized level over the turn's frames
+  variation: number;     // std-dev of normalized levels (expressiveness proxy)
+  peak: number;          // peak sample amplitude seen this turn (raw 0..1)
+  windowSeconds: number; // first→last processed frame span
+}
+
+const VOICE_ACTIVE_LEVEL = 0.04;   // normalized level ≈ RMS 0.01 — speech floor
+const MEASURE_EMIT_MS = 100;       // throttle for measurement events (10 Hz max)
+const round4 = (v: number) => Math.round(v * 10000) / 10000;
 
 function downsample(samples: Float32Array, fromRate: number): Int16Array {
   if (fromRate === TARGET_RATE) {
@@ -194,6 +254,73 @@ function createLiveVoice(options: VoiceOptions) {
   let muted = options.muted === true;
   let nextPlayTime = 0;
   const playing = new Set<AudioBufferSourceNode>();
+  // v13.25.2 — measurement state (session-scoped; the closure is recreated
+  // per start(), so a new session always begins from zero).
+  let micFrames = 0;
+  let lastMicFrameTs = 0;
+  let lastActiveTs = 0;
+  let inputLevelSm = 0;
+  let outputLevelSm = 0;
+  let lastOutputChunkTs = 0;
+  let lastRms = 0;
+  let lastPeak = 0;
+  let lastMeasuredEmit = 0;
+  let permissionState: "unknown" | "granted" | "denied" | "unavailable" = "unknown";
+  let inputFellBack = false;
+  let outputFellBack = false;
+  let outputUnsupported = false;
+  let deviceChangeHandler: (() => void) | null = null;
+  let activeEmotionInstruction: string | null = null;
+  const turnAgg = { count: 0, sum: 0, sumSq: 0, active: 0, peak: 0, firstTs: 0, lastTs: 0 };
+  function resetTurnAgg() {
+    turnAgg.count = 0; turnAgg.sum = 0; turnAgg.sumSq = 0;
+    turnAgg.active = 0; turnAgg.peak = 0; turnAgg.firstTs = 0; turnAgg.lastTs = 0;
+  }
+  function turnSnapshot(): TurnAudioStats {
+    const n = turnAgg.count;
+    if (!n) return { frames: 0, activeFrames: 0, energy: 0, variation: 0, peak: 0, windowSeconds: 0 };
+    const mean = turnAgg.sum / n;
+    const variance = Math.max(0, turnAgg.sumSq / n - mean * mean);
+    return {
+      frames: n,
+      activeFrames: turnAgg.active,
+      energy: round4(mean),
+      variation: round4(Math.sqrt(variance)),
+      peak: round4(turnAgg.peak),
+      windowSeconds: round4(Math.max(0, turnAgg.lastTs - turnAgg.firstTs) / 1000),
+    };
+  }
+  /** Throttled REAL measurement event (input and output measured separately).
+      Emitted from the mic callback, on playback chunks, and forced on
+      mute/interrupt/stop transitions so meters never freeze on stale values. */
+  function emitMeasured(force = false) {
+    const now = Date.now();
+    if (!force && now - lastMeasuredEmit < MEASURE_EMIT_MS) return;
+    lastMeasuredEmit = now;
+    if (lastOutputChunkTs && now - lastOutputChunkTs > 180) outputLevelSm *= 0.7;
+    emit({
+      type: "app.audio.measured",
+      inputLevel: round4(inputLevelSm),
+      outputLevel: round4(outputLevelSm),
+      micFrames,
+      lastMicFrameTs,
+      voiceActive: !muted && lastActiveTs > 0 && now - lastActiveTs < 1200,
+      rms: round4(lastRms),
+      peak: round4(lastPeak),
+      turn: turnSnapshot(),
+      diagnostics: {
+        permission: permissionState,
+        audioContextState: context?.state ?? "none",
+        socketState: socket ? socket.readyState : -1,
+        inputDeviceId: (options.inputDeviceId ?? "").trim() || null,
+        outputDeviceId: (options.outputDeviceId ?? "").trim() || null,
+        inputFellBack,
+        outputFellBack,
+        outputUnsupported,
+        playing: playing.size > 0,
+      },
+    } as LiveEvent);
+  }
 
   function emit(event: LiveEvent) { options.onEvent(event); }
   function send(payload: object) {
@@ -243,11 +370,20 @@ function createLiveVoice(options: VoiceOptions) {
     for (const node of playing) { try { node.stop(); } catch { /* already ended */ } }
     playing.clear();
     nextPlayTime = context?.currentTime ?? 0;
+    // v13.25.2 — playback really stopped: the meter must say so immediately.
+    outputLevelSm = 0;
+    lastOutputChunkTs = 0;
+    emitMeasured(true);
   }
   function release() {
     if (state === "closed") return;
     state = "closed";
     clearTimeout(timeout);
+    if (deviceChangeHandler) {
+      try { navigator.mediaDevices?.removeEventListener?.("devicechange", deviceChangeHandler); } catch { /* noop */ }
+      deviceChangeHandler = null;
+    }
+    inputLevelSm = 0; lastRms = 0; lastPeak = 0; lastActiveTs = 0;
     processor?.disconnect(); source?.disconnect(); muteNode?.disconnect();
     stream?.getTracks().forEach((track) => track.stop());
     if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, "Call ended");
@@ -270,6 +406,12 @@ function createLiveVoice(options: VoiceOptions) {
       const sample = (binary.charCodeAt(i * 2) | (binary.charCodeAt(i * 2 + 1) << 8));
       channel[i] = (sample >= 32768 ? sample - 65536 : sample) / 32768;
     }
+    // v13.25.2 — measure the actual assistant PCM being played (real output
+    // level; silence clips correctly read ~0).
+    const played = measureFrame(channel);
+    outputLevelSm = Math.max(normalizeLevel(played.rms), outputLevelSm * 0.85);
+    lastOutputChunkTs = Date.now();
+    emitMeasured();
     const node = context.createBufferSource();
     node.buffer = buffer;
     node.connect(context.destination);
@@ -286,8 +428,33 @@ function createLiveVoice(options: VoiceOptions) {
     muteNode = context.createGain();
     muteNode.gain.value = 0;
     processor.onaudioprocess = ({ inputBuffer }) => {
-      if (state !== "active" || muted) return;
-      const pcm = downsample(inputBuffer.getChannelData(0), context!.sampleRate);
+      if (state !== "active") return;
+      const samples = inputBuffer.getChannelData(0);
+      if (muted) {
+        // Muted: send nothing, count nothing, and let the meter fall to zero
+        // (room noise behind a mute must never read as the user speaking).
+        inputLevelSm *= 0.7; lastRms = 0; lastPeak = 0;
+        emitMeasured();
+        return;
+      }
+      // v13.25.2 — measure the REAL incoming samples first, then stream the
+      // exact same buffer to Gemini (measurement never alters the PCM path).
+      const m = measureFrame(samples);
+      const now = Date.now();
+      micFrames += 1;
+      lastMicFrameTs = now;
+      lastRms = m.rms; lastPeak = m.peak;
+      const level = normalizeLevel(m.rms);
+      inputLevelSm = Math.max(level, inputLevelSm * 0.72);   // fast attack, gentle release
+      if (level >= VOICE_ACTIVE_LEVEL) { lastActiveTs = now; turnAgg.active += 1; }
+      turnAgg.count += 1;
+      turnAgg.sum += level;
+      turnAgg.sumSq += level * level;
+      if (!turnAgg.firstTs) turnAgg.firstTs = now;
+      turnAgg.lastTs = now;
+      if (m.peak > turnAgg.peak) turnAgg.peak = m.peak;
+      emitMeasured();
+      const pcm = downsample(samples, context!.sampleRate);
       if (pcm.length) send({ realtimeInput: { audio: { data: pcmBase64(pcm), mimeType: "audio/pcm;rate=16000" } } });
     };
     source.connect(processor);
@@ -305,7 +472,7 @@ function createLiveVoice(options: VoiceOptions) {
 
   async function start() {
     try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error("This browser does not support microphone access");
+      if (!navigator.mediaDevices?.getUserMedia) { permissionState = "unavailable"; throw new Error("This browser does not support microphone access"); }
       const AudioContextCtor = window.AudioContext;
       if (!AudioContextCtor) throw new Error("This browser does not support live audio playback");
       context = new AudioContextCtor();
@@ -317,7 +484,17 @@ function createLiveVoice(options: VoiceOptions) {
       if (wantedOutput) {
         const sinkable = context as AudioContext & { setSinkId?: (id: string) => Promise<void> };
         if (typeof sinkable.setSinkId === 'function') {
-          try { await sinkable.setSinkId(wantedOutput); } catch { /* device gone — default output */ }
+          try { await sinkable.setSinkId(wantedOutput); }
+          catch {
+            // v13.25.2 — never silently claim the picked speaker is active:
+            // playback fell back to the system default, say so (pill + diagnostics).
+            outputFellBack = true;
+            emit({ type: 'app.device.fallback', reason: 'output-device-failed' } as LiveEvent);
+          }
+        } else {
+          outputUnsupported = true;
+          outputFellBack = true;
+          emit({ type: 'app.device.fallback', reason: 'output-device-unsupported' } as LiveEvent);
         }
       }
       // v13.25.1 — Settings → Voice input device: exact constraint first; a
@@ -334,11 +511,17 @@ function createLiveVoice(options: VoiceOptions) {
         const name = (micErr as { name?: string } | null)?.name ?? '';
         if (wantedInput && (name === 'OverconstrainedError' || name === 'NotFoundError')) {
           stream = await navigator.mediaDevices.getUserMedia({ audio: baseAudio });
+          inputFellBack = true;
           emit({ type: 'app.device.fallback', reason: 'input-device-missing' } as LiveEvent);
         } else {
           throw micErr;
         }
       }
+      permissionState = "granted";
+      // v13.25.2 — unplug/plug during a session is reported (applies next
+      // START); the running stream is never silently re-routed.
+      deviceChangeHandler = () => { emit({ type: "app.device.changed" } as LiveEvent); };
+      try { navigator.mediaDevices?.addEventListener?.("devicechange", deviceChangeHandler); } catch { /* older hosts */ }
       if (muted) stream.getAudioTracks().forEach((track) => { track.enabled = false; });
       if (state !== "starting") return release();
       socket = new WebSocket(options.url);
@@ -383,7 +566,12 @@ function createLiveVoice(options: VoiceOptions) {
           }
           // v13.25.1 — barge-in toggle: ON (default) the server's interrupt cuts
           // playback instantly; OFF the current answer plays to its end.
-          if (event.serverContent?.interrupted && options.allowInterruption !== false) stopPlayback();
+          if (event.serverContent?.interrupted) {
+            // A barge-in starts a NEW user utterance: fresh aggregates from here.
+            resetTurnAgg();
+            if (options.allowInterruption !== false) stopPlayback();
+          }
+          if (event.serverContent?.turnComplete) resetTurnAgg();
           const parts = event.serverContent?.modelTurn?.parts ?? [];
           for (const part of parts) if (part.inlineData?.data) playPcm(part.inlineData.data);
           emit(event);
@@ -395,7 +583,18 @@ function createLiveVoice(options: VoiceOptions) {
       socket.onerror = () => fail("Could not connect to the Gemini Live server", "socket");
       socket.onclose = () => { if (state !== "stopping" && state !== "closed") fail("The Gemini Live connection closed", "socket"); };
     } catch (error) {
-      fail(error instanceof Error ? error.message : "Microphone startup failed", "startup");
+      // v13.25.2 — a denied permission and a missing microphone are different
+      // problems with different fixes; say which one actually happened.
+      const errName = (error as { name?: string } | null)?.name ?? "";
+      if (errName === "NotAllowedError" || errName === "SecurityError") {
+        permissionState = "denied";
+        fail("Microphone permission denied — allow microphone access for AURA in Windows Settings (Privacy & security → Microphone), then press START AI again.", "startup");
+      } else if (errName === "NotFoundError" || errName === "OverconstrainedError") {
+        permissionState = "unavailable";
+        fail("No microphone found — connect a microphone, then press START AI again.", "startup");
+      } else {
+        fail(error instanceof Error ? error.message : "Microphone startup failed", "startup");
+      }
     }
   }
   function stop() {
@@ -409,6 +608,8 @@ function createLiveVoice(options: VoiceOptions) {
     if (state !== "starting" && state !== "active") return false;
     muted = value;
     stream?.getAudioTracks().forEach((track) => { track.enabled = !muted; });
+    if (muted) { inputLevelSm = 0; lastRms = 0; lastPeak = 0; }
+    emitMeasured(true);
     return true;
   }
   async function resumePlayback() {
@@ -419,5 +620,25 @@ function createLiveVoice(options: VoiceOptions) {
   function interrupt() {
     stopPlayback();
   }
-  return { start, stop, setMuted, resumePlayback, interrupt };
+  /**
+   * v13.25.2 — per-turn emotion guidance. Docs-verified (2026-12-20): on
+   * Gemini 3.8 Live / 4 Live / Live 1 over BidiGenerateContent, a
+   * `contextUpdate` WS message replaces the system instruction for the rest
+   * of the session and is processed in stream order — tools untouched when
+   * the field is omitted. Older models (2.5/3.1) do NOT support it, so the
+   * caller gates on the model and this stays a no-op there (the startup
+   * hint still applied). Identical text is never resent (each update
+   * invalidates the prefix cache server-side).
+   */
+  function updateEmotionInstruction(instruction: string): boolean {
+    if (!options.supportsContextUpdate) return false;
+    if (socket?.readyState !== WebSocket.OPEN) return false;
+    if (state !== "active" && state !== "starting") return false;
+    const text = instruction.slice(0, 8000);
+    if (!text || text === activeEmotionInstruction) return false;
+    activeEmotionInstruction = text;
+    send({ contextUpdate: { systemInstruction: { parts: [{ text }] } } });
+    return true;
+  }
+  return { start, stop, setMuted, resumePlayback, interrupt, updateEmotionInstruction };
 }

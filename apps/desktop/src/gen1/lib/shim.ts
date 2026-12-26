@@ -17,7 +17,7 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { handleApi } from '../../bridge/backend';
 import { handleTranscript, resetTranscriptTurn } from './transcript';
-import { subscribe } from '../../bridge/events';
+import { emit, subscribe } from '../../bridge/events';
 import type { AuraBridge } from './api';
 import { toast } from './store';
 import { emotionFlagOn, voiceLevels } from './emotionVoice';
@@ -205,12 +205,48 @@ function emitHello(): void {
 let audioFrameCount = 0;
 let lastAudioFrameTs = 0;
 let lastAudioLevelIn = 0;
+/* v13.25.2 — authoritative MEASURED stats from the engine (cumulative mic
+   frame counter, per-turn aggregates, diagnostics). When present these win
+   over the local level-frame counting below, which remains only as a
+   pre-stats fallback (both are real signals now — no fabricated levels). */
+let latestAudioStats: Rec | null = null;
+let latestTurnStats: Rec | null = null;
+
+/* v13.25.2 — emotion features from REAL measured audio: prefer the engine's
+   per-turn aggregates (measured RMS levels over this utterance); fall back
+   to the local level buffer. `rate` follows the Python contract — transcript
+   CHARS per second over the measured window — not frames/sec. */
+function emotionFeaturesFor(spoken: string): { energy?: number; variation?: number; rate?: number } {
+  const turn = latestTurnStats;
+  if (turn && Number(turn.frames ?? 0) > 0) {
+    const windowSeconds = Math.max(0.5, Number(turn.windowSeconds ?? 0));
+    return {
+      energy: Number(turn.energy ?? 0),
+      variation: Number(turn.variation ?? 0),
+      rate: Math.round((spoken.length / windowSeconds) * 1000) / 1000,
+    };
+  }
+  const local = voiceLevels.features(Date.now());
+  if (!local) return {};
+  const span = Math.max(0.5, local.spanSec || 0);
+  return {
+    energy: local.energy,
+    variation: local.variation,
+    rate: Math.round((spoken.length / span) * 1000) / 1000,
+  };
+}
 
 /* voice channel → agent states + orb levels (the AURA voice engine reports) */
 function wireVoice(): void {
   subscribe('voice', (frame) => {
     let data: Rec = {};
     try { data = JSON.parse(frame.data) as Rec; } catch { return; }
+    if (data.type === 'audioStats') {
+      // v13.25.2 — measured stats frame from VoiceEngine (real PCM-derived).
+      latestAudioStats = data;
+      if (data.turn && typeof data.turn === 'object') latestTurnStats = data.turn as Rec;
+      return;
+    }
     if (data.type === 'level') {
       const inn = Number(data.in ?? 0), out = Number(data.out ?? 0);
       // v13.25.1 — System Status audio counters are REAL now (they were
@@ -242,13 +278,27 @@ function wireVoice(): void {
           // fire-and-forget. The runtime's Automatic-memory toggle decides.
           const spoken = String(data.text ?? '').trim();
           if (spoken.length >= 8) void bridgeCall('POST', '/records/memory/extract', { text: spoken });
-          // v13.25 — voice emotion: the user's final words + coarse level
-          // features. Fire-and-forget; the runtime toggle + confidence gate
-          // decide whether anything is steered. Local flag mirrors the
-          // toggle so an OFF setting posts nothing at all.
-          if (spoken.length >= 8 && emotionFlagOn()) {
-            const feats = voiceLevels.features(Date.now());
-            void bridgeCall('POST', '/records/emotion/voice', { text: spoken, ...(feats ?? {}) });
+          // v13.25.2 — voice emotion: the user's final words + REAL measured
+          // features (engine turn aggregates; local level buffer as fallback).
+          // The runtime analysis returns the updated guidance, which is
+          // pushed into the LIVE session as an emotionHint frame (VoiceEngine
+          // turns it into a docs-supported contextUpdate) — so adaptation
+          // now lands per-turn, not only at the next session start. Toggle
+          // OFF posts nothing and clears any stale guidance.
+          if (spoken.length >= 8) {
+            if (!emotionFlagOn()) {
+              emit('voice', { type: 'emotionHint', text: '' });
+            } else {
+              void (async () => {
+                const feats = emotionFeaturesFor(spoken);
+                const r = await bridgeCall('POST', '/records/emotion/voice', { text: spoken, ...feats });
+                const st = ((r.data ?? {}) as Rec).state as Rec | undefined;
+                const text = [st?.delivery, st?.hint]
+                  .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+                  .join('\n\n');
+                emit('voice', { type: 'emotionHint', text });
+              })();
+            }
           }
           voiceLevels.clear();
         }
@@ -258,7 +308,7 @@ function wireVoice(): void {
     if (data.type === 'state') {
       const st = String(data.state ?? 'off');
       const detail = data.detail ? String(data.detail) : null;
-      if (st === 'connecting') { resetTranscriptTurn(); audioFrameCount = 0; lastAudioFrameTs = 0; lastAudioLevelIn = 0; }
+      if (st === 'connecting') { resetTranscriptTurn(); audioFrameCount = 0; lastAudioFrameTs = 0; lastAudioLevelIn = 0; latestAudioStats = null; latestTurnStats = null; }
       if (st === 'off') emitAgent('STOPPED');
       else if (st === 'connecting') emitAgent('STARTING', detail);
       else if (st === 'listening') emitAgent('LISTENING', detail);
@@ -719,9 +769,33 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
         disk: { free_gb: 0, total_gb: 0, data_root: 'AURA data folder (per-user)' },
         providers,
         agent: { state: agentState, reason: agentReason },
-        audio: { voice_active: voiceActive, frames_received: audioFrameCount,
-          last_frame_age_s: lastAudioFrameTs ? Math.round(((Date.now() - lastAudioFrameTs) / 1000) * 10) / 10 : null,
-          input_level: lastAudioLevelIn },
+        audio: (() => {
+          // v13.25.2 — measured values from the engine when available:
+          // frames_received is the engine's processed-mic-frame counter,
+          // levels are real RMS-derived; output_level is the measured
+          // playback level (null = unavailable, never fabricated).
+          const stats = latestAudioStats;
+          const diag = (stats?.diagnostics ?? null) as Rec | null;
+          const truncId = (v: unknown) => (typeof v === 'string' && v ? v.slice(0, 12) : null);
+          return {
+            voice_active: voiceActive,
+            frames_received: stats ? Number(stats.micFrames ?? 0) : audioFrameCount,
+            last_frame_age_s: stats
+              ? (stats.lastMicFrameTs ? Math.round(((Date.now() - Number(stats.lastMicFrameTs)) / 1000) * 10) / 10 : null)
+              : (lastAudioFrameTs ? Math.round(((Date.now() - lastAudioFrameTs) / 1000) * 10) / 10 : null),
+            input_level: stats ? Number(stats.inputLevel ?? 0) : lastAudioLevelIn,
+            output_level: stats ? Number(stats.outputLevel ?? 0) : null,
+            mic_permission: diag?.permission ?? null,
+            selected_mic: truncId(diag?.inputDeviceId),
+            selected_speaker: truncId(diag?.outputDeviceId),
+            audio_context_state: diag?.audioContextState ?? null,
+            socket_state: diag ? Number(diag.socketState ?? -1) : null,
+            input_fallback: diag?.inputFellBack === true,
+            output_fallback: diag?.outputFellBack === true,
+            output_unsupported: diag?.outputUnsupported === true,
+            playing: diag?.playing === true,
+          };
+        })(),
         workers: {
           active_tasks: load<any[]>('tasks', []).filter((t) => t.status === 'RUNNING').length,
           queued: load<any[]>('tasks', []).filter((t) => t.status === 'QUEUED').length,
@@ -732,7 +806,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
           items: memCount,
           vectors: { available: false, indexed: 0, model: null, reason: 'Vector index is not enabled in this version.' },
         },
-        app: { version: '13.25.1', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
+        app: { version: '13.25.2', python: 'AURA runtime', uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: 0 },
         secret_protection: 'os-keyring',
       },
     };
@@ -963,8 +1037,11 @@ if (p === '/v1/memory/reindex' && m === 'POST') {
       const enumerate = () => navigator.mediaDevices.enumerateDevices();
       let devices = await enumerate();
       const named = (list: MediaDeviceInfo[]) => list.filter((d) => d.deviceId);
+      // v13.25.2 — probe when EITHER kind is still unnamed: previously both
+      // had to be empty, so a profile with mic ids but speaker ids missing
+      // (or vice versa) kept an incomplete, unselectable list forever.
       if (!named(devices.filter((d) => d.kind === 'audioinput')).length
-        && !named(devices.filter((d) => d.kind === 'audiooutput')).length) {
+        || !named(devices.filter((d) => d.kind === 'audiooutput')).length) {
         try {
           const probe = await navigator.mediaDevices.getUserMedia({ audio: true });
           probe.getTracks().forEach((t) => t.stop());
@@ -1149,7 +1226,7 @@ export function installGen1Bridge(): void {
     },
     info: async () => ({
       service: 'ready',
-      version: '13.25.1', platform: navigator.platform || 'windows',
+      version: '13.25.2', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       shell: 'Tauri 2 (WebView2)',
     }),
