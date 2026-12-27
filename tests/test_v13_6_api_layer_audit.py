@@ -97,7 +97,9 @@ def test_complete_remaining_caps_and_then_refuses(monkeypatch):
     router_mod._complete_deadline = time.monotonic() + 5.0
     try:
         prov._one_request_sync(MSG, False, 16)
-        assert seen["timeout"] <= 5.0
+        # <= deadline budget, modulo float dust: deadline-now at large
+        # monotonic magnitudes can round to 5.000000000000057 (Windows CI).
+        assert seen["timeout"] <= 5.0 + 1e-6
         router_mod._complete_deadline = time.monotonic() - 1.0
         with pytest.raises(ProviderUnavailable) as exc:
             prov._one_request_sync(MSG, False, 16)
