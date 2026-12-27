@@ -745,7 +745,11 @@ def build_messages(user_text: str, *, tools: list[dict], context: list[Message] 
     # this covers questions answered inline).
     research_block = ("\n\nResearch guidance: for facts that may have changed, are time-sensitive, "
                       "or you are unsure of, call search_web (or get_latest_news for headlines) "
-                      "and answer from its results with citations like [3]. Never invent sources or URLs.")
+                      "and answer from its results with citations like [3]. Never invent sources or URLs. "
+                      "Search at most twice for one question (reword once if the first search is empty); "
+                      "if live search still fails or returns nothing, tell the user plainly that live "
+                      "search is unavailable right now — do not keep retrying, run unrelated diagnostics, "
+                      "or invent an answer.")
     sys = SECURITY_PREAMBLE + "\n\n" + persona_prompt(lang, persona_id) + soul_block + emotion_block + skill_block + time_block + research_block + f"\n\nAvailable tools (the complete list):\n{tool_lines}\n\n" \
           f"Answer in {'Bangla' if lang == 'bn' else 'English'} for any user-facing text."
     msgs = [Message("system", sys)]

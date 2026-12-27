@@ -43,7 +43,9 @@ class SearchProvider(Protocol):
 
 
 _TIMEOUT = 18.0
-_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) aura-v7-research/1.0"
+# v13.26.7: no User-Agent lives here — net.https_open sends the one real
+# browser UA for the whole runtime. The bot-named UA that used to sit here
+# (and in net.py) is what got DDG/Bing to serve challenge pages.
 
 # ── v13.4 field fix (runtime.log 2026-12-24) ─────────────────────────────────
 # The user's log shows a UserCommand dying at exactly 90.0s (E_TIMEOUT) while a
@@ -143,7 +145,12 @@ def _clean_url(raw: str, base: str = "https://duckduckgo.com/") -> str | None:
 
 
 _BLOCKED_MARKERS = ("anomaly", "captcha", "unusual traffic", "are you a robot",
-                    "verify you are human", "bots use duckduckgo", "detected unusual")
+                    "verify you are human", "bots use duckduckgo", "detected unusual",
+                    # v13.26.7: Bing's current challenge wording + widget hosts
+                    "solve the challenge", "one last step", "h-captcha", "hcaptcha",
+                    "turnstile", "challenges.cloudflare", "automated queries",
+                    "unusual traffic from your network", "security check",
+                    "bot protection", "please verify you are")
 
 
 def _looks_blocked(page: bytes) -> bool:
@@ -162,15 +169,23 @@ def _strip_tags(fragment: str) -> str:
 
 
 # ── DuckDuckGo HTML endpoint (web) ────────────────────────────────────────────
-_RESULT_A = re.compile(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>',
-                       re.S)
 _RESULT_SNIPPET = re.compile(r'<a[^>]+class="result__snippet"[^>]*>(.*?)</a>', re.S)
 _ANY_SNIPPET = re.compile(r'class="result__snippet"[^>]*>(.*?)</a>', re.S)
 
 
 def parse_duckduckgo_html(page: bytes) -> list[SearchResult]:
     text = page.decode("utf-8", errors="replace")
-    titles = [(u, _strip_tags(t)) for u, t in _RESULT_A.findall(text)]
+    # v13.26.7: scan <a> tags like the lite parser — the old regex required
+    # class="result__a" BEFORE href in the tag, so any layout that reorders
+    # attributes parsed to a silent zero rows.
+    titles: list[tuple[str, str]] = []
+    for attrs, inner in _A_TAG.findall(text):
+        if "result__a" not in attrs:
+            continue
+        m = re.search(r'href="([^"]+)"', attrs)
+        if not m:
+            continue
+        titles.append((m.group(1), _strip_tags(inner)))
     snippets = [_strip_tags(s) for s in _RESULT_SNIPPET.findall(text)]
     if not snippets:  # some layouts use <span class="result__snippet">
         snippets = [_strip_tags(s) for s in _ANY_SNIPPET.findall(text)]
@@ -277,6 +292,21 @@ def parse_bing_html(page: bytes) -> list[SearchResult]:
             url=url, title=title,
             snippet=_strip_tags(sn.group(1))[:500] if sn else "",
             published=None))
+    if out:
+        return out
+    # v13.26.7 fallback: Bing periodically re-skins result items (the
+    # li.b_algo wrapper changes). Any <h2><a> result heading followed by a
+    # <p> snippet is still a real row even without the wrapper class.
+    for m in _BING_TITLE.finditer(text):
+        url = _clean_url(m.group(1), base="https://www.bing.com/")
+        title = _strip_tags(m.group(2))
+        if url is None or not title:
+            continue
+        sn = _BING_SNIP.search(text, m.end(), m.end() + 1500)
+        out.append(SearchResult(
+            url=url, title=title,
+            snippet=_strip_tags(sn.group(1))[:500] if sn else "",
+            published=None))
     return out
 
 
@@ -293,7 +323,17 @@ class BingWebProvider:
         page = _fetch_resilient(url)
         if _looks_blocked(page):
             raise SearchError("bing served a bot-challenge page (no results)")
-        return parse_bing_html(page)[:max_results]
+        rows = parse_bing_html(page)
+        if not rows:
+            # v13.26.7: a real zero-result Bing page says so ("There are no
+            # results for ..."); a bot wall / consent page has neither
+            # b_algo nor that sentence and used to parse to a silent [] the
+            # planner then looped on. Name it as the failure it is.
+            low = page.decode("utf-8", errors="replace").lower()
+            if "b_algo" not in low and "no results" not in low and "did not match" not in low:
+                raise SearchError("bing returned a page with no parseable results "
+                                  "(possible bot wall or layout change)")
+        return rows[:max_results]
 
 
 # ── Bing news RSS (news) ─────────────────────────────────────────────────────
@@ -629,9 +669,18 @@ class _Default:
         if rows:
             self.name = winner or "ddg+bing (race)"
             return rows
-        if errors and len(errors) >= len(sources):
+        if errors:
+            # v13.26.7: one source erroring while the other silently parsed
+            # zero rows is NOT a trustworthy "no results" — zero rows from a
+            # bot-walled page looks exactly the same, and that silent []
+            # is what sent the planner into retry loops (13 searches in 3
+            # minutes, 2025-12-25 field log). Fail honestly and name every
+            # source; only an error-free all-empty race may return [].
             self.name = "ddg+bing (race)"
-            raise SearchError("all search providers failed: " + "; ".join(errors))
+            detail = "; ".join(errors)
+            if len(errors) < len(sources):
+                detail += "; the remaining source(s) returned no rows"
+            raise SearchError("all search providers failed: " + detail)
         self.name = "ddg+bing (race)"
         return []  # every provider answered honestly with no rows
 

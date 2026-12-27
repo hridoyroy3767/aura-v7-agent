@@ -9,12 +9,15 @@ dropped rather than repaired — a result without a real URL is not a result.
 """
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import dataclass
 from urllib import parse as urlparse
 
 from ..errors import ToolFailed
 from .providers import SearchError, SearchProvider, SearchResult, provider_from_env, search_budget
+
+log = logging.getLogger("aura.search")
 
 MAX_QUERY_CHARS = 400
 MAX_TITLE_CHARS = 300
@@ -64,10 +67,22 @@ class WebResearcher:
             with search_budget(45.0 if news else 60.0):
                 raw = prov.search(q, news=news, max_results=limit)
         except SearchError as exc:
+            # v13.26.7: the field logs used to show only "tool search_web
+            # ok ms=…" — a search could fail for a week with nothing saying
+            # why. Provider, query and reason now land in the session log.
+            log.warning("search failed news=%s provider=%s query=%r error=%s",
+                        news, prov.name, q[:80], exc)
             raise ToolFailed(f"live search unavailable: {exc}") from exc
         rows = _shape(raw)
+        log.info("search news=%s provider=%s rows=%d live=%s query=%r",
+                 news, prov.name, len(rows), prov.name != "fixture", q[:80])
         result = {"query": q, "provider": prov.name, "checked_at": time.time(),
                   "live": prov.name != "fixture", "results": rows}
+        if not rows and prov.name != "fixture":
+            # an honestly-empty live search: say so in the result itself so
+            # the planner stops re-searching the same question in a loop
+            result["note"] = ("live search found no results for this query "
+                              "(every provider answered, none had rows)")
         # v11.0 — the OpenRouter provider's own answer (bounded), when it gave one.
         # Additive only: the contract's pinned keys are all still present.
         summary = getattr(prov, "last_summary", None)

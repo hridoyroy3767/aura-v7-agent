@@ -17,6 +17,7 @@ This module is the single place that fixes that:
 """
 from __future__ import annotations
 
+import gzip
 import json
 import socket
 import ssl
@@ -24,7 +25,18 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 
-_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) aura-v7-research/1.0"
+# v13.26.7 field fix (2026-12-27 session): the old UA ended in
+# (the old bot-named suffix) — it announced "bot" to every search engine, so
+# DuckDuckGo served anomaly pages and Bing served challenge pages, and
+# live search came back empty on the user's PC while the browser (real
+# Chrome UA) worked fine. One real browser UA — the same string
+# tools/browser.py read_page sends — plus language headers now ride on
+# every fetch this runtime makes.
+_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+       "AppleWebKit/537.36 (KHTML, like Gecko) "
+       "Chrome/131.0.0.0 Safari/537.36")
+_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+_ACCEPT_LANGUAGE = "en-US,en;q=0.9,bn;q=0.8"
 MAX_RESPONSE = 5 * 1024 * 1024
 
 
@@ -39,12 +51,25 @@ def ssl_context() -> ssl.SSLContext:
 
 def https_open(url: str, timeout: float) -> bytes:
     """GET one https URL through the certifi trust store. Raises OSError-ish."""
-    req = urllib.request.Request(url, headers={"User-Agent": _UA})
+    req = urllib.request.Request(url, headers={
+        "User-Agent": _UA, "Accept": _ACCEPT, "Accept-Language": _ACCEPT_LANGUAGE})
     context = ssl_context()
     with urllib.request.urlopen(req, timeout=timeout, context=context) as resp:  # noqa: S310 — our own https URLs
         if getattr(resp, "status", 200) >= 400:
             raise urllib.error.HTTPError(url, resp.status, f"HTTP {resp.status}", resp.headers, None)
-        return resp.read()
+        try:
+            encoding = (resp.headers.get("Content-Encoding", "") or "").lower()
+        except Exception:  # noqa: BLE001 — a header oddity must not fail the fetch
+            encoding = ""
+        raw = resp.read()
+    # v13.26.7: some endpoints gzip anyway; a gzipped page parses to zero
+    # rows and looks exactly like "search is broken". Decompress here, once.
+    if "gzip" in encoding:
+        try:
+            return gzip.decompress(raw)
+        except OSError:
+            return raw
+    return raw
 
 
 def https_post_json(url: str, headers: dict[str, str], payload: dict, timeout: float) -> dict:

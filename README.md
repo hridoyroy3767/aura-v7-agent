@@ -48,7 +48,7 @@ commands and answers in the language you speak.
   research, memory, perception, diagnostics. Frozen into the installer by PyInstaller.
 - `contracts/` — generated JSON contracts (IPC ops, tool verbs, voice tools) — the single
   source of truth; regenerate with `python agent/gen_contracts.py`, never hand-edit.
-- `tests/` — the Python suite (1094 passing + 20 Windows-only skips, v13.26.6).
+- `tests/` — the Python suite (1107 passing + 20 Windows-only skips, v13.26.7).
 - `docs/adr/` — architecture decision records; `PRIVACY.md`, `THIRD_PARTY_NOTICES.md`,
   `RELEASE.md`, `STATUS.md`.
 
@@ -82,7 +82,7 @@ Evidence is reported in tiers — a lower tier never upgrades a claim to a highe
   planner + policy path; executable skills run only behind an OFF-by-default engine toggle + per-digest trust).
   Voice/chat draft approval, marketplace index installs (digest-verified, land disabled) and
   folder-based library sync (Drive/Dropbox) included.
-  Counts: pytest 1094 passed / 20 skipped, vitest 280 passed, `tsc --noEmit` clean,
+  Counts: pytest 1107 passed / 20 skipped, vitest 280 passed, `tsc --noEmit` clean,
   `audit.sh` 93 passed / 0 failed / 1 skipped.
 - **Mock verified only**: provider HTTP shapes, Gemini Live token minting (error surfaces are
   real HTTP errors; a successful live session needs a real key + network), screen capture /
