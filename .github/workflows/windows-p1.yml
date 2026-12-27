@@ -111,13 +111,19 @@ jobs:
       - name: Check Rust formatting
         shell: bash
         run: |
-          set +e
-          cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check 2>&1 | tee fmt-output.log
-          status=${PIPESTATUS[0]}
-          if [ "$status" -ne 0 ]; then
-            grep "^Diff in " fmt-output.log | sort -u | while IFS= read -r line; do echo "::error::rustfmt would reformat: $line"; done
-            head -250 fmt-output.log | sed -e 's/\r//' -e 's/%/%25/g' -e 's/^/::error::rustfmt|/' | head -250
-            exit "$status"
+          # Format in place, then emit each file's patch as ONE annotation
+          # (same escaping pattern as the cargo-check tail below) so the
+          # exact rustfmt result can be applied locally with git apply.
+          cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml
+          files=$(git diff --name-only)
+          if [ -n "$files" ]; then
+            echo "$files" | while IFS= read -r f; do
+              [ -z "$f" ] && continue
+              printf '::error title=rustfmt %s::' "$f"
+              git diff -- "$f" | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n' | head -c 60000
+              printf '\n'
+            done
+            exit 1
           fi
 
       - name: Build frozen Python runtime resource
