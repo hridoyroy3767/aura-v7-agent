@@ -603,9 +603,21 @@ class WindowsLauncher:
         act = self.activate_window(proc.pid, token, timeout=8.0,
                                    hints={"prefer_classes": ("CabinetWClass",)},
                                    exclude_hwnds=before)
+        # v13.26.6 honesty: "opened" only means the process started. The
+        # user asked for the folder IN FRONT of them — `foreground` inside
+        # the activation verdict is the real answer, and this line makes
+        # sure the planner says so plainly instead of claiming success.
+        fg_note = ("the folder window is now in front (verified foreground)"
+                   if act.get("foreground")
+                   else "NOTE: the folder opened but Windows kept it in the "
+                        "background (foreground=false) — tell the user it is "
+                        "behind other windows and name the taskbar button; "
+                        "do NOT claim it is in front")
         return {"opened": True, "path": resolved, "pid": proc.pid,
                 "window_title": title or None,
                 "activated_window": act.get("activated_title") or None,
+                "foreground": bool(act.get("foreground")),
+                "activation_note": fg_note,
                 "activation": act}
 
     def start_file(self, path: str) -> dict:

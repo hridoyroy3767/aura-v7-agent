@@ -64,7 +64,7 @@ EXTRA_VERBS = [
     # v13.12 — the Computer Use Engine (the user's spec): one loop, five verbs.
     {"verb": "open_folder", "cls": "R1",
      "args": "path: a known folder name (downloads/documents/desktop/pictures/music/videos) or an existing directory (1..260)",
-     "returns": "opened + the real path/pid + the activation verdict (foreground, or the honest blocked reason)",
+     "returns": "opened + the real path/pid + foreground=true only when Windows VERIFIED the folder window in front, else foreground=false with the honest blocked reason; never claim in-front unless foreground=true",
      "why": "spec §5F: open File Explorer AT a location ('Open Downloads') and actually show the window"},
     {"verb": "capture_screen", "cls": "R1",
      "args": "none",
