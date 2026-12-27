@@ -275,6 +275,7 @@ def test_playback_confirmation_true_when_the_chrome_title_shows_the_song(monkeyp
     monkeypatch.setattr(
         "myagent.perception.events.windows_foreground",
         lambda: "রূপসাগর — full song - YouTube - Google Chrome")
+    monkeypatch.setattr("myagent.tools.media._fetch_first_watch", lambda q: None)
 
     class FakeLauncher:
         def start_uri(self, url):
@@ -297,6 +298,7 @@ def test_playback_confirmation_true_when_the_chrome_title_shows_the_song(monkeyp
 
 def test_playback_unconfirmed_is_said_plainly_never_claimed(monkeypatch):
     monkeypatch.setattr("myagent.perception.events.windows_foreground", lambda: None)
+    monkeypatch.setattr("myagent.tools.media._fetch_first_watch", lambda q: None)
 
     class FakeLauncher:
         def start_uri(self, url):

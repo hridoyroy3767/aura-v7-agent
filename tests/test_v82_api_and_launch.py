@@ -35,7 +35,7 @@ from myagent.tools.apps import ALLOW, candidates, installed_path
 def test_candidates_expand_environment_variables(monkeypatch, tmp_path):
     monkeypatch.setenv("AURA_TEST_DIR", str(tmp_path))
     got = candidates({"path": "x", "candidates": ["%AURA_TEST_DIR%/app.exe"]})
-    assert got == [str(tmp_path / "app.exe")]
+    assert [pathlib.Path(g) for g in got] == [tmp_path / "app.exe"]  # separators differ per OS
 
 
 def test_per_user_chrome_install_is_found(monkeypatch, tmp_path):
@@ -48,7 +48,7 @@ def test_per_user_chrome_install_is_found(monkeypatch, tmp_path):
     # "/" separators so the SAME test runs on the Linux CI host and on Windows
     spec["candidates"] = ["C:/nowhere/chrome.exe",
                           "%LOCALAPPDATA%/Google/Chrome/Application/chrome.exe"]
-    assert installed_path(spec) == str(exe)
+    assert pathlib.Path(installed_path(spec)) == exe  # separators differ per OS
 
 
 def test_chrome_allow_list_knows_the_per_user_path():

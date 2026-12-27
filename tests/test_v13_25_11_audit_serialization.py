@@ -54,7 +54,7 @@ def test_roundtrip_dict_list_nested_unicode_nulls():
 def test_serialize_handles_path_and_datetime_objects():
     obj = {"path": Path("a/b.txt"), "at": datetime(2026, 12, 26, 10, 30)}
     back = deserialize_action_result(serialize_action_result(obj))
-    assert back["path"] == "a/b.txt"
+    assert back["path"] == str(Path("a/b.txt"))  # OS-native separators (\\ on Windows)
     assert back["at"] == "2026-12-26T10:30:00"
 
 

@@ -77,9 +77,14 @@ def _fetch_first_watch(query: str) -> tuple[str, str] | None:
 class MediaLauncher:
     """The play flow. `researcher` and `launcher` are injected; None → real defaults."""
 
-    def __init__(self, researcher=None, launcher=None):
+    def __init__(self, researcher=None, launcher=None, direct_resolver=None):
         self.researcher = researcher
         self.launcher = launcher
+        # v13.26.1: the direct top-hit fetch is a network call; tests inject
+        # a resolver (usually ``lambda q: None``) so the injected researcher
+        # seam stays deterministic on machines WITH internet (the Windows
+        # CI runner), not just offline sandboxes. None → the real fetch.
+        self.direct_resolver = direct_resolver
 
     def play_youtube(self, query: str, index: int | None = None) -> dict:
         if not isinstance(query, str) or not 2 <= len(query.strip()) <= 120:
@@ -97,7 +102,8 @@ class MediaLauncher:
         # v13.25.7 — direct top-result resolution FIRST (see _fetch_first_watch):
         # deterministic, no search-backend dependency. Only the top hit is
         # resolvable this way, so an explicit index>1 keeps the old path.
-        direct = _fetch_first_watch(q) if index in (None, 1) else None
+        resolver = self.direct_resolver if self.direct_resolver is not None else _fetch_first_watch
+        direct = resolver(q) if index in (None, 1) else None
         if direct:
             matches = [{"url": direct[0], "title": direct[1]}]
             resolved_directly = True

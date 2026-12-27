@@ -94,7 +94,7 @@ def test_play_youtube_opens_the_matching_video_when_the_search_finds_one():
         {"url": "https://example.com/blog", "title": "not a video"},
         {"url": "https://www.youtube.com/watch?v=abc123", "title": "রূপসাগর — full song"},
     ])
-    out = MediaLauncher(researcher=researcher, launcher=launcher).play_youtube("রূপসাগর")
+    out = MediaLauncher(researcher=researcher, launcher=launcher, direct_resolver=lambda q: None).play_youtube("রূপসাগর")
     assert out["found_video"] is True
     assert out["url"] == "https://www.youtube.com/watch?v=abc123" == launcher.opened[-1]
     assert out["title"].startswith("রূপসাগর")
@@ -108,7 +108,7 @@ def test_play_youtube_falls_back_to_normal_youtube_search_when_nothing_matches()
     # yourself") is answered by the note, not by a fake player.
     launcher = FakeLauncher()
     researcher = FakeResearcher(rows=[{"url": "https://example.com/x", "title": "x"}])
-    out = MediaLauncher(researcher=researcher, launcher=launcher).play_youtube("অজানা গান")
+    out = MediaLauncher(researcher=researcher, launcher=launcher, direct_resolver=lambda q: None).play_youtube("অজানা গান")
     assert out["found_video"] is False
     assert out["url"].startswith("https://www.youtube.com/results?search_query=")
     assert launcher.opened[-1] == out["url"]
@@ -118,7 +118,7 @@ def test_play_youtube_falls_back_to_normal_youtube_search_when_nothing_matches()
 def test_play_youtube_still_opens_somewhere_when_the_search_endpoint_is_down():
     launcher = FakeLauncher()
     researcher = FakeResearcher(boom=RuntimeError("network unreachable"))
-    out = MediaLauncher(researcher=researcher, launcher=launcher).play_youtube("টুকরো")
+    out = MediaLauncher(researcher=researcher, launcher=launcher, direct_resolver=lambda q: None).play_youtube("টুকরো")
     assert out["found_video"] is False
     assert "network unreachable" in out["search_error"]
     assert out["url"].startswith("https://www.youtube.com/results?search_query=")
@@ -132,7 +132,7 @@ def test_play_youtube_returns_the_numbered_list_and_plays_index_2_on_request():
         {"url": "https://www.youtube.com/watch?v=second2", "title": "Two"},
         {"url": "https://www.youtube.com/watch?v=third03", "title": "Three"},
     ])
-    m = MediaLauncher(researcher=researcher, launcher=launcher)
+    m = MediaLauncher(researcher=researcher, launcher=launcher, direct_resolver=lambda q: None)
     out = m.play_youtube("গান")
     assert [r["index"] for r in out["results"]] == [1, 2, 3]
     assert out["played_index"] == 1 and out["url"].endswith("first01")
@@ -146,7 +146,7 @@ def test_play_youtube_index_out_of_range_says_how_many_were_found():
     researcher = FakeResearcher(rows=[
         {"url": "https://www.youtube.com/watch?v=only0001", "title": "Only"},
     ])
-    m = MediaLauncher(researcher=researcher, launcher=FakeLauncher())
+    m = MediaLauncher(researcher=researcher, launcher=FakeLauncher(), direct_resolver=lambda q: None)
     try:
         m.play_youtube("গান", index=3)
     except AuraError as exc:
@@ -156,7 +156,7 @@ def test_play_youtube_index_out_of_range_says_how_many_were_found():
 
 
 def test_play_youtube_rejects_a_bad_index_shape():
-    m = MediaLauncher(researcher=FakeResearcher(), launcher=FakeLauncher())
+    m = MediaLauncher(researcher=FakeResearcher(), launcher=FakeLauncher(), direct_resolver=lambda q: None)
     for bad in (0, 9, "2", True):
         try:
             m.play_youtube("গান", index=bad)
@@ -167,7 +167,7 @@ def test_play_youtube_rejects_a_bad_index_shape():
 
 
 def test_play_youtube_refuses_empty_and_oversized_queries():
-    m = MediaLauncher(researcher=FakeResearcher(), launcher=FakeLauncher())
+    m = MediaLauncher(researcher=FakeResearcher(), launcher=FakeLauncher(), direct_resolver=lambda q: None)
     for bad in ("", " x", "y" * 121, 42):
         try:
             m.play_youtube(bad)

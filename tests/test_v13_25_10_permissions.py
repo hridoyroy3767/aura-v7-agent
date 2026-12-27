@@ -73,7 +73,7 @@ def test_write_file_new_path_is_instant_existing_unknown_confirms(tmp_path):
     d = eng.decide("write_file", {"path": str(existing), "content": "overwrite!"})
     assert d.verdict is Verdict.CONFIRM                     # overwrite = ask
     # AURA knows this path (its own earlier write) → instant again:
-    known = {"write_file": {os.path.abspath(str(existing))}}
+    known = {"write_file": {os.path.normcase(os.path.abspath(str(existing)))}}  # policy compares normcased keys
     d = eng.decide("write_file", {"path": str(existing), "content": "again"},
                    tool_results=known)
     assert d.verdict is Verdict.ALLOW
@@ -163,7 +163,7 @@ def test_known_written_paths_ignores_garbage_rows(tmp_path):
     store.conn.execute(
         "INSERT INTO actions(verb, verdict, result, created_at) VALUES(?,?,?,?)",
         ("write_file", "ALLOW", json.dumps({"path": "/x/ok.txt"}), 3.0))
-    assert known_written_paths(store, "write_file") == {os.path.abspath("/x/ok.txt")}
+    assert known_written_paths(store, "write_file") == {os.path.normcase(os.path.abspath("/x/ok.txt"))}
     assert known_written_paths(None, "write_file") == set()
 
 
