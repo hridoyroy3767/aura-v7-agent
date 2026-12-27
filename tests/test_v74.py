@@ -155,20 +155,25 @@ def test_explain_screenshot_refuses_files_outside_aura_home_and_bad_shapes():
             os.environ["AURA_HOME"] = old
 
 
-def test_explain_screenshot_without_a_provider_says_so():
+def test_explain_screenshot_without_a_provider_falls_back_to_ocr():
+    # v13.26.8 contract update: no cloud provider must no longer blind the
+    # agent — local OCR answers, clearly labelled. Hard failure is reserved
+    # for "vision dead AND OCR read nothing" (pinned in
+    # test_v13_5_vision_screen_read and test_v13_26_8_window_vision).
     home = WORK / "exp-home2"
     import os
     old = os.environ.get("AURA_HOME")
     os.environ["AURA_HOME"] = str(home)
     try:
-        ex = Executor(screen=ScreenCapture(backend=FakeFrames(), home=home))
+        class _StubOcr:
+            def read(self, png):
+                return "screen words from ocr"
+        ex = Executor(screen=ScreenCapture(backend=FakeFrames(), home=home),
+                      ocr=_StubOcr())
         from myagent.tools.executor import TOOLS
-        try:
-            TOOLS["explain_screenshot"](ex, {})
-        except ToolFailed as exc:
-            assert "প্রোভাইডার" in str(exc) or "provider" in str(exc).lower()
-        else:
-            raise AssertionError("no provider must fail honestly")
+        out = TOOLS["explain_screenshot"](ex, {})
+        assert "screen words from ocr" in out["description"]
+        assert out["label"].startswith("OCR reading")
     finally:
         if old is None:
             os.environ.pop("AURA_HOME", None)
