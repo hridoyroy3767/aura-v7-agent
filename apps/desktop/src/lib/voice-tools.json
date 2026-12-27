@@ -1160,18 +1160,16 @@
   },
   {
     "name": "focus_window",
-    "description": "Bring a named window to the front. Use when the user asks to focus or switch to a window. Report whether it actually came to the front.",
+    "description": "Bring a window to the front. Omit window to focus the one currently in front. Use when the user asks to focus or switch to a window. Report whether it actually came to the front.",
     "parameters": {
       "type": "object",
       "properties": {
         "window": {
           "type": "string",
-          "description": "window title substring"
+          "description": "window title substring (optional — omit for the foreground window)"
         }
       },
-      "required": [
-        "window"
-      ]
+      "required": []
     }
   },
   {
@@ -1263,13 +1261,13 @@
   },
   {
     "name": "set_window_state",
-    "description": "Minimize, maximize or restore a window by title. Use when the user asks to minimize/maximize a window. Report the resulting state.",
+    "description": "Minimize, maximize or restore a window. Omit window (or say 'this window') to act on the window currently in front. Use when the user asks to minimize/maximize/restore. Report the resulting state.",
     "parameters": {
       "type": "object",
       "properties": {
         "window": {
           "type": "string",
-          "description": "window title substring"
+          "description": "window title substring (optional — omit for the foreground window)"
         },
         "state": {
           "type": "string",
@@ -1277,25 +1275,22 @@
         }
       },
       "required": [
-        "window",
         "state"
       ]
     }
   },
   {
     "name": "close_window",
-    "description": "Close a named window. Use when the user asks to close an app window. Report honestly whether it closed.",
+    "description": "Close a window. Omit window to close the one currently in front. Use when the user asks to close an app window. Report honestly whether it closed.",
     "parameters": {
       "type": "object",
       "properties": {
         "window": {
           "type": "string",
-          "description": "window title substring"
+          "description": "window title substring (optional — omit for the foreground window)"
         }
       },
-      "required": [
-        "window"
-      ]
+      "required": []
     }
   },
   {

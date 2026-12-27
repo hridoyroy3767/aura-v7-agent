@@ -702,8 +702,57 @@ def _record_screen(ex: Executor, a: dict) -> dict:
     return cap.record_screen(int(a["seconds"]))
 
 
+# v13.26.8 — "this window" must be a real target, not a planner guess.
+# Field evidence (2026-12-27): minimize/maximize failed because the verbs
+# demanded a title the user never spoke ("এটা মিনিমাইজ করো") — the planner
+# improvised with pixel clicks instead. An omitted/generic window resolves
+# to the FOREGROUND window (real HWND + real title from Windows itself);
+# a named window resolves exactly as before.
+_CURRENT_WINDOW_WORDS = {"", "this", "that", "current", "foreground", "active",
+                        "this window", "that window", "current window",
+                        "active window", "the current window",
+                        "এটা", "এইটা", "এই উইন্ডো", "এই জানালা",
+                        "সামনের উইন্ডো", "সামনের জানালা"}
+
+
+def _resolve_target_window(mgr, raw) -> tuple[int, str] | None:
+    """(hwnd, real title) for a window token, or None. Never raises:
+    resolution is an aid — callers keep their honest failure path."""
+    token = str(raw or "").strip()
+    try:
+        if token.casefold() in _CURRENT_WINDOW_WORDS:
+            api = mgr.api or mgr._require()
+            fg = int(api.get_foreground() or 0)
+            if not fg:
+                return None
+            title = token or "current window"
+            try:
+                for w in mgr.enumerate_windows():
+                    if int(w.get("hwnd") or 0) == fg:
+                        title = str(w.get("title") or title)
+                        break
+            except Exception:  # noqa: BLE001 — the title is a bonus, hwnd is the fact
+                pass
+            return fg, title
+        win = mgr.find_window(token=token)
+    except Exception:  # noqa: BLE001 — no backend / no match: caller decides
+        return None
+    if not win:
+        return None
+    return int(win.get("hwnd") or 0), str(win.get("title") or token)
+
+
 def _focus_window(ex: Executor, a: dict) -> dict:
-    return ex.inputs.focus(a["window"])
+    raw = a.get("window")
+    target = raw
+    try:
+        from .window_manager import WindowManager
+        got = _resolve_target_window(WindowManager(), raw)
+        if got:
+            target = got[1]
+    except Exception:  # noqa: BLE001 — resolution aids focus, never gates it
+        pass
+    return ex.inputs.focus(target)
 
 
 def _close_window(ex: Executor, a: dict) -> dict:
@@ -714,15 +763,15 @@ def _close_window(ex: Executor, a: dict) -> dict:
     from .window_manager import WindowManager
     try:
         mgr = WindowManager()
-        win = mgr.find_window(token=a["window"])
+        resolved = _resolve_target_window(mgr, a.get("window"))
         api = mgr.api or mgr._require()
     except ToolFailed as exc:
         raise ToolFailed("the window backend is not available on this "
                          "machine (needs Windows)") from exc
-    if not win:
-        raise ToolFailed(f"no open window matches {a['window']!r}")
-    hwnd = int(win.get("hwnd") or 0)
-    title = str(win.get("title") or a["window"])
+    if not resolved:
+        raise ToolFailed(f"no open window matches {a.get('window')!r} — name the "
+                         "window, or say 'this window' for the one in front")
+    hwnd, title = resolved
     if not api.close_window(hwnd):
         raise ToolFailed(f"Windows would not send the close to {title!r}")
     import time as _time
@@ -742,27 +791,31 @@ def _set_window_state(ex: Executor, a: dict) -> dict:
     # "window minimize/maximize koro" could only improvise. HWND-based via
     # the WindowManager, read back from Windows (IsIconic/IsZoomed).
     from .window_manager import WindowManager
+    raw_window = a.get("window")
     try:
         mgr = WindowManager()
-        win = mgr.find_window(token=a["window"])
+        resolved = _resolve_target_window(mgr, raw_window)
+        if not resolved and any(k in str(raw_window or "").casefold()
+                                for k in ("chrome", "browser", "edge", "firefox")):
+            # v13.25.13: a browser tab's title need not contain the browser's
+            # name ("YouTube", "Gmail", still loading...) — the window CLASS is
+            # the strong identity then, the same fallback start_uri uses.
+            try:
+                win = mgr.find_window(token=None, prefer_classes=(
+                    "Chrome_WidgetWin_1", "MozillaWindowClass"))
+            except TypeError:      # a test double with the older signature
+                win = None
+            if win:
+                resolved = (int(win.get("hwnd") or 0),
+                            str(win.get("title") or raw_window))
         api = mgr.api or mgr._require()
     except ToolFailed as exc:
         raise ToolFailed("the window backend is not available on this "
                          "machine (needs Windows)") from exc
-    if not win and any(k in str(a["window"]).casefold()
-                       for k in ("chrome", "browser", "edge", "firefox")):
-        # v13.25.13: a browser tab's title need not contain the browser's
-        # name ("YouTube", "Gmail", still loading...) — the window CLASS is
-        # the strong identity then, the same fallback start_uri uses.
-        try:
-            win = mgr.find_window(token=None, prefer_classes=(
-                "Chrome_WidgetWin_1", "MozillaWindowClass"))
-        except TypeError:      # a test double with the older signature
-            win = None
-    if not win:
-        raise ToolFailed(f"no open window matches {a['window']!r}")
-    hwnd = int(win.get("hwnd") or 0)
-    title = str(win.get("title") or a["window"])
+    if not resolved:
+        raise ToolFailed(f"no open window matches {raw_window!r} — name the "
+                         "window, or say 'this window' for the one in front")
+    hwnd, title = resolved
     want = {"minimized": "minimized", "maximized": "maximized",
             "restored": "normal"}[a["state"]]
     cmd = {"minimized": 6, "maximized": 3, "restored": 9}[a["state"]]  # SW_MINIMIZE/MAXIMIZE/RESTORE
@@ -813,6 +866,41 @@ def _read_page(ex: Executor, a: dict) -> dict:
         "open_url first if needed); AURA has no own browser tabs to read")
 
 
+def _ocr_screen_description(ex: Executor, png: bytes, reason: str) -> str:
+    """v13.26.8 — local eyes when cloud vision is down.
+
+    Field evidence (2026-12-27): every vision provider was quota-dead
+    (Gemini 429 twice, OpenRouter 402 credits) and explain_screenshot
+    hard-failed, leaving the agent blind although the machine has a
+    built-in offline OCR — the same backend take_screenshot already
+    uses. Compose an honest text reading instead: foreground window +
+    OCR text, labelled as OCR. Empty string when nothing could be read
+    — the caller then fails with both reasons named."""
+    from ..perception.ocr import clean_ocr
+    reader = ex.ocr if getattr(ex, "ocr", None) is not None else _default_ocr()
+    text = ""
+    if reader is not None:
+        try:
+            text = clean_ocr(reader.read(png) or "")
+        except Exception as exc:  # noqa: BLE001 — OCR here is best-effort
+            log.warning("explain_screenshot OCR fallback failed: %s", exc)
+    fg_title = None
+    try:
+        from ..perception.events import windows_foreground
+        fg_title = windows_foreground()
+    except Exception:  # noqa: BLE001 — a title is a bonus, never a gate
+        fg_title = None
+    if not text and not fg_title:
+        return ""
+    parts = ["Cloud vision is unavailable right now, so this is a local OCR "
+             f"reading of the screen instead. ({reason})"]
+    if fg_title:
+        parts.append(f"Foreground window: {fg_title}")
+    if text:
+        parts.append("Text visible on screen:\n" + text[:1500])
+    return "\n".join(parts)
+
+
 def _explain_screenshot(ex: Executor, a: dict) -> dict:
     """R1 since v13.14 (user directive — no approval card for "what is on the
     screen?"): describe a screenshot with the configured AI. Fresh capture when no
@@ -841,20 +929,41 @@ def _explain_screenshot(ex: Executor, a: dict) -> dict:
         png = p.read_bytes()
     if len(png) > 8_000_000:
         raise ToolFailed("The screenshot is too large (over 8 MB) — it could not be sent to the AI")
-    if ex.router is None:
-        # v13.5 field fix: the old text named environment variables — dev-speak
-        # the user could never act on. Say what to do in the product instead.
-        raise ToolFailed(
-            "No AI provider is configured — screen reading needs a Gemini or "
-            "OpenRouter API key. Add one in Settings → Providers, then try again.")
     prompt = ("Briefly describe what is on this screenshot, in the user's language "
               "(under 100 words). Say only what is actually visible; do not guess.")
-    desc = ex.router.describe_image(png, prompt)
-    return {
-        "description": str(desc).strip(),
-        "path": str(p),
-        "label": "AI-generated description — small errors are possible",
-    }
+    # v13.26.8: cloud vision first — but a quota-dead provider chain must
+    # never leave the agent blind when local OCR can still read the screen
+    # (2026-12-27 field session: Gemini 429 ×2 + OpenRouter 402 → the agent
+    # could not see its own display at all).
+    desc: str | None = None
+    vision_error = ""
+    if ex.router is None:
+        vision_error = "No AI provider is configured"
+    else:
+        from ..errors import ProviderUnavailable
+        try:
+            desc = str(ex.router.describe_image(png, prompt)).strip() or None
+        except ProviderUnavailable as exc:
+            vision_error = str(exc)
+    if desc:
+        return {
+            "description": desc,
+            "path": str(p),
+            "label": "AI-generated description — small errors are possible",
+        }
+    ocr_desc = _ocr_screen_description(ex, png, vision_error[:220])
+    if ocr_desc:
+        log.warning("explain_screenshot: cloud vision unavailable — OCR fallback used")
+        return {
+            "description": ocr_desc,
+            "path": str(p),
+            "label": "OCR reading — cloud vision unavailable right now; "
+                     "layout and colours may be missed",
+        }
+    raise ToolFailed(
+        f"could not describe the screen: {vision_error} — and local OCR read "
+        "nothing on screen either. Screen reading works best with a vision "
+        "provider whose quota is alive (Settings → Providers → Test connection).")
 
 
 def _fill_form(ex: Executor, a: dict) -> dict:

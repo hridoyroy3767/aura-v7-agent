@@ -1,6 +1,6 @@
 # AURA — build status
 
-Last updated: 2026-12-27 · v13.26.7 · every number below is reproducible with the
+Last updated: 2026-12-27 · v13.26.8 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -19,7 +19,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1107 pytest passed, 20 skipped
+  1118 pytest passed, 20 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local

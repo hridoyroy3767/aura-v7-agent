@@ -727,7 +727,7 @@
     "scope": "local-modify",
     "category": "Windows control",
     "description": "window + state_before + state_after (read back from Windows itself)",
-    "args": "window: title substring; state: minimized | maximized | restored"
+    "args": "window?: title substring — omit it (or say 'this window') for the window currently in front; state: minimized | maximized | restored"
   },
   {
     "verb": "shutdown_pc",
