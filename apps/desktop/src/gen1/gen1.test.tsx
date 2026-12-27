@@ -23,6 +23,15 @@ const stub: Transport = {
     if (op === 'HealthProbe') {
       return { v: 7, id: 'h', op, ok: true, result: { alive: true, checks: { store: true, policy: true, providers_configured: 0 }, mode: 'test' } } as never;
     }
+    if (op === 'SkillList') {
+      const mk = (o: any) => ({ tools: [], ...o });
+      return { v: 7, id: 's', op, ok: true, result: { skills: [
+        mk({ id: 'pdf-analyzer', name: 'PDF Processor', description: 'Extract and organize PDF content securely.', type: 'knowledge', source: 'builtin', status: 'enabled', trust_level: 'builtin', version: '1.0.0', usage_count: 24, success_count: 20, failure_count: 1, last_used: 1700000000, manifest: { category: 'Documents' } }),
+        mk({ id: 'web-research', name: 'Web Research Assistant', description: 'Search and gather latest information.', type: 'knowledge', source: 'builtin', status: 'enabled', trust_level: 'builtin', version: '1.0.0', usage_count: 18, success_count: 15, failure_count: 0, last_used: 1700000100, manifest: { category: 'Research' } }),
+        mk({ id: 'file-organizer', name: 'File Organizer', description: 'Organize files automatically.', type: 'learned', source: 'learned', status: 'enabled', trust_level: 'approved', version: '1.0.0', usage_count: 32, success_count: 30, failure_count: 2, last_used: 1700000200, manifest: { category: 'Productivity' } }),
+        mk({ id: 'power-plan', name: 'Power Plan Optimizer', description: 'Optimize power settings.', type: 'learned', source: 'learned', status: 'disabled', trust_level: 'approved', version: '1.0.0', usage_count: 8, success_count: 8, failure_count: 0, last_used: 1700000300, manifest: { category: 'System' } }),
+      ], stats: {} } } as never;
+    }
     return { v: 7, id: 'x', op, ok: true, result: { ok: true, configured: false, data: {} } } as never;
   },
 };
@@ -195,5 +204,47 @@ describe('Skills page (capability registry)', () => {
     fireEvent.change(screen.getByPlaceholderText('Search what AURA can do…'), { target: { value: 'capture screen' } });
     const row = (await screen.findByText('Capture screen')).closest('.tl-card') as HTMLElement;
     expect(within(row).queryByText(/Needs:/)).toBeNull();
+  });
+});
+
+describe('Skills Library — premium table (v13.26.11)', () => {
+  it('renders reference tabs, real stats and the data table', async () => {
+    render(<SkillsPage />);
+    expect(await screen.findByText('PDF Processor')).toBeTruthy();
+    for (const label of ['All Skills', 'Library', 'Installed', 'My Skills', 'History']) {
+      expect(screen.getByText(label)).toBeTruthy();
+    }
+    expect(screen.getAllByText('Pending').length).toBeGreaterThanOrEqual(2); // tab + stat
+    for (const head of ['Skill Name', 'Type', 'Category', 'Version', 'Status', 'Last Used', 'Usage Count', 'Actions']) {
+      expect(screen.getByText(head)).toBeTruthy();
+    }
+    for (const stat of ['Total Skills', 'Active', 'Disabled', 'Learned', 'Recent Usage']) {
+      expect(screen.getAllByText(stat).length).toBeGreaterThanOrEqual(1);
+    }
+    const row = screen.getByText('PDF Processor').closest('tr') as HTMLElement;
+    expect(within(row).getByText('Documents')).toBeTruthy();
+    expect(within(row).getByText('Knowledge')).toBeTruthy();
+    expect(within(row).getByText('Active')).toBeTruthy();
+    expect(within(row).getByText('24')).toBeTruthy();
+    const switches = screen.getAllByRole('switch');
+    expect(switches).toHaveLength(4);
+    expect(switches.filter((sw) => sw.getAttribute('aria-checked') === 'true')).toHaveLength(3);
+  });
+
+  it('tabs filter by source/status, search narrows, History sorts by last used', async () => {
+    render(<SkillsPage />);
+    await screen.findByText('PDF Processor');
+    fireEvent.click(screen.getByText('My Skills'));
+    expect(screen.getByText('File Organizer')).toBeTruthy();
+    expect(screen.queryByText('PDF Processor')).toBeNull();
+    fireEvent.click(screen.getByText('All Skills'));
+    fireEvent.change(screen.getByPlaceholderText('Search skills…'), { target: { value: 'zzzz-nothing' } });
+    expect(await screen.findByText(/No skills match this filter/)).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText('Search skills…'), { target: { value: '' } });
+    fireEvent.click(screen.getByText('History'));
+    await waitFor(() => {
+      const rows = screen.getAllByRole('row');
+      expect(rows[1]?.textContent).toContain('Power Plan Optimizer');
+    });
   });
 });
