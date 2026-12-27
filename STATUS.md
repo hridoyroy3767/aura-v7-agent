@@ -5,10 +5,9 @@ commands in `README.md`.
 
 ## Current state
 
-- **Installed product:** the GitHub `windows-msi-latest` release carries the v13.25.15
-  EXE/MSI (built 2026-12-27 on explicit user order, workflow run 52058871224; CI-verified:
-  frozen-runtime self-test, silent install + uninstall, version-rollback e2e). Source is at v13.26.1
-  (Dynamic Skill Engine, below) — that code is NOT in the published installer yet;
+- **Installed product:** the GitHub `windows-msi-latest` release carries the v13.26.1
+  EXE/MSI (built 2026-12-27 on explicit user order, workflow run 52072565109; CI-verified:
+  frozen-runtime self-test, silent install + uninstall, version-rollback e2e). Source is at v13.26.1;
   a new installer is produced only on explicit user request — never by default.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
@@ -95,9 +94,10 @@ Closes the three items v13.26.0 deliberately left out:
   and skips identical skills. Point the folder at a Google Drive / Dropbox
   synced directory and the library follows the user between PCs.
 - Contract: +6 ops (32 total). Gates: pytest 1068 passed / 20 skipped ·
-  vitest 280 passed · tsc clean · audit 93/0/1. No installer built (explicit
-  request only); Windows-hardware behavior of the runner/marketplace/sync is
-  not yet field-verified.
+  vitest 280 passed · tsc clean · audit 93/0/1. Installer built on explicit
+  user order immediately after (workflow run 52072565109, success; CI-verified)
+  and published to `windows-msi-latest` as v13.26.1. Windows-hardware behavior
+  of the runner/marketplace/sync is not yet field-verified.
 
 ## v13.26.0 — Dynamic Skill Engine: knowledge + learned skills (executable execution stays disabled) (2026-12-27)
 
