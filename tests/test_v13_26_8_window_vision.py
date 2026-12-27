@@ -191,10 +191,18 @@ def test_explain_falls_back_to_ocr_when_vision_dead(tmp_path, monkeypatch):
     assert out["path"].endswith("shot.png")
 
 
+class _EmptyOcr:
+    def read(self, png):
+        return ""
+
+
 def test_explain_fails_honestly_when_vision_and_ocr_both_dead(tmp_path, monkeypatch):
-    ex = _shot_ex(tmp_path, monkeypatch, ocr=None)
+    ex = _shot_ex(tmp_path, monkeypatch, ocr=_EmptyOcr())
     ex.router = _DeadRouter()
-    # no OCR backend on this machine either (ex.ocr None → _default_ocr())
+    # hermetic on every OS: no foreground title to borrow (the Windows CI
+    # runner HAS a desktop, so the real windows_foreground() would leak one)
+    monkeypatch.setattr("myagent.perception.events.windows_foreground",
+                        lambda: None)
     with pytest.raises(ToolFailed, match="could not describe the screen"):
         _explain_screenshot(ex, {"path": str(tmp_path / "shot.png")})
 
