@@ -80,21 +80,16 @@ def test_completed_task_ledger_row_has_a_real_args_hash(tmp_path):
     assert len(rows[0]["args_hash"]) == 64 and rows[0]["args_hash"] != ""
 
 
-def test_approved_action_is_audited_with_its_approval_id(tmp_path):
+def test_action_is_audited_when_it_runs_on_the_instruction(tmp_path):
     note = str(tmp_path / "Documents" / "note.md")
     rt, docs = build(tmp_path, {"steps": [{"verb": "write_file", "args": {
         "path": note, "content": "সুরক্ষিত লেখা"}}]})
     out = run(rt.handle_command("নোট লিখে রাখো"))
-    assert out["state"] == "awaiting_approval"
-    aid = out["approvals"][0]["approval_id"]
-    # nothing may hit the ledger before the human decides
-    assert rt.audit.for_task(out["task_id"]) == []
-    res = rt.handle_confirm(aid, "approve")
-    assert res["state"] == "completed"
+    assert out["state"] == "completed"          # v13.14.2: no card — runs on the instruction
+    assert "approvals" not in out
     rows = rt.audit.for_task(out["task_id"])
     write_rows = [r for r in rows if r["verb"] == "write_file"]
-    assert len(write_rows) == 1, "the approved action now gets its ledger row"
-    assert write_rows[0]["approval_id"] == aid
+    assert len(write_rows) == 1, "the action gets its ledger row when it runs"
     assert write_rows[0]["args_hash"] == args_digest(
         {"path": note, "content": "সুরক্ষিত লেখা"})
     # the file content itself never lands in the ledger

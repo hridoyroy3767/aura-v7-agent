@@ -4,11 +4,11 @@
 
 **Context.** P6 has three nodes with sharp notes in the contract:
 
-- `ocrctx` — "UIA ট্রি থাকলে টেক্সটের চেয়ে সেটাই প্রাধান্য পায়", and the output must carry
+- `ocrctx` — "when a UIA tree exists it wins over raw text", and the output must carry
   `trust: untrusted`;
 - `router` — size limits (8 KB text, 2 images), **PII redaction here and only here**, and a
   prompt-injection scan that flags `ignore previous` / `system:`;
-- `eventsin` — "কোনো কিলগার নয় — কোডে hook নেই", opt-in, throttled, user can see and erase history.
+- `eventsin` — "no keylogger, no hooks in code", opt-in, throttled, user can see and erase history.
 
 **Decision.**
 

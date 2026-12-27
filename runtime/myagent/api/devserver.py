@@ -31,7 +31,7 @@ if __package__ in (None, ""):                                # run as a plain sc
     from myagent.providers.router import FixtureProvider, Router
     from myagent.runtime import Runtime
     from myagent.storage.db import Store, Vault
-    from myagent.tools.browser import Browser, PlaywrightBackend
+    from myagent.tools.browser import Browser, HttpFetchBackend
     from myagent.tools.executor import Executor
 else:
     from .ipc import Bridge, error_reply
@@ -40,7 +40,7 @@ else:
     from ..providers.router import FixtureProvider, Router
     from ..runtime import Runtime
     from ..storage.db import Store, Vault
-    from ..tools.browser import Browser, PlaywrightBackend
+    from ..tools.browser import Browser, HttpFetchBackend
     from ..tools.executor import Executor
 
 log = logging.getLogger("aura.devserver")
@@ -49,9 +49,9 @@ log = logging.getLogger("aura.devserver")
 #: on first run: a read (ALLOW), a write (CONFIRM) and no shell anywhere.
 DEMO_PLAN = {
     "steps": [
-        {"verb": "read_file", "args": {"path": "~/Documents/notes.txt"}, "why": "নোটস পড়া"},
-        {"verb": "write_file", "args": {"path": "~/Documents/summary.md", "content": "সারসংক্ষেপ — ৩টি অনুচ্ছেদ"},
-         "why": "সারসংক্ষেপ লেখা"},
+        {"verb": "read_file", "args": {"path": "~/Documents/notes.txt"}, "why": "read the notes"},
+        {"verb": "write_file", "args": {"path": "~/Documents/summary.md", "content": "Summary — three paragraphs"},
+         "why": "write the summary"},
     ]
 }
 
@@ -62,8 +62,8 @@ DEMO_PLAN = {
 DEMO_MAIL_PLAN = {
     "steps": [
         {"verb": "draft_message", "args": {"channel": "mail", "target": "rafiq@example.com",
-                                           "body": "সারসংক্ষেপ — ৩টি অনুচ্ছেদ"}, "why": "ড্রাফট তৈরি"},
-        {"verb": "send_message", "args": {"draft_id": "d_DRAFT"}, "why": "পাঠানো"},
+                                           "body": "Summary — three paragraphs"}, "why": "prepare the draft"},
+        {"verb": "send_message", "args": {"draft_id": "d_DRAFT"}, "why": "send it"},
     ]
 }
 
@@ -74,7 +74,7 @@ def _seed(workdir: pathlib.Path) -> pathlib.Path:
     docs.mkdir(parents=True, exist_ok=True)
     notes = docs / "notes.txt"
     if not notes.exists():
-        notes.write_text("নোটস — প্রথম অনুচ্ছেদ\nদ্বিতীয় অনুচ্ছেদ\nতৃতীয় অনুচ্ছেদ\n", encoding="utf-8")
+        notes.write_text("Notes — first paragraph\nsecond paragraph\nthird paragraph\n", encoding="utf-8")
     fixture = workdir / "plan.json"
     fixture.write_text(json.dumps({"text": json.dumps(DEMO_PLAN, ensure_ascii=False),
                                    "model": "recorded", "ms": 0}, ensure_ascii=False), encoding="utf-8")
@@ -176,19 +176,13 @@ async def main() -> None:
     ap.add_argument("--http-port", type=int, default=0,
                     help="loopback HTTP for the dev preview (exposes the token; dev only)")
     ap.add_argument("--browser", action="store_true",
-                    help="attach the real Playwright backend (headless) to the executor")
+                    help="attach the HTTP page-fetch backend for read_page (no browser of our own — v13.14)")
     ap.add_argument("--allow-local-hosts", action="store_true",
                     help="relax the host guard to allow loopback (dev demos against a local page)")
     args = ap.parse_args()
 
     workdir = (pathlib.Path(args.dir) if args.dir else (_home() / "dev")).resolve()
     workdir.mkdir(parents=True, exist_ok=True)
-    # Playwright looks for its downloaded browsers under $HOME/.cache. The line below fakes HOME
-    # for the sandbox, which hides them — so pin the cache where it was actually found first.
-    if args.browser and "PLAYWRIGHT_BROWSERS_PATH" not in os.environ:
-        found = pathlib.Path.home() / ".cache" / "ms-playwright"
-        if found.is_dir():
-            os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(found)
     # "~/..." in a recorded plan must land in the sandbox, not in the real home directory.
     os.environ["HOME"] = str(workdir)
     sock = pathlib.Path(args.socket) if args.socket else (_home() / "runtime.sock")
@@ -196,7 +190,7 @@ async def main() -> None:
 
     be = None
     if args.browser:
-        be = PlaywrightBackend(headless=True)
+        be = HttpFetchBackend()   # v13.14: fetch backend, no browser of our own
     guard = (lambda url: (True, "")) if args.allow_local_hosts else None
     bridge, _rt = build(workdir, plan_file=pathlib.Path(args.plan) if args.plan else None,
                         browser_backend=be, browser_guard=guard)

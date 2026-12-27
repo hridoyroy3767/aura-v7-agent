@@ -18,8 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from ..errors import AuraError, Code, ToolFailed
@@ -71,6 +70,7 @@ class UiaBackend(Protocol):
     def describe(self, element: Any) -> Snapshot: ...
     def get_text(self, element: Any) -> str: ...
     def list_tabs(self, window_title: str) -> list[tuple[str, list[str]]]: ...  # (window, tab titles)
+    def snapshot(self, window_title: str) -> list[dict]: ...  # v13.12 bounded element inventory
 
 
 #: a control whose name or automation id matches this is treated as a password field
@@ -148,7 +148,7 @@ class Uia:
     def list_tabs(self, window: str | None = None) -> dict:
         """Read-only tab inventory: which browser windows are open and what each tab is.
 
-        Tab titles are what the OS reports — they name the page ("গান - YouTube"), so a
+        Tab titles are what the OS reports — they name the page ("Song - YouTube"), so a
         human can see what is going on in each tab without touching it. No window matched
         is an honest E_TOOL_FAILED, never an empty success."""
         b = self._require()
@@ -166,6 +166,43 @@ class Uia:
         count = sum(len(tabs) for tabs in seen.values())
         return {"windows": [{"title": t, "tabs": tabs} for t, tabs in seen.items()],
                 "count": count, "window_filter": window}
+
+
+# ── v13.1 — click-by-text support: pure selection logic ─────────────────────
+def pick_text_match(candidates: list[tuple[str, tuple[int, int, int, int], bool]],
+                    text: str) -> tuple[str, tuple[int, int, int, int]] | None:
+    """Choose the one on-screen element whose own text matches `text`.
+
+    `candidates` are (name, rect, enabled) in tree order. The rule is
+    deterministic and refuses to guess: an exact (case-insensitive) name wins;
+    otherwise the SMALLEST visible enabled element whose name contains the text
+    — the most specific control, not its whole container. Disabled, empty-named
+    or zero-area elements never match. No match → None, and the caller falls
+    back to the vision ladder instead of clicking anything."""
+    wanted = (text or "").strip().casefold()
+    if not wanted:
+        return None
+    exact: tuple[str, tuple[int, int, int, int]] | None = None
+    best: tuple[int, str, tuple[int, int, int, int]] | None = None
+    for name, rect, enabled in candidates:
+        label = (name or "").strip()
+        if not label or not enabled:
+            continue
+        left, top, right, bottom = (int(v) for v in rect)
+        if right <= left or bottom <= top:
+            continue
+        folded = label.casefold()
+        if folded == wanted and exact is None:
+            exact = (label, (left, top, right, bottom))
+        elif wanted in folded:
+            area = (right - left) * (bottom - top)
+            if best is None or area < best[0]:
+                best = (area, label, (left, top, right, bottom))
+    if exact is not None:
+        return exact
+    if best is not None:
+        return best[1], best[2]
+    return None
 
 
 @dataclass
@@ -191,6 +228,18 @@ class WindowsUiaBackend:
             els = win.descendants(**kwargs)
         except Exception as exc:
             raise ToolFailed(f"element lookup failed: {exc}") from exc
+        if not els:
+            # v13.17: AutomationIds survive renames/translations — if no title
+            # matched, one bounded scan for an exact automation_id match.
+            for i, el in enumerate(win.descendants()):
+                if i >= self.MAX_TEXT_SCAN:
+                    break
+                try:
+                    if (el.element_info.automation_id or "") == name:
+                        els = [el]
+                        break
+                except Exception:  # noqa: BLE001
+                    continue
         if not els:
             raise ToolFailed(f"no element named {name!r} in window {window_title!r}")
         if len(els) > 1:
@@ -218,6 +267,74 @@ class WindowsUiaBackend:
                         automation_id=element.element_info.automation_id or "",
                         enabled=bool(element.is_enabled()),
                         rect=(r.left, r.top, r.right, r.bottom))
+
+    #: scanning a whole desktop tree can be huge; the fast path only reads so far
+    MAX_TEXT_SCAN = 1500
+
+    def find_text_rect(self, window_title: str, text: str):  # pragma: no cover - Windows only
+        """v13.1 — read-only: the element in `window_title` whose own visible text
+        matches `text` (see `pick_text_match`). Returns a Snapshot or None.
+        Never acts, never raises for 'not found' — the vision ladder takes over."""
+        try:
+            win = self._app(window_title)
+            candidates: list[tuple[str, tuple[int, int, int, int], bool]] = []
+            for i, el in enumerate(win.descendants()):
+                if i >= self.MAX_TEXT_SCAN:
+                    break
+                try:
+                    label = el.window_text() or ""
+                    if not label.strip():
+                        continue
+                    r = el.rectangle()
+                    candidates.append((label, (r.left, r.top, r.right, r.bottom),
+                                       bool(el.is_enabled())))
+                except Exception:  # noqa: BLE001 — one broken node never stops the scan
+                    continue
+            hit = pick_text_match(candidates, text)
+            if hit is None:
+                return None
+            label, rect = hit
+            for i, el in enumerate(win.descendants(title=label)):
+                return self.describe(el)
+            return Snapshot(window_title=window_title, name=label,
+                            control_type="text", enabled=True, rect=rect)
+        except ToolFailed:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise ToolFailed(f"text lookup failed: {exc}") from exc
+
+    def snapshot(self, window_title: str) -> list[dict]:  # pragma: no cover - Windows only
+        """v13.12 — bounded, NAMED element inventory for analyze_screen: the
+        Computer Use Engine reads the window's structure locally. Depth-bounded
+        (MAX_TEXT_SCAN) and size-bounded (MAX_ELEMENTS) — never a tree dump."""
+        from .computer_use import MAX_ELEMENTS
+        win = self._app(window_title)
+        out: list[dict] = []
+        try:
+            for i, el in enumerate(win.descendants()):
+                if i >= self.MAX_TEXT_SCAN or len(out) >= MAX_ELEMENTS:
+                    break
+                try:
+                    label = el.window_text() or ""
+                    if not label.strip():
+                        continue
+                    r = el.rectangle()
+                    try:
+                        aid = el.element_info.automation_id or ""
+                    except Exception:  # noqa: BLE001 — one broken node never stops the scan
+                        aid = ""
+                    out.append({
+                        "name": label,
+                        "control_type": str(el.element_info.control_type).lower(),
+                        "rect": [r.left, r.top, r.right, r.bottom],
+                        "enabled": bool(el.is_enabled()),
+                        "automation_id": aid,   # v13.17: stable locator for find/ranking
+                    })
+                except Exception:  # noqa: BLE001 — one broken node never stops the scan
+                    continue
+        except Exception as exc:  # noqa: BLE001
+            raise ToolFailed(f"UIA snapshot failed: {exc}") from exc
+        return out
 
     def list_tabs(self, window_title: str) -> list[tuple[str, list[str]]]:  # pragma: no cover
         try:

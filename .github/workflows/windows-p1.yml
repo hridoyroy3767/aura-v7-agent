@@ -32,6 +32,8 @@ on:
 
 permissions:
   contents: read
+  issues: write          # the frozen-selftest diagnostic comment step
+  pull-requests: write
 
 concurrency:
   group: windows-p1-${{ github.ref }}
@@ -94,10 +96,21 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check -r requirements-dev.txt
           python -m playwright install chromium
-          python -m pytest -q
+          # tee + re-emit FAILED/ERROR lines as annotations (same pattern as the
+          # cargo steps below) so a failure is diagnosable from the annotations
+          # API alone, without downloading the raw job log.
+          set +e
+          python -m pytest -q 2>&1 | tee pytest-output.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E "^(FAILED|ERROR) " pytest-output.log | head -60 | while IFS= read -r line; do echo "::error::$line"; done
+            grep -E "^[0-9]+ (failed|error)|failed," pytest-output.log | tail -3 | while IFS= read -r line; do echo "::error::pytest summary: $line"; done
+            exit "$status"
+          fi
 
       - name: Check Rust formatting
-        run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
+        shell: bash
+        run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check
 
       - name: Build frozen Python runtime resource
         shell: pwsh
@@ -131,9 +144,21 @@ jobs:
             let body = '### ❄️ frozen selftest report (v7.9 diagnostics)\n``````'
             try { body += fs.readFileSync('selftest.txt', 'utf8').slice(0, 3500) } catch (e) { body += String(e) }
             body += '\n``````'
-            const prs = await github.rest.pulls.list({ owner: context.repo.owner, repo: context.repo.repo, state: 'open', head: context.repo.owner + ':' + (context.ref.replace('refs/heads/', '')) })
-            const issue_number = prs.data[0]?.number ?? 42
-            await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number, body })
+            // pull_request events carry refs/pull/<n>/merge, push events carry
+            // refs/heads/<branch> — resolve the PR number from the payload
+            // first, then by head SHA. A missing number must degrade to a
+            // warning, never a second failure on top of the real one.
+            let issue_number = context.payload.pull_request?.number ?? context.issue?.number ?? null
+            if (!issue_number) {
+              try {
+                const prs = await github.rest.pulls.list({ owner: context.repo.owner, repo: context.repo.repo, state: 'open', head: context.repo.owner + ':' + context.ref.replace('refs/heads/', '') })
+                issue_number = prs.data[0]?.number ?? null
+              } catch (e) { core.warning('selftest report: PR lookup failed: ' + e.message) }
+            }
+            if (!issue_number) { core.warning('selftest report: no PR number resolved; skipping comment'); return }
+            try {
+              await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number, body })
+            } catch (e) { core.warning('selftest report comment failed: ' + e.message) }
 
       # On failure the compiler/test errors are re-emitted as annotations so the
       # diagnosis is visible without digging through raw logs; the exit code is

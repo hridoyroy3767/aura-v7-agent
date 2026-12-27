@@ -45,9 +45,38 @@ def test_get_weather_reports_only_what_the_service_said():
     assert len(seen) == 1
 
 
-def test_get_weather_auto_detects_when_no_place_is_named():
-    out = WeatherProbe(fetch=lambda url: WEATHER_JSON).get_weather(None)
-    assert out["location"] == "Sātkhira"          # the service's own answer is used
+def test_get_weather_uses_configured_default_location_when_no_place_is_named():
+    seen = []
+    out = WeatherProbe(fetch=lambda url: (seen.append(url) or WEATHER_JSON),
+                       default_location="Khulna, Bangladesh").get_weather(None)
+    assert out["location"] == "Sātkhira"          # the service's own resolved area is used
+    assert "Khulna%2C+Bangladesh" in seen[0]
+
+
+def test_get_weather_explicit_location_overrides_default():
+    seen = []
+    WeatherProbe(fetch=lambda url: (seen.append(url) or WEATHER_JSON),
+                 default_location="Khulna, Bangladesh").get_weather("ঢাকা")
+    assert "%E0%A6%A2%E0%A6%BE%E0%A6%95%E0%A6%BE" in seen[0]
+
+
+def test_get_weather_reads_persisted_aura_default_location(monkeypatch, tmp_path):
+    monkeypatch.setenv("AURA_HOME", str(tmp_path))
+    (tmp_path / "preferences.json").write_text(
+        json.dumps({"default_location": "Khulna, Bangladesh"}), encoding="utf-8")
+    seen = []
+    WeatherProbe(fetch=lambda url: (seen.append(url) or WEATHER_JSON)).get_weather(None)
+    assert "Khulna%2C+Bangladesh" in seen[0]
+
+
+def test_get_weather_fails_on_missing_numeric_fields_instead_of_inventing_zero():
+    incomplete = json.dumps({"current_condition": [{"weatherDesc": [{"value": "Clear"}]}]}).encode()
+    try:
+        WeatherProbe(fetch=lambda url: incomplete).get_weather("Khulna")
+    except ToolFailed as exc:
+        assert "could not be read" in str(exc) or "not numeric" in str(exc)
+    else:
+        raise AssertionError("missing temperature data must fail rather than become 0°C")
 
 
 def test_get_weather_never_invents_a_number_on_failure():

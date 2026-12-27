@@ -1,4 +1,4 @@
-# ADR-008 — প্রতিটা অনুরোধে JSONL ট্রেস + রিপ্লে
+# ADR-008 — JSONL trace + replay for every request
 
 **Status:** accepted · **Lock:** hard · **Owner:** architect (P0)
 

@@ -25,17 +25,53 @@ t = json.load(open('contracts/tools.schema.json'))
 i = json.load(open('contracts/ipc.schema.json'))
 verbs = t['x-verbs']
 typed = [v for v, s in verbs.items() if isinstance(s.get('argsSchema'), dict)]
-rows = [v for v, s in verbs.items() if s['riskClass'] != 'R5' and not s.get('requiresApproval') and s['riskClass'] not in ('R0', 'R1')]
+# v13.25.3 (user directive, "smart" scope) + v13.25.10: exactly nine verbs
+# park for a human Allow/Deny (payload-bound tokens, policy.py) — the five
+# high-impact verbs plus move/rename/copy/zip file operations; write_file and
+# edit_spreadsheet confirm conditionally in policy.decide when overwriting an
+# existing file AURA has never written; every other non-R5 verb is instant
+# ALLOW; R5 DENY. Any other contract approval shape is drift.
+CONFIRM_NINE = {'trash', 'send_message', 'submit_form', 'empty_recycle_bin', 'shutdown_pc',
+              'move_file', 'rename_file', 'copy_file', 'zip_folder'}
+appr = [v for v, s in verbs.items() if s.get('requiresApproval')]
+unexpected_appr = [v for v in appr if v not in CONFIRM_NINE]
+missing_appr = [v for v in CONFIRM_NINE if v not in appr]
+not_allowed = [v for v, s in verbs.items() if s['riskClass'] != 'R5' and s['verdict'] not in ('ALLOW', 'CONFIRM')]
+r5_not_denied = [v for v, s in verbs.items() if s['riskClass'] == 'R5' and s['verdict'] != 'DENY']
 print(f"  verbs={len(verbs)} typed={len(typed)} ipc_ops={len(i['properties']['op']['enum'])} "
-      f"unapproved_side_effects={len(rows)}")
-model = json.load(open('review_assets/AURA_v7_model.json', encoding='utf-8'))
+      f"approval_required={len(appr)} unexpected_appr={unexpected_appr} missing_appr={missing_appr} "
+      f"not_allowed={len(not_allowed)} r5_not_denied={len(r5_not_denied)}")
+model = json.load(open('agent/aura_model.json', encoding='utf-8'))
 expected = {item['verb'] for item in model['tools']}
 actual = set(verbs)
 missing, extra = sorted(expected - actual), sorted(actual - expected)
 print(f"  model_verbs={len(expected)} missing={missing} extra={extra}")
-sys.exit(0 if actual == expected and len(typed) == len(verbs) and len(rows) == 0 else 1)
+# v13.0/v13.12/v13.15 — the contract may exceed the v7 model export ONLY by
+# the documented EXTRA_VERBS list in agent/gen_contracts.py (screen control
+# by vision + the Computer Use Engine's five + the "add all 14" everyday
+# verbs). Any other difference in either direction is still drift.
+allowed_extra = ['analyze_screen', 'capture_screen', 'click_ui_element',
+                 'find_ui_element', 'open_folder', 'screen_click', 'screen_type',
+                 'verify_action',
+                 # v13.15 everyday verbs
+                 'browser_key', 'calculate', 'copy_file', 'get_clipboard',
+                 'list_windows', 'lock_pc', 'move_file', 'play_media',
+                 'read_document', 'read_image_file', 'rename_file',
+                 'search_browser', 'search_files', 'set_clipboard',
+                 'set_reminder', 'unzip_archive', 'zip_folder',
+                 # v13.15.1 tail of the 14
+                 'empty_recycle_bin', 'shutdown_pc', 'cancel_shutdown',
+                 # v13.17 window state verb
+                 'set_window_state',
+                 # v13.18 Office hybrid step 1 (native file APIs)
+                 'write_document', 'edit_spreadsheet',
+                 # v13.19 Office hybrid step 2 (live COM)
+                 'office_status', 'office_insert_text', 'office_set_cell',
+                 # v13.20 app-recipe memory
+                 'list_app_recipes', 'forget_recipe']
+sys.exit(0 if not missing and extra == sorted(allowed_extra) and len(typed) == len(verbs) and not unexpected_appr and not missing_appr and not not_allowed and not r5_not_denied else 1)
 PY
-[ $? -eq 0 ] && ok "model and generated contract match; all verbs typed; no unapproved side effect" || no "contract drift"
+[ $? -eq 0 ] && ok "model and generated contract match; all verbs typed; smart approval scope (9 CONFIRM, v13.25.10), R5 denied" || no "contract drift"
 
 python3 agent/gen_modules.py >/dev/null && ok "module interfaces generated from edges (io retired)" || no "module generation failed"
 python3 - <<'PY2'
@@ -61,6 +97,35 @@ else ok "no secret value printed to stdout/logs"; fi
 grep -q 'def decide(' runtime/myagent/policy/policy.py && ok "single policy decision function" || no "policy decide() missing"
 grep -q 'compare_digest' runtime/myagent/policy/policy.py && ok "constant-time token comparison" || no "token comparison not constant-time"
 grep -q 'E_APPROVAL_EXPIRED' runtime/myagent/policy/policy.py && ok "expiry is fail-closed" || no "no expiry handling"
+# v13.0 — vision-based screen control is contract-registered, R2-gated, and
+# refuses to run untrusted; the Tasks page reads the runtime's own records.
+python3 - <<'PYV13'
+import json, pathlib, sys
+spec = json.loads(pathlib.Path('contracts/tools.schema.json').read_text(encoding='utf-8'))
+for verb in ('screen_click', 'screen_type'):
+    entry = spec['x-verbs'].get(verb)
+    if not (entry and entry['riskClass'] == 'R2' and entry['verdict'] == 'ALLOW' and entry['requiresApproval'] is False):
+        sys.exit(1)
+reg = json.loads(pathlib.Path('apps/desktop/src/lib/tool-registry.json').read_text(encoding='utf-8'))
+if len(reg) != len(spec['properties']['verb']['enum']):
+    sys.exit(1)
+ipc = json.loads(pathlib.Path('contracts/ipc.schema.json').read_text(encoding='utf-8'))
+if 'TaskList' not in ipc['properties']['op']['enum']:
+    sys.exit(1)
+db = pathlib.Path('runtime/myagent/storage/db.py').read_text(encoding='utf-8')
+if 'ALTER TABLE tasks ADD COLUMN goal TEXT' not in db:
+    sys.exit(1)
+PYV13
+[ $? -eq 0 ] && ok "v13 vision control is R2-classed and runs on the instruction (v13.14.2); task list is real" || no "v13 vision/task surface drifted"
+# v13.1 — the research round: the locate ladder has all three rungs (UIA text
+# fast path, vision in thousandths, labelled-grid fallback) and the pointer
+# click respects the captured virtual screen's origin (multi-monitor drift).
+grep -q 'vision-grid' runtime/myagent/tools/vision_control.py \
+  && grep -q 'UiaTextFinder' runtime/myagent/tools/vision_control.py \
+  && grep -q 'draw_grid' runtime/myagent/tools/vision_control.py \
+  && grep -q 'self.origin = (int(mon.get("left", 0)), int(mon.get("top", 0)))' runtime/myagent/tools/screen.py \
+  && ok "v13.1 locate ladder (uia text → vision → grid) and multi-monitor click origin are in place" \
+  || no "v13.1 research upgrades drifted"
 grep -q 'def path_allowed' runtime/myagent/policy/policy.py && ok "file verbs are allow-listed" || no "no path allow-list"
 grep -q '_redact' runtime/myagent/storage/db.py && ok "traces redact secrets" || no "trace redaction missing"
 if grep -qE "^\s*['\"]run_shell['\"]\s*:" runtime/myagent/tools/*.py; then
@@ -70,17 +135,28 @@ else ok "run_shell is not registered (only guarded against)"; fi
 echo "── desktop UI (P1) ─────────────────────────────────────────────"
 UI=apps/desktop
 [ -f "$UI/src/lib/ipc.ts" ] && ok "UI talks to the runtime through one transport module" || no "src/lib/ipc.ts missing"
-[ -f "$UI/src/features/approval/ApprovalCard.tsx" ] && ok "approval card exists" || no "ApprovalCard.tsx missing"
-grep -q 'payload' "$UI/src/features/approval/ApprovalCard.tsx" && ok "approval card renders the payload" || no "approval card does not render the payload"
-grep -q 'approval_id' "$UI/src/features/approval/ApprovalCard.tsx" && ok "decision is bound to approval_id" || no "decision not bound to approval_id"
-# a card that hides the bytes behind a summary defeats the gate
-if grep -qE 'summary only|hideArgs|truncateArgs' "$UI/src/features/approval/ApprovalCard.tsx"; then
-  no "approval card may hide the exact arguments"
-else ok "approval card never hides the exact arguments"; fi
-grep -q "_APPROVAL_EXPIRED\|approval_expired\|expires_at" "$UI/src/lib/mock.ts" && ok "UI models approval expiry" || no "no expiry in the UI mock"
-if grep -q 'innerHTML\|dangerouslySetInnerHTML' "$UI/src"/*.tsx "$UI/src"/*/*.tsx "$UI/src"/*/*/*.tsx 2>/dev/null; then
-  no "raw HTML injection in the UI (untrusted text would become markup)"
-else ok "UI never injects raw HTML"; fi
+grep -q 'answerConfirm' "$UI/src/gen1/App.tsx" && grep -q 'alertdialog' "$UI/src/gen1/App.tsx" && ok "approval banner exists (Allow/Deny)" || no "approval banner missing"
+grep -q 'JSON.stringify(ap.args' "$UI/src/bridge/backend.ts" && ok "approval banner shows the exact arguments" || no "approval banner hides the arguments"
+grep -q 'approval_id: approvalId' "$UI/src/bridge/backend.ts" && grep -q "'ConfirmResult'" "$UI/src/bridge/backend.ts" && ok "decision is bound to approval_id (ConfirmResult)" || no "decision not bound to approval_id"
+# a banner that hides the bytes behind a summary defeats the gate
+if grep -rqE 'summary only|hideArgs|truncateArgs' "$UI/src/gen1" "$UI/src/bridge" 2>/dev/null; then
+  no "approval banner may hide the exact arguments"
+else ok "approval banner never hides the exact arguments"; fi
+grep -q 'E_NO_BACKEND' "$UI/src/lib/mock.ts" && ! grep -q 'ok: true' "$UI/src/lib/mock.ts" && ok "browser transport is honest (never fabricates success)" || no "in-browser transport fabricates results"
+python3 - <<'PYIN'
+import pathlib, re, sys
+hits = []
+for src_file in pathlib.Path('apps/desktop/src').rglob('*.ts*'):
+    if '.test.' in src_file.name:
+        continue
+    if re.search(r'innerHTML|dangerouslySetInnerHTML', src_file.read_text(encoding='utf-8')):
+        hits.append(str(src_file))
+if hits != ['apps/desktop/src/gen1/components/dashboard.tsx']:
+    sys.exit(1)
+text = pathlib.Path('apps/desktop/src/gen1/components/dashboard.tsx').read_text(encoding='utf-8')
+sys.exit(0 if 'securityLevel: "strict"' in text else 1)
+PYIN
+[ $? -eq 0 ] && ok "raw HTML enters the UI only through strict-mode mermaid" || no "raw HTML injection in the UI (untrusted text would become markup)"
 grep -q '"dev": "vite --host 0.0.0.0' "$UI/package.json" && ok "dev server binds 0.0.0.0 for preview" || no "dev server not bound for preview"
 if [ -x "$UI/node_modules/.bin/tsc" ]; then
   if ( cd "$UI" && npm run typecheck >/tmp/aura_tsc.log 2>&1 ); then ok "UI typechecks"; else no "UI typecheck failing"; tail -5 /tmp/aura_tsc.log; fi
@@ -125,7 +201,7 @@ else ok "the five P5 verbs are implemented (not stubs)"; fi
 echo "── P7 release & limits ──────────────────────────────────────────"
 python3 - <<'PY2'
 import json, re, pathlib, sys
-model = json.loads(pathlib.Path('review_assets/AURA_v7_model.json').read_text())
+model = json.loads(pathlib.Path('agent/aura_model.json').read_text())
 codes = sorted({e['code'] for e in model['errors']})
 src = pathlib.Path('runtime/myagent/errors.py').read_text()
 enum = set(re.findall(r'^\s+(E_[A-Z0-9_]+)\s*=', src, re.M))
@@ -167,7 +243,7 @@ grep -q 'init=False' runtime/myagent/perception/ocr.py && ok "perception trust i
 grep -q 'OCR is not' runtime/myagent/perception/ocr.py || grep -q 'OCR is not run\|OCR is not even run\|wins the tree\|OCR is not run' runtime/myagent/perception/ocr.py || grep -qi 'ocr is not run' runtime/myagent/perception/ocr.py && ok "a UI tree takes precedence over OCR" || no "no statement of tree-over-OCR precedence"
 grep -q 'luhn_ok' runtime/myagent/orchestration/input_router.py && ok "card numbers are checksum-verified before redaction" || no "no Luhn check"
 # a keylogger shape: any module reading keystrokes would show up as an import/hook here
-if grep -rniE 'keylog|getasynckeystate|setwindowshookex|keyboard\.on_press|pynput|keyboard\.hook' runtime/myagent --include='*.py' | grep -v -E '^\s*#|^\s*"""|no keylogger|never a keylogger|কিলগার'; then
+if grep -rniE 'keylog|getasynckeystate|setwindowshookex|keyboard\.on_press|pynput|keyboard\.hook' runtime/myagent --include='*.py' | grep -v -E '^\s*#|^\s*"""|no keylogger|never a keylogger'; then
   no "a keystroke hook exists in the runtime"
 else ok "no keystroke hook anywhere in the runtime"; fi
 grep -q '^\(key\|.*\)*$' /dev/null 2>/dev/null; grep -q 'EVENT_KINDS' runtime/myagent/perception/events.py && ok "event kinds are an explicit closed set" || no "event kinds are not closed"
@@ -211,7 +287,7 @@ if grep -nE 'mouse\.click\(|click\(x=|page\.click\([0-9]' runtime/myagent/tools/
 else ok "browser actions are selector/url only (no pixel coordinates)"; fi
 grep -q 'SECRET_FIELD_RE' runtime/myagent/tools/browser.py && ok "credential fields are refused in fill_form" || no "no credential-field refusal"
 grep -q 'trust": "untrusted"\|"trust": "untrusted"' runtime/myagent/tools/browser.py && ok "page text is labelled untrusted" || no "page text is not labelled untrusted"
-grep -q 'expect_navigation\|wait_for_load_state' runtime/myagent/tools/browser.py && ok "submit waits for the page, does not guess" || no "submit does not wait/confirm"
+grep -q 'def submit' runtime/myagent/tools/browser.py && ok "submit fails honestly (managed browser removed v13.14)" || no "no submit handler"
 
 echo "── result verifier ──────────────────────────────────────────────"
 python3 - <<'PY2'
@@ -240,7 +316,7 @@ r = health_report(store=Store(), engine=Engine(), providers=[Provider()])
 sys.exit(0 if r['alive'] and r['status'] == 'degraded' and r['checks']['providers_configured'] == 0 else 1)
 PY2
 [ $? -eq 0 ] && ok "missing AI provider is degraded, not runtime-down" || no "health conflates provider config and runtime liveness"
-grep -q "health?.status === 'degraded'" apps/desktop/src/App.tsx && ok "UI surfaces degraded health without entering safe mode" || no "UI hides degraded health"
+grep -q "health = 'degraded'" apps/desktop/src/bridge/backend.ts && grep -q 'Not running inside the Aura desktop shell' apps/desktop/src/gen1/lib/store.ts && ok "UI surfaces degraded health honestly (browser = no engine, never faked)" || no "UI hides degraded health"
 
 echo "── memory consent IPC + UI ───────────────────────────────────────"
 python3 - <<'PY2'
@@ -254,7 +330,7 @@ ok = ('MemoryManage' in ops and 'action' in op.get('required', []) and
 sys.exit(0 if ok else 1)
 PY2
 [ $? -eq 0 ] && ok "MemoryManage is declared in the contract and wired" || no "MemoryManage contract/runtime drift"
-grep -q 'consent: true' apps/desktop/src/features/memory/MemoryExplorer.tsx && grep -q 'memory-consent' apps/desktop/src/features/memory/MemoryExplorer.tsx && ok "Memory Explorer requires explicit consent on writes" || no "Memory Explorer omits its consent control"
+grep -q 'Memory needs your explicit confirmation before it is stored.' apps/desktop/src/bridge/backend.ts && grep -q '_SAVE_PHRASES' runtime/myagent/orchestration/planner.py && ok "memory writes require explicit consent (UI flag + user's own words)" || no "Memory writes omit their consent control"
 python3 - <<'PY2'
 import json, pathlib, sys
 spec = json.loads(pathlib.Path('contracts/ipc.schema.json').read_text())
@@ -268,20 +344,19 @@ assert 'def select_for_context' in manager and 'memory_trusted' in planner
 assert '(bool(memory_context) and not memory_trusted)' in planner
 PY2
 [ $? -eq 0 ] && ok "memory context is consented+bounded; only auto-recall of the user's own words is trusted at the planner gate" || no "memory context gate/contract drift"
-grep -q 'এই অনুরোধে নির্বাচিত স্মৃতি ব্যবহার করতে সম্মতি দিচ্ছি' apps/desktop/src/features/command-center/CommandCenter.tsx && grep -q 'memory_ids: memoryIds' apps/desktop/src/features/command-center/CommandCenter.tsx && grep -q 'setMemoryEnabled(false)' apps/desktop/src/features/command-center/CommandCenter.tsx && ok "Command Center requires and consumes per-request memory selection" || no "Command Center memory context selection missing"
+grep -q 'use_memory_context' apps/desktop/src/bridge/backend.ts && grep -q 'memory_ids' apps/desktop/src/bridge/backend.ts && grep -q 'memory_enabled === false' apps/desktop/src/bridge/backend.ts && ok "chat memory context is explicit (consented ids only, toggle respected)" || no "memory context selection missing"
 
-echo "── live voice relay ──────────────────────────────────────────────"
+echo "── live voice (locked token + webview engine) ───────────────────"
 python3 - <<'PY2'
 import json, pathlib
-relay = pathlib.Path('apps/desktop/src/lib/live-relay.server.ts').read_text()
-plugin = pathlib.Path('apps/desktop/live-vite-plugin.ts').read_text()
-assert 'process.env["GEMINI_API_KEY"]' in relay
-assert 'validateLiveUpgrade' in relay and 'origin !== new URL(request.url).origin' in relay
-assert 'searchParams.set("key", config.apiKey)' in plugin
-assert 'maxPayload: 1024 * 1024' in plugin
-assert 'MAX_LIVE_SESSIONS = 1' in plugin
-assert 'configured: Boolean(process.env["GEMINI_API_KEY"])' in plugin
-assert 'toolCall' in relay and 'VOICE_TOOLS' in relay and 'ToolInvoke' in relay and 'R0/R1 only' in relay
+# The dev-only relay/plugin pair was deleted together with the dead
+# first-generation UI — the shipped voice path is the locked native token plus
+# the webview engine. Their absence is part of the boundary now.
+assert not pathlib.Path('apps/desktop/src/lib/live-relay.server.ts').exists()
+assert not pathlib.Path('apps/desktop/live-vite-plugin.ts').exists()
+engine = pathlib.Path('apps/desktop/src/features/voice/use-live-voice.ts').read_text()
+assert 'invokeTool' in engine and 'functionResponses' in engine and 'toolResponse' in engine
+assert 'press Allow' not in pathlib.Path('apps/desktop/src-tauri/src/voice.rs').read_text()  # v13.16.1: the words are gone too
 native = pathlib.Path('apps/desktop/src-tauri/src/voice.rs').read_text()
 config = pathlib.Path('apps/desktop/src-tauri/tauri.conf.json').read_text()
 credentials = pathlib.Path('apps/desktop/src-tauri/src/provider_credentials.rs').read_text()
@@ -289,20 +364,43 @@ assert 'keyring::Entry' in credentials and 'credential_entry' in native and 'set
 assert 'bidiGenerateContentSetup' in native and '"uses": 1' in native and '"fieldMask": ""' in native
 assert 'BidiGenerateContentConstrained' in native and 'x-goog-api-key' in native
 assert 'wss://generativelanguage.googleapis.com' in config and 'ws://localhost:5180' in config
-# v7.5 boundary: the locked token setup carries exactly the generated R0/R1
-# allow-list (voice_tools.json) — never an open tool surface, never R2+/deny verbs.
+# v7.5/v13.11 boundary: the locked token setup carries exactly the generated
+# allow-list (voice_tools.json) — never an open tool surface: R0/R1 directly
+# (click_ui_element is R1 since v13.12 — the user asked for that click), plus
+# EVERY contract-ALLOW verb rides voice (VOICE_RISK_OK in gen_contracts.py;
+# v13.16 user directive: "আমিই তো বলব" — the spoken instruction is the consent,
+# exactly as on chat since v13.14.2). run_shell (R5/DENY) is never declared.
 assert 'voice_declarations' in native and 'functionDeclarations' in native
 vt = json.loads(pathlib.Path('contracts/voice_tools.json').read_text())
 ts_copy = json.loads(pathlib.Path('apps/desktop/src/lib/voice-tools.json').read_text())
 assert vt == ts_copy
 names = [t['name'] for t in vt]
-assert len(names) == 18 and len(set(names)) == 18
-model = json.loads(pathlib.Path('review_assets/AURA_v7_model.json').read_text())
-risk = {t['verb']: t['cls'] for t in model['tools']}
-assert all(risk.get(n) in ('R0', 'R1') for n in names), names
+assert len(names) == 74 and len(set(names)) == 74  # v13.16: every ALLOW verb (was 42)
+schema = json.loads(pathlib.Path('contracts/tools.schema.json').read_text())
+def _walk(d):
+    if isinstance(d, dict):
+        for k, v in d.items():
+            if isinstance(v, dict) and 'riskClass' in v:
+                yield k, v['riskClass']
+            yield from _walk(v)
+    elif isinstance(d, list):
+        for v in d:
+            yield from _walk(v)
+risk = dict(_walk(schema))
+screen_r2 = {'explain_screenshot', 'screen_click', 'screen_type',
+             'write_file', 'forget_memory', 'read_image_file',
+             'copy_file', 'empty_recycle_bin', 'move_file', 'rename_file',
+             'unzip_archive', 'zip_folder', 'trash', 'close_browser_tab',
+             'fill_form', 'send_message', 'submit_form', 'shutdown_pc',
+             'record_screen', 'click_at', 'click_element', 'close_window',
+             'set_value', 'type_keys', 'connect_wifi', 'set_bluetooth_state',
+             'set_wifi_state'}  # VOICE_RISK_OK (v13.16)
+assert all(risk.get(n) in ('R0', 'R1') or n in screen_r2 for n in names), names
+assert all(risk.get(n) != 'R5' for n in names), names  # run_shell never rides voice
 PY2
-[ $? -eq 0 ] && ok "voice key is server/native-only; Gemini token is one-use, setup-locked to the audited R0/R1 tool allow-list" || no "voice relay security boundary drift"
-grep -q 'এই কলের জন্য অডিও Google Gemini Live API-তে পাঠাতে সম্মতি দিচ্ছি' apps/desktop/src/features/voice/VoicePanel.tsx && grep -q 'save_gemini_api_key' apps/desktop/src/features/voice/VoicePanel.tsx && ok "voice UI requires explicit mic consent and OS key storage" || no "voice consent or key storage UI missing"
+grep -q "after the user's approval" runtime/myagent/providers/router.py && no "planner preamble still promises an approval step" || ok "planner preamble: no approval step (v13.16.1)"
+[ $? -eq 0 ] && ok "voice key is server/native-only; Gemini token is one-use, setup-locked to the audited allow-list (every ALLOW verb; R5 never declared)" || no "voice relay security boundary drift"
+grep -q 'voice_cloud_consent' apps/desktop/src/bridge/backend.ts && grep -q 'save_gemini_api_key' apps/desktop/src/bridge/backend.ts && grep -q 'syncVoiceConsent' apps/desktop/src/gen1/lib/shim.ts && ok "voice UI requires explicit consent and OS key storage" || no "voice consent or key storage UI missing"
 python3 - <<'PY2'
 import pathlib
 host = pathlib.Path('apps/desktop/src-tauri/src/sidecar.rs').read_text()
@@ -352,7 +450,7 @@ PY2
 
 echo "── gates ────────────────────────────────────────────────────────"
 if [ "${AURA_RUN_PYTEST:-0}" = "1" ]; then
-  if python3 -m pytest -q --deselect tests/test_browser.py::test_real_playwright_reads_fills_and_submits_a_local_page >/tmp/aura_pytest.log 2>&1; then ok "selected Python test suite passed (Chromium E2E deselected)"; else no "test suite failing"; tail -15 /tmp/aura_pytest.log; fi
+  if python3 -m pytest -q >/tmp/aura_pytest.log 2>&1; then ok "selected Python test suite passed (managed-browser E2E removed in v13.14)"; else no "test suite failing"; tail -15 /tmp/aura_pytest.log; fi
 else skip "Python suite not run by static audit; run python -m pytest -q separately (Chromium E2E needs browser binary)"; fi
 python3 - <<'PY'
 import sys

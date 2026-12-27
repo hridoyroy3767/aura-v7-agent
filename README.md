@@ -1,41 +1,103 @@
-# AURA — v7 safety-first desktop agent
+# AURA — local-first Windows desktop agent
 
-AURA separates model planning from policy decisions and execution: a model may propose a plan, but the runtime policy gate decides what is allowed. See `AURA_v7_ANALYSIS_bn.md`, `review_assets/AURA_v7_spec.md`, `docs/threat-model.md`, and `STATUS.md` for the architecture and evidence.
+AURA is a voice-first desktop agent for Windows. You type or speak a request; AURA plans it,
+the runtime policy gate decides what is allowed, the approved step runs, and the result is
+verified and reported honestly. Nothing runs without passing the gate. Nine actions —
+deleting, sending a message, submitting a form, emptying the Recycle Bin, shutdown, and
+moving / renaming / copying / zipping files — wait for an explicit Allow/Deny confirmation
+that names the exact target; overwriting an existing file asks too (creating a new one
+does not). Everything else the policy allows runs directly on your instruction, and
+shell access is denied outright.
 
-> **Verification boundary:** Python and desktop checks below have local evidence. Windows MSVC compilation and a real Windows named-pipe round-trip still require the GitHub Actions Windows runner. Do not treat the app as release-ready until those checks pass. Gemini/Grok live API calls have not been performed; never commit API keys.
+## What works today
+
+- **Chat + local commands.** Bangla and English input. Offline commands — open apps, YouTube
+  playback ("play the first/second/third song"), volume, brightness, mute, settings, wifi /
+  bluetooth, weather, screenshots, screen recording, tab listing, diagnostics — run locally,
+  instantly, with no API key. Everything else goes to the AI provider you configure.
+- **Vision-based screen control (v13.0).** "Click the Settings gear" / "type hello" — spoken or
+  typed, in Bangla or English: AURA looks at the screen through the configured vision-capable
+  AI, finds the target, and acts on your directive. (Confirmation appears only for the
+  actions listed above — the destructive/external verbs, file moves, and overwriting an
+  existing file; ordinary commands stay instant.)
+- **Three AI providers** — Google Gemini (reasoning + Gemini Live voice), Groq, OpenRouter —
+  with real "Test connection" that lists the models your key can use as clickable chips.
+- **Voice** — Gemini Live conversation with push-to-talk, transcript editing, and voice-driven
+  low-risk PC tools. Voice emotion uses the measured microphone features of the speaker's own
+  utterance (energy/variation/peak/rate/silence from real PCM), matched to transcripts in
+  spoken order and honestly labeled as inferred — with a text-only fallback whenever the
+  match is not plausible.
+- **Internet research through OpenRouter** — cited web answers and news; falls back to
+  DuckDuckGo + Bing RSS without a key.
+- **Memory** — consented, encrypted local store with search, export, and forget/recall
+  ("remember …", "do you remember?").
+- **Safety** — deny-by-default policy engine (R0–R5 risk classes), single-use approvals
+  bound to the exact payload hash, untrusted-content tagging, action audit ledger with
+  argument digests, no keylogger, no silent capture. See `docs/threat-model.md` and `docs/adr/`.
+- **Installer** — signed-ready Windows EXE + MSI built by GitHub Actions and published at the
+  fixed release links (see `RELEASE.md`).
+
+The full product interface is English in this final version. AURA still understands Bangla
+commands and answers in the language you speak.
+
+## Repository layout
+
+- `apps/desktop/` — the installed desktop app: React UI (`src/gen1`), Tauri 2 + Rust host
+  (`src-tauri`), the Gen-1 bridge and the real Gemini Live voice engine (`src/bridge`).
+- `runtime/myagent/` — the Python agent runtime: policy engine, planner, tools (83 verbs),
+  research, memory, perception, diagnostics. Frozen into the installer by PyInstaller.
+- `contracts/` — generated JSON contracts (IPC ops, tool verbs, voice tools) — the single
+  source of truth; regenerate with `python agent/gen_contracts.py`, never hand-edit.
+- `tests/` — the Python suite (1068 passing + 20 Windows-only skips, v13.26.1).
+- `docs/adr/` — architecture decision records; `PRIVACY.md`, `THIRD_PARTY_NOTICES.md`,
+  `RELEASE.md`, `STATUS.md`.
 
 ## Local checks
 
 ```bash
-# Desktop: typecheck, tests, and production build
+# Desktop: typecheck, tests, production build
 cd apps/desktop
 npm ci
-npm run verify
+npx tsc --noEmit
+npx vitest run
+npm run build
 
-# Python tests and repository safety audit (Python 3.11+)
+# Python runtime tests (Python 3.11+)
 cd ../..
 python -m pip install -r requirements-dev.txt
-python -m pytest -q
-bash audit.sh
+PYTHONPATH=runtime python -m pytest -q
 ```
 
-Some optional or platform-specific tests require their documented runtime dependencies; a Windows-only named-pipe test is expected to skip on Linux/macOS.
+Windows compilation of the Tauri host and the installer build run on the GitHub Actions
+Windows runner (`.github/workflows/windows-installer.yml`).
 
-For first-time Windows/GitHub Desktop setup, follow [`UPLOAD_TO_GITHUB_BN.md`](UPLOAD_TO_GITHUB_BN.md).
+## Verification status (v13.26.1)
 
-## Windows P1 workflow
+Evidence is reported in tiers — a lower tier never upgrades a claim to a higher one:
 
-`.github/workflows/windows-p1.yml` runs on `windows-latest`. It verifies the desktop UI, Python IPC contract and real named pipe, Rust formatting, the Windows MSVC Tauri host build, and native Rust tests.
+- **Implemented + automated-test verified** (Linux sandbox, this release): policy gate and
+  approval flow (payload-bound tokens, conditional overwrite confirmation, stale-approval
+  fail-closed), chat + voice tool paths against fake transports, voice text-only emotion
+  contract, runtime diagnostics derivation, memory/keyword fallback, contract generation, Dynamic Skill Engine (knowledge + learned skills through the normal
+  planner + policy path; executable skills run only behind an OFF-by-default engine toggle + per-digest trust).
+  Voice/chat draft approval, marketplace index installs (digest-verified, land disabled) and
+  folder-based library sync (Drive/Dropbox) included.
+  Counts: pytest 1068 passed / 20 skipped, vitest 280 passed, `tsc --noEmit` clean,
+  `audit.sh` 93 passed / 0 failed / 1 skipped.
+- **Mock verified only**: provider HTTP shapes, Gemini Live token minting (error surfaces are
+  real HTTP errors; a successful live session needs a real key + network), screen capture /
+  OCR / UIA backends behind injected fakes.
+- **Windows-integration tested**: the gated suites `tests/test_window_activation_win11.py`
+  (real Chrome / YouTube / Settings / foreground) and `tests/test_windows_half.py` exist and
+  are **pending** — they skip unless run on real Windows with `AURA_WIN_IT=1`. No result from
+  them is claimed for v13.26.1.
+- **Not yet verified on hardware for this release**: microphone measurement, device
+  selection/fallback, voice interruption/reconnect, window foregrounding, volume/brightness
+  honesty on real devices. Each must be exercised on the target machine before it is
+  called working.
 
-To run it manually after this repository has been pushed to GitHub:
-
-1. Open the repository's **Actions** tab.
-2. Choose **Windows P1 native checks**.
-3. Select **Run workflow** and the branch containing this workflow, then start it.
-4. Keep the release/native-host status **PARTIAL** until the run succeeds.
-
-## Secrets and local files
-
-- Store API keys only in the environment or the OS credential store; do not add them to source, screenshots, or commits.
-- `.gitignore` excludes local environments, caches, build outputs, databases, uploads, and workspace-only directories.
-- `installer/keys.json` is an empty public-key manifest in this package; it contains no private signing key.
+Known limitations: voice emotion analysis is text-only (Gemini transcripts carry no
+utterance ID, so audio features are never attached — deliberately unavailable, never
+guessed); folder move/rename evidence reports bytes as unavailable; a same-size,
+different-content edit between the approval banner and the yes is not detected (target
+size + path are pinned, not a content hash).

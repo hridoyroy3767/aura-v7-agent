@@ -15,7 +15,6 @@ from __future__ import annotations
 import importlib.util
 import os
 from pathlib import Path
-from urllib.parse import urlparse
 
 
 def _check(name: str, fn) -> dict:
@@ -30,6 +29,11 @@ def _check(name: str, fn) -> dict:
 def _module(name: str) -> tuple[bool, str]:
     found = importlib.util.find_spec(name) is not None
     return found, f"module {name} " + ("found" if found else "MISSING from bundle")
+
+
+# v13.8: the hard bound on the vision live probe (seconds). A module constant so
+# tests can shrink it and a dead network cannot stall the diagnosis.
+VISION_PROBE_S = 30.0
 
 
 def doctor_report(ex, router=None) -> dict:
@@ -50,8 +54,13 @@ def doctor_report(ex, router=None) -> dict:
         ok, why = _module("mss")
         if not ok:
             return False, why
-        out = screen.grab(clip=(0, 0, 64, 64))
-        return bool(out.get("png_base64")), f"capture works (clip probe, {out.get('bytes')} bytes)"
+        # P0.2: ScreenCapture has no `.grab(clip=...) -> dict` (that call
+        # crashed the probe on the real app). Probe through the public
+        # grab_rgb() + the stdlib PNG encoder instead — no file is written.
+        from .screen import png_bytes
+        rgb, w, h = screen.grab_rgb()
+        data = png_bytes(rgb, w, h)
+        return bool(data), f"capture works (frame probe, {len(data)} bytes)"
 
     def input_stack() -> tuple[bool, str]:
         a, la = _module("pywinauto")
@@ -59,7 +68,9 @@ def doctor_report(ex, router=None) -> dict:
         return a and b, "; ".join((la, lb))
 
     def browser_stack() -> tuple[bool, str]:
-        a, la = _module("playwright")
+        # v13.14: AURA's own browser is gone — read_page rides on a bounded
+        # stdlib HTTP fetch, so "available" is about urllib, not playwright.
+        a, la = _module("urllib.request")
         ffmpeg = ""
         try:
             import imageio_ffmpeg
@@ -99,15 +110,49 @@ def doctor_report(ex, router=None) -> dict:
         return True, f"netsh ok, {len(rows)} networks parsed; sample: {sample}"
 
     def network() -> tuple[bool, str]:
-        import urllib.request
-        key = bool((getattr(ex, "config", None) or {}).get("gemini.api_key")
-                   or (getattr(ex, "config", None) or {}).get("grok.api_key"))
+        # v9.8 — the user's field report was "network connection error" with no
+        # way to see WHY. This check now names the failing host and the real
+        # cause (SSL store, DNS, proxy, timeout) in plain words, and it probes
+        # through the same certifi trust store the runtime itself uses.
+        from ..net import probe, host_of
+        from ..providers.router import provider_config
+        cfg = provider_config()
+        targets = [
+            ("duckduckgo", "https://html.duckduckgo.com/html/?q=aura"),
+            ("youtube", "https://www.youtube.com/generate_204"),
+        ]
+        endpoint = str(cfg.get("endpoint", "") or "").strip().rstrip("/")
+        if endpoint.startswith("https://"):
+            targets.append(("provider", f"{endpoint}/models"))
+        targets.append(("googleapis", "https://generativelanguage.googleapis.com/"))
+        # v13.6 field audit ("API-te connectivity-te kono somossa ache kina"):
+        # the diagnosis must probe EVERY host the user's own APIs use — their
+        # three reasoning APIs are Gemini (googleapis above), Groq and
+        # OpenRouter, so those two are now named, probed, and reported too.
+        targets.append(("groq", "https://api.groq.com/openai/v1/models"))
+        targets.append(("openrouter", "https://openrouter.ai/api/v1/models"))
+        results: list[str] = []
+        ok_all = True
+        for name, url in targets:
+            # v13.8: 5s per host (was 8) — six probes must never push the whole
+            # doctor past the self-test's own ToolInvoke deadline on a bad network.
+            ok, detail = probe(url, timeout=5.0)
+            # A models endpoint answers 401/403 without a key — that PROVES the
+            # host is reachable. Only a transport failure is a network problem.
+            if not ok and "HTTP error" in detail:
+                ok, detail = True, "reachable — the server answered (no key sent)"
+            ok_all = ok_all and ok
+            # "ok" only for a plain reachable probe; a named detail (the 401
+            # case above) is shown as-is so the reader sees WHY it counts as ok.
+            shown = detail if (ok and detail != "reachable") else ("ok" if ok else detail)
+            results.append(f"{name}({host_of(url)}): {shown}")
         try:
-            with urllib.request.urlopen(
-                    "https://generativelanguage.googleapis.com/", timeout=5) as resp:
-                return key, f"provider reachable (HTTP {resp.status}); api key configured={key}"
-        except Exception as exc:  # noqa: BLE001
-            return False, f"provider unreachable: {type(exc).__name__}; api key configured={key}"
+            import urllib.request
+            proxies = urllib.request.getproxies()
+        except Exception:  # noqa: BLE001
+            proxies = {}
+        proxy_text = ", ".join(f"{k}={v}" for k, v in proxies.items()) if proxies else "none"
+        return ok_all, "; ".join(results) + f"; system proxy: {proxy_text}"
 
     checks.append(_check("home", home_dir))
     checks.append(_check("capture", capture))
@@ -116,8 +161,58 @@ def doctor_report(ex, router=None) -> dict:
     checks.append(_check("uia", uia_stack))
     checks.append(_check("launcher", launcher))
     checks.append(_check("audio", audio_stack))
+
+    def audio_live() -> tuple[bool, str]:
+        # v13.4 field fix (runtime.log 2026-12-24): the module-presence check
+        # above said "audio ok" while every volume verb crashed on the shipped
+        # pycaw API change — the user's diagnosis attempt could not see it. One
+        # LIVE volume read (the same call the verbs make) so a broken backend
+        # is named here, in the diagnosis, not in a crash afterwards.
+        ctl = getattr(ex, "system", None)
+        if ctl is None:
+            return False, "audio control not wired (construction failed at startup)"
+        out = ctl.get_volume()
+        return True, f"live volume read: {out.get('level')}% muted={out.get('muted')}"
+
+    checks.append(_check("audio_live", audio_live))
     checks.append(_check("radio", radio_stack))
     checks.append(_check("network", network))
+
+    def vision() -> tuple[bool, str]:
+        # v13.5 field fix (user report 2026-12-24: "screen read korte pare na" —
+        # "agent still cannot read the screen — check it"): one REAL tiny-image
+        # probe through the exact call the screen verbs make, so the diagnosis
+        # itself now says whether screen reading can work on this machine, and
+        # if not, the named reason — not a shrug. The probe sends a 1×1 white
+        # PNG (a few dozen bytes) to the configured vision provider.
+        # v13.8: bounded — the probe runs in a daemon thread with a hard 30 s
+        # wait, so a dead network can never hold the diagnosis (or the device
+        # self-test that runs it) hostage.
+        if router is None:
+            return False, "no AI provider configured — screen reading needs one vision-capable model"
+        import threading
+        from .screen import png_bytes
+        tiny = png_bytes(b"\xff\xff\xff", 1, 1)
+        box: dict = {}
+
+        def _probe_vision() -> None:
+            try:
+                box["reply"] = router.describe_image(
+                    tiny, "This is a connectivity check. Reply with the single word: ok")
+            except Exception as exc:  # noqa: BLE001 — a diagnosis never crashes
+                box["exc"] = exc
+
+        worker = threading.Thread(target=_probe_vision, daemon=True)
+        worker.start()
+        worker.join(VISION_PROBE_S)
+        if worker.is_alive():
+            return False, (f"vision probe did not answer within {int(VISION_PROBE_S)} seconds "
+                           "(slow or blocked network)")
+        if "exc" in box:
+            return False, str(box["exc"])[:220]
+        return True, f"vision live probe ok: {str(box.get('reply'))[:60]}"
+
+    checks.append(_check("vision", vision))
     if router is not None:
         for p in getattr(router, "_providers", []):
             name = type(p).__name__.replace("Provider", "").lower()
@@ -129,7 +224,7 @@ def doctor_report(ex, router=None) -> dict:
             checks.append(_check(f"provider:{name}", one))
 
     problems = [c["name"] for c in checks if not c["ok"]]
-    summary = ("সব ঠিক আছে" if not problems
-               else f"{len(problems)}টি সমস্যা: " + ", ".join(problems))
+    summary = ("All systems OK" if not problems
+               else f"{len(problems)} problem(s): " + ", ".join(problems))
     return {"ok": not problems, "problems": problems,
             "checks": checks, "summary": summary}

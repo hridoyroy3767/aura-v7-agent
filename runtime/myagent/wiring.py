@@ -18,18 +18,21 @@ from __future__ import annotations
 
 import logging
 import os
+from typing import TYPE_CHECKING
 import pathlib
 from dataclasses import dataclass, field
 
-from .perception.capture import Broker, WindowsCaptureBackend
+from .perception.capture import Broker
+from .perception.wgc_capture import WindowCapture
 from .perception.events import windows_foreground
 from .perception.ocr import ContextExtractor, WindowsOcrBackend
 from .tools.apps import AppLauncher, WindowsLauncher
-from .tools.browser import Browser, PlaywrightBackend
+from .tools.browser import Browser, HttpFetchBackend
 from .tools.executor import Executor
 from .tools.radio import RadioControl, WindowsRadioBackend
 from .tools.status import StatusProbe, WindowsStatusBackend
 from .tools.system import PycawBackend, SystemControl
+from .tools.brightness import BrightnessControl, WmiBrightnessBackend
 from .tools.windows_input import WindowsInput, WindowsInputBackend
 from .tools.windows_uia import Uia, WindowsUiaBackend
 
@@ -64,13 +67,20 @@ class WiringReport:
     status: bool = False
     radio: bool = False
     whatsapp: bool = False
+    brightness: bool = False   # v9.9 — screen brightness (WMI)
+    vision_control: bool = False  # v13.0 — see the screen, then click/type
     degraded: list[str] = field(default_factory=list)
+    optional: list[str] = field(default_factory=list)  # v13.10: not set up ≠ broken
 
     def summary(self) -> str:
         on = [n for n in ("uia", "foreground", "capture", "ocr", "browser", "inputs",
-                          "launcher", "audio", "status", "radio", "whatsapp")
+                          "launcher", "audio", "status", "radio", "whatsapp", "brightness",
+                          "vision_control")
               if getattr(self, n)]
-        return f"wired={','.join(on) or 'none'}; degraded={'; '.join(self.degraded) or 'none'}"
+        base = f"wired={','.join(on) or 'none'}; degraded={'; '.join(self.degraded) or 'none'}"
+        if self.optional:
+            base += f"; optional (not configured): {'; '.join(self.optional)}"
+        return base
 
 
 def build_executor(engine) -> tuple[Executor, WiringReport]:
@@ -82,8 +92,15 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
         from .tools.messaging import CloudApiBackend
         ex.outbox.backend = CloudApiBackend()   # raises when the env creds are absent
         report.whatsapp = True
-    except Exception as exc:  # noqa: BLE001 — unconfigured is a documented degradation
-        report.degraded.append(f"whatsapp: {exc}")
+    except Exception as exc:  # noqa: BLE001 — optional backend, named honestly
+        # v13.10: an OPTIONAL backend the user never configured is not "degraded"
+        # (broken) — it is simply not set up. Real setup failures still land in
+        # degraded with their reason.
+        if type(exc).__name__ == "NotConfigured":
+            report.optional.append("whatsapp (send/receive WhatsApp messages — needs "
+                                   "WHATSAPP_TOKEN and WHATSAPP_PHONE_NUMBER_ID)")
+        else:
+            report.degraded.append(f"whatsapp: {exc}")
     # v7.3 — live weather is keyless and platform-agnostic: available everywhere.
     try:
         from .tools.weather import WeatherProbe
@@ -94,15 +111,13 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
     # (describe_image is a separate, R2-gated call), and the managed Aura browser
     # whose tab text we can read is cross-platform config that degrades at use.
     try:
-        from .providers.router import GeminiProvider, GrokProvider, Router
-        ex.router = Router([GeminiProvider(), GrokProvider()])
+        from .providers.router import Router, build_providers
+        ex.router = Router(build_providers())
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"vision: {exc}")
-    try:
-        from .tools.tabview import PlaywrightTabBackend, TabView
-        ex.tabview = TabView(backend=PlaywrightTabBackend())
-    except Exception as exc:  # noqa: BLE001
-        report.degraded.append(f"tabview: {exc}")
+    # v13.14: AURA's own browser is REMOVED (user directive 2026-12-25) — no
+    # tabview injection; links open in the user's default Chrome and
+    # read_page fetches over HTTP (HttpFetchBackend below).
     if not _is_windows():
         report.degraded.extend(["uia", "foreground", "capture", "browser (not Windows)",
                                 "input (not Windows)",
@@ -114,7 +129,7 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
     except Exception as exc:  # noqa: BLE001 — any construction failure degrades
         report.degraded.append(f"uia: {exc}")
     try:
-        ex.broker = Broker(backend=WindowsCaptureBackend())
+        ex.broker = Broker(backend=WindowCapture())   # v13.20: WGC first, mss fallback
         report.capture = True
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"capture: {exc}")
@@ -125,9 +140,8 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"screen: {exc}")
     try:
-        # Constructing is free (playwright imports on first use); in a build
-        # without it the verb fails closed with a worker-side import error.
-        ex.browser = Browser(backend=PlaywrightBackend())
+        # v13.14 — plain HTTP fetch backend (no browser of AURA's own).
+        ex.browser = Browser(backend=HttpFetchBackend())
         report.browser = True
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"browser: {exc}")
@@ -138,6 +152,85 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
         report.inputs = True
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"input: {exc}")
+    try:
+        # v13.0 — vision-based screen control. Capture + pointer need Windows;
+        # the looking itself rides the same router as explain_screenshot, and a
+        # missing provider still fails honestly at use time (ConfigMissing).
+        from .tools.vision_control import (UiaAtPoint, UiaTextFinder, VisionControl,
+                                           WindowsPointerBackend, make_http_grounder)
+
+        def _vision_call(png: bytes, prompt: str) -> str:
+            if ex.router is None:
+                raise RuntimeError("no AI provider is configured")
+            return ex.router.describe_image(png, prompt)
+
+        # v13.1 — the text fast path: when the target's own label is visible in
+        # the foreground window's UIA tree, locate uses its real rectangle —
+        # exact pixels, no AI call, nothing leaves the machine. Missing UIA or a
+        # miss just skips the rung; the vision ladder still runs.
+        uia_finder = None
+        if ex.uia is not None and ex.uia.backend is not None:
+            uia_finder = UiaTextFinder(backend=ex.uia.backend,
+                                       foreground_title=windows_foreground)
+
+        # v13.22 Tier 4 seams, all optional and all honest when absent:
+        #  - local_grounder: AURA_GROUNDING_URL → a loopback grounding model
+        #    (UI-TARS-class) answers before the cloud rungs; unset = old ladder.
+        #  - uia_at: snap a vision point to the real UIA element under it.
+        #  - window_rect: the foreground window's rect, for ROI cropping.
+        _grounding_url = str(os.environ.get("AURA_GROUNDING_URL") or "").strip()
+        _local_grounder = make_http_grounder(_grounding_url) if _grounding_url else None
+        _uia_at = (UiaAtPoint(backend=ex.uia.backend)
+                   if ex.uia is not None and ex.uia.backend is not None else None)
+
+        def _foreground_rect() -> tuple | None:
+            try:
+                from .tools.window_manager import WindowManager
+
+                _mgr = WindowManager()
+                _hwnd = _mgr.get_foreground()
+                return _mgr.get_window_rect(_hwnd) if _hwnd else None
+            except Exception:  # noqa: BLE001 — ROI is an upgrade, never a gate
+                return None
+
+        ex.vision_control = VisionControl(frames=ex.screen, vision=_vision_call,
+                                          pointer=WindowsPointerBackend(),
+                                          uia_find=(uia_finder.find if uia_finder else None),
+                                          local_grounder=_local_grounder,
+                                          uia_at=_uia_at,
+                                          window_rect=_foreground_rect)
+        report.vision_control = True
+    except Exception as exc:  # noqa: BLE001
+        report.degraded.append(f"vision control: {exc}")
+    try:
+        # v13.12 — the Computer Use Engine (capture → analyze → find → click →
+        # verify): local OCR + UIA understanding; the UIA rectangle is the first
+        # click rung and VisionControl's locate ladder the second; the same
+        # Windows pointer/foreground backends. Any failure → cue stays None and
+        # the verb fails honestly at use time (never a fabricated screen result).
+        from .tools.computer_use import ComputerUse
+
+        _cue_ocr = None
+        try:
+            from .perception.ocr import WindowsOcrBackend
+            _cue_ocr = WindowsOcrBackend()
+        except Exception:  # noqa: BLE001 — analyze degrades to UIA-only
+            _cue_ocr = None
+        from .tools.window_manager import WindowManager
+        ex.cue = ComputerUse(
+            frames=ex.screen,
+            ocr=_cue_ocr,
+            uia=ex.uia.backend if ex.uia is not None else None,
+            pointer=WindowsPointerBackend(),
+            foreground=windows_foreground,
+            vision_fallback=(ex.vision_control.click_target
+                             if ex.vision_control is not None else None),
+            # P0 §26: never let find/click/analyze target AURA's own window
+            own_rect=(lambda: WindowManager().own_window_rect()),
+        )
+    except Exception as exc:  # noqa: BLE001 — honest gap at use time
+        ex.cue = None
+        report.degraded.append(f"computer use engine: {exc}")
     # ── v7.1 gap backends: launcher / audio / status / radios (ADR-011 pattern) ──
     try:
         ex.launcher = AppLauncher(backend=WindowsLauncher())
@@ -149,6 +242,13 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
         report.audio = True
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"audio: {exc}")
+    try:
+        # v9.9 — screen brightness (WMI). Construction is free; a display without
+        # software brightness fails at the verb with an honest message.
+        ex.brightness = BrightnessControl(backend=WmiBrightnessBackend())
+        report.brightness = True
+    except Exception as exc:  # noqa: BLE001
+        report.degraded.append(f"brightness: {exc}")
     try:
         ex.status = StatusProbe(backend=WindowsStatusBackend())
         report.status = True
@@ -175,11 +275,15 @@ def build_extractor(report: WiringReport) -> ContextExtractor:
         return ContextExtractor()
 
 
+if TYPE_CHECKING:
+    from .runtime import Runtime
+
+
 def build_runtime() -> tuple["Runtime", WiringReport]:
     """The packaged entry's factory: one engine, real backends where they
     exist, fail-closed defaults where they don't, and a report of which."""
     from .policy.policy import PolicyEngine
-    from .providers.router import GeminiProvider, GrokProvider, Router
+    from .providers.router import Router, build_providers
     from .runtime import Runtime
     from .storage.db import Store
 
@@ -189,7 +293,7 @@ def build_runtime() -> tuple["Runtime", WiringReport]:
     data_dir = pathlib.Path(os.environ.get("AURA_HOME", pathlib.Path.home() / ".aura"))
     data_dir.mkdir(parents=True, exist_ok=True)
     runtime = Runtime(
-        router=Router([GeminiProvider(), GrokProvider()]),
+        router=Router(build_providers()),
         store=Store(data_dir / "aura.db"),
         engine=engine,
         executor=executor,

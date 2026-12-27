@@ -5,8 +5,8 @@
 
 ## Context
 
-The user's screenshot showed `Runtime বন্ধ — safe mode` with the voice assistant refusing
-everything ("আমি কেবল কথা বলতে পারি"). The audit found the action layer healthy but the
+The user's screenshot showed "Runtime off — safe mode" with the voice assistant refusing
+everything ("I can only talk"). The audit found the action layer healthy but the
 *supervision* brittle: one failed first spawn or three process deaths ended in a permanent
 safe mode; the health probe ran once (a PyInstaller onefile runtime takes 5–15 s to boot,
 so a probe at t=1 s always "proved" it was down); and ↻ re-probed without ever restarting
@@ -29,16 +29,16 @@ conversation, Google search, human-like talk.
   - `record_screen` (R2, 2–10 s) — bounded frames → animated GIF (Pillow, pinned) under
     AURA_HOME/recordings. Capture that keeps running is a side effect a human approves.
 - **Local intents extend to the new verbs** (weather/screenshot/record/Wi-Fi/Bluetooth/
-  Google-search), with the standing rules: negation disarms, "সেটিংসে ওয়াইফাই…" stays with
+  Google-search), with the standing rules: negation disarms, "wifi in settings…" stays with
   the model, and an explicit "search" wins over the weather reading of the same words.
-  Wi-Fi "কানেকশন করো" produces a two-step plan (open the wifi settings page + flip the
+  A "connect to wifi" request produces a two-step plan (open the wifi settings page + flip the
   radio) whose R2 step still lands on an approval card.
 
 ## Consequences
 
 - A machine that blocked the sidecar with an antivirus scan recovers on its own; the user
   can force it immediately with ↻.
-- "আজকের আবহাওয়া কি", "স্ক্রিনশট নাও", "স্ক্রিন রেকর্ড কর", "ওয়াইফাই চালু করো" work typed or
+- "what is today's weather", "take a screenshot", "record the screen", "turn on wifi" work typed or
   spoken, offline where the verb allows, and every answer shows its real evidence.
 - Long recordings (mp4), per-tab page text and AI vision over screenshots remain future
   work; the voice prompt now says what it *can* do instead of denying ability.

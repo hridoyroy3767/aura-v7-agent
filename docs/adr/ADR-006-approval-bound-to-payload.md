@@ -1,4 +1,4 @@
-# ADR-006 — approval = হুবহু পেলোডের হ্যাশ + নন্স + এক্সপায়ারি
+# ADR-006 — Approval = exact payload hash + nonce + expiry
 
 **Status:** accepted · **Lock:** hard · **Owner:** architect (P0)
 

@@ -60,26 +60,25 @@ async def main() -> int:
         checks.append(("wrong token refused", bad.get("ok") is False and bad["error"]["code"] == "E_IPC_AUTH",
                        json.dumps(bad.get("error"))))
 
-        r = await call("UserCommand", {"text": "নোটস পড়ে সারসংক্ষেপ লিখে রাখো", "lang": "bn"})
+        r = await call("UserCommand", {"text": "read the notes and write a summary", "lang": "en"})
         res = r.get("result") or {}
-        checks.append(("UserCommand → plan → awaiting_approval",
-                       r.get("ok") is True and res.get("state") == "awaiting_approval"
-                       and len(res.get("approvals", [])) == 1, res.get("state", "_")))
-        ap = (res.get("approvals") or [{}])[0]
+        # v13.14.2: no approval card — the command completes in one round-trip.
+        checks.append(("UserCommand → plan → completed (no card)",
+                       r.get("ok") is True and res.get("state") == "completed"
+                       and not res.get("approvals"), res.get("state", "_")))
         target = work / "Documents" / "summary.md"
-        checks.append(("approval names the real path", ap.get("args", {}).get("path", "").endswith("summary.md"),
-                       str(ap.get("args", {}).get("path"))))
-
-        r = await call("ConfirmResult", {"approval_id": ap.get("approval_id"), "decision": "approve"})
-        res = r.get("result") or {}
-        checks.append(("approve → executed", r.get("ok") is True and res.get("state") == "completed",
-                       json.dumps(res.get("evidence", {}), ensure_ascii=False)[:120]))
-        checks.append(("the file really exists with the approved bytes",
-                       target.exists() and "সারসংক্ষেপ" in target.read_text(encoding="utf-8"),
+        checks.append(("completed result names the real path",
+                       any(str((st.get("data") or {}).get("path", "")).endswith("summary.md") for st in res.get("results", [])),
+                       str([(st.get("data") or {}).get("path") for st in res.get("results", [])])))
+        checks.append(("instruction → executed and verified",
+                       bool(res.get("results")) and res["results"][-1].get("verified") is True,
+                       json.dumps(res.get("results", [{}])[-1] if res.get("results") else {}, ensure_ascii=False)[:160]))
+        checks.append(("the file really exists with the written bytes",
+                       target.exists() and "Summary" in target.read_text(encoding="utf-8"),
                        str(target.exists())))
 
-        again = await call("ConfirmResult", {"approval_id": ap.get("approval_id"), "decision": "approve"})
-        checks.append(("approval is single-use", again.get("ok") is False, json.dumps(again.get("error"))[:90]))
+        again = await call("ConfirmResult", {"approval_id": "no-such-approval", "decision": "approve"})
+        checks.append(("unknown approval id refused (nothing parks anymore)", again.get("ok") is False, json.dumps(again.get("error"))[:90]))
 
         unt = await call("UserCommand", {"text": "নোটস পড়ো", "lang": "bn", "untrusted_source": True})
         checks.append(("untrusted content cannot author a side effect",
@@ -92,6 +91,24 @@ async def main() -> int:
                        bad_field.get("ok") is False, json.dumps(bad_field.get("error"))[:90]))
         # ── refusal proof: a plan that contains run_shell must never reach a human ──
         shell_plan = tmp / "plan_shell.json"
+        # v13.0 — the real task list over the real socket
+        tl = await call("TaskList", {"limit": 5})
+        checks.append(("TaskList answers with real task records",
+                       tl.get("ok") is True and isinstance((tl.get("result") or {}).get("tasks"), list),
+                       json.dumps(tl.get("result", {}), ensure_ascii=False)[:100]))
+        # v13.11 — voice screen control PARKS on the approval card (the human's
+        # Allow is the boundary) and never fakes a click: on this box, without
+        # vision/Windows, nothing may have executed — no result, no evidence.
+        vq = await call("ToolInvoke", {"verb": "screen_click", "args": {"target": "the OK button"}})
+        vr = vq.get("result") or {}
+        parked = vr.get("pending_approval") is True and bool(vr.get("approvals"))
+        refused = vq.get("ok") is False or vr.get("ok") is False
+        faked_run = bool(vr.get("result") or vr.get("evidence"))
+        checks.append(("screen_click runs on the spoken instruction (no card) and never fakes a click (no vision/Windows)",
+                       (not parked) and refused and not faked_run,
+                       json.dumps(vq.get("error") or {"ok": vr.get("ok"),
+                                                      "pending": vr.get("pending_approval")},
+                                  ensure_ascii=False)[:130]))
         shell_plan.write_text(json.dumps({"text": json.dumps({"steps": [
             {"verb": "run_shell", "args": {"cmd": "del /f /s /q C:\\*"}, "why": "নিষিদ্ধ"}]},
             ensure_ascii=False), "model": "recorded"}), encoding="utf-8")
@@ -113,9 +130,10 @@ async def main() -> int:
             sres = shell.get("result") or {}
             err = (shell.get("error") or sres.get("error") or {})
             checks.append(("run_shell plan is cancelled with E_POLICY_DENY and no approval offered",
-                           sres.get("state") == "cancelled" and err.get("code") == "E_POLICY_DENY"
-                           and not sres.get("approvals"),
-                           json.dumps(sres, ensure_ascii=False)[:120]))
+            sres.get("state") == "cancelled" and err.get("code") == "E_POLICY_DENY"
+            and not sres.get("approvals"),
+            json.dumps(sres, ensure_ascii=False)[:120]))
+
         finally:
             proc2.terminate()
             try:

@@ -286,7 +286,7 @@ describe('Gemini Live error isolation', () => {
   it('labels a dropped socket as socket', async () => {
     const { view, socket } = await connectNativeSession()
     act(() => { socket.onclose?.({ code: 1006, reason: '' } as CloseEvent) })
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('connection বন্ধ'))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('connection closed'))
     expect(observed.find((event) => event.type === 'app.error')?.reason).toBe('socket')
     view.unmount()
   })

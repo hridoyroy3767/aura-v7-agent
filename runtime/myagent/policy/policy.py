@@ -26,7 +26,6 @@ import secrets
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
 
 try:  # optional at first run: the engine still works, the schema step is skipped loudly
     import jsonschema
@@ -48,7 +47,14 @@ CONTRACTS = _find_contracts()
 
 MAX_PAYLOAD_BYTES = 64 * 1024
 VERB_RE = re.compile(r"^[a-z][a-z0-9_]{1,40}$")
-FILE_VERBS = frozenset({"read_file", "write_file", "trash"})
+FILE_VERBS = frozenset({"read_file", "write_file", "trash",
+                        "rename_file", "copy_file", "move_file", "zip_folder",
+                        "unzip_archive", "read_document", "read_image_file",
+                        "write_document", "edit_spreadsheet"})
+# v13.16.2 autopsy: verbs that also WRITE at `dest` — the same allow-list
+# guard must cover the destination, or `path` inside the folders could aim
+# the write anywhere on disk (Startup folder persistence, other apps' dirs).
+DEST_VERBS = frozenset({"copy_file", "move_file", "zip_folder", "unzip_archive"})
 SIDE_EFFECTING = frozenset({"R2", "R3", "R4", "R5"})
 
 
@@ -241,7 +247,8 @@ class PolicyEngine:
     def decide(self, verb: str, args: dict | None = None, *,
                approval: Approval | None = None,
                untrusted_source: bool = False,
-               requested_scope: str | None = None) -> Decision:
+               requested_scope: str | None = None,
+               tool_results: dict | None = None) -> Decision:
         args = args or {}
 
         if not VERB_RE.match(verb or ""):
@@ -281,6 +288,11 @@ class PolicyEngine:
             return Decision(Verdict.DENY, verb, Code.E_SCOPE_DENIED,
                             f"path outside allow-list: {args.get('path')}", scope, risk)
 
+        if verb in DEST_VERBS and args.get("dest") is not None \
+                and not path_allowed(str(args.get("dest", "")), self.allow_roots):
+            return Decision(Verdict.DENY, verb, Code.E_SCOPE_DENIED,
+                            f"dest outside allow-list: {args.get('dest')}", scope, risk)
+
         if untrusted_source and risk in SIDE_EFFECTING:
             return Decision(Verdict.DENY, verb, Code.E_UNTRUSTED_INSTRUCTION,
                             "untrusted content cannot author a side-effecting action", scope, risk)
@@ -288,8 +300,40 @@ class PolicyEngine:
         if risk == "R5" or spec["verdict"] == Verdict.DENY.value:
             return Decision(Verdict.DENY, verb, Code.E_POLICY_DENY, "class R5 is prohibited", scope, risk)
 
-        if risk in ("R0", "R1"):
-            return Decision(Verdict.ALLOW, verb, None, "in-scope read or reversible local action", scope, risk)
+        # v13.25.10 — conditional confirmation for in-place file mutation.
+        # Creating a NEW file is instant. Overwriting a file AURA has never
+        # written needs the human's confirmation (risk R2). Once AURA itself
+        # has written that exact path (tool_results carries the ledger-derived
+        # set), re-writing it under the user's instruction is instant again —
+        # the user already saw and approved that file's existence. This is the
+        # ONLY conditional in the engine; every other verb stays purely
+        # contract-driven, and the executor re-decides with the same rule, so
+        # a direct backend call cannot bypass it.
+        if verb in ("write_file", "edit_spreadsheet"):
+            target = str(args.get("path", ""))
+            if not target or not os.path.exists(target):
+                return Decision(Verdict.ALLOW, verb, None,
+                                "new file — no confirmation needed", scope, risk)
+            known = (tool_results or {}).get(verb) or ()
+            if os.path.normcase(os.path.abspath(target)) in known:
+                return Decision(Verdict.ALLOW, verb, None,
+                                "file previously written by AURA — allowed", scope, risk)
+            if approval is None:
+                return Decision(Verdict.CONFIRM, verb, None,
+                                "overwriting an existing file needs your confirmation",
+                                scope, risk)
+            ok, code = self.minter.verify(approval, verb, args, scope, self.session)
+            if not ok:
+                return Decision(Verdict.DENY, verb, code,
+                                "approval does not match this payload", scope, risk)
+            return Decision(Verdict.ALLOW, verb, None, "approved payload, token verified",
+                            scope, risk)
+
+        if spec.get("verdict") == Verdict.ALLOW.value:
+            # v13.14.2 (user directive): the instruction IS the consent — no
+            # Allow/Deny card. The contract now allows every verb except R5;
+            # the scope guards above (allow-list, untrusted content) still ran.
+            return Decision(Verdict.ALLOW, verb, None, "allowed by contract — the user's instruction is the consent", scope, risk)
 
         if not spec.get("requiresApproval"):
             return Decision(Verdict.DENY, verb, Code.E_POLICY_DENY,

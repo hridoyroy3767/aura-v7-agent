@@ -1,4 +1,4 @@
-# ADR-003 — Tauri + Rust হোস্ট, Electron নয়
+# ADR-003 — Tauri + Rust host, not Electron
 
 **Status:** accepted · **Lock:** soft · **Owner:** architect (P0)
 

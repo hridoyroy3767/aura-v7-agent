@@ -1,4 +1,4 @@
-# ADR-005 — প্রসেস আইসোলেশন: UI / Brain / Tools / Storage
+# ADR-005 — Process isolation: UI / Brain / Tools / Storage
 
 **Status:** accepted · **Lock:** hard · **Owner:** architect (P0)
 

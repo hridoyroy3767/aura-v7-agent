@@ -1,9 +1,35 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import App from './App'
+import { Component, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { App as Gen1App } from './gen1/App';
+import { installGen1Bridge } from './gen1/lib/shim';
+import { VoiceEngine } from './bridge/VoiceEngine';
+import { installBridge } from './bridge/shims';
+import './gen1/styles.css';
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+// AURA transport (Tauri IPC in the app, mock in the web preview), then the
+// Gen-1 bridge that routes the UI onto the AURA runtime + voice engine.
+installBridge();
+installGen1Bridge();
+
+// Desktop behaviour: mouse wheel and shortcuts never zoom the workspace.
+window.addEventListener('wheel', (event) => {
+  if (event.ctrlKey || event.metaKey) event.preventDefault();
+}, { passive: false });
+window.addEventListener('keydown', (event) => {
+  if ((event.ctrlKey || event.metaKey) && ['=', '+', '-', '0'].includes(event.key)) event.preventDefault();
+});
+
+class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  render() {
+    if (this.state.error) {
+      return <div style={{ padding: 24, font: '500 13px system-ui', color: '#e2a2aa', background: '#08090d', minHeight: '100vh' }}>
+        The interface hit an unexpected error: {this.state.error.message}
+      </div>;
+    }
+    return this.props.children;
+  }
+}
+
+createRoot(document.getElementById('root')!).render(<ErrorBoundary><VoiceEngine /><Gen1App /></ErrorBoundary>);

@@ -7,10 +7,9 @@ Deliberate limits, all from the contract:
 """
 from __future__ import annotations
 
-import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
-from ..errors import AuraError, Code, StepBudgetExceeded
+from ..errors import StepBudgetExceeded
 from ..policy.policy import Decision, PolicyEngine, Verdict
 from ..providers.router import Completion, Plan, Router, build_messages, Message
 from .local_intents import local_plan
@@ -34,6 +33,10 @@ class PlanResult:
     provider: str
     needs_approval: int
     denied: int
+    # True when the planner invented the question because the model returned
+    # nothing at all. Internal signal (never on the wire): the live smoke must
+    # still fail on an empty model plan even though the user gets a polite ask.
+    fallback: bool = False
 
     @property
     def executable(self) -> bool:
@@ -46,7 +49,7 @@ class PlanResult:
                 "needs_approval": self.needs_approval, "denied": self.denied}
 
 
-_SAVE_PHRASES = ("মনে রাখ", "মনে রেখ", "মনে রাখব", "remember")
+_SAVE_PHRASES = ("মনে রাখ", "মনে রেখ", "মনে রাখব", "remember")  # input matching — Bengali-script "remember" stays
 
 
 def _explicit_save_phrase(goal: str) -> bool:
@@ -62,10 +65,16 @@ class Planner:
                    untrusted_blocks: list[str] | None = None, lang: str = "bn",
                    persona_id: str | None = None,
                    memory_context: list[dict] | None = None,
-                   memory_trusted: bool = False) -> PlanResult:
+                   memory_trusted: bool = False,
+                   soul: str | None = None,
+                   emotion_hint: str | None = None,
+                   skill_context: str | None = None,
+                   tool_results: dict | None = None) -> PlanResult:
         msgs = build_messages(goal, tools=list(self.tools.values()), context=context,
                               untrusted_blocks=untrusted_blocks, lang=lang, persona_id=persona_id,
-                              memory_context=memory_context)
+                              memory_context=memory_context, soul=soul,
+                              emotion_hint=emotion_hint,
+                              skill_context=skill_context)
         # v7.1.3 local-first: a pure "open YouTube / open Settings / status" request never
         # touches the network — the steps still flow through the same gate below.
         # v7.4: a consented screen-context request (untrusted_blocks carries the captured
@@ -90,16 +99,27 @@ class Planner:
                 unknown.append(s.verb)
                 continue
             # v7.7: a memory write needs the user's own explicit instruction in the goal
-            # ("মনে রাখো …"). The model can never author one on its own — enforced here,
+            # ("remember …"). The model can never author one on its own — enforced here,
             # not just in the prompt. The local-intent path carries the phrase, so it passes.
             if s.verb == "remember_memory" and not _explicit_save_phrase(goal):
-                unknown.append("remember_memory (needs the user's explicit 'মনে রাখো' instruction)")
+                unknown.append("remember_memory (needs the user's explicit 'remember' instruction)")
                 continue
             d = self.engine.decide(s.verb, s.args,
                                    untrusted_source=bool(untrusted_blocks) or context_is_untrusted
-                                   or (bool(memory_context) and not memory_trusted))
+                                   or (bool(memory_context) and not memory_trusted),
+                                   tool_results=tool_results)
             steps.append(PlannedStep(s.verb, s.args, s.why, d))
+        question = plan.question
+        fallback = False
+        if not steps and not question:
+            # An empty plan is not a successful answer: with no steps, no blocked note
+            # and no question the task would "complete" having done nothing — a fake
+            # success. Say honestly that nothing was understood and ask for detail.
+            question = "I could not turn that into an action — could you say a bit more?"
+            _ = lang
+            fallback = True
         return PlanResult(steps=steps, blocked=list(plan.blocked) + [f"unknown verb: {u}" for u in unknown],
-                          question=plan.question, provider=provider,
+                          question=question, provider=provider,
                           needs_approval=sum(1 for s in steps if s.decision.verdict is Verdict.CONFIRM),
-                          denied=sum(1 for s in steps if s.decision.verdict is Verdict.DENY))
+                          denied=sum(1 for s in steps if s.decision.verdict is Verdict.DENY),
+                          fallback=fallback)

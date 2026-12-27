@@ -1,4 +1,4 @@
-# ADR-002 — একটাই পলিসি গেট, deny-by-default
+# ADR-002 — One policy gate, deny-by-default
 
 **Status:** accepted · **Lock:** hard · **Owner:** architect (P0)
 

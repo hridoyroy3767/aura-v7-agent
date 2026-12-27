@@ -44,7 +44,7 @@ class SystemControl:
         return {"level": after, "requested": level, "changed": after != level}
 
     def adjust_volume(self, delta: int) -> dict:
-        """Relative change ("ভলিউম কম করো"): read the level the OS reports, add delta,
+        """Relative change ("turn the volume down"): read the level the OS reports, add delta,
         clamp to 0..100, write back. The evidence always carries before and after."""
         if not isinstance(delta, int) or not -100 <= delta <= 100 or delta == 0:
             raise AuraError(f"volume delta {delta!r} must be an integer in -100..100, not 0",
@@ -89,9 +89,27 @@ class PycawBackend:
         speakers = AudioUtilities.GetSpeakers()
         if speakers is None:
             raise ToolFailed("no default audio output device")
-        interface = speakers.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
-        self._volume = interface.QueryInterface(IAudioEndpointVolume)
-        return self._volume
+        # v13.4 field fix (runtime.log 2026-12-24): pycaw changed its API. Older
+        # pycaw returned the raw IMMDevice, which must be Activated; the pycaw
+        # we ship (requirements.lock) returns its own AudioDevice wrapper, which
+        # has NO .Activate and exposes .EndpointVolume directly. The old call
+        # crashed every volume verb with
+        #   AttributeError: 'AudioDevice' object has no attribute 'Activate'
+        # which the user heard as "যান্ত্রিক ত্রুটি" and which killed the device
+        # self-test's volume check. Support both APIs; name the shape if neither.
+        endpoint = getattr(speakers, "EndpointVolume", None)
+        if endpoint is not None:
+            self._volume = endpoint
+            return self._volume
+        activate = getattr(speakers, "Activate", None)
+        if activate is not None:
+            interface = activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
+            self._volume = interface.QueryInterface(IAudioEndpointVolume)
+            return self._volume
+        raise ToolFailed(
+            f"the installed pycaw ({getattr(__import__('pycaw'), '__version__', 'unknown')}) "
+            f"exposes neither EndpointVolume nor Activate on "
+            f"{type(speakers).__name__} — volume control cannot start honestly")
 
     def set_level(self, level: int) -> int:
         self._endpoint().SetMasterVolumeLevelScalar(

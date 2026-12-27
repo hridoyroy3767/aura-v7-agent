@@ -28,7 +28,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import pathlib
 import re
 import time
 from dataclasses import dataclass, field
@@ -36,6 +35,17 @@ from typing import Any, Protocol
 from urllib import request as urlrequest
 
 from ..errors import AuraError, Code, ToolFailed
+
+
+class NotConfigured(ToolFailed):
+    """An OPTIONAL backend the user simply never set up.
+
+    v13.10 field fix (user runtime-3.log 2026-12-24): every single start logged
+    "degraded=whatsapp: whatsapp backend not configured (needs WHATSAPP_TOKEN…)"
+    — ten times in one session — and a non-technical user reading their log
+    reasonably counted that as one of "the many problems". A backend nobody
+    asked for is not degraded; it is optional and unconfigured, and the report
+    now says exactly that."""
 
 CHANNELS = ("mail", "whatsapp", "telegram", "sms", "messenger")
 
@@ -115,7 +125,7 @@ class CloudApiBackend:
         self._token = os.environ.get("WHATSAPP_TOKEN", "").strip()
         self._phone_id = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "").strip()
         if not self._token or not self._phone_id:
-            raise ToolFailed("whatsapp backend not configured (needs WHATSAPP_TOKEN "
+            raise NotConfigured("whatsapp backend not configured (needs WHATSAPP_TOKEN "
                              "and WHATSAPP_PHONE_NUMBER_ID environment variables)")
 
     def available(self, channel: str) -> bool:
@@ -148,7 +158,7 @@ class CloudApiBackend:
                 message_id = str(messages[0].get("id") or "")
         if not message_id:
             err = data.get("error", {}).get("message") if isinstance(data, dict) else None
-            raise ToolFailed(f"whatsapp cloud api did not accept the message"
+            raise ToolFailed("whatsapp cloud api did not accept the message"
                              + (f": {err}" if err else f" (HTTP {status})"))
         return message_id
 

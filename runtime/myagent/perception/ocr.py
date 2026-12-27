@@ -2,7 +2,7 @@
 
 The contract's rule for this node is one line and it is the whole design:
 
-    UIA ট্রি থাকলে টেক্সটের চেয়ে সেটাই প্রাধান্য পায়
+    When a UIA tree exists it wins over raw text
     (when a UI Automation tree is available it takes precedence over OCR text)
 
 Why: OCR is pixels guessed into glyphs — it misreads `1` as `l`, drops diacritics, and stitches
@@ -22,7 +22,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from ..errors import AuraError, Code, ToolFailed
+from ..errors import ToolFailed
 from .capture import Frame
 from .untrusted import Untrusted, label
 
@@ -160,7 +160,24 @@ class WindowsOcrBackend:
             raise RuntimeError(f"Windows OCR unavailable: {exc}") from exc
         import asyncio
 
-        return asyncio.run(self._recognize(png))
+        coro = self._recognize(png)
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            # Normal case (tests, plain scripts): no loop on this thread.
+            return asyncio.run(coro)
+        # v13.10 field fix (user runtime-3.log 2026-12-24 — "স্ক্রিনে কী লেখা আছে"
+        # never worked on the installed build): the packaged runtime dispatches
+        # every op ON its own asyncio loop, and asyncio.run() inside a running
+        # loop raises "cannot be called from a running event loop" BEFORE the
+        # coroutine is awaited — the coroutine died un-awaited (the log's
+        # RuntimeWarning), the executor's except-clause swallowed the error and
+        # OCR silently returned "" — on EVERY packaged run, forever. The same
+        # thread-pool pattern radio.py already uses for its async work: run the
+        # coroutine on a private thread with its own loop, bounded by a timeout.
+        import concurrent.futures
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="aura-ocr") as pool:
+            return pool.submit(asyncio.run, coro).result(timeout=60)
 
     @staticmethod
     async def _recognize(png: bytes) -> str:

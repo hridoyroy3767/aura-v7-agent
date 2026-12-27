@@ -17,7 +17,7 @@ on:
       - 'requirements.lock'
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   PYTHONUTF8: '1'
@@ -54,7 +54,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --disable-pip-version-check -r requirements.lock pyinstaller
-          python -m PyInstaller --noconfirm --clean --onefile --name aura-runtime --paths runtime --collect-submodules myagent --collect-all winsdk --collect-all comtypes --collect-all pycaw --collect-all imageio_ffmpeg --collect-all certifi --hidden-import mss --hidden-import PIL --hidden-import psutil --hidden-import pywinauto --hidden-import pygetwindow --add-data "contracts/ipc.schema.json;contracts" --add-data "contracts/tools.schema.json;contracts" --distpath apps/desktop/src-tauri/runtime runtime/packaged_entry.py
+          python -m PyInstaller --noconfirm --clean --onefile --name aura-runtime --paths runtime --collect-submodules myagent --collect-all winsdk --collect-all comtypes --collect-all pycaw --collect-all imageio_ffmpeg --collect-all certifi --collect-all fitz --collect-all docx --hidden-import openpyxl --hidden-import lxml --hidden-import mss --hidden-import PIL --hidden-import psutil --hidden-import pywinauto --hidden-import pygetwindow --add-data "contracts/ipc.schema.json;contracts" --add-data "contracts/tools.schema.json;contracts" --add-data "runtime/myagent/skills/builtin;myagent/skills/builtin" --distpath apps/desktop/src-tauri/runtime runtime/packaged_entry.py
           if ($LASTEXITCODE -ne 0) { Write-Host "::error::PyInstaller freeze failed"; exit 1 }
           if (!(Test-Path apps/desktop/src-tauri/runtime/aura-runtime.exe)) { throw 'Frozen runtime executable was not created' }
 
@@ -74,7 +74,23 @@ jobs:
 
       - name: Build Windows MSI
         working-directory: apps/desktop
-        run: npx --yes @tauri-apps/cli@^2 build --bundles msi
+        shell: pwsh
+        run: |
+          # Capture the full build output: when it fails, every "error" line is
+          # re-emitted as a workflow annotation so the exact compiler message is
+          # readable through the checks API even when log downloads are blocked.
+          $out = npx --yes @tauri-apps/cli@^2 build --bundles msi,nsis 2>&1 | Out-String
+          Write-Host $out
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            $lines = $out -split "`n"
+            foreach ($line in $lines) {
+              if ($line -match 'error(\[|:)|failed to|cannot find|mismatched|expected') { Write-Host ("::error::" + $line.Trim()) }
+            }
+            $tail = ($lines | Select-Object -Last 25) -join ' || '
+            Write-Host ("::error::BUILD TAIL: " + $tail.Trim())
+            exit $code
+          }
 
       # Optional Authenticode signing (P7): runs only when the repository has
       # configured RELEASE_SIGNING_CERT (base64 PFX) + RELEASE_SIGNING_PASSWORD;
@@ -166,10 +182,59 @@ jobs:
           git checkout -- apps/desktop/src-tauri/tauri.conf.json
           python scripts/msi_rollback_e2e.py $oldMsi $newMsi $oldVer $newVer
 
+      # Manual runs publish the MSI to a GitHub Release so the user gets a plain
+      # download link that does not expire with artifact retention. Push runs
+      # keep the artifact-only behaviour.
+      - name: Attach MSI to GitHub Release (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $msi = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/msi/*.msi" | Select-Object -First 1
+          if (-not $msi) { Write-Host "::error::no MSI was produced by the build"; throw "no MSI produced" }
+          $exe = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/nsis/*.exe" | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error::no EXE (NSIS) was produced by the build"; throw "no EXE produced" }
+          $tag = "windows-msi-latest"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --title "AURA — Windows MSI (latest build)" --notes "Built by windows-installer.yml from commit ${{ github.sha }} on ${{ github.ref_name }}. Verified on windows-latest: frozen runtime self-test, silent install + uninstall, version-rollback e2e. Unsigned unless release-signing secrets are configured."
+            if ($LASTEXITCODE -ne 0) { throw "release create failed" }
+          }
+          gh release upload $tag $msi.FullName --clobber
+          if ($LASTEXITCODE -ne 0) { throw "release upload failed" }
+          gh release upload $tag $exe.FullName --clobber
+          if ($LASTEXITCODE -ne 0) { throw "release exe upload failed" }
+          # v13.10.0: the install file's NAME now carries the version (the user
+          # asked to see which version is running). The pre-version fixed links
+          # stay valid and serve this same build under their old names, so a
+          # link the user already saved never breaks.
+          $legacyMsi = Join-Path $env:RUNNER_TEMP "AURA_0.1.0_x64_en-US.msi"
+          $legacyExe = Join-Path $env:RUNNER_TEMP "AURA_0.1.0_x64-setup.exe"
+          Copy-Item $msi.FullName $legacyMsi -Force
+          Copy-Item $exe.FullName $legacyExe -Force
+          gh release upload $tag $legacyMsi --clobber
+          if ($LASTEXITCODE -ne 0) { throw "legacy msi upload failed" }
+          gh release upload $tag $legacyExe --clobber
+          if ($LASTEXITCODE -ne 0) { throw "legacy exe upload failed" }
+          # the release page itself shows which version "latest" is
+          $ver = ($msi.BaseName -split '_')[1]
+          gh release edit $tag --title "AURA — Windows installers (latest: v$ver)"
+          if ($LASTEXITCODE -ne 0) { throw "release title update failed" }
+          Write-Host "MSI + EXE attached to release $tag as $($msi.Name), $($exe.Name) (legacy names updated too)"
+
       - name: Upload MSI installer
         uses: actions/upload-artifact@v4
         with:
           name: AURA-Windows-MSI
           path: apps/desktop/src-tauri/target/release/bundle/msi/*.msi
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload EXE installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: AURA-Windows-EXE
+          path: apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 14

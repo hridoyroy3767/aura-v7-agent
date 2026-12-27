@@ -16,6 +16,23 @@ use tauri::Manager;
 #[cfg(windows)]
 mod job;
 
+/// v9.8 — kill every leftover aura-runtime.exe before a spawn. The field log
+/// showed TWO runtimes starting back-to-back and then fighting over the pipe
+/// name (the loser stormed 97k named-pipe errors). A spawn must own the name
+/// alone: stale processes from failed kills or double spawns die here first.
+fn kill_stale_runtimes() {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("taskkill")
+            .args(["/F", "/IM", "aura-runtime.exe"])
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
 pub const MAX_RESTARTS: u32 = 3;
 /// In safe mode the supervisor still tries again this often — an antivirus scan or a
 /// slow disk can outlive the rapid-restart budget, and a permanent dead end helps nobody.
@@ -94,6 +111,9 @@ impl Supervisor {
                 return Ok(());
             }
         }
+        // v9.8 — one runtime owns the pipe name. Kill leftovers (zombies from a
+        // failed kill or a double spawn) BEFORE starting a fresh one.
+        kill_stale_runtimes();
         let home = runtime_home();
         std::fs::create_dir_all(&home)?;
         let mut cmd;
@@ -135,12 +155,43 @@ impl Supervisor {
         if let Some(api_key) = provider_credentials::stored_api_key("grok") {
             cmd.env("XAI_API_KEY", api_key.trim());
         }
+        // v10.0 — Groq + OpenRouter join the reasoning chain. Their keys ride
+        // the same keyring → env path, so a key saved in Settings works after
+        // the sidecar restart that save already triggers.
+        if let Some(api_key) = provider_credentials::stored_api_key("groq") {
+            cmd.env("GROQ_API_KEY", api_key.trim());
+        }
+        if let Some(api_key) = provider_credentials::stored_api_key("openrouter") {
+            cmd.env("OPENROUTER_API_KEY", api_key.trim());
+        }
+        // v13.4 field fix (runtime.log 2026-12-24): the field log had grown to
+        // 8 MB / 121k lines spanning many app versions because nothing ever
+        // rotated it. Keep exactly one previous generation (runtime.log.1)
+        // and start a fresh file past 5 MB — a support log should be a
+        // timeline of NOW, not an archaeology project.
+        let log_path = home.join("runtime.log");
+        if let Ok(meta) = std::fs::metadata(&log_path) {
+            if meta.len() > 5u64 * 1024 * 1024 {
+                let _ = std::fs::rename(&log_path, home.join("runtime.log.1"));
+            }
+        }
         let log = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(home.join("runtime.log"))?;
+            .open(&log_path)?;
         cmd.stdout(Stdio::from(log.try_clone()?))
             .stderr(Stdio::from(log));
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // v9.4 — the black "terminal" the user saw was this child's
+            // auto-allocated console (its output already goes to runtime.log,
+            // so the window carried zero information — and because the
+            // supervisor revives the runtime, closing it felt impossible).
+            // CREATE_NO_WINDOW keeps the process headless but fully
+            // supervised.
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
         self.child = Some(cmd.spawn()?);
         #[cfg(windows)]
         {
@@ -203,6 +254,7 @@ impl Supervisor {
             let _ = child.kill();
             let _ = child.wait();
         }
+        kill_stale_runtimes();
         self.restarts = 0;
         self.last_safe_attempt = Instant::now();
         self.spawn()

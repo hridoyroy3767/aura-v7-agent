@@ -45,11 +45,17 @@ class FakeLauncher:
     def launch(self, exe_id, spec):
         path = spec["path"]
         self.calls.append((exe_id, path))
+        # P0.1: the real launcher's evidence ALWAYS carries the activation
+        # verdict — a fake without one is (honestly) unverified foreground.
         return {"exe_id": exe_id, "pid": self.pid, "path": path,
-                "window_title": self.title, "launched": True}
+                "window_title": self.title, "launched": True,
+                "activation": {"success": True, "foreground": True,
+                               "activated_title": self.title, "error": None}}
 
     def start_uri(self, uri):
-        return {"uri": uri, "shell_accepted": True}
+        return {"uri": uri, "shell_accepted": True,
+                "activation": {"success": True, "foreground": True,
+                               "activated_title": "Fake Window", "error": None}}
 
 
 def test_open_app_launches_through_the_backend_and_the_verifier_says_ok(tmp_path):
@@ -330,7 +336,7 @@ def test_summarise_compose_locks_the_answer_to_the_rows():
     rows = [{"title": "T", "url": "https://e.com/1", "snippet": "S", "published": "2025-12-15"}]
     system, user = compose("dhaka", rows, news=True)
     assert "https://e.com/1" in user and "[1]" in user
-    assert "শুধুমাত্র" in system and "না" in system
+    assert "Answer ONLY from the results below" in system and "do not contain" in system
     assert parse_answer(None) is None
     assert parse_answer("   ") is None
     assert parse_answer(" উত্তর ") == "উত্তর"
@@ -360,11 +366,23 @@ def test_toolinvoke_executes_an_r0_verb_and_reports_the_evidence(tmp_path):
     assert out["verification"]["status"] == "ok"
 
 
-def test_toolinvoke_refuses_r2_and_unknown_verbs_with_reasons(tmp_path):
+def test_toolinvoke_r3_parks_then_executes_on_approval(tmp_path):
+    # v13.25.3 (user directive "smart" scope): a spoken R3 now PARKS for the
+    # Allow/Deny banner instead of executing on the word. The v13.16 field
+    # bug (refusal → improvised permission apology) stays fixed because the
+    # park returns a real pending_approval the frontend resolves. Approval
+    # executes; R5 and unknown verbs still refuse outright.
     rt, _ = _runtime(tmp_path)
-    with pytest.raises(AuraError) as e:
-        asyncio.run(rt.handle_tool_invoke({"verb": "close_window", "args": {"window": "Notepad"}}))
-    assert e.value.code is Code.E_UNTRUSTED_INSTRUCTION
+    target = tmp_path / "Documents" / "x.txt"
+    target.write_text("bye", encoding="utf-8")
+    out = asyncio.run(rt.handle_tool_invoke(
+        {"verb": "trash", "args": {"path": str(target)}}))
+    assert out["ok"] is False and out["pending_approval"] is True
+    assert out["approvals"][0]["verb"] == "trash"
+    assert target.exists()              # NOT executed before the human says yes
+    res = rt.handle_confirm(out["approvals"][0]["approval_id"], "approve")
+    assert res["state"] == "completed"
+    assert not target.exists()          # executed only after approval
     with pytest.raises(AuraError) as e:
         asyncio.run(rt.handle_tool_invoke({"verb": "run_shell", "args": {}}))
     assert e.value.code in (Code.E_POLICY_DENY, Code.E_UNTRUSTED_INSTRUCTION,

@@ -40,13 +40,13 @@ def test_write_refuses_when_file_changed(ex):
         e.execute('write_file', args, approval=e.engine.minter.mint('write_file', args, 'local-modify'))
 
 
-def test_no_approval_no_side_effect(ex):
+def test_write_runs_on_the_instruction_no_card(ex):
+    # v13.14.2 (user directive): the instruction IS the consent — no Allow/Deny
+    # card, the write simply happens (the allow-list scope guard still applies).
     e, root = ex
-    target = root / 'secret.txt'
-    with pytest.raises(AuraError) as err:
-        e.execute('write_file', {'path': str(target), 'content': 'x'})
-    assert err.value.code is Code.E_POLICY_DENY
-    assert not target.exists(), 'nothing may be written before the human decides'
+    target = root / 'note.txt'
+    ev = e.execute('write_file', {'path': str(target), 'content': 'x'})
+    assert ev.ok and target.read_text() == 'x'
 
 
 def test_approved_write_goes_through(ex):

@@ -33,6 +33,27 @@
     }
   },
   {
+    "name": "set_brightness",
+    "description": "Change the screen brightness: level (0-100 absolute) OR delta (relative, e.g. -20 to lower it). Works on laptop displays; external monitors may not support it — report the honest error.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "absolute percent 0-100"
+        },
+        "delta": {
+          "type": "integer",
+          "minimum": -100,
+          "maximum": 100,
+          "description": "relative change, negative = dimmer"
+        }
+      }
+    }
+  },
+  {
     "name": "get_volume",
     "description": "Read the current system volume and mute state.",
     "parameters": {
@@ -57,7 +78,7 @@
   },
   {
     "name": "adjust_volume",
-    "description": "Raise or lower the system volume by a relative step, e.g. 'ভলিউম কম করো' → -20.",
+    "description": "Raise or lower the system volume by a relative step, e.g. 'volume down' → -20.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -75,13 +96,19 @@
   },
   {
     "name": "play_youtube",
-    "description": "Play a named song/video on YouTube: opens the matching video page, or the YouTube search page when nothing matches.",
+    "description": "Play a named song/video on YouTube in the user's own default browser (their Chrome): it searches and STARTS the top match itself, then returns a numbered result list. NEVER open youtube.com yourself for a song, and NEVER tell the user to pick/play it themselves — just call this and confirm what started. If no exact video matches, the tool opens YouTube's search results in their browser — say that honestly instead of claiming a song is playing. For follow-ups like 'the second one' (spoken in the user's language), call again with the SAME query and index: 2 (the 1-based position in the list you already showed). If the result carries error_bn (the search itself failed), READ that plain explanation to the user instead of guessing about 'network error' or 'YouTube configuration'.",
     "parameters": {
       "type": "object",
       "properties": {
         "query": {
           "type": "string",
-          "description": "song or video name, e.g. 'রূপসাগর'"
+          "description": "song or video name, e.g. the title the user spoke"
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8,
+          "description": "optional 1-based pick from the previous result list"
         }
       },
       "required": [
@@ -90,8 +117,45 @@
     }
   },
   {
+    "name": "scroll",
+    "description": "Scroll a visible window with the mouse wheel — e.g. 'scroll down' → amount -6. Negative amount scrolls down, positive scrolls up (never send 0). x/y are pixels from the window's top-left corner; use about 600,400 to scroll the middle of the window.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring, e.g. 'chrome' or 'AURA'"
+        },
+        "x": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32767,
+          "description": "pixels from the window's left edge"
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32767,
+          "description": "pixels from the window's top edge"
+        },
+        "amount": {
+          "type": "integer",
+          "minimum": -20,
+          "maximum": 20,
+          "description": "scroll lines; negative = down, never 0"
+        }
+      },
+      "required": [
+        "window",
+        "x",
+        "y",
+        "amount"
+      ]
+    }
+  },
+  {
     "name": "media_control",
-    "description": "Media keys: play/pause, next, previous, stop — e.g. 'গান থামাও' → play_pause.",
+    "description": "Media keys: play/pause, next, previous, stop — e.g. 'stop the song' → play_pause.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -134,13 +198,13 @@
   },
   {
     "name": "recall_memory",
-    "description": "Search the notes/memories the user saved themselves (read-only). Use when the user asks something personal you should already know, e.g. 'আমার মাম কে?'. Say the honest result — empty means nothing was saved.",
+    "description": "Search the notes/memories the user saved themselves (read-only). Use when the user asks something personal you should already know, e.g. 'what is my dad's name?'. Say the honest result — empty means nothing was saved.",
     "parameters": {
       "type": "object",
       "properties": {
         "query": {
           "type": "string",
-          "description": "short words to search for, e.g. 'মাম' or 'birthday'"
+          "description": "short words to search for, e.g. 'dad' or 'birthday'"
         }
       },
       "required": [
@@ -156,7 +220,7 @@
       "properties": {
         "location": {
           "type": "string",
-          "description": "city/area name, e.g. 'সাতক্ষীরা'"
+          "description": "city/area name, e.g. 'Dhaka'"
         }
       }
     }
@@ -179,7 +243,7 @@
   },
   {
     "name": "open_url",
-    "description": "Open a website in the system default browser (http/https only) — e.g. YouTube, Facebook.",
+    "description": "Open a website in the user's own default browser — their Chrome (http/https only), e.g. YouTube, Facebook. It opens right where they already browse. For songs or videos use play_youtube instead — it starts playback itself.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -255,6 +319,1114 @@
     "parameters": {
       "type": "object",
       "properties": {}
+    }
+  },
+  {
+    "name": "explain_screenshot",
+    "description": "Look at the user's current screen and describe what is ACTUALLY on it. Use when the user asks what is on the screen, asks to read/see the screen (e.g. 'screen ta dekho', 'screen e ki ache'), or you need to know what they are looking at before acting. It runs immediately when the user asks — read the returned description aloud in the user's language. Never claim you can see the screen without this tool's result — if it fails, say the honest error.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "screen_click",
+    "description": "Find an element on the user's screen by its visible text/shape and click its center. Use when the user asks to click, tap, or press something ON THE SCREEN (Bangla or English). target = the element exactly as the user named it, in their words — never add 'screen' words to the target. It runs as soon as the user asks it. Then report what actually happened: which label/position was clicked, or that the element was not found — never guess.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string",
+          "description": "what to click, in the user's own words (1..200 chars)"
+        }
+      },
+      "required": [
+        "target"
+      ]
+    }
+  },
+  {
+    "name": "screen_type",
+    "description": "Type text into the control the user points at on their screen; optionally click target first, then type. Use only when the user explicitly asks to type/enter text on the screen. text = exactly what to type, nothing added; target = optional element to click before typing. It runs as soon as the user asks. Report what actually happened — where the text went or that the target was not found.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "the text to type (1..500 chars)"
+        },
+        "target": {
+          "type": "string",
+          "description": "optional: where to type (clicked first, found by vision)"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  },
+  {
+    "name": "open_folder",
+    "description": "Open File Explorer AT a real folder: path = a known name (downloads, documents, desktop, pictures, music, videos) or an existing directory. The folder must already exist. Brings the Explorer window to the front and reports honestly if Windows blocked the switch.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "known folder name or existing directory path"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  {
+    "name": "analyze_screen",
+    "description": "Read the current screen's text (OCR) and its UI elements (Windows UI Automation). STRICTLY ON-DEVICE: the screenshot never leaves this machine. Use before acting on the screen, or when the user asks what is on it. window = optional title substring; omit for the foreground window. Reports which channels were actually checked.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring; omit for the foreground window"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "find_ui_element",
+    "description": "Locate one named element (button, field, tab) in the window's UI Automation tree — read-only. Returns found=false with an honest reason when it is not there; never returns guessed coordinates. Use its result as the name for click_ui_element.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "exact accessible element name from analyze_screen"
+        },
+        "window": {
+          "type": "string",
+          "description": "window title substring; omit for the foreground window"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  {
+    "name": "click_ui_element",
+    "description": "REALLY click a named element on the user's screen: the UI Automation tree's exact rectangle first, the vision locate ladder as fallback. Use after find_ui_element when the user asked to press something. Runs directly — the user asked for this click, so no approval card. Report what actually happened — the method used and the real position, or the honest failure — then verify with verify_action.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "exact element name from find_ui_element (never coordinates)"
+        },
+        "window": {
+          "type": "string",
+          "description": "window title substring; omit for the foreground window"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  {
+    "name": "verify_action",
+    "description": "Re-read the screen AFTER an action and report honestly: expect_text = text that must now be on screen (OCR), expect_element = element that must now exist (UIA), expect_gone = thing that must no longer be visible. checked=false means a needed backend was missing — never treat that as a pass. Use the reason to decide the retry.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "expect_text": {
+          "type": "string",
+          "description": "text that must now be on screen (OCR)"
+        },
+        "expect_element": {
+          "type": "string",
+          "description": "element that must now exist (UIA)"
+        },
+        "expect_gone": {
+          "type": "string",
+          "description": "thing that must no longer be visible"
+        },
+        "window": {
+          "type": "string",
+          "description": "window title substring; omit for the foreground window"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "write_file",
+    "description": "Write text to a file inside the user's folders (creates parent folders). Use when the user asks to save, note or write something down by voice. Report the path written and its size.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "file path to write"
+        },
+        "content": {
+          "type": "string",
+          "description": "the text to write"
+        }
+      },
+      "required": [
+        "path",
+        "content"
+      ]
+    }
+  },
+  {
+    "name": "read_file",
+    "description": "Read a text file inside the user's folders and report its contents. Use when the user asks what a file says.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "path of the file to read"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  {
+    "name": "remember_memory",
+    "description": "Save a durable fact about the user so it can be recalled later. Use only when the user asks you to remember something. Keep text short and in the user's own words.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "the fact to remember, short and exact"
+        },
+        "kind": {
+          "type": "string",
+          "description": "fact, preference, goal or episode (default fact)"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  },
+  {
+    "name": "forget_memory",
+    "description": "Forget a saved memory matching the query. Use when the user asks you to forget something they told you before. Report exactly what was forgotten.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "what to look for in the saved memories"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  },
+  {
+    "name": "search_files",
+    "description": "Find files or folders by (part of) their name inside the user's folders. Use when the user asks where something is. Report the matching paths.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "name text to look for"
+        },
+        "max_results": {
+          "type": "integer",
+          "description": "how many matches at most (default 20)"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  },
+  {
+    "name": "get_clipboard",
+    "description": "Read what is currently on the clipboard (what the user just copied). Use when they ask what they copied (for example 'copy করা লেখাটা কী?'). Report the text exactly.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "set_clipboard",
+    "description": "Put text onto the clipboard so the user can paste it anywhere. Use when they say 'এই লেখাটা clipboard-এ রাখো'. Report how many characters were placed.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "the text to copy"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  },
+  {
+    "name": "calculate",
+    "description": "Do exact arithmetic: expression is math only (numbers, + - * / % ** and parentheses). Use when the user asks 'কত হয়?'. Report the result number.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "expression": {
+          "type": "string",
+          "description": "the arithmetic to evaluate"
+        }
+      },
+      "required": [
+        "expression"
+      ]
+    }
+  },
+  {
+    "name": "list_windows",
+    "description": "List the windows currently open on this PC (their titles). Use when the user asks which windows are open. Report the titles.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "lock_pc",
+    "description": "Lock the Windows PC immediately. Use when the user says 'PC lock করো'. Report that it is locked.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "play_media",
+    "description": "Play a local media file — or the first song/video inside a folder — with the default player. Use for local files, not YouTube. Report what was opened.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "media file path, or a folder of media"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  {
+    "name": "search_browser",
+    "description": "Search the web: opens Google results for the query in the user's own Chrome. Use when the user asks to search for something. Report the search url opened.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "what to search for"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  },
+  {
+    "name": "set_reminder",
+    "description": "Set a reminder: text plus when — in_minutes from now, or at HH:MM clock time. Use when the user says 'মনে করিয়ে দিও'. It surfaces on their next interaction once due. Confirm the due time you set.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "what to remind about"
+        },
+        "in_minutes": {
+          "type": "integer",
+          "description": "minutes from now"
+        },
+        "at": {
+          "type": "string",
+          "description": "local time HH:MM"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  },
+  {
+    "name": "read_image_file",
+    "description": "Read an image file inside the user's folders: describe it and read ALL text visible in it (pages, bills, receipts). Use when the user says 'এই ছবিটা পড়ো'. Report the text found plus a short description.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "path of the image file"
+        },
+        "question": {
+          "type": "string",
+          "description": "optional: what to look for in the image"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  {
+    "name": "write_document",
+    "description": "Create a NEW Word .docx file with a title and paragraphs, through Word's native API. Use when the user asks to create/write a Word document. Refuses to overwrite an existing file. Report that it was created and verified.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "path of the new .docx file"
+        },
+        "title": {
+          "type": "string",
+          "description": "optional document title (heading)"
+        },
+        "paragraphs": {
+          "type": "array",
+          "description": "paragraph texts, one per item",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "path",
+        "paragraphs"
+      ]
+    }
+  },
+  {
+    "name": "list_app_recipes",
+    "description": "List AURA's remembered app recipes: successful multi-step sequences per goal/app. Use when the user asks what AURA remembers about how it solved tasks before.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "forget_recipe",
+    "description": "Forget remembered app recipes by app name and/or goal text. Use when the user asks AURA to forget a remembered way of doing something.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string",
+          "description": "app/window name to forget recipes for"
+        },
+        "goal": {
+          "type": "string",
+          "description": "the remembered goal text to forget"
+        }
+      }
+    }
+  },
+  {
+    "name": "office_status",
+    "description": "Report whether Word and Excel are running and which documents/workbooks are open. Use before driving a live Office window, or when the user asks what is open in Word/Excel.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "office_insert_text",
+    "description": "Type text at the cursor of the OPEN Word document, through Word itself. Use when the user asks to write/add text in their open Word document. Fails honestly when Word or a document is not open.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "the text to insert at the cursor"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  },
+  {
+    "name": "office_set_cell",
+    "description": "Set a cell (by address like B3) in the OPEN Excel workbook, through Excel itself. Use when the user asks to put a value into their open spreadsheet. Fails honestly when Excel or a workbook is not open.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string",
+          "description": "cell address like B3"
+        },
+        "value": {
+          "type": "string",
+          "description": "value to set (string, number or boolean)"
+        },
+        "sheet": {
+          "type": "string",
+          "description": "optional sheet name"
+        }
+      },
+      "required": [
+        "address",
+        "value"
+      ]
+    }
+  },
+  {
+    "name": "edit_spreadsheet",
+    "description": "Set cells in an Excel .xlsx file by address (e.g. A1, B2), through Excel's native API — creates the file/sheet when missing. Use when the user asks to put values into a spreadsheet. If the file is open in Excel it will fail honestly; then close it there or use the GUI. Report the cells set and verified.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "path of the .xlsx file"
+        },
+        "sheet": {
+          "type": "string",
+          "description": "optional sheet name"
+        },
+        "cells": {
+          "type": "object",
+          "description": "map of cell address to value, e.g. {A1: Name, B2: 42}",
+          "properties": {}
+        }
+      },
+      "required": [
+        "path",
+        "cells"
+      ]
+    }
+  },
+  {
+    "name": "read_document",
+    "description": "Read a PDF, Word or Excel file inside the user's folders and report its text. Use when they ask what a document says. Report the text (note when only the first part is shown).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "path of the .pdf/.docx/.xlsx file"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  {
+    "name": "read_page",
+    "description": "Fetch a web page by its http/https address and read its text. Use when the user gives a link to read. Report the page content, honestly if it could not be fetched.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "the http/https page address"
+        }
+      },
+      "required": [
+        "url"
+      ]
+    }
+  },
+  {
+    "name": "search_contact",
+    "description": "Look up a contact by name (optionally on one platform). Use when the user asks for someone's details. Report exactly what was found — never invent a contact.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "the person's name to look up"
+        },
+        "platform": {
+          "type": "string",
+          "description": "whatsapp, messenger, telegram, sms or mail (optional)"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  {
+    "name": "browser_key",
+    "description": "Send a browser navigation key to the open Chrome window: back, forward or reload. Use when the user says 'পেজটা refresh করো' or 'আগের পেজে যাও'. Report what was sent.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "description": "back, forward or reload"
+        }
+      },
+      "required": [
+        "action"
+      ]
+    }
+  },
+  {
+    "name": "cancel_shutdown",
+    "description": "Cancel a timed PC shutdown that was scheduled earlier. Use when the user says 'shutdown cancel করো'. Report whether Windows accepted the cancellation.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "shutdown_pc",
+    "description": "Schedule the PC to power off after the given minutes (minimum 1). Use only when the user explicitly asks for a timed shutdown. Report the delay set and that cancel_shutdown can call it off.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "in_minutes": {
+          "type": "integer",
+          "description": "minutes from now (1..1440)"
+        }
+      },
+      "required": [
+        "in_minutes"
+      ]
+    }
+  },
+  {
+    "name": "empty_recycle_bin",
+    "description": "Permanently empty the Windows Recycle Bin. Use only when the user explicitly asks. Report that it is emptied — files are gone for good, not staged.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "capture_screen",
+    "description": "Capture the current screen (image + UI element tree). Use before analyzing or finding elements. Report that the screen was captured.",
+    "parameters": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "capture_window",
+    "description": "Capture one named window's image. Needs the session token returned by capture_screen. Use when the user asks to look at a specific window closely.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring"
+        },
+        "session_token": {
+          "type": "string",
+          "description": "the token from the capture_screen result"
+        }
+      },
+      "required": [
+        "window",
+        "session_token"
+      ]
+    }
+  },
+  {
+    "name": "record_screen",
+    "description": "Record a short screen video (2..10 seconds) and report the file. Use when the user asks to record what is happening on screen.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "seconds": {
+          "type": "integer",
+          "description": "how long to record, 2..10"
+        }
+      },
+      "required": [
+        "seconds"
+      ]
+    }
+  },
+  {
+    "name": "trash",
+    "description": "Move a file or folder inside the user's allowed folders to the Recycle Bin (recoverable). Use when the user asks to delete something. Report the path moved.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "the file or folder to move to the Recycle Bin"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  {
+    "name": "rename_file",
+    "description": "Rename a file or folder inside the user's allowed folders (refuses to overwrite). Use when the user asks to rename something. Report from → to.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "the file or folder to rename"
+        },
+        "new_name": {
+          "type": "string",
+          "description": "the new name only, no path"
+        }
+      },
+      "required": [
+        "path",
+        "new_name"
+      ]
+    }
+  },
+  {
+    "name": "copy_file",
+    "description": "Copy a file to a destination path or into a folder (refuses to overwrite). Use when the user asks to copy something. Report from → to and size.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "the source file"
+        },
+        "dest": {
+          "type": "string",
+          "description": "destination path, or an existing folder"
+        }
+      },
+      "required": [
+        "path",
+        "dest"
+      ]
+    }
+  },
+  {
+    "name": "move_file",
+    "description": "Move a file or folder to a destination path or into a folder (refuses to overwrite). Use when the user asks to move something. Report from → to.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "the source file or folder"
+        },
+        "dest": {
+          "type": "string",
+          "description": "destination path, or an existing folder"
+        }
+      },
+      "required": [
+        "path",
+        "dest"
+      ]
+    }
+  },
+  {
+    "name": "zip_folder",
+    "description": "Zip a folder (default archive beside it). Use when the user asks to zip or compress a folder. Report the archive path and file count.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "the folder to archive"
+        },
+        "dest": {
+          "type": "string",
+          "description": "the .zip path (optional)"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  {
+    "name": "unzip_archive",
+    "description": "Extract a .zip file into a folder beside it (or dest). Use when the user asks to unzip/extract. Report where it went and how many files.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "the .zip file"
+        },
+        "dest": {
+          "type": "string",
+          "description": "folder to extract into (optional)"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
+  },
+  {
+    "name": "draft_message",
+    "description": "Draft a message on a channel (mail/whatsapp/telegram/sms/messenger) to a target, without sending. Use when the user asks to write a message. Report the draft id.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "channel": {
+          "type": "string",
+          "description": "mail, whatsapp, telegram, sms or messenger"
+        },
+        "target": {
+          "type": "string",
+          "description": "who it is for"
+        },
+        "body": {
+          "type": "string",
+          "description": "the message text"
+        }
+      },
+      "required": [
+        "channel",
+        "target",
+        "body"
+      ]
+    }
+  },
+  {
+    "name": "send_message",
+    "description": "Send a previously saved draft by its draft_id. Use when the user confirms 'ওই draft-টা পাঠিয়ে দাও'. Report exactly what was sent.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "draft_id": {
+          "type": "string",
+          "description": "the saved draft to send"
+        }
+      },
+      "required": [
+        "draft_id"
+      ]
+    }
+  },
+  {
+    "name": "fill_form",
+    "description": "Fill a web form's fields by selector without submitting. Use when the user asks to fill a form. Report what was filled.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "selector": {
+          "type": "string",
+          "description": "the form's selector"
+        },
+        "values": {
+          "type": "object",
+          "description": "field name → value text",
+          "properties": {}
+        }
+      },
+      "required": [
+        "selector",
+        "values"
+      ]
+    }
+  },
+  {
+    "name": "submit_form",
+    "description": "Submit a previously filled form by its form_id. Use when the user asks to submit. Report the submission result honestly.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "form_id": {
+          "type": "string",
+          "description": "the filled form to submit"
+        }
+      },
+      "required": [
+        "form_id"
+      ]
+    }
+  },
+  {
+    "name": "focus_window",
+    "description": "Bring a named window to the front. Use when the user asks to focus or switch to a window. Report whether it actually came to the front.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring"
+        }
+      },
+      "required": [
+        "window"
+      ]
+    }
+  },
+  {
+    "name": "move_window",
+    "description": "Move/resize a named window to exact pixel x, y, width, height. Use when the user asks to place a window somewhere. Report the new geometry.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring"
+        },
+        "x": {
+          "type": "integer",
+          "description": "left edge, screen pixels"
+        },
+        "y": {
+          "type": "integer",
+          "description": "top edge, screen pixels"
+        },
+        "width": {
+          "type": "integer",
+          "description": "width in pixels"
+        },
+        "height": {
+          "type": "integer",
+          "description": "height in pixels"
+        }
+      },
+      "required": [
+        "window",
+        "x",
+        "y",
+        "width",
+        "height"
+      ]
+    }
+  },
+  {
+    "name": "click_at",
+    "description": "Click exact pixel coordinates inside a named window (offset from its top-left corner). Use only for coordinates the user or a previous analysis gave. Report the point clicked.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring"
+        },
+        "x": {
+          "type": "integer",
+          "description": "pixels from the window's left edge"
+        },
+        "y": {
+          "type": "integer",
+          "description": "pixels from the window's top edge"
+        }
+      },
+      "required": [
+        "window",
+        "x",
+        "y"
+      ]
+    }
+  },
+  {
+    "name": "click_element",
+    "description": "Click a named UI element (button, link, tab…) inside a named window by its accessible name — never coordinates. Report what was clicked.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring"
+        },
+        "name": {
+          "type": "string",
+          "description": "the element's accessible name"
+        },
+        "control_type": {
+          "type": "string",
+          "description": "button, edit, checkbox, link, tab… (optional)"
+        }
+      },
+      "required": [
+        "window",
+        "name"
+      ]
+    }
+  },
+  {
+    "name": "set_window_state",
+    "description": "Minimize, maximize or restore a window by title. Use when the user asks to minimize/maximize a window. Report the resulting state.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring"
+        },
+        "state": {
+          "type": "string",
+          "description": "minimized, maximized or restored"
+        }
+      },
+      "required": [
+        "window",
+        "state"
+      ]
+    }
+  },
+  {
+    "name": "close_window",
+    "description": "Close a named window. Use when the user asks to close an app window. Report honestly whether it closed.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring"
+        }
+      },
+      "required": [
+        "window"
+      ]
+    }
+  },
+  {
+    "name": "set_value",
+    "description": "Set the text/value of a named field inside a named window. Use when the user asks to type something into a specific field. Report what was set.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring"
+        },
+        "name": {
+          "type": "string",
+          "description": "the field's accessible name"
+        },
+        "text": {
+          "type": "string",
+          "description": "the text to set"
+        }
+      },
+      "required": [
+        "window",
+        "name",
+        "text"
+      ]
+    }
+  },
+  {
+    "name": "type_keys",
+    "description": "Send keystrokes (including {ENTER}, {TAB} style keys) to a named window. Use when the user asks to type into the open app. Report the keys sent.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "window title substring"
+        },
+        "keys": {
+          "type": "string",
+          "description": "the keys/text to send"
+        }
+      },
+      "required": [
+        "window",
+        "keys"
+      ]
+    }
+  },
+  {
+    "name": "switch_browser_tab",
+    "description": "Switch to the next or previous tab in the browser window. Use when the user says 'পরের ট্যাবে যাও'. Report the direction switched.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "browser window title substring"
+        },
+        "direction": {
+          "type": "string",
+          "description": "next or previous (optional)"
+        }
+      },
+      "required": [
+        "window"
+      ]
+    }
+  },
+  {
+    "name": "close_browser_tab",
+    "description": "Close a browser tab by its title text. Use when the user asks to close a tab. Report honestly whether it closed.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "tab": {
+          "type": "string",
+          "description": "the tab's title text"
+        }
+      },
+      "required": [
+        "tab"
+      ]
+    }
+  },
+  {
+    "name": "connect_wifi",
+    "description": "Connect to a saved Wi-Fi network by its name (ssid). Use when the user asks to join a known network. Report the result honestly.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "ssid": {
+          "type": "string",
+          "description": "the saved network name"
+        }
+      },
+      "required": [
+        "ssid"
+      ]
+    }
+  },
+  {
+    "name": "set_wifi_state",
+    "description": "Turn Wi-Fi on or off. Use when the user asks to switch Wi-Fi. Report the new state.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "true = on, false = off"
+        }
+      },
+      "required": [
+        "enabled"
+      ]
+    }
+  },
+  {
+    "name": "set_bluetooth_state",
+    "description": "Turn Bluetooth on or off. Use when the user asks to switch Bluetooth. Report the new state.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "true = on, false = off"
+        }
+      },
+      "required": [
+        "enabled"
+      ]
     }
   }
 ]

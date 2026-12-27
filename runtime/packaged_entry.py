@@ -6,14 +6,25 @@ file only boots the server and reports what was wired.
 import asyncio
 import logging
 import os
-from pathlib import Path
+import sys
 
 from myagent.api.server import bridge_for_host, serve
 from myagent.wiring import build_runtime
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO)
+    # v13.4 field fix (runtime.log 2026-12-24): the log carried 121k lines with
+    # NO timestamps and no levels — an 8 MB file where "recent" and "three
+    # versions ago" were indistinguishable. asctime + levelname + logger name,
+    # so the next field log can be read like a timeline.
+    logging.basicConfig(level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # v13.10: announce who is starting, with which version and which pid — the
+    # user's runtime.log interleaved lines from several builds with no way to
+    # tell which was which ("is this line from today or three versions ago?").
+    from myagent import __version__
+    logging.info("AURA runtime v%s starting (pid %d, Python %s)",
+                 __version__, os.getpid(), sys.version.split()[0])
     runtime, report = build_runtime()
     print(f"wiring: {report.summary()}", flush=True)
     bridge = runtime.wire(bridge_for_host())
@@ -51,6 +62,11 @@ def selftest() -> int:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--skill-runner":
+        # v13.26.1 — frozen executable-skill runner: the sidecar exe doubles
+        # as the restricted subprocess host (see skills/runner.py).
+        from myagent.skills.runner import main as _runner_main
+        raise SystemExit(_runner_main(sys.argv[2:]))
     if os.environ.get("AURA_SELFTEST") == "1":
         raise SystemExit(selftest())
     main()

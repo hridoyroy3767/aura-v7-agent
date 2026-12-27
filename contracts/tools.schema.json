@@ -23,51 +23,88 @@
     "verb": {
       "enum": [
         "adjust_volume",
+        "analyze_screen",
+        "browser_key",
+        "calculate",
+        "cancel_shutdown",
+        "capture_screen",
         "capture_window",
         "click_at",
         "click_element",
+        "click_ui_element",
         "close_browser_tab",
         "close_window",
         "connect_wifi",
+        "copy_file",
         "draft_message",
+        "edit_spreadsheet",
+        "empty_recycle_bin",
         "explain_screenshot",
         "fill_form",
+        "find_ui_element",
         "focus_window",
         "forget_memory",
+        "forget_recipe",
+        "get_clipboard",
         "get_latest_news",
         "get_system_status",
         "get_volume",
         "get_weather",
+        "list_app_recipes",
         "list_browser_tabs",
         "list_wifi_networks",
+        "list_windows",
+        "lock_pc",
         "media_control",
+        "move_file",
         "move_window",
+        "office_insert_text",
+        "office_set_cell",
+        "office_status",
         "open_app",
+        "open_folder",
         "open_url",
         "open_windows_settings",
+        "play_media",
         "play_youtube",
+        "read_document",
         "read_file",
+        "read_image_file",
         "read_page",
         "recall_memory",
         "record_screen",
         "remember_memory",
+        "rename_file",
         "run_shell",
+        "screen_click",
+        "screen_type",
         "scroll",
+        "search_browser",
         "search_contact",
+        "search_files",
         "search_web",
         "send_message",
         "set_bluetooth_state",
+        "set_brightness",
+        "set_clipboard",
         "set_mute",
+        "set_reminder",
         "set_value",
         "set_volume",
         "set_wifi_state",
+        "set_window_state",
+        "shutdown_pc",
         "submit_form",
         "switch_browser_tab",
         "system_doctor",
         "take_screenshot",
         "trash",
         "type_keys",
-        "write_file"
+        "unzip_archive",
+        "verify_action",
+        "write_document",
+        "write_file",
+        "zip_folder"
       ]
     },
     "args": {
@@ -78,7 +115,7 @@
         "string",
         "null"
       ],
-      "description": "HMAC(payload_hash|nonce|session|expiry); required when requiresApproval"
+      "description": "runtime-filled at execution for CONFIRM verbs after the human approves (v13.25.3); null otherwise"
     },
     "deadline_ms": {
       "type": "integer",
@@ -114,8 +151,8 @@
     "write_file": {
       "verb": "write_file",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -180,7 +217,7 @@
       "idempotent": false,
       "scope": "local-reversible",
       "returns": "pid + window_title",
-      "argsSpec": "exe_id or path",
+      "argsSpec": "exe_id (allow-list key); profile?: browser profile name as the user sees it (chrome/edge/firefox)",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -192,6 +229,12 @@
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9._-]{1,60}$",
             "description": "allow-list key (e.g. \"notepad\"), not a raw command line"
+          },
+          "profile": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "browser profile name as the user sees it (e.g. \"Hridoy Roy\") — chrome/edge/firefox only; resolved against the browser's own Local State, never guessed"
           }
         }
       }
@@ -205,7 +248,7 @@
       "idempotent": false,
       "scope": "local-reversible",
       "returns": "url + shell_accepted",
-      "argsSpec": "url: http|https (10..2048); managed?: true = Aura-ব্রাউজারে খোলো (পরে ট্যাবের লেখা পড়া যায়)",
+      "argsSpec": "url: http|https (10..2048) — always opens in the system default browser (the user's own Chrome)",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -225,8 +268,8 @@
     "click_element": {
       "verb": "click_element",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -273,8 +316,8 @@
     "set_value": {
       "verb": "set_value",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -316,8 +359,8 @@
       "timeoutMs": 5000,
       "idempotent": true,
       "scope": "read",
-      "returns": "text (untrusted) — পাতা বা Aura-ট্যাব থেকে",
-      "argsSpec": "url or tab ref (\"current\", tab id, title fragment)",
+      "returns": "text (untrusted) — fetched from the URL",
+      "argsSpec": "url: http|https page address to fetch and read",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -337,8 +380,8 @@
     "fill_form": {
       "verb": "fill_form",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -377,24 +420,18 @@
       "idempotent": false,
       "scope": "external",
       "returns": "confirmation_id",
-      "argsSpec": "form_id, approval_token",
+      "argsSpec": "form_id: the filled form to submit",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "form_id",
-          "approval_token"
+          "form_id"
         ],
         "properties": {
           "form_id": {
             "type": "string",
             "minLength": 1,
             "maxLength": 120
-          },
-          "approval_token": {
-            "type": "string",
-            "minLength": 32,
-            "maxLength": 128
           }
         }
       }
@@ -450,24 +487,18 @@
       "idempotent": false,
       "scope": "external",
       "returns": "message_id",
-      "argsSpec": "draft_id, approval_token",
+      "argsSpec": "draft_id: the saved draft to send",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "draft_id",
-          "approval_token"
+          "draft_id"
         ],
         "properties": {
           "draft_id": {
             "type": "string",
             "minLength": 1,
             "maxLength": 80
-          },
-          "approval_token": {
-            "type": "string",
-            "minLength": 32,
-            "maxLength": 128
           }
         }
       }
@@ -493,6 +524,39 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 100
+          }
+        }
+      }
+    },
+    "set_brightness": {
+      "verb": "set_brightness",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "level before/after + applied change",
+      "argsSpec": "level: 0..100 | delta: int -100..100 (nonzero)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "level": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "absolute brightness percent 0..100"
+          },
+          "delta": {
+            "type": "integer",
+            "minimum": -100,
+            "maximum": 100,
+            "not": {
+              "const": 0
+            },
+            "description": "relative change; negative = dimmer, positive = brighter"
           }
         }
       }
@@ -534,8 +598,8 @@
       "timeoutMs": 10000,
       "idempotent": false,
       "scope": "local-reversible",
-      "returns": "opened url + how it was chosen",
-      "argsSpec": "query: 2..120 chars",
+      "returns": "opened url + the numbered candidate list + how it was chosen",
+      "argsSpec": "query: 2..120 chars, optional index: 1..8 (pick from the numbered result list)",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -547,7 +611,13 @@
             "type": "string",
             "minLength": 2,
             "maxLength": 120,
-            "description": "song/video name; the runtime opens the matching video, or the YouTube search page when nothing matches"
+            "description": "song/video name; the runtime STARTS the top matching video automatically and returns a numbered result list"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8,
+            "description": "optional 1-based pick from the result list — e.g. 2 when the user says \"the second one\" (spoken in the user's language)"
           }
         }
       }
@@ -620,13 +690,13 @@
     "record_screen": {
       "verb": "record_screen",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
-      "returns": "saved video path (mp4; না থাকলে GIF) + frames",
-      "argsSpec": "seconds: 2..120",
+      "returns": "saved video path (mp4; GIF if unavailable) + frames",
+      "argsSpec": "seconds: how long to record (2..10)",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -638,7 +708,7 @@
             "type": "integer",
             "minimum": 2,
             "maximum": 10,
-            "description": "how long to record — bounded so the approval card states the real cost"
+            "description": "how long to record in seconds (bounded 2..10)"
           }
         }
       }
@@ -646,18 +716,25 @@
     "explain_screenshot": {
       "verb": "explain_screenshot",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
-      "returns": "AI-র বাংলা বর্ণনা + ফাইল path (AI-উৎপন্ন লেবেল সহ)",
-      "argsSpec": "path?: .png under AURA_HOME (omit = এখনই স্ক্রিনশট নিয়ে ব্যাখ্যা)",
+      "returns": "AI description in the user's language + file path (labelled AI-generated)",
+      "argsSpec": "path?: .png under AURA_HOME (omit = take a screenshot now and explain it)",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "maxProperties": 0,
-        "description": "prohibited verb — takes no arguments because it never runs"
+        "required": [],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 260,
+            "description": "optional .png under AURA_HOME (omit = capture the screen now and explain what is visible)"
+          }
+        }
       }
     },
     "list_wifi_networks": {
@@ -680,8 +757,8 @@
     "connect_wifi": {
       "verb": "connect_wifi",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -865,8 +942,8 @@
     "close_window": {
       "verb": "close_window",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -891,8 +968,8 @@
     "type_keys": {
       "verb": "type_keys",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -924,8 +1001,8 @@
     "click_at": {
       "verb": "click_at",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -1027,7 +1104,7 @@
       "idempotent": false,
       "scope": "local-reversible",
       "returns": "section + uri + shell_accepted",
-      "argsSpec": "section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — খালি হলে Settings home)",
+      "argsSpec": "section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — empty = Settings home)",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1054,8 +1131,8 @@
     "set_wifi_state": {
       "verb": "set_wifi_state",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -1077,8 +1154,8 @@
     "set_bluetooth_state": {
       "verb": "set_bluetooth_state",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -1196,7 +1273,7 @@
         "type": "object",
         "additionalProperties": false,
         "maxProperties": 0,
-        "description": "prohibited verb — takes no arguments because it never runs"
+        "description": "takes no typed arguments"
       }
     },
     "remember_memory": {
@@ -1237,8 +1314,8 @@
     "forget_memory": {
       "verb": "forget_memory",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -1292,8 +1369,8 @@
     "close_browser_tab": {
       "verb": "close_browser_tab",
       "riskClass": "R2",
-      "verdict": "CONFIRM",
-      "requiresApproval": true,
+      "verdict": "ALLOW",
+      "requiresApproval": false,
       "timeoutMs": 15000,
       "idempotent": false,
       "scope": "local-modify",
@@ -1310,7 +1387,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
-            "description": "a managed tab: id, title substring, or 'current'"
+            "description": "the tab to close (title substring)"
           }
         }
       }
@@ -1335,7 +1412,8 @@
           "window": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 120
+            "maxLength": 120,
+            "description": "a system browser window title (your Chrome window)"
           },
           "direction": {
             "type": "string",
@@ -1355,8 +1433,8 @@
       "timeoutMs": 5000,
       "idempotent": true,
       "scope": "read",
-      "returns": "dict",
-      "argsSpec": {},
+      "returns": "health of each part of this PC — ok, or unavailable with the honest reason",
+      "argsSpec": "none",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1372,11 +1450,8 @@
       "timeoutMs": 5000,
       "idempotent": true,
       "scope": "read",
-      "returns": "dict",
-      "argsSpec": {
-        "query": "string",
-        "limit?": "int"
-      },
+      "returns": "saved memories matching your words",
+      "argsSpec": "query: what to look for in saved memories (2..200 chars); limit?: how many, 1..10",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1396,6 +1471,1022 @@
             "maximum": 10
           }
         }
+      }
+    },
+    "screen_click": {
+      "verb": "screen_click",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "clicked: x/y + the label the vision model found",
+      "argsSpec": "target: what to click, in the user's own words (1..200 chars)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target"
+        ],
+        "properties": {
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "what to click, in the user's own words"
+          }
+        }
+      }
+    },
+    "screen_type": {
+      "verb": "screen_type",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "typed: character count + whether the target was clicked first",
+      "argsSpec": "text: what to type (1..500); target?: where to type (clicked first)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "the text to type"
+          },
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "optional: where to type (clicked first, found by vision)"
+          }
+        }
+      }
+    },
+    "open_folder": {
+      "verb": "open_folder",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "opened + the real path/pid + the activation verdict (foreground, or the honest blocked reason)",
+      "argsSpec": "path: a known folder name (downloads/documents/desktop/pictures/music/videos) or an existing directory (1..260)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 260,
+            "description": "known folder name (downloads, documents, desktop, pictures, music, videos) or an existing absolute directory"
+          }
+        }
+      }
+    },
+    "capture_screen": {
+      "verb": "capture_screen",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "captured + path/width/height/bytes of the screenshot",
+      "argsSpec": "none",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "analyze_screen": {
+      "verb": "analyze_screen",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "text (local OCR) + elements + numbered `marks` overlay on the screenshot + checks",
+      "argsSpec": "window?: title substring (default: the foreground window)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "window title substring, exactly as the OS reports it"
+          }
+        }
+      }
+    },
+    "set_window_state": {
+      "verb": "set_window_state",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "window + state_before + state_after (read back from Windows itself)",
+      "argsSpec": "window: title substring; state: minimized | maximized | restored",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "window",
+          "state"
+        ],
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "window title substring, exactly as the OS reports it"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "minimized",
+              "maximized",
+              "restored"
+            ]
+          }
+        }
+      }
+    },
+    "find_ui_element": {
+      "verb": "find_ui_element",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "found + the UIA rectangle/label, or found=false with the honest reason",
+      "argsSpec": "name: exact accessible element name (1..120); window?: title substring; control_type?",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "the accessible name of the element to find"
+          },
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "window title substring, exactly as the OS reports it"
+          },
+          "control_type": {
+            "type": "string",
+            "enum": [
+              "button",
+              "edit",
+              "checkbox",
+              "radio",
+              "combobox",
+              "listitem",
+              "menuitem",
+              "tab",
+              "link"
+            ],
+            "description": "UI Automation control type — never a pixel coordinate"
+          }
+        }
+      }
+    },
+    "click_ui_element": {
+      "verb": "click_ui_element",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "clicked + method (uia rect / vision fallback) + the real x/y used",
+      "argsSpec": "name: exact element name from find_ui_element/analyze_screen (1..120); window?; control_type?",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "the exact element name from find_ui_element/analyze_screen — never coordinates"
+          },
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "window title substring, exactly as the OS reports it"
+          },
+          "control_type": {
+            "type": "string",
+            "enum": [
+              "button",
+              "edit",
+              "checkbox",
+              "radio",
+              "combobox",
+              "listitem",
+              "menuitem",
+              "tab",
+              "link"
+            ],
+            "description": "UI Automation control type — never a pixel coordinate"
+          }
+        }
+      }
+    },
+    "verify_action": {
+      "verb": "verify_action",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "checked + verified + the reason (never a pass when a needed backend is missing)",
+      "argsSpec": "expect_text?: OCR text that must now show (1..160); expect_element?: UIA name that must now exist; expect_gone?: thing that must no longer show; window?",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "expect_text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "description": "OCR: this text must now be on screen"
+          },
+          "expect_element": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "UIA: this element must now exist"
+          },
+          "expect_gone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "neither OCR nor UIA may still show this"
+          },
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "window title substring, exactly as the OS reports it"
+          }
+        }
+      }
+    },
+    "search_files": {
+      "verb": "search_files",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "matches[] (path, is_dir, size) inside the user's allowed folders",
+      "argsSpec": "query: name text to look for (1..120); max_results?: 1..50",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "max_results": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      }
+    },
+    "get_clipboard": {
+      "verb": "get_clipboard",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "text currently on the clipboard",
+      "argsSpec": "none",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "set_clipboard": {
+      "verb": "set_clipboard",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "characters placed on the clipboard",
+      "argsSpec": "text: what to put on the clipboard (1..10000 chars)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          }
+        }
+      }
+    },
+    "list_windows": {
+      "verb": "list_windows",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "windows[] (title, class, pid, visible) + count",
+      "argsSpec": "none",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "lock_pc": {
+      "verb": "lock_pc",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "locked: whether Windows accepted the lock",
+      "argsSpec": "none",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "calculate": {
+      "verb": "calculate",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "result (number)",
+      "argsSpec": "expression: arithmetic only, e.g. 45*12 or (3+4)/2 (1..200 chars)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expression"
+        ],
+        "properties": {
+          "expression": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "set_reminder": {
+      "verb": "set_reminder",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "id + the due time it was set for",
+      "argsSpec": "text: what to remind (1..200); in_minutes?: minutes from now (1..43200); at?: HH:MM local time",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "in_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 43200
+          },
+          "at": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          }
+        }
+      }
+    },
+    "read_image_file": {
+      "verb": "read_image_file",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "AI description + all readable text in the image (labelled AI-generated)",
+      "argsSpec": "path: image file inside the allowed folders; question?: what to ask about it",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        }
+      }
+    },
+    "rename_file": {
+      "verb": "rename_file",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "from + to + bytes",
+      "argsSpec": "path: file or folder to rename; new_name: the new name only (no path)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "new_name"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "new_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        }
+      }
+    },
+    "copy_file": {
+      "verb": "copy_file",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "from + to + bytes + sha256",
+      "argsSpec": "path: source file; dest: destination path or an existing folder",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "dest"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "dest": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      }
+    },
+    "move_file": {
+      "verb": "move_file",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "from + to + bytes",
+      "argsSpec": "path: source file or folder; dest: destination path or an existing folder",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "dest"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "dest": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      }
+    },
+    "zip_folder": {
+      "verb": "zip_folder",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "archive path + bytes + file count",
+      "argsSpec": "path: folder to archive; dest?: zip path (default: <folder>.zip beside it)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "dest": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      }
+    },
+    "unzip_archive": {
+      "verb": "unzip_archive",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "archive + destination + file count",
+      "argsSpec": "path: .zip file; dest?: folder to extract into (default: beside the archive)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "dest": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      }
+    },
+    "read_document": {
+      "verb": "read_document",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "format + extracted text (capped, with a truncated flag)",
+      "argsSpec": "path: .pdf, .docx or .xlsx file inside the allowed folders",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      }
+    },
+    "write_document": {
+      "verb": "write_document",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "path + created + verified (re-opened and read back)",
+      "argsSpec": "path: NEW .docx inside the allowed folders; title?; paragraphs: 1..200 lines of text",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "paragraphs"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "paragraphs": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 5000
+            }
+          }
+        }
+      }
+    },
+    "edit_spreadsheet": {
+      "verb": "edit_spreadsheet",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "path + sheet + cells_set + verified (read back; formulas reported unverified)",
+      "argsSpec": "path: .xlsx inside the allowed folders (created when missing); sheet?: name (created when missing); cells: {address: value} like {\"A1\": \"Name\", \"B2\": 42}",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "cells"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "sheet": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 31
+          },
+          "cells": {
+            "type": "object",
+            "minProperties": 1,
+            "maxProperties": 500,
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "office_status": {
+      "verb": "office_status",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "word/excel running flags + open document/workbook names (closed app = running:false, a fact not an error)",
+      "argsSpec": "(no arguments)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "office_insert_text": {
+      "verb": "office_insert_text",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "document + inserted_chars + verified (length delta read back)",
+      "argsSpec": "text: 1..5000 chars to type at the cursor of the open Word document",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 5000
+          }
+        }
+      }
+    },
+    "office_set_cell": {
+      "verb": "office_set_cell",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "workbook + sheet + address + value_set + verified (read back)",
+      "argsSpec": "address: A1-style cell (e.g. B3); value: string/number/boolean; sheet?: sheet name (default: the active sheet)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "address",
+          "value"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 12,
+            "pattern": "^\\$?[A-Za-z]{1,3}\\$?[0-9]+$"
+          },
+          "value": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "sheet": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 31
+          }
+        }
+      }
+    },
+    "list_app_recipes": {
+      "verb": "list_app_recipes",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "count + recipes (app, goal, step verbs, success_count, last_used)",
+      "argsSpec": "(no arguments)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "forget_recipe": {
+      "verb": "forget_recipe",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "forgotten (rows deleted)",
+      "argsSpec": "app?: app/window name; goal?: the remembered goal text (at least one)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "app": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "goal": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        }
+      }
+    },
+    "search_browser": {
+      "verb": "search_browser",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "the Google search url + shell_accepted + activation verdict",
+      "argsSpec": "query: what to search for (2..300 chars)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 300
+          }
+        }
+      }
+    },
+    "browser_key": {
+      "verb": "browser_key",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "window + action + keys sent",
+      "argsSpec": "action: back | forward | reload",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "back",
+              "forward",
+              "reload"
+            ]
+          }
+        }
+      }
+    },
+    "play_media": {
+      "verb": "play_media",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "path opened with the default player",
+      "argsSpec": "path: a media file, or a folder (its first media file plays)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      }
+    },
+    "empty_recycle_bin": {
+      "verb": "empty_recycle_bin",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "emptied: whether Windows accepted, + the flags used",
+      "argsSpec": "none",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
+      }
+    },
+    "shutdown_pc": {
+      "verb": "shutdown_pc",
+      "riskClass": "R2",
+      "verdict": "CONFIRM",
+      "requiresApproval": true,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "in_minutes + seconds + accepted (shutdown.exe exit status)",
+      "argsSpec": "in_minutes: minutes from now before power-off (1..1440)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "in_minutes"
+        ],
+        "properties": {
+          "in_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440
+          }
+        }
+      }
+    },
+    "cancel_shutdown": {
+      "verb": "cancel_shutdown",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "cancelled: whether Windows accepted the abort",
+      "argsSpec": "none",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {}
       }
     }
   }

@@ -26,6 +26,10 @@ target/
 *.sqlite3
 *.sqlite-*
 *.log
+# v13.25.12 audit: runtime logs are NEVER tracked — this repo is public and
+# logs can contain private conversation content. The logs/ folder itself
+# stays on disk untouched (v9.8); only git tracking ends. logs/README.md
+# stays tracked (it is not a .log file).
 
 # OS/editor files
 .DS_Store
@@ -42,3 +46,7 @@ Thumbs.db
 uploads/
 dropbox/
 review_assets/raw/
+
+# v13.25.8 cleanup — local drop zone + generated test homes (test_v74/test_v79 scratch)
+_incoming/
+tests/work-v74/

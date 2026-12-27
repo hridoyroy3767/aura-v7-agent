@@ -44,11 +44,11 @@ def health_report(*, store: Any, engine: Any, providers: list[Any], deep: bool =
     alive = all(bool(checks[name]) for name in CORE_CHECKS)
     issues = []
     if not checks["providers_configured"]:
-        issues.append("কোনো AI provider কনফিগার করা নেই; পরিকল্পনা তৈরি করা যাবে না।")
+        issues.append("No AI provider is configured; planning is unavailable.")
     if checks.get("fts") is False:
-        issues.append("পূর্ণ-পাঠ অনুসন্ধান সাময়িকভাবে unavailable।")
+        issues.append("Full-text search is temporarily unavailable.")
     if not alive:
-        issues.insert(0, "রানটাইমের একটি মূল উপাদান প্রস্তুত নয়।")
+        issues.insert(0, "A core runtime component is not ready.")
     return {
         "alive": alive,
         "status": "ready" if not issues else "degraded",

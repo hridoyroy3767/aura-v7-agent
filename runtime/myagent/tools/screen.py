@@ -1,6 +1,6 @@
 """v7.3 — `take_screenshot` / `record_screen`: the user's own screen, saved on their own disk.
 
-"স্ক্রিনশট নাও" and "স্ক্রিন রেকর্ড কর" are capture requests, so the privacy rule is
+"take a screenshot" and "record the screen" are capture requests, so the privacy rule is
 simple and absolute: the pixels go to a file under AURA_HOME (screenshots/ ,
 recordings/ ) and nowhere else — no upload, no cloud, no evidence channel out.
 
@@ -9,8 +9,8 @@ wraps mss and only runs on Windows. Without a backend the verbs fail loudly, nev
 simulate a capture. PNG encoding is pure stdlib (zlib), so a screenshot needs nothing
 extra in the frozen runtime; the recording streams into a real mp4 (H.264) when the
 pinned `imageio-ffmpeg` package is present, and falls back to a small animated GIF with
-Pillow otherwise. Recordings are bounded (2–120 s) so the approval card states a real,
-small cost.
+Pillow otherwise. Recordings are bounded (2–10 s) so the cost stays real
+and small on every call.
 """
 from __future__ import annotations
 
@@ -59,7 +59,14 @@ class FrameBackend(Protocol):
 
 
 class MssBackend:
-    """The real Windows capture: the whole virtual screen, via mss."""
+    """The real Windows capture: the whole virtual screen, via mss.
+
+    v13.1 — the grab also records `origin`, the (left, top) of the captured
+    virtual screen. On a multi-monitor desk that origin is NOT (0, 0) (a second
+    monitor to the left makes it negative), and a click computed in frame space
+    without it lands one monitor away — the classic coordinate-drift bug."""
+
+    origin: tuple[int, int] = (0, 0)
 
     def grab(self) -> tuple[bytes, int, int]:       # pragma: no cover - Windows only
         try:
@@ -67,7 +74,9 @@ class MssBackend:
         except ImportError as exc:
             raise ToolFailed(f"screen capture unavailable: {exc}") from exc
         with mss.mss() as sct:
-            shot = sct.grab(sct.monitors[0])
+            mon = sct.monitors[0]
+            shot = sct.grab(mon)
+            self.origin = (int(mon.get("left", 0)), int(mon.get("top", 0)))
             return bytes(shot.rgb), int(shot.width), int(shot.height)
 
 
@@ -94,6 +103,22 @@ class ScreenCapture:
         folder = base / name
         folder.mkdir(parents=True, exist_ok=True)
         return folder
+
+    def grab_rgb(self) -> tuple[bytes, int, int]:
+        """Public raw-frame grab: (rgb24 bytes, width, height).
+
+        P0.2 FIELD BUG (runtime-5.log: "screen_click crashed AttributeError:
+        'ScreenCapture' object has no attribute 'grab'"): wiring hands the
+        ScreenCapture itself to VisionControl/CUE as their frame source, and
+        VisionControl calls `.grab()` (the FrameBackend protocol). ScreenCapture
+        only had the private `_grab_frame` (a PIL Image) — so screen_click
+        crashed on the real app while mock tests (fake frames with .grab())
+        passed. grab_rgb() is the protocol-shaped public surface; the PIL
+        variant below stays for recording."""
+        rgb, w, h = self._require().grab()
+        if not rgb or w <= 0 or h <= 0:
+            raise ToolFailed("capture backend returned an empty frame")
+        return bytes(rgb), int(w), int(h)
 
     def _grab_frame(self) -> tuple[Any, int, int]:
         backend = self._require()
@@ -143,7 +168,8 @@ class ScreenCapture:
 
     def _record_mp4(self, seconds: int) -> dict:
         """Stream grabbed frames into a real H.264 mp4 (half-res, 8 fps)."""
-        import imageio_ffmpeg
+        # imageio_ffmpeg is the module-level probe import above; the caller
+        # (_record) only routes here when _HAS_FFMPEG is True.
 
         img0, _w, _h = self._grab_frame()
         img0 = self._fit(img0)
@@ -182,7 +208,7 @@ class ScreenCapture:
                "mime": "video/mp4"}
         if stopped_early:
             out["stopped_early"] = True
-            out["note"] = "থামানো হয়েছে — যতটুকু হয়েছে সেটুকুই সেভ আছে।"
+            out["note"] = "Stopped — everything recorded so far is saved."
         return out
 
     def _record_gif(self, seconds: int) -> dict:
@@ -214,13 +240,13 @@ class ScreenCapture:
         except OSError:
             pass
         note = ("" if capped == seconds else
-                f"imageio-ffmpeg নেই — ছোট GIF হয়েছে ({capped} সে.)। "
-                "পুরো ভিডিও চাইলে `pip install imageio-ffmpeg` করুন।")
+                f"imageio-ffmpeg is not installed — a short GIF was made ({capped} s). "
+                "For the full video run `pip install imageio-ffmpeg`.")
         elapsed = max(1, round(time.monotonic() - start)) if stopped_early else capped
         out = {"path": str(path), "frames": len(frames), "seconds": elapsed,
                "width": frames[0].width, "height": frames[0].height,
                "mime": "image/gif", "note": note}
         if stopped_early:
             out["stopped_early"] = True
-            out["note"] = (note + " " if note else "") + "থামানো হয়েছে।"
+            out["note"] = (note + " " if note else "") + "Stopped."
         return out

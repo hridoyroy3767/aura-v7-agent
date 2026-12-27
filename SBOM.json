@@ -3,11 +3,11 @@
  "specVersion": "1.5",
  "version": 1,
  "metadata": {
-  "timestamp": "2026-12-20T03:13:41+00:00",
+  "timestamp": "2026-12-27T09:01:06+00:00",
   "component": {
    "type": "application",
    "name": "AURA",
-   "version": "0.1.0"
+   "version": "13.26.1"
   },
   "tools": [
    {
@@ -25,7 +25,19 @@
    "properties": [
     {
      "name": "used_by",
-     "value": "runtime/myagent/tools/screen.py"
+     "value": "runtime/myagent/perception/wgc_capture.py, runtime/myagent/tools/computer_use.py, runtime/myagent/tools/screen.py, runtime/myagent/tools/vision_control.py"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "certifi",
+   "group": "python",
+   "version": "2026.11.20",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/net.py"
     }
    ]
   },
@@ -50,6 +62,42 @@
     {
      "name": "used_by",
      "value": "installer/updater.py, runtime/myagent/storage/db.py, scripts/msi_rollback_e2e.py, scripts/sign_update.py"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "docx",
+   "group": "python",
+   "version": "unpinned",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/tools/executor.py"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "fitz",
+   "group": "python",
+   "version": "unpinned",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/tools/executor.py"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "happens",
+   "group": "python",
+   "version": "unpinned",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/tools/office_live.py"
     }
    ]
   },
@@ -91,13 +139,25 @@
   },
   {
    "type": "library",
-   "name": "playwright",
+   "name": "openpyxl",
    "group": "python",
-   "version": "unpinned",
+   "version": "3.1.5",
    "properties": [
     {
      "name": "used_by",
-     "value": "runtime/myagent/tools/browser.py, runtime/myagent/tools/tabview.py"
+     "value": "runtime/myagent/tools/executor.py, runtime/myagent/tools/office_live.py"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "psutil",
+   "group": "python",
+   "version": "7.2.2",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/tools/status.py"
     }
    ]
   },
@@ -121,7 +181,7 @@
    "properties": [
     {
      "name": "used_by",
-     "value": "runtime/myagent/perception/capture.py, runtime/myagent/tools/windows_input.py"
+     "value": "runtime/myagent/perception/capture.py, runtime/myagent/perception/wgc_capture.py, runtime/myagent/tools/windows_input.py"
     }
    ]
   },
@@ -133,7 +193,43 @@
    "properties": [
     {
      "name": "used_by",
-     "value": "runtime/myagent/tools/windows_input.py, runtime/myagent/tools/windows_uia.py"
+     "value": "runtime/myagent/tools/vision_control.py, runtime/myagent/tools/windows_input.py, runtime/myagent/tools/windows_uia.py"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "the",
+   "group": "python",
+   "version": "unpinned",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/memory/manager.py, runtime/myagent/runtime.py"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "win32clipboard",
+   "group": "python",
+   "version": "unpinned",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/tools/executor.py"
+    }
+   ]
+  },
+  {
+   "type": "library",
+   "name": "win32com",
+   "group": "python",
+   "version": "unpinned",
+   "properties": [
+    {
+     "name": "used_by",
+     "value": "runtime/myagent/tools/apps.py, runtime/myagent/tools/office_live.py"
     }
    ]
   },
@@ -145,15 +241,39 @@
    "properties": [
     {
      "name": "used_by",
-     "value": "runtime/myagent/perception/ocr.py, runtime/myagent/tools/radio.py"
+     "value": "runtime/myagent/perception/ocr.py, runtime/myagent/perception/wgc_capture.py, runtime/myagent/tools/radio.py"
     }
    ]
+  },
+  {
+   "type": "library",
+   "name": "@fontsource/inter",
+   "group": "npm",
+   "version": "5.3.2"
+  },
+  {
+   "type": "library",
+   "name": "@fontsource/jetbrains-mono",
+   "group": "npm",
+   "version": "5.3.1"
   },
   {
    "type": "library",
    "name": "@tauri-apps/api",
    "group": "npm",
    "version": "2.13.0"
+  },
+  {
+   "type": "library",
+   "name": "lucide-react",
+   "group": "npm",
+   "version": "1.95.0"
+  },
+  {
+   "type": "library",
+   "name": "mermaid",
+   "group": "npm",
+   "version": "13.0.0"
   },
   {
    "type": "library",
@@ -177,21 +297,34 @@
  "x-notes": {
   "python_third_party": [
    "PIL",
+   "certifi",
    "comtypes",
    "cryptography",
+   "docx",
+   "fitz",
+   "happens",
    "imageio_ffmpeg",
    "jsonschema",
    "mss",
-   "playwright",
+   "openpyxl",
+   "psutil",
    "pycaw",
    "pygetwindow",
    "pywinauto",
+   "the",
+   "win32clipboard",
+   "win32com",
    "winsdk"
   ],
   "unpinned": [
    "PIL",
+   "docx",
+   "fitz",
+   "happens",
    "imageio_ffmpeg",
-   "playwright"
+   "the",
+   "win32clipboard",
+   "win32com"
   ],
   "generated_from": [
    "source Python imports (excluding tests/build caches)",

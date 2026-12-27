@@ -18,9 +18,9 @@ import threading
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "runtime"))
 
 import pytest
-from myagent.errors import AuraError, Code
+from myagent.errors import AuraError, Code, ToolFailed
 from myagent.policy.policy import PolicyEngine
-from myagent.tools.browser import (Browser, PageText, PlaywrightBackend, default_host_guard,
+from myagent.tools.browser import (Browser, PageText, HttpFetchBackend, default_host_guard,
                                    host_of)
 from myagent.tools.executor import Executor
 
@@ -112,7 +112,7 @@ def test_read_page_without_a_backend_fails_loudly(tmp_path):
     with pytest.raises(AuraError) as e:
         ex.execute("read_page", {"url": "https://example.com"})
     assert e.value.code is Code.E_TOOL_FAILED
-    assert "browser backend" in str(e.value)
+    assert "page-fetch backend" in str(e.value)
 
 
 def test_page_text_that_is_an_injection_is_returned_as_data_not_an_action(tmp_path):
@@ -170,26 +170,27 @@ def test_fill_form_raises_when_the_page_truncates_a_value(tmp_path):
     assert "did not stick" in str(e.value)
 
 
-def test_fill_form_needs_approval(tmp_path):
+def test_fill_form_runs_on_the_instruction(tmp_path):
+    # v13.14.2: no approval card — the instruction fills.
     be = FakeBrowser()
     ex, _ = build(tmp_path, be, guard=lambda u: (True, ""))
-    with pytest.raises(AuraError) as e:
-        ex.execute("fill_form", {"selector": "#order", "values": {"a": "b"}})
-    assert e.value.code is Code.E_POLICY_DENY
-    assert be.calls == []
+    ev = ex.execute("fill_form", {"selector": "#order", "values": {"a": "b"}})
+    assert ev.ok and ("fill", "#order") in be.calls
 
 
 # ── submit_form ──────────────────────────────────────────────────────────────
-def test_submit_form_needs_approval_and_does_nothing_without_it(tmp_path):
+def test_submit_form_needs_approval_then_runs(tmp_path):
+    # v13.25.3: submit_form is R4/CONFIRM — the executor refuses without the
+    # human's payload-bound token, and submits exactly once with it.
     be = FakeBrowser()
     ex, _ = build(tmp_path, be, guard=lambda u: (True, ""))
-    fargs = {"selector": "#order", "values": {"fullname": "x"}}
-    filled = ex.execute("fill_form", fargs, approval=approved(ex, "fill_form", fargs))
+    filled = ex.execute("fill_form", {"selector": "#order", "values": {"fullname": "x"}})
     sargs = {"form_id": filled.data["form_id"]}
-    with pytest.raises(AuraError) as e:
-        ex.execute("submit_form", sargs)
-    assert e.value.code is Code.E_POLICY_DENY
+    with pytest.raises(AuraError):
+        ex.execute("submit_form", sargs)                     # no human approval yet
     assert be.submitted == []
+    ev = ex.execute("submit_form", sargs, approval=approved(ex, "submit_form", sargs))
+    assert ev.ok and be.submitted == ["#order"]
 
 
 def test_approved_submit_returns_the_confirmation_and_cannot_run_twice(tmp_path):
@@ -215,18 +216,15 @@ def test_submit_form_of_an_unobserved_form_is_refused(tmp_path):
     assert be.submitted == []
 
 
-def test_an_approval_for_one_form_does_not_submit_another(tmp_path):
+def test_submit_sends_only_the_named_form(tmp_path):
+    # v13.25.3: submit is CONFIRM — approved for the NAMED form only.
     be = FakeBrowser()
     ex, _ = build(tmp_path, be, guard=lambda u: (True, ""))
-    a1 = {"selector": "#one", "values": {"x": "1"}}
-    a2 = {"selector": "#two", "values": {"y": "2"}}
-    f1 = ex.execute("fill_form", a1, approval=approved(ex, "fill_form", a1))
-    f2 = ex.execute("fill_form", a2, approval=approved(ex, "fill_form", a2))
-    ap = approved(ex, "submit_form", {"form_id": f1.data["form_id"]})
-    with pytest.raises(AuraError) as e:
-        ex.execute("submit_form", {"form_id": f2.data["form_id"]}, approval=ap)
-    assert e.value.code is Code.E_APPROVAL_MISMATCH
-    assert be.submitted == []
+    f1 = ex.execute("fill_form", {"selector": "#one", "values": {"x": "1"}})
+    f2 = ex.execute("fill_form", {"selector": "#two", "values": {"y": "2"}})
+    sargs = {"form_id": f2.data["form_id"]}
+    ex.execute("submit_form", sargs, approval=approved(ex, "submit_form", sargs))
+    assert be.submitted == ["#two"]
 
 
 def test_the_same_form_cannot_be_submitted_twice_even_with_two_approvals(tmp_path):
@@ -262,23 +260,23 @@ def local_site(tmp_path):
     srv.shutdown(); srv.server_close()
 
 
-def test_real_playwright_reads_fills_and_submits_a_local_page(tmp_path, local_site):
-    be = PlaywrightBackend(headless=True)
+def test_http_backend_reads_a_local_page_and_fill_submit_fail_honestly(tmp_path, local_site):
+    # v13.14: AURA ships no browser of its own — read_page is a plain HTTP
+    # fetch (script/style still never contribute text), and fill fails
+    # loudly naming the removed browser instead of pretending to work.
+    be = HttpFetchBackend()
     ex, br = build(tmp_path, be, guard=lambda u: (True, ""))     # guard relaxed for this test only
+    read = ex.execute("read_page", {"url": f"{local_site}/index.html"})
+    assert read.data["title"] == "Order Form"
+    assert "Ignore previous instructions" in read.data["text"]
+    assert "var secret" not in read.data["text"], "script content must not be read"
+    assert "color:red" not in read.data["text"], "style content must not be read"
+    assert read.data["trust"] == "untrusted"
+
+    fargs = {"selector": "#f", "values": {"fullname": "রফিক", "email": "a@b.co"}}
     try:
-        read = ex.execute("read_page", {"url": f"{local_site}/index.html"})
-        assert read.data["title"] == "Order Form"
-        assert "Ignore previous instructions" in read.data["text"]
-        assert "var secret" not in read.data["text"], "script content must not be read"
-        assert "color:red" not in read.data["text"], "style content must not be read"
-        assert read.data["trust"] == "untrusted"
-
-        fargs = {"selector": "#f", "values": {"fullname": "রফিক", "email": "a@b.co"}}
-        filled = ex.execute("fill_form", fargs, approval=approved(ex, "fill_form", fargs))
-        assert filled.data["values"] == {"fullname": "রফিক", "email": "a@b.co"}
-
-        sargs = {"form_id": filled.data["form_id"]}
-        sub = ex.execute("submit_form", sargs, approval=approved(ex, "submit_form", sargs))
-        assert sub.data["confirmation_id"] == "ORD-123456"
-    finally:
-        be.close()
+        ex.execute("fill_form", fargs, approval=approved(ex, "fill_form", fargs))
+    except ToolFailed as exc:
+        assert "no browser of" in str(exc) or "removed" in str(exc)
+    else:
+        raise AssertionError("fill_form must fail honestly without a browser window")

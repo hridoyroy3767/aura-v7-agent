@@ -1,6 +1,5 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import { liveVoiceDev } from './live-vite-plugin'
 
 // Dev-only: Vite forwards /ipc and /session-token to the loopback dev runtime
 // (runtime/myagent/api/devserver.py --http-port 5199). In a production build these paths do
@@ -8,7 +7,7 @@ import { liveVoiceDev } from './live-vite-plugin'
 const DEV_RUNTIME = process.env.AURA_DEV_RUNTIME ?? 'http://127.0.0.1:5199'
 
 export default defineConfig({
-  plugins: [react(), liveVoiceDev()],
+  plugins: [react()],
   server: {
     host: '0.0.0.0',
     port: 5180,

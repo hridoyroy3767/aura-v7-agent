@@ -1,6 +1,6 @@
 """P6 — the OS event observer. Opt-in, throttled, and never a keylogger.
 
-The contract's note is blunt: "কোনো কিলগার নয় — কোডে hook নেই" — no keylogger, no hooks in code.
+The contract's note is blunt: "no keylogger, no hooks in code" — and that is enforced here.
 This module does not install a keyboard hook and contains no call that reads keystrokes.
 What it offers is a bounded, opt-in stream of *window-level* facts (which window took focus,
 when the user was idle) — the minimum needed for "the user switched to Excel" style context.
@@ -21,7 +21,7 @@ import collections
 import os
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Callable
 
 from ..errors import AuraError, Code
 
@@ -55,7 +55,8 @@ def windows_foreground() -> str | None:
     try:
         import ctypes
 
-        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        from ..tools.window_manager import _configure_user32   # P0.1 FIX 2
+        user32 = _configure_user32(ctypes.windll.user32, ctypes)  # type: ignore[attr-defined]
         hwnd = user32.GetForegroundWindow()
         if not hwnd:
             return None

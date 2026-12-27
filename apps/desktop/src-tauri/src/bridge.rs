@@ -62,12 +62,15 @@ impl RuntimeClient {
 /// Per-op budgets, owned by this side of the pipe — the webview cannot ask for more time.
 ///
 /// `UserCommand` runs the planner, whose provider call may itself wait up to 45 s on its
-/// socket; `ConfirmResult` runs the approved steps. Everything else is a fast local query.
-/// The old hard-coded 15 s for *every* op is what turned a slow plan into E_TIMEOUT in
-/// the UI (both the Command Center and the voice bridge hit it).
+/// socket, and a tool-heavy turn adds search + browser launches on top — 60 s used to cut
+/// such a turn off mid-flight. `ConfirmResult` runs the approved steps and gets the same.
+/// `ToolInvoke` (voice tools and the command centre) launches Chromium and fetches pages;
+/// 15 s killed `play_youtube` before its fallbacks could run. Everything else is a fast
+/// local query on the tight default.
 fn deadline_ms_for(op: &str) -> u64 {
     match op {
-        "UserCommand" | "ConfirmResult" => 60_000,
+        "UserCommand" | "ConfirmResult" => 240_000,
+        "ToolInvoke" => 120_000,
         _ => 15_000,
     }
 }
@@ -92,9 +95,15 @@ async fn send_envelope(
     if reply.ok {
         Ok(reply.result.unwrap_or(serde_json::Value::Null))
     } else {
+        // Keep the runtime's message, not just its code: the planner narrates tool errors
+        // back to the user, and a bare "E_TIMEOUT" is what produced the useless
+        // "technical error" apologies instead of an actionable reason.
         Err(reply
             .error
-            .map(|error| error.code)
+            .map(|error| match error.message.filter(|m| !m.is_empty()) {
+                Some(message) => format!("{}: {}", error.code, message),
+                None => error.code,
+            })
             .unwrap_or_else(|| "E_TOOL_FAILED".into()))
     }
 }
@@ -205,6 +214,60 @@ pub fn mark_recording_stop() -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({ "ok": true, "path": path.to_string_lossy() }))
 }
 
+/// v9.8 — the settings page's provider options (endpoint, model ID, timeout)
+/// must actually reach the runtime. The field report showed options that
+/// looked configured but were never used: only the API key ever travelled.
+/// This command persists them to AURA_HOME/provider_config.json; the runtime's
+/// provider layer reads that file at call time, so a settings change takes
+/// effect without restarting anything.
+#[tauri::command]
+pub fn save_provider_config(config: serde_json::Value) -> Result<serde_json::Value, String> {
+    let dir = aura_home()?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join("provider_config.json");
+    let body = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
+    std::fs::write(&path, body).map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "ok": true, "path": path.to_string_lossy() }))
+}
+
+/// App-level window controls — always allowed, unlike the `plugin:window|*`
+/// surface (the field build had no capabilities file, so every window command
+/// was denied and the min/max/close buttons looked dead). Tauri injects the
+/// CALLING window here, so no label guessing is involved.
+#[tauri::command]
+pub fn window_control(window: tauri::WebviewWindow, action: String) -> Result<bool, String> {
+    match action.as_str() {
+        "minimize" => {
+            window.minimize().map_err(|e| e.to_string())?;
+        }
+        "maximize" => {
+            if window.is_maximized().map_err(|e| e.to_string())? {
+                window.unmaximize().map_err(|e| e.to_string())?;
+            } else {
+                window.maximize().map_err(|e| e.to_string())?;
+            }
+        }
+        "close" => {
+            window.close().map_err(|e| e.to_string())?;
+        }
+        other => {
+            return Err(format!(
+                "unknown window action {other:?} — use minimize/maximize/close"
+            ))
+        }
+    }
+    Ok(true)
+}
+
+/// Frameless-titlebar drag start. Same reasoning as `window_control`: an app
+/// command instead of `plugin:window|start_dragging`, so dragging works even
+/// when the window plugin permissions are missing or renamed.
+#[tauri::command]
+pub fn begin_window_drag(window: tauri::WebviewWindow) -> Result<bool, String> {
+    window.start_dragging().map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{deadline_ms_for, stop_marker_path_in};
@@ -217,9 +280,16 @@ mod tests {
 
     #[test]
     fn planning_and_confirm_get_a_real_budget() {
-        // a plan is an LLM round-trip; 15 s was the bug this map exists to fix
-        assert_eq!(deadline_ms_for("UserCommand"), 60_000);
-        assert_eq!(deadline_ms_for("ConfirmResult"), 60_000);
+        // a plan is an LLM round-trip plus tool calls; 60 s cut tool-heavy turns off
+        assert_eq!(deadline_ms_for("UserCommand"), 240_000);
+        assert_eq!(deadline_ms_for("ConfirmResult"), 240_000);
+    }
+
+    #[test]
+    fn tool_calls_get_a_browser_budget() {
+        // play_youtube launches Chromium and fetches pages; 15 s killed it before
+        // its fallbacks could run (field bug: every voice tool answered "technical error")
+        assert_eq!(deadline_ms_for("ToolInvoke"), 120_000);
     }
 
     #[test]

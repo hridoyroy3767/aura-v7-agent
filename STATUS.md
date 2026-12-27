@@ -1,348 +1,1843 @@
 # AURA — build status
 
-Last updated: 2026-12-18 · every number below is reproducible with the commands shown.
+Last updated: 2026-12-27 · v13.26.1 · every number below is reproducible with the
+commands in `README.md`.
 
-## দ্রুত অগ্রগতি (বাংলা)
+## Current state
 
-- **যা কাজ করছে:** নিরাপদ approval/policy core, Python runtime, Memory Explorer, ৩টি fixed persona profile ও consent-gated screen context। Active PR #25-এ responsive AURA workspace ও native keyring Settings-এর সঙ্গে opt-in always-on-top animated companion এবং allowlisted global push-to-talk যুক্ত করার কাজ চলছে। PTT শুধু আগে থেকে explicit-consented Live session-এ মাইক খোলে; session শুরু বা background capture করে না। Daily web brief ও phone remote এখনো অসম্পন্ন। Voice transcript থেকে task পাঠাতে আলাদা explicit action এবং একই policy/approval gate থাকে।
-- **যাচাই:** বর্তমান commit `0f5fe15`-এ `npm run verify` — typecheck, **93/93 tests**, production build PASS; `npm audit` **0 vulnerabilities**; `agent/audit.sh` **11/11 PASS**। Windows run **50100214391** PASS: full Python/named-pipe/Playwright, frontend, Rust formatting, frozen runtime, MSVC Tauri compile ও native Rust tests। Tauri installed-app UI/overlay interaction, real keyring/provider calls, এবং MSI install proof এখনও NOT TESTED।
-- **P2 provider কাজ:** Gemini/Grok request handling, secret-safe errors, bounded responses, transient error-এ একবার bounded retry ও provider fallback; Grok এখন xAI Responses API (`grok-4.7`) ও planner JSON Schema mode ব্যবহার করে। Gemini adapter-এ saved OS credential store থেকে runtime subprocess-এর env-এ key bridge যুক্ত; text model allowlist + `AURA_GEMINI_MODEL` option যোগ (default `gemini-3.8-flash`, Gemini 4 Hydrogen/3.8/3.6/3.5 Flash-Lite/3.1 Flash-Lite ও Gemma 4 IDs)। Offline planner tests 27/27 pass, including every allowlisted model ID, selected-model URL routing, and outage/error sanitization; health tests pass. Full Python suite: 217 collected, 216 passed and 1 Windows-only skip. Added `docs/GEMINI_MODELS_BN.md` with model choices, configuration and free-tier/data-use caveats. Tauri host compile here blocked because Linux environment lacks `gdk-3.0`; Windows CI/build still needed. Updated `.github/workflows/windows-p1.yml` to trigger on Gemini provider/planner changes and run full Python suite (including Windows named-pipe, P2 mocked planner), Rust host compile/tests, and frontend checks; workflow was pushed and run on GitHub; first run failed during collection due Linux-only `/tmp` and was fixed with `tempfile.gettempdir()`. Next run failed at SBOM freshness: generator stored OS-native path separators, so Windows produced backslashes while committed SBOM used Linux forward slashes. Fixed generator with canonical POSIX paths, added regression assertion, regenerated SBOM, and expanded workflow path filters. After the SBOM fix, the next GitHub Windows run exposed test portability issues: `tests/test_policy.py` hard-coded `/home/user/Documents`, and two runtime assertions decoded Bengali files with Windows' locale encoding. Changed policy test root to `tempfile.gettempdir()` and explicit UTF-8 reads; targeted runtime+policy tests 22/22 pass and full local suite now 217 passed + 1 Windows-only skip (218 collected). Latest GitHub run exposed one more Windows issue: configured allow-root path is not normalized before comparison (Windows 8.3 path alias). `path_allowed()` now resolves roots as well as targets and has an alias regression test; targeted policy/runtime/SBOM tests pass. Updated CI trigger path. The final Windows rerun after the Playwright dependency, Chromium install step, and JSON-escaped fixture-root fix passed end-to-end (run 49743207915, 2026-12-16). **Live-smoke harness ready (2026-12-16):** `scripts/gemini_smoke.py` runs one bounded real planning call through `build_messages` → `GeminiProvider` → `Planner` → policy, prints only a fixed ASCII summary (never the key), and exits 2 with setup help when `GEMINI_API_KEY` is absent — no request attempted. Manual-only workflow `.github/workflows/gemini-smoke.yml` (`workflow_dispatch`, never push/PR) plus 4 offline tests (PR #3, CI green: 49769992021 / 49770919426). The first live call still needs the user to add the repository secret `GEMINI_API_KEY` and press Run workflow. **Real provider behavior remains NOT TESTED** until that run; no provider call or key access by assistant.
-- **P3 voice error-path instrumentation:** roadmap-এর "response parser/error path isolate" ধাপ এখন code+test-এ আছে — প্রতিটি voice failure-এ machine-readable `reason` (`response-decode`, `response-process`, `server-rejected`, `relay`, `socket`, `startup`, `timeout`, `setup`), decode failure-এ frame shape+size ও classified cause (কোনো payload/audio ছাড়া), `JSON.parse`-এর snippet-echoing message বাদ। +৯ নতুন UI test (মোট 63/63) — PR #4, CI green (49773819312 / 49774555874)। তারপর নতুন MSI build সফল (49774555714, artifact `AURA-Windows-MSI`)। ব্যবহারকারীর installed app-এ পরবর্তী voice failure এখন ঠিক কোন category-তে হয়েছে সেটা দেখাবে; root cause সেই নতুন message থেকে নির্ধারিত হবে। **P3 gate-এর “read and correct” অংশ বন্ধ (PR #6):** প্রতিটি transcript লাইনে সংশোধন → textarea → সংরক্ষণ/বাতিল (খালি draft save হয় না), status chip-এ mute অবস্থায় “মাইক বন্ধ”; +৩ integration test (মোট 66/66) — CI green (49784546887 / 49785951311), নতুন MSI সফল (49785951247)। User live conversation চালিয়েছেন (নিজের রিপোর্ট)।
-- **PR #8 (2026-12-16) — P1 lifecycle proof + P4 export + Windows-half:** `sidecar.rs`-এ প্রথম lifecycle tests (cfg(test) spawn hook): live child restart হয় না; kill → backoff-সহ restart → MAX_RESTARTS=3-এ sticky SafeMode; failed respawn-এ `Restarting(n)`; প্রথম backoff ঘড়িতে মাপা। নতুন `sidecar/job.rs`: kill-on-close Windows Job Object (kernel32 FFI, নতুন crate ছাড়া, SDK layout compile-time assert 64/48/144) — crash হলেও runtime child orphan হয় না; CI test-এ job drop করে child মরা প্রমাণিত। P4: Memory Explorer-এ client-side JSON export (versioned payload) + ২ test। Windows-half: real `windows_foreground()` (user32) + `tests/test_windows_half.py` (guards সব OS-এ, real OS calls শুধু Windows runner-এ)। CI সবুজ: PR run 49803763922, main p1 49804869808, main MSI 49804869833 (artifact `AURA-Windows-MSI`)। Desktop tests 68/68। sandbox report-এর honesty text Job Object অবস্থা অনুযায়ী হালনাগাদ।
-- **যা এখনো অসম্পূর্ণ/অযাচাইকৃত:** Tauri shortcut/overlay-র packaged-app runtime interaction; installed-app launch/shutdown ও packaged sidecar path; user-এর আসল OS keyring/account দিয়ে provider/live-call test; Windows Job Object-এর বাইরে restricted-token isolation; daily memory-informed web picks; phone remote; dedicated local STT ও wake-word; MSI/install proof-ও এই branch-এ নেই। Gemini/Grok real calls user-controlled harness/secret run-এর অপেক্ষায়। npm audit clean (0 vulnerabilities) — pinned Vite/Vitest remediation সম্পন্ন।
-- **PR #10 (2026-12-16) — dashboard + P7 MSI apply/e2e:** নতুন `features/dashboard` — রানটাইম/provider/মেমরি/নীতি KPI tile, স্মৃতি-বিন্যাস bar, live যাচাই তালিকা, Bengali অঙ্ক; শুধু HealthProbe(deep)+MemoryManage পড়ে, ব্যর্থতা ব্যর্থতাই দেখায় (সবুজ শূন্য নয়) +৬ test → UI 74/74। P7: `installer/updater.py`-এ `msiexec_command`/`msiexec_apply` (`/qn /norestart /l*v`, injected runner, non-zero → `E_UPGRADE_REFUSED` rollback-point-intact সহ) +৫ test → updater 26/26। **CI-তে আসল e2e:** windows-installer workflow নির্মাণ-পরবর্তী MSI সত্যিকারের Windows runner-এ silent install **ও** uninstall করে (exit 0/0) — roadmap-এর "MSI apply end-to-end" এখন প্রমাণিত। Runs: PR 49826048115, main p1 49827108132, main MSI 49827108153।
-- **PR #13 (2026-12-16) — P5/P6 আসল Windows backend প্রমাণিত:** CI runner-এ আসল WinForms window তৈরি করে `WindowsUiaBackend` দিয়ে পুরো `Uia.click` path (নামে খোঁজ → describe → আসল InvokePattern) — click-এ button label বদলেছে, মানে সত্যিই কাজ করেছে; নাম না থাকলে জোরালো refusal। P6: `WindowsOcrBackend` (Windows.Media.Ocr via `winsdk`) OS font-এ আঁকা PNG-তে "AURA OCR 42" পড়েছে + `ContextExtractor` দিয়ে end-to-end (`kind=ocr`)। CI `pywinauto`+`winsdk` শুধু এই test-এর জন্য ইনস্টল করে — `requirements.lock` ও frozen runtime অক্ষত (প্যাকিং আলাদা ধাপ)। Runs: PR 49837087031, main p1 49838218014, main MSI 49838218049।
-- **PR #15 (2026-12-16) — P7 release hardening:** নতুন `RELEASE.md` — release checklist, SLO টেবিল (merge safety, MSI install 100%, ৭-দিনের high/critical patch, orphan ০, replay ০ — প্রতিটির measurement সহ), dependency advisory review (দুই pinned dep `cryptography==51.0.1`/`jsonschema==4.26.0` = **০ known vulnerability**, PyPI/OSV feed), rollback procedure ও GHSA publish steps। windows-installer workflow-এ **optional signtool signing step** — শুধু secret থাকলে SHA-256+timestamp sign ও verify করে, না থাকলে skip line দিয়ে আগের মতো unsigned MSI যায় (কখনো নকল pass নয়)। Secret hygiene: workflow-এ একমাত্র secret `GEMINI_API_KEY` (user-run smoke)।
-- **PR #16 (2026-12-16) — Phase B: provider frozen runtime-এ প্যাকড:** `requirements.lock`-এ `pywinauto==0.6.9` + `winsdk==1.0.0b10` (win32 marker — Linux dev install অক্ষত থাকে), PyInstaller `--collect-all winsdk`, আর **নতুন self-test step**: ঠিক নির্মাণের পর `aura-runtime.exe` নিজে থেকে দুই provider import করে (`AURA_SELFTEST=1`) — "ফাইল তৈরি হয়েছে" নয়, "ফাইলে provider আসলে আছে" — উভয় workflow-এ (windows-p1 + installer, তাই MSI-তেও যাওয়া বিট প্রমাণিত)। `gen_sbom` এখন marker-strip করে; SBOM regen; advisory script চারোটি pin-ই দেখাচ্ছে ০ known vulnerability।
-- **PR #19 (2026-12-17) — P7 version-rollback e2e (আসল msiexec):** CI দুইটা MSI বানায় (টুকরো নয় — version bump করে দ্বিতীয় build), তারপর `scripts/msi_rollback_e2e.py` **৭ ধাপে** সত্যিকারের Windows Installer-এর বিরুদ্ধে যাচাই করে: পুরনো install → স্বাক্ষরিত upgrade (পুরনো ProductCode মুছে যায়, ঠিক একটা entry) → **সফল upgrade-এর পর rollback = MSI-র নিজের downgrade-guard দিয়ে refused** (নিচের ভার্সন চুপচাপ বসে না) → raw msiexec downgrade-ও non-zero → ঠিক hash-সহ ভাঙা package → `E_UPGRADE_REFUSED` + rollback point অক্ষত → `rollback()` **keep করা আসল ফাইল দিয়ে** পুনঃ-apply → uninstall শূন্য entry। এর সাথে **দুইটা আসল কারণও ধরা ও ঠিক হলো:** (ক) আগে `rollback()` ফাঁকা path (`Path("")`) পাঠাত — আসল msiexec তা আটকাত; এখন `UpdateState`-এ `current_package`/`previous_package` track হয় ও ঠিক ফাইলটি re-apply হয় (+৩ test → **updater 29/29**)। (খ) প্রথম CI run-এ প্রমাণ হলো Tauri-র **default `allowDowngrades: true`** — আমাদের tauri.conf-এ key ছিল না, তাই পুরনো MSI নিঃশব্দে নতুন ভার্সন ঢুকে পড়ত (আমাদেরই "downgrade is never an update" নীতির বিপরীত)! এখন `bundle.windows.allowDowngrades: false` — টেমপ্লেটে DowngradeErrorMessage branch চালু, e2e লগে আসল refusal message-ও যাচাই হয়। Driver নিজেই `::error` annotation দেয়; কোনো repo-তে secret নেই (throwaway key)।
-- **PR #20 (2026-12-17) — P1 composition root (gap G1):** নতুন `runtime/myagent/wiring.py` — packaged startup-এ এখন আসল backend inject হয়: `WindowsUiaBackend` + আসল foreground check (user32), `WindowsCaptureBackend`, `WindowsOcrBackend`, `PlaywrightBackend`, একটাই shared `PolicyEngine` (executor ও runtime একই engine — approval একজন মিন্ট করে অন্যজন verify করে)। কোনো backend না থাকলে default fail-closed + `WiringReport.degraded`-এ কারণ — কখনো নকল success নয়। `packaged_entry.py` এখন শুধু `build_runtime()` কল করে ও wiring summary ছাপে। Lock-এ যোগ `mss==10.2.0` + `pygetwindow==0.0.9` (০ vuln) — frozen app এখন সত্যিই window capture পারে; SBOM regen। Tests: `test_wiring.py` (৫টা — degrade + wired + one-engine) ও runner-চালানো `test_wiring_windows.py` (প্রতিটা আসল class inject হয়েছে কিনা)। সৎ বাকি: packaged browser-এ playwright lock-এ নেই (dev/CI-তে আছে), audio backend নেই (pycaw/device), voice→command bridge, Settings/Skills UI — gap-analysis অনুযায়ী পরবর্তী।
-- **PR #21 (2026-12-17) — voice→command bridge (gap G3):** VoicePanel-এ প্রতিটি **user** transcript line-এ «কমান্ড হিসেবে পাঠান» — স্পষ্ট প্রতি-কমান্ড নিশ্চয়তা, ঠিক যেই `UserCommand` IPC Command Center ব্যবহার করে সেটাই (policy/approval bypass নেই); transcript Google Live API দিয়ে আসে বলে **সবসময় `untrusted_source: true`**। Assistant line-এ কোনো command button নেই (কথোপকথন আলাদাই থাকে)। ফল card-এ state (Bengali), পরিকল্পনার ধাপ, blocked/denied, **ApprovalCard দিয়ে approve/reject সরাসরি ওখানেই** (ConfirmResult), evidence, ব্যর্থতায় `role="alert"`। Session/persona ঐক্যবদ্ধ (ঐক্যসহ Command Center-এর default persona)। Header copy সৎ: কাজ চালাতে bridge লাগবে, একই নীতি প্রযোজ্য। +৩ নতুন test (untrusted payload, approval decide, refusal alert) → **UI 77/77** + typecheck + build ✓।
-- **PR #22 (2026-12-17) — Phase 3: window + keyboard/mouse verbs:** contract 14→**20 verbs** (model JSON → `gen_contracts.py` regen; `audit.sh`-এর count/path ও health-এর hardcoded `==14` এখন contract-driven) — `focus_window`/`move_window`/`scroll` **R1** (বিনা অনুমোদনে, voice-ও ব্যবহার করতে পারে), `close_window`/`type_keys`/`click_at` **R2** (CONFIRM — মানুষ ছাড়া এক স্ট্রোক/ক্লিকও যায় না); untrusted (voice/page) R2+ লেখা আগের মতোই DENY। নতুন `windows_input.py` — ADR-011 অনুযায়ী injected backend: সাদা-মাত্রায় substring match, ০/একাধিক match → কখনো guess নয়, backend ছাড়া `E_TOOL_FAILED` (কখনো fake success নয়); click/scroll আগে target window focus করে তবেই পিক্সেল-হিসাবে যায়। Wiring-এ `inputs` যোগ (packaged app-এ কাজ করবে), verifier-এ প্রতি verb-এর evidence shape, SBOM regen (2 importer list)। Tests: fake-input backend দিয়ে **+১০** (approval-gated keystroke/close, অন্য window-এ click নিষেধ, untrusted deny, guess-নিষেধ, health partial-registry guard) → suite **exit 0**, `audit.sh` **11/11** ✓। Honest leftover: real OS calls CI-তে চলে না (ADR-011-এর boundary — Windows runner ছাড়া)।
-- **PR #23 (2026-12-17) — E_TIMEOUT fix (ব্যবহারকারীর স্ক্রিনশট থেকে):** Command Center «প্ল্যান করো» ও voice «কমান্ড হিসেবে পাঠান» দুটোতেই `E_TIMEOUT` — কারণ Rust bridge **প্রতিটা op-এ hardcoded ১৫ সেকেন্ড** deadline পাঠাত, কিন্তু UserCommand-এর LLM plan কলের নিজস্ব socket timeout ৪৫ সেকেন্ড → Python `wait_for(15s)` আগেই কাটাত। Fix: `deadline_ms_for(op)` map — **UserCommand/ConfirmResult = ৬০ সেকেন্ড**, বাকি সব ১৫ই (webview থেকে budget বাড়ানো যায় না, Rust-ই মালিক)। UI-তে সংযোগ-সংক্রান্ত সৎ Bangla hint (`errorHint`: E_TIMEOUT → নেটওয়ার্ক/API key দেখে আবার চেষ্টা; E_RUNTIME_DOWN → অ্যাপ রিস্টার্ট) — আগে message ক্রস হত না (Rust শুধু code পাঠায়) বলে UI ফাঁকা দেখাত। Tests: Rust `cargo test --lib`-এ deadline map-এর ২টা unit test (CI proof), TS `errorHint` test → UI **78/78**, typecheck + build ✓।
-- **PR #24 (2026-12-17) — Phase 4: screen pipeline end-to-end (gap G2 CLOSED):** আগে পর্যন্ত capture/OCR backend wired ছিল কিন্তু **কোনো কাজে পৌঁছাত না** — contexts জমা হত ব্যবহার হত না, UI-তে window capture ছিল না। এখন পূর্ণ loop **সম্মতি → window → capture → OCR → untrusted plan context → ফলাফল**: Command Center-এ «স্ক্রিন কনটেক্সট ব্যবহার করো» checkbox + window input; `UserCommand` payload-এ `use_screen_context`/`screen_window` (ipc contract regen; XOR-ভাঁজে consent বা window ছাড়া **E_SCHEMA_INVALID**, backend ছাড়া **E_TOOL_FAILED** — কখনো অন্ধ plan নয়)। Runtime: broker-এর runtime-owned token দিয়ে `broker.capture` → `extractor.extract` (OCR) → `inbox.admit` (redaction+injection scan) → `contexts` (bounded 20) → plan-এ `<untrusted>` block হিসেবে (screen text কখনো R2+ ধাপ author করতে পারে না — memory-এর মতোই নীতি, test সহ)। Result-এ `screen:{window,kind,chars,untrusted,suspicious}` দেখায়; UI hint বলে নীতি। Tests: **+৭** (capture spy, schema/backend fail-loud, side-effect deny, pipe end-to-end, contract accept/reject, CC payload+UI×2) → suite **exit 0**, UI **81/81**, `audit.sh` **11/11** (node_modules exclude fix সহ) ✓।
-- **Active branch `arena/cf536564-aura-v7-agent` — desktop presence/PTT slice:** AURA-র নিজস্ব near-black/cyan visual system ও responsive workspace (Stonic logo/art/code কপি নয়); CSS avatar এখন voice-state sync করে। আলাদা 300×124 always-on-top transparent companion webview আছে, কিন্তু default hidden এবং Settings-এ explicit opt-in; close button থেকে hide করা যায়, motion-reduction সম্মান করে। Global PTT-তে native plugin-এর allowlisted shortcut, press/release event, in-memory registration ও overlay state যুক্ত; সক্রিয় voice session না থাকলে key কেবল overlay event দেয়। VoicePanel সব view-এ mounted থাকে কিন্তু view-এর বাইরে hidden, তাই session চলমান থাকলে shortcut event পায়; PTT mode-এ session শুরুতেই audio track muted, hold-to-unmute, release-to-mute। Browser preview-তে native shortcut/overlay disabled; shortcut/overlay state AURA বন্ধ হলে reset। Windows run **50100214391**-এ Rust formatting, MSVC host compile ও native Rust tests PASS; packaged UI এখনও যাচাই বাকি, তাই feature map-এ “setup দরকার” বলে চিহ্নিত। Daily web brief ও phone remote এখনো “এখনো নেই”।
-- **G4 Settings/provider slice (active branch):** Gemini + Grok key add/status/remove native Tauri command দিয়ে OS credential store-এ; status boolean মাত্র, key ফেরত পড়ার IPC নেই। Gemini Live একই keyring account ব্যবহার করে; sidecar launch-এর জন্য keyring read `Zeroizing<String>`-এ থাকে; child process startup-এ `GEMINI_API_KEY` ও `XAI_API_KEY` environment পায়। Planner-এর environment launch-time, তাই UI key save/remove-এর পর AURA restart-এর notice দেখায়। Character page বিদ্যমান তিনটি reviewed persona-র style-only picker। Current UI proof: typecheck + build ✓, **93/93** frontend tests ✓; `npm audit` 0 vulnerabilities; `agent/audit.sh` 11/11 PASS। Windows CI **50100214391** full Python/named-pipe/Playwright, frontend, cargo fmt, frozen-runtime, MSVC compile ও native tests PASS। Local Python run Chromium না থাকায় real-Playwright test ব্যর্থ, বাদে pass। Installed-app launch ও real keyring/provider calls NOT TESTED।
-- **গ্রাফিক্যাল হোম ওয়ার্কস্পেস + সাইড চ্যাট (active branch):** PR #26-এর screenshot-inspired home (YOUR WORLD globe, module nodes + connectors, avatar stage, Visual Hub) এই ব্রাঞ্চে cherry-pick করে তিনটা নতুন জিনিস যোগ — (ক) **অ্যানিমেশন**: staggered panel entrance, connector-এ data-flow pulse, globe orbit sweep, starfield/orbit/avatar breathing, voice-channel pill (connecting/active অবস্থা অনুযায়ী) — সবই CSS-only এবং `prefers-reduced-motion` guarded; (খ) **সাইড চ্যাট বক্স** (`HomeChat`): VOICE ট্যাবে SYSTEM READY greeting + টাইপ/সেন্ড, উত্তর শুধু runtime-এর আসল UserCommand রেসপন্স থেকে (plan verdict count, blocked steps, approval হলে Command Center-এর পথনির্দেশ, error code হূবহু), MOCK mode-এ স্পষ্ট চিপ; NOTES ট্যাবে পড়ার মতো সংরক্ষিত নোট; লাইভ ভয়েস এক ক্লিক দূরে (inline toggle)। +9 UI test → **106/106**, typecheck/build ✓, `npm audit` 0, `audit.sh` 11/11, Python 253 passed +8 skipped (Chromium-ভিত্তিকটা CI-তে চলে)।
-- **পরের বড় ধাপ:** packaged-app UI interaction ও MSI install proof; daily consent/memory-informed web picks; phone remote (explicit local/remote permissions); separate STT/wake-word consent; restricted-token isolation beyond Job Object। User-side: `GEMINI_API_KEY` live smoke-এর জন্য নিজের GitHub secret + Run, signing certificate, installed-app acceptance।
-- **AURA v7.1 Phase 0 — source audit (2026-12-18):** মাস্টার ডেভেলপমেন্ট প্রম্পট অনুযায়ী পুরো রিপোর অডিট সম্পন্ন (contracts,40টি runtime মডিউল, Rust host, React UI, 253 pytest + 111 vitest, ADR-001..024) ও তিনটি ফেজ-০ ডকুমেন্ট তৈরি: `AURA_V7_1_IMPLEMENTATION_PLAN.md` (সব ক্ষমতার COMPLETE/PARTIAL/MISSING/NOT_CONNECTED শ্রেণিবিন্যাস + প্রমাণসহ), `AURA_V7_1_FILE_CHANGE_MAP.md` (কোন ক্ষমতায় কোন ফাইল বদলাবে + contract-first verb প্রোটোকল), `AURA_V7_1_TEST_PLAN.md` (TEST 1–14/A–L acceptance traceability + নতুন টেস্ট তালিকা)। সবচেয়ে বড় সত্যিকারের গ্যাপ তিনটি: **`open_app` আসলে launch করে না** (host-side launcher নেই, verifier সৎভাবে "uncertain" বলে), **`set_volume`-এর audio backend wired নেই** (pycaw/device ছাড়া production-এ সবসময় fail-loud), **web research/search একেবারে নেই**; পাশাপাশি WhatsApp (official API ছাড়া), Messenger, settings/battery/network verbs, আর live voice session-এর tool calling এখনো NOT_CONNECTED। Phase 1+ এই ম্যাপ অনুযায়ী এগোবে; কোনোটিই মোকা-সাক্সেস ছাড়া নয়।
-- **AURA v7.1 Phase 1 — error recovery + action audit ledger (2026-12-18):** নতুন `orchestration/recovery.py` — retryable ত্রুটি মাত্র **একবার** আবার চেষ্টা করতে পারে, এবং তখনই যখন contract বলে verbটি idempotent বা R0/R1 (পুনরাবৃত্তি নিরাপদ); policy-deny/schema-ভাঙা/verify-fail কখনো retry হয় না, completed step কখনো দ্বিতীয়বার চলে না — `Runtime._run_with_recovery` তিনটি execution site-এই wired (ALLOW-loop, approval prefix, approved action)। নতুন `diagnostics/audit.py` — `actions` টেবিল এখন সত্যিকারের ledger: প্রতিটি row-তে args-এর **sha256 digest** (আগে সবসময় খালি `""` যাচ্ছিল), ব্যর্থ step-ও `FAILED` row পায় (আগে শুধু success-ই লেখা হতো), আর **মানুষের approve করা action-টি আগে `actions`-এ কোনো row পেত না** — এখন `approval_id` সহ row আছে; raw args (ফাইলের লেখা, message body) কখনো DB-তে যায় না (শুধু digest)। +১০ নতুন টেস্ট (`test_recovery.py` ৫, `test_audit.py` ৫) → স্যুট **২৬৩ passed** +৮ skipped +১ deselected; `audit.sh` **১১/১১**; typecheck/build/vitest **১১১/১১১**, `npm audit` 0। বাকি রইল (কারণসহ): per-step `TaskProgress` push event — IPC-তে এখনো server→client push channel নেই (contract + Rust + TS তিন পাশ লাগবে); `diagnostics/telemetry.py` — provider token/latency counters। উভয়ই `AURA_V7_1_FILE_CHANGE_MAP.md`-তে তালিকাভুক্ত।
-- **AURA v7.1 — ফেজ-০ চার গ্যাপ ফিক্সড (2026-12-18):** (১) **`open_app` এখন সত্যিকারে launch করে** — নতুন `tools/apps.py` (`AppLauncher` + `WindowsLauncher`): allow-list-এর path দিয়ে `subprocess.Popen([path])` (shell নেই, caller-controlled string command-line-এ যায় না), ~৩ সেকেন্ড অপেক্ষায় ctypes `EnumWindows` দিয়ে window title; evidence `{exe_id,pid,path,window_title,launched}`, verifier এখন `pid>0 ∧ launched ∧ title` হলে **ok** (আগে সবসময় uncertain), `start_uri` শুধু `ms-settings:` গ্রহণ করে; (২) **audio/status/radio backend** — `SystemControl` duck-typed (legacy callable + নতুন object API), `PycawBackend` (IAudioEndpointVolume, import প্রথম use-তে — construction ফ্রি), নতুন `get_volume`/`set_mute`, নতুন `status.py` (`get_system_status`: battery 255→`null` কখনো বানো না, disk/shutil, RAM/GlobalMemoryStatusEx, CPU/GetSystemTimes delta, network/wininet; `open_windows_settings` → নির্দিষ্ট ms-settings map), নতুন `radio.py` (`set_wifi_state`/`set_bluetooth_state` → winsdk Radio API, **set পর read-back**, Windows নিষেধ করলে কারণসহ fail; CI-তে radio নেই → সৎ refusal); lock-এ `pycaw==20260927`, `comtypes==1.5.0`, `psutil==7.2.2` (win32 marker); (৩) **লাইভ web research** — নতুন `runtime/myagent/research/`: keyless DuckDuckGo HTML (`search_web`) + Bing news RSS (`get_latest_news`, আসল `pubDate`), প্রতিটি row-তে বাধ্য http(s) URL (না থাকলে drop), `AURA_RESEARCH_FIXTURE` দিয়ে offline test; `handle_command`-এ **citation-locked summarizer seam** (একটি bounded `router.complete` ≤৬০০ টোকেন, শুধু fetched rows থেকে বাংলা উত্তর `[n]` সহ; model/provider না থাকলে `answer:null` — raw rows + URL ই UI-তে দেখানো থাকে, কখনো বানো খবর নয়; ADR-026); (৪) **মেসেজিং + voice tools** — WhatsApp এখন `wired="cloud_api"`: নতুন `CloudApiBackend` (urllib, `WHATSAPP_TOKEN`+`WHATSAPP_PHONE_NUMBER_ID` ছাড়া সংক্ষেপে refusal), নতুন `messenger` channel contract-এ (Meta app review না আসা পর্যন্ত honest refusal), নতুন `search_contact` (০ মিল → fail, একাধিক → `exact:false` + তালিকা, কখনো guess নয়); voice-এর জন্য নতুন IPC op **`ToolInvoke`** (মোট ১০ op) — relay এখন ৮টি R0/R1 tool declare করে (`open_app, set_volume, get_volume, set_mute, get_system_status, open_windows_settings, search_web, get_latest_news`), `toolCall` → `ToolInvoke` → একই `PolicyEngine.decide(untrusted_source=True)`: R0/R1 চলে, R2+ `E_UNTRUSTED_INSTRUCTION`-এ নিষিদ্ধ, **voice path-এ approval mint হয় না** (ADR-025; ADR-022 amended); contract **২৯ verb / ১০ op / ১২ approval** (সব regen, audit.sh verb-check model-driven)। **গেট:** pytest **289 passed** + ৮ skipped + ১ deselected (নতুন `test_v71.py` ২৬টি), `audit.sh` **১১/১১**, typecheck, vitest **112/112**, `vite build`, `npm audit` 0। **এখানে যা verify হয়নি (দাবি করা হয় না):** বাস্তব Windows device-এ pycaw volume read-back, বাস্তব radio hardware, Cloud API তে আসল WhatsApp send, live DDG/Bing fetch, এবং live Gemini `toolCall` — এগুলো windows-latest CI / manual smoke-এ চলবে; `voice/stt.py` (wake word) এখনো নেই।
-- **v7.1.1 — পাইপ/YouTube/Settings ফিক্স (2026-12-18, ইউজার প্যাকেজড-অ্যাপ রিপোর্ট):** ① কারণ ছিল —
-  Windows pipe-এর **লেখা/পড়া** ধাপগুলো `E_RUNTIME_DOWN` ছাড়া যেত (open-এর মতো retry ছিল না), তাই
-  `os error 233`-এর অমসৃণ স্ট্রিং UI-তে error code হিসেবে ফুটে এসেছে; ফিক্স = write/read-ও এখন
-  `E_RUNTIME_DOWN: …` + ৪ সেকেন্ড ready-window retry, আর `tauriTransport`-এ codeless rejection থাকলে
-  সবসময় `E_RUNTIME_DOWN` (কাঁচা Win32 স্ট্রিং কখনো code নয়) → UI বন্ধুত্বপূর্ণ বাংলা ইঙ্গিত দেয়।
-  ② নতুন **`open_url`** verb (R1, কন্ট্রাক্ট ৩০টি) — শুধু http/https, সিস্টেম ডিফল্ট ব্রাউজারে খোলে
-  (ইউটিউবসহ; ভয়েস-রিলেতেও declared, TEST 2); `file:`/`javascript:` = E_SCHEMA_INVALID।
-  ③ `open_windows_settings`-এ `section` এখন ঐচ্ছিক — না দিলে Settings হোম (`ms-settings:`) খোলে;
-  shell door-এর URI অনুমতি এখন `ms-settings:`/`http://`/`https://` (লক্ষ্য-নিরাপদ)।
-  Gates: pytest 291 passed/8 skipped/1 deselected; audit.sh 11/11; vitest 113; typecheck clean;
-  build css 104.16 kB/js 265.69 kB; npm audit 0। **বাস্তব উইন্ডোজ হার্ডওয়্যারে যাচাই বাকি**
-  (স্যান্ডবক্সে নয়) — CI Windows job-এ `cargo test` চলে (নতুন transport test সহ)।
-- **v7.1.2 — ২০-সেকেন্ড নীরব-কাটার ফিক্স (2026-12-19, ইউজার স্ক্রিনশট রিপোর্ট):** নতুন MSI-তে
-  "ইউটিউব খোলো" দিলে বন্ধুত্বপূর্ণ `E_RUNTIME_DOWN` এসেছিল অথচ SYSTEM READY সবুজ — কারণ উইন্ডোজ
-  পাইপ-ওয়ার্কারের dispatch-ঘড়ি **সমতল ২০ সেকেন্ড** ছিল, আর UserCommand-এর envelope budget ৬০ সেকেন্ড
-  (provider socket ৪৫ সেকেন্ড পর্যন্ত বৈধ)। ২০ সেকেন্ডে worker চুপচাপ লাইন কেটে দিত → হোস্ট খালি লাইন
-  parse করতে না পেরে E_RUNTIME_DOWN দেখাত (HealthProbe ১৫ সেকেন্ড < ২০ তাই chip সবুজ — ঠিক সেই মিথ্যা
-  চিত্র)। ফিক্স: worker ঘড়ি এখন envelope `deadline_ms + ২ সেকেন্ড slack` (clamp ৫..৯০; deadline না থাকলে
-  runtime-ডিফল্ট ১৭ সেকেন্ড), আর timeout-এ নীরব কাটার বদলে **সৎ `E_TIMEOUT` উত্তর** (id echo, retryable,
-  warning লগ) — UI এখন "সময় শেষ হয়েছে" দেখায়, মিথ্যা "রানটাইম চালু নেই" নয়। নতুন
-  `tests/test_pipe_dispatch_timeout.py` (৩ টেস্ট)। বাগটি শুধু উইন্ডোজ-পাথে ছিল (Linux CI + Windows CI-র
-  HealthProbe exchange দুটোই ২০ সেকেন্ডের নিচে) — তাই আগে ধরা পড়েনি।
-  Gates: pytest **294 passed**/8 skipped/1 deselected; audit.sh 11/11; vitest 113; typecheck clean;
-  build css 104.16 kB/js 265.69 kB; npm audit 0।
-- **v7.1.3 — লোকাল-ফার্স্ট ইন্টেন্ট (2026-12-19, ইউজার স্ক্রিনশট রিপোর্ট):** key সংরক্ষিত থাকও
-  "ইউটিউব খোলো"/"open youtube" `E_TIMEOUT` দিচ্ছিল — কারণ সহজ কমান্ডও ক্লাউড প্ল্যানারকে ডাকছিল, আর
-  সেই endpoint নেটওয়ার্ক থেকে পৌঁছানো যাচ্ছিল না (YouTube খোলার জন্য AI-এর দরকারই নেই!)। ফিক্স =
-  `orchestration/local_intents.py`: পুরো বাক্য খাঁটি target-এ নামিয়ে এলে (ইউটিউব/লিংক/সেটিংস/স্ট্যাটাস,
-  বাংলা+ইংরেজি imperative অনুমোদিত) **বিনা নেটওয়ার্কেই** এক-ধাপের প্ল্যান — তবু সেই পুরনো policy-gate
-  দিয়েই (R0/R1 মাত্র, `provider: "local"`)। কঠিন বাক্য ("ইউটিউবে গিয়ে ভিডিও দেখাও" ইত্যাদি) ইচ্ছাকৃতভাবে
-  মডেলের কাছেই যায় — ভুল-মিল নয়, নিরাপদ পাশ হলেই। ADR-027। নতুন `tests/test_local_intents.py` (৪)।
-  Gates: pytest **298 passed**/8 skipped/1 deselected; audit.sh 11/11; vitest 113; typecheck clean;
-  build css 104.16 kB/js 265.69 kB; npm audit 0।
-- **v7.2.0 — লেখা/কথা থেকে সত্যিকারের PC-কন্ট্রোল (2026-12-19, ইউজার রিপোর্ট "নতুন বিল্ডেও ইউটিউব ওপেন কর কাজ করেনি"):** তিনটি আসল গর্ত পাওয়া গেছে ও বন্ধ হয়েছে —
-  **(১) প্রাকৃতিক বাক্য পাতালে পড়ছিল:** "তুমি ইউটিউব ওপেন কর"/"প্লিজ ইউটিউব খুলে দাও"-এর মতো স্বাভাবিক
-  বাক্যে সর্বনাম/ভদ্রতা-শব্দ থাকায় খাঁটি-মিল হারাত → অচল ক্লাউড মডেলে পড়ে যেত। এবার dress-word তালিকা
-  বিস্তৃত + "না" থাকলে কোনো লোকাল কাজই হবে না (নিরাপদ দিক)। **(২) ভয়েস স্ক্রিনে লিখে কমান্ড দেওয়ার
-  কোনো বাক্সই ছিল না** — এখন আছে (typed = trusted UserCommand; voice-transcript = আগের মতো untrusted)।
-  **(৩) ভয়েস AI "পারি না" বলত যদিও টুল ছিল** — প্রম্পট এখন টুল-তালিকা সহ আদেশ দেয় "tool আছে, call করো,
-  অক্ষমতা দাবি কোরো না"। নতুন ভার্ব (ADR-028, সব R0/R1, একই গেট): `adjust_volume` (সাপেক্ষ ভলিউম —
-  "ভলিউম কম করো" = −২০), `play_youtube` (গানের নাম → DDG-তে ইউটিউব লিংক খুঁজে খোলে, না মিললে সার্চ পেজ;
-  কোন পথ চলেছে evidence-এ), `list_browser_tabs` (ব্রাউজার ট্যাব-শিরোনামের তালিকা, পড়া-মাত্র)। লোকাল
-  ইন্টেন্টে যুক্ত: ভলিউম (কম/বাড়া/মিউট/সংখ্যা), গান ("রূপসাগর গান চালাও"), ট্যাব ("ট্যাবগুলো দেখাও")।
-  VOICE_TOOLS-এও তিনটি যুক্ত। **সীমা (সৎ):** ট্যাবের *ভেতরের লেখা* বা স্ক্রিন-ছবি দেখে AI-ব্যাখ্যা এখনো নেই
-  (ব্রাউজার-এক্সটেনশন/ভিশন লাগবে); সেটিংসের ভেতরে ক্লিক (R2) অনুমতি ছাড়া হবে না — নীতিমালা অপরিবর্তিত।
-  Gates: pytest; audit.sh; vitest (VoicePanel ১৩); typecheck; build; npm audit — নিচে PR-এ।
-- **v7.5.0 — প্যাকেজড ভয়েস → সত্যিকার PC-কাজ (2026-12-19, master prompt P0 / "ok boss done"):**
-  প্যাকেজড Gemini Live টোকেনে এখন সুরক্ষিত ১৪টি R0/R1 টুল-ডেক্লারেশন (gen_contracts → contracts/voice_tools.json,
-  Rust-এ include_str — setup এখনো একবারের + লকড, key এখনো keyring-এ)। ভয়েসে toolCall → IPC ToolInvoke
-  (untrusted: R2+ প্রত্যাখ্যাত) → toolResponse → মুখে সৎ উত্তর; UI-তে 🔧 অ্যাকশন-লাইন।
-  টেস্ট: vitest 115→**119** (টুল-রাউন্ডট্রিপ/পলিসি-রিফিউজাল/ক্যানসেলেশন), pytest 328→**৩২৯**, audit 88→**৯০ পাস**,
-  Rust-টেস্ট CI-তে (নাম-সেট পিনড)। অডিট ডকুমেন্ট: DEEP_AUDIT_REPORT / BUG_TRACKER / FEATURE_COMPLETION_MATRIX /
-  SECURITY_AUDIT_REPORT; ইউজারের রিপেয়ার-PAC অনুযায়ী audit.sh গৃহীত। ADR-031।
+- **Installed product:** the GitHub `windows-msi-latest` release carries the v13.26.1
+  EXE/MSI (built 2026-12-27 on explicit user order, workflow run 52072565109; CI-verified:
+  frozen-runtime self-test, silent install + uninstall, version-rollback e2e). Source is at v13.26.1;
+  a new installer is produced only on explicit user request — never by default.
+- **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
+  OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
+  Logs & Diagnostics. 280 vitest tests / 36 files, `tsc --noEmit` clean.
+- **Runtime:** 83 verbs — 73 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), DB schema v8, generated
+  from `agent/aura_model.json`; 32 IPC ops; deny-by-default policy engine (HMAC-bound
+  approval tokens, 120 s, single-use); offline local intents (Bangla + English);
+  OpenRouter-first web research with DuckDuckGo/Bing fallback; encrypted consented memory
+  (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
+  OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
+  Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
+  1068 pytest passed, 20 skipped
+  (Windows-only prerequisites).
+- **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
+  (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
+  endpointing on measured PCM. Transcript↔audio correlation (v13.25.11): Gemini
+  transcripts carry `{text}` and no utterance ID, so identity can never be PROVEN from
+  the wire. Finals arrive in spoken order over the single ordered stream and muted
+  audio never enters the completed queue, so the OLDEST unconsumed completed segment
+  FIFO-matches each final (`matched_inferred_order` — inferred, never proven; live
+  audio is never eligible; rate plausibility may only reject). Measured features
+  (energy / variation / peak / chars-per-second rate / in-segment silence) then fuse
+  with the text reading in the runtime (audio contributes an arousal band that
+  re-weights text candidates — it never invents an emotion). No plausible owner →
+  text-only with feature keys ABSENT. Pitch/F0 remains unavailable (no pitch tracker
+  exists). System Status counters: completed / matched / text-only / pending /
+  attach-refused / expired / duplicates. 82 curated voice tools (every non-DENY verb; the R5 DENY
+  verb is never declared).
+- **Permissions (smart scope, v13.25.3 → v13.25.10):** nine verbs park for an Allow/Deny
+  confirmation — `trash`, `send_message`, `submit_form`, `empty_recycle_bin`,
+  `shutdown_pc`, `move_file`, `rename_file`, `copy_file`, `zip_folder` (voice banner and
+  chat card alike; cancel / reject / timeout = nothing runs). Additionally `write_file`
+  and `edit_spreadsheet` confirm CONDITIONALLY in `policy.decide`: creating a new file
+  is instant, overwriting a file AURA has never written asks first, and re-writing
+  AURA's own known file (actions ledger) is instant again — the executor re-decides
+  with the same rule, so a direct backend call cannot bypass it. The banner names the
+  exact target (overwrite + size / move source→destination / delete / send) derived
+  from the pending payload, and `handle_confirm` fails closed if that target changed
+  since the banner. `run_shell` stays DENY. Ordinary Chrome / YouTube / search /
+  volume actions remain instant. Known-file recognition (v13.25.11): the audit ledger
+  had been storing Python `repr` while readers expected JSON, so AURA-created files
+  were never recognized — one standardized JSON contract now serves every writer and
+  reader (legacy rows read back safely; corrupt rows skipped, never trusted).
+- **Computer Use Engine (v13.12, upgraded v13.17):** five verbs — `capture_screen`,
+  `analyze_screen` (local OCR + UIA + Set-of-Marks numbered overlay from UIA rects —
+  pixels never leave the machine), `find_ui_element` (exact UIA rect or an honest
+  `found:false`; AutomationId fallback), `click_ui_element` (wait-until-enabled →
+  scroll into view → UIA Invoke pattern → physical click → vision-ladder fallback;
+  ALLOW class — runs directly on the user's directive; confirmation applies only to
+  the five CONFIRM verbs above), `verify_action` (re-read the screen;
+  `checked:false` is never a pass).
+  Window verbs: `set_window_state` (minimize/maximize/restore, HWND-verified),
+  `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
+  user's Chrome).
+- **Browser:** web links and YouTube always open in Chrome (user directive; the system
+  default browser is used only when Chrome is absent), brought to the foreground with a
+  browser-class activation fallback; `play_youtube` resolves the top hit directly so
+  playback starts without a manual click.
 
-- **v7.6.0 — Wi-Fi দেখা/যোগাযোগ + চ্যাট-স্পষ্টতা (2026-12-19):** নতুন `list_wifi_networks`
-  (R0, ভয়েসে বলা যায়; netsh `show networks` পার্স — SSID/signal/security + `show interfaces`
-  থেকে connected SSID) ও `connect_wifi` (R2 approval card; **শুধু Windows-এ saved profile**,
-  অচেনা SSID → সৎ refusal "একবার Windows-এর Wi-Fi মেনু থেকে join করো — পাসওয়ার্ড Windows-এর
-  কাছেই থাকে"; পাসওয়ার্ড এই কোডবেসে কোথাও নেই; netsh fixed-argv `shell=False` 15s;
-  evidence read-back)। লোকাল ইনটেন্ট: "কোন কোন ওয়াইফাই আছে", "…তে কানেক্ট করো" (নামসহ);
-  খালি "ওয়াইফাই কানেক্ট করো" আগের settings-প্রবাহেই থাকে। হোম-চ্যাটে স্ক্রিনশট এখন
-  **ইনলাইন ছবি** (Tauri asset protocol) + **⏺️ রেকর্ডিং-ইঙ্গিত** চলাকালীন; স্মৃতি
-  **সম্পাদনা** যাচাই-টেস্টসহ (মডেলের MemoryWrite plan-এ কখনো নিজে ঢোকে না — নীতি অপরিবর্তিত)।
-  ভয়েস tool সেট = **১৫** (১৪ + list_wifi_networks; connect_wifi ইচ্ছাকৃতভাবে ভয়েসে নেই —
-  R2 কার্ডই যথেষ্ট)। Model **৩৯ verbs** / ১০ op। Gates: pytest **334** · vitest **116** (19 files) ·
-  audit.sh **90/0/1** · typecheck · build · smoke_e2e 6/6 · dev-bridge 11/11 — সব Linux-স্যান্ডবক্সে;
-  **Windows-লাইভ (netsh/Wi-Fi hardware) যাচাই বাকি**। ADR-032।
-- **v7.7.0 — মানুষের মতো স্মৃতি (2026-12-19):** (১) **স্বয়ংক্রিয় স্মরণ** — ব্যবহারকারীর
-  নিজের লেখা প্রশ্নে (untrusted নয়) AURA নিজেই সাদা করা স্মৃতি খুঁজে ব্যবহার করে
-  ("আমার নাম কী" → "হৃদয়"); শুধু **সম্মতিপ্রাপ্ত user_explicit** স্মৃতি, শব্দ-মিলে
-  স্কোর (কখনো অনুমান নয়); **স্ক্রিন-টেক্সট (untrusted) কখনো স্মরণ চালাতে পারে না**;
-  উত্তরে "🧠 মনে আছে: …" লাইনে কোন স্মৃতি ব্যবহার হলো তা দেখায়। (২) **"মনে রাখো …"**
-  → `remember_memory` (R1) — শুধু ব্যবহারকারীর স্পষ্ট বাক্যে; **মডেল নিজে থেকে কখনো
-  মনে রাখতে পারে না** (planner-এ বাধ্যতামূলক ফ্রেজ-গেট, টেস্টসহ)। (৩) **"ভুলে যাও …"**
-  → `forget_memory` (R2 কার্ড) — একটিমাত্র নিখুঁত মিল না হলে সৎ refusal (কখনো
-  অনুমান নয়)। Model **৪১ verbs** / ১০ op / ১৬ approval; voice সেট অপরিবর্তিত (১৫ —
-  স্মৃতি-লেখা ইচ্ছাকৃতভাবে ভয়েসে নেই)। Gates: pytest **339** · vitest **127** (19) ·
-  audit.sh **90/0/1** · typecheck · build · smoke_e2e · dev-bridge 11/11। ADR-033।
-- **v7.8.0 — Windows অটোমেশনের গভীরতা (2026-12-19):** (১) **রেকর্ডিং আগে থামানো** —
-  হোম-চ্যাটের ⏺️ বারে "⏹️ থামাও" বোতাম; ডেস্কটপ-হোস্টের নতুন Tauri command
-  `mark_recording_stop` AURA_HOME-এ একটি marker ফাইল লেখে (রানটাইম ব্যস্ত থাকলেও চলে —
-  আলাদা প্রসেস), রেকর্ডার ফ্রেমের মাঝে marker দেখে **সৎ আসল সময়সহ** থেমে যায়
-  (`stopped_early: true`), marker পরিষ্কার হয়; টেস্টে আসল mp4 আরলি-স্টপ প্রমাণিত।
-  (২) **প্লেব্যাক নিয়ন্ত্রণ** — `media_control` (R1, play_pause/next/previous/stop;
-  user32 VK_MEDIA_* — global key, কিছু ছোঁয় না) — **ভয়েসেও** (ভয়েস সেট এখন **১৬**)।
-  (৩) **ট্যাব** — `close_browser_tab` (R2 কার্ড; ম্যানেজড ব্রাউজার, অচেনা ট্যাবে হেঁচকি) ও
-  `switch_browser_tab` (R1; Chrome/Edge-এ Ctrl+Tab / Ctrl+Shift+Tab)।
-  লোকাল ইনটেন্ট: "গান থামাও", "পরের গান", "আগের গান" (গানের নাম থাকলে আগের মতোই
-  play_youtube)। Model **৪৪ verbs** / ১০ op / ১৭ approval। Gates: pytest **344** ·
-  vitest **129** (19) · audit.sh **90/0/1** · typecheck · build · smoke_e2e ·
-  dev-bridge 11/11। Windows-লাইভ যাচাই বাকি। ADR-034।
-- **v7.4.0 — সত্যিকার ভিডিও রেকর্ড + ট্যাবের লেখা + স্ক্রিন-ব্যাখ্যা (2026-12-19, "ok boss start"):**
-  `record_screen` এখন সত্যিকার **mp4 ভিডিও ফাইল** (২ মিনিট পর্যন্ত; imageio-ffmpeg 0.8.2 স্ট্রিমিং এনকোডার, না থাকলে সৎভাবে ১০ সে.-এর GIF + নোট)। বাউন্ড ২..১২০।
-  **ট্যাবের ভেতরের লেখা:** `open_url`-এ `managed:true` → Aura-ব্রাউজার (Playwright Chromium, AURA_HOME/browser-profile — ইউজারের ক্রোম-প্রোফাইল অক্ষত)।
-  `read_page` ট্যাব-রেফ ("current", tab id, শিরোনাম) থেকে লেখা পড়ে (২৪k অক্ষর, untrusted ট্যাগ); সাধারণ URL-এ আগের ফেচ-পাথই।
-  `explain_screenshot` (**R2 CONFIRM**, ৩৭তম ভার্ব): ছবি শুধু AURA_HOME-এর .png থেকে (বা নতুন স্ক্রিনশট), Gemini inline_data / xAI image parts দিয়ে
-  বাংলা বর্ণনা — "AI-উৎপন্ন" লেবেল সহ; প্ল্যানার টেক্সট-অনলিই থাকল। "স্ক্রিনে কি আছে" লোকাল intent; সম্মতি-সহ screen-context ফ্লো অগ্রাধিকার পায়।
-  টেস্ট **৩২৮ পাস / ৮ স্কিপ** (৩১৭→৩২৮); audit 11/11; অ্যাপ-পরীক্ষা ১১৫/১১৫; বিল্ড css 104.54 kB / js 269.00 kB। ADR-030।
+## v13.26.1 — Skill Engine completed: voice draft approval, restricted executable execution, marketplace + sync (2026-12-27)
 
-- **v7.3.0 — রানটাইম সেলফ-হিল + আবহাওয়া/স্ক্রিন-ক্যাপচার (2026-12-19, ইউজার স্ক্রিনশট "Runtime বন্ধ — safe mode"):**
-  ইউজারের মেশিনে ইঞ্জিন (sidecar) না উঠলে অ্যাপ চিরকালের safe mode-এ বসে থাকত — কারণ তিনটি:
-  (১) প্রথম spawn ব্যর্থ হলে বা ৩ বার মারা গেলে কোনো পুনরুদ্ধার ছিল না, (২) স্বাস্থ্য-পরীক্ষা একবারই হতো
-  (PyInstaller-এর ধীর বুট মানেই "বন্ধ"), (৩) ↻ শুধু যাচাই করত, চালু করত না। ফিক্স: Rust supervisor এখন
-  safe mode-এও ৩০ সেকেন্ড পরপর ধীরে পুনরায় চেষ্টা করে; নতুন `sidecar_restart` = ↻ জোর করে ইঞ্জিন পুনরায়
-  চালু করে; ফ্রন্টএন্ড ৮ সেকেন্ড পরপর নিজেই যাচাই করে এবং ব্যানারে তা লেখে। নতুন ভার্ব (ADR-029, একই গেট):
-  `get_weather` (R0 — wttr.in, keyless লাইভ আবহাওয়া, উৎস-URL সহ), `take_screenshot` (R1 — mss→PNG,
-  শুধু AURA_HOME/screenshots-এ সেভ), `record_screen` (R2, ২–১০ সেকেন্ড GIF — approval-কার্ড সহ)।
-  লোকাল ইন্টেন্টে যুক্ত: "আজকের আবহাওয়া কি"/"সাতক্ষীরার আবহাওয়া", "স্ক্রিনশট নাও", "স্ক্রিন রেকর্ড কর" (৬ সেকেন্ড),
-  "ওয়াইফাই চালু/বন্ধ/কানেকশন করো" (R2 ধাপে approval-কার্ড), "গুগলে X সার্চ কর"। চ্যাটে ফল মানুষের ভাষায়;
-  ভয়েস-প্রম্পট উষ্ণ মানুষের মতো কণ্ঠ + "সিস্টেম বন্ধ থাকলে সেটাই বলো"। Pillow 13.0.0 লকড (GIF)।
-  **সীমা:** লম্বা mp4-রেকর্ড, ট্যাবের ভেতরের লেখা, AI-ভিশন — পরের ধাপ। Gates: pytest **317 passed**/
-  8 skipped/1 deselected; বাকি গেট PR-এ।
-- **অগ্রগতি বোঝার নিয়ম:** প্রতিটি Gate-এ `PASS`, `PARTIAL` বা `NOT TESTED` দেখুন; `PASS` মানে শুধু পাশে লেখা evidence পর্যন্ত যাচাই হয়েছে। কোনো সামগ্রিক শতাংশ নেই—scope-এর সব কাজের ওজন/estimate এখনো নির্ধারিত নয়।
+Closes the three items v13.26.0 deliberately left out:
 
-## Run it
+- **Voice/chat learned-draft approval.** Saying "approve the <name> skill",
+  "skill ta approve koro", "reject the received draft" or "pending learned
+  skills dekhao" (Bangla numerals/words included) is resolved deterministically
+  in `handle_command` before any model runs — no planner, no guessing: with
+  several drafts pending it lists them and asks for a name. A bare "approve"
+  (action-card confirmation) never triggers it; untrusted screen text never can.
+- **Executable execution — restricted, OFF by default.** Three independent
+  gates, all required: the engine toggle in the Skills page (default OFF,
+  persisted), the skill enabled, and a recorded trust approval for the EXACT
+  current package digest (any file change voids it; tampering is detected and
+  refused). A run executes ONE declared tool in a separate process (frozen
+  builds re-enter via `--skill-runner`) with a scrubbed environment, 30 s
+  timeout-kill and capped output; every run lands in execution history. The
+  UI says plainly what remains true: a separate process is NOT a sandbox —
+  trusted code runs with the user's privileges while it runs.
+- **Marketplace.** An https JSON index (size-capped, entry-validated) lists
+  packages with SHA-256 pins; install downloads, verifies the pin, then goes
+  through the same hardened import — landing DISABLED. http is refused outright.
+- **Library sync.** Export writes packages + records (no secrets exist in
+  skill config by construction) into any folder; import restores them DISABLED
+  and skips identical skills. Point the folder at a Google Drive / Dropbox
+  synced directory and the library follows the user between PCs.
+- Contract: +6 ops (32 total). Gates: pytest 1068 passed / 20 skipped ·
+  vitest 280 passed · tsc clean · audit 93/0/1. Installer built on explicit
+  user order immediately after (workflow run 52072565109, success; CI-verified)
+  and published to `windows-msi-latest` as v13.26.1. Windows-hardware behavior
+  of the runner/marketplace/sync is not yet field-verified.
+
+## v13.26.0 — Dynamic Skill Engine: knowledge + learned skills (executable execution stays disabled) (2026-12-27)
+
+The production Skill Engine, built inside the existing architecture — no
+second orchestration engine, and skills grant no permissions of their own:
+
+- **P0 foundation.** IPC contract grown by 12 ops (26 total) with payload
+  specs; DB schema v8 adds `skills`, `skill_tools`, `skill_config`,
+  `skill_approvals`, `skill_execution_history`, `skill_drafts` (FK cascades,
+  indexes, migration-safe). Strict manifest validation for knowledge skills
+  (SKILL.md YAML frontmatter subset) and executable skills (`skill.json`:
+  key whitelist, plain `.py` entrypoint, permission whitelist, no duplicate
+  tools). Package security: zip-slip / absolute-path / symlink rejection,
+  file-count and total-size caps, content digests.
+- **P1 knowledge skills.** Folder/ZIP import installs DISABLED — never
+  auto-enabled. Lifecycle: enable / disable / configure / delete (built-ins
+  cannot be deleted; config rejects secret-looking keys). A deterministic
+  matcher (no new embedding model) scores enabled skills against the goal;
+  on match, progressive disclosure loads the SKILL.md body + declared
+  references (capped) into the planner prompt under the security preamble.
+  Skills Center UI (Skills page top): library with counts, import
+  validate→install, details, run-with-skill, config editor, per-skill
+  history — every action wired to the runtime ops, nothing simulated. Eight
+  built-in starter packs on real verbs only: web-research, pdf-analyzer,
+  file-organizer, windows-troubleshooter, youtube-assistant,
+  document-summarizer, excel-analyst, system-info.
+- **P2 self-learning.** Recipe Memory is unchanged; beside its capture, a
+  successful multi-step run now drafts a parameterized learned skill into a
+  pending-approval queue (paths → `{{params}}`, session/approval tokens and
+  secret-looking args stripped, failed runs never drafted, duplicate
+  signatures suppressed). Approving creates the skill enabled
+  (trust = user_approved); rejecting archives the draft. The Skills page
+  shows pending drafts with their tool list and parameters.
+- **P3 executable skills — deliberately not executable yet.** Manifest
+  validation, integrity digests and import/store are implemented; execution
+  stays DISABLED on this build because a separate child process is not a
+  sandbox. The API and UI refuse plainly (`context_for` raises a policy
+  deny); no imported code has run, and none will until OS-level isolation is
+  implemented and verified.
+- **Invariants preserved.** The PolicyEngine still decides every step —
+  matched or forced skill context only informs the planner; CONFIRM verbs
+  still park for approval (the run is recorded as `awaiting_approval`
+  without counting usage). The matcher is skipped when the goal came from
+  untrusted screen text. Skill-engine init is best-effort: a failure there
+  leaves the runtime booting normally with skills unavailable.
+
+Gates: pytest 1061 passed / 20 skipped · vitest 280 passed / 36 files ·
+`tsc --noEmit` clean · audit 93/0/1 · pyflakes clean on new/changed files.
+New pins: `tests/test_skill_engine.py` (manifests, package security,
+lifecycle, matcher, drafts, history, planner injection, contract).
+No installer built (explicit user request only); skill import/matching on
+real Windows hardware is not yet field-verified.
+
+## v13.25.15 — Settings card renamed: "Gemini — Reasoning Brain" (2026-12-27)
+
+User request: the Providers page's main card was still titled
+"Nemotron — reasoning brain" although its endpoint is Google Gemini's —
+a needless confusion. The card title now reads **"Gemini — reasoning
+brain"**, and the Storage & privacy note says "Gemini (the chat brain)
+receives…" (distinct from "Gemini Live (voice)"). Label-only change: the
+internal provider slot id stays `nemotron` (settings schema, credential
+mapping and the runtime chain are untouched — renaming those would break
+saved configuration for zero user benefit).
+
+Installer rebuilt on explicit user order immediately after this commit
+(workflow run 52058871224, success; CI-verified) and published to
+`windows-msi-latest` as v13.25.15 — this build also carries the v13.25.14
+chat-transcript fixes, so the field machine gets both fixes at once. Gates: pytest 1018 passed / 20 skipped · vitest
+279 passed · tsc clean · audit 93/0/1 · pyflakes clean.
+
+## v13.25.14 — Voice replies now appear in the chat (Transcript Manager turn/fragment fixes) (2026-12-27)
+
+User field report (screenshot, v13.25.13 install): the chat box shows only
+his own spoken words; AURA's replies never appear as bubbles, although she
+audibly answers. Three compounding defects in the v13.12 dual-side
+transcription pipeline:
+
+- **One-bubble-ever (the visible cause).** `streamVoice`/`finalizeVoice`
+  searched from the tail for ANY assistant voice bubble and replaced it —
+  including the PREVIOUS turn's finalized one. A session therefore kept
+  exactly one assistant bubble, frozen at the first reply's slot (scrolled
+  off-screen while the list auto-scrolls to the newest user bubble), its
+  content silently overwritten by every later reply. Bubbles are now
+  turn-scoped via the `voiceStreaming` flag: replace only while the current
+  turn streams, push a new bubble otherwise; `newChat`/`openConversation`/
+  session-reset clear the stale flag.
+- **Fragments treated as full text.** Gemini streams `outputTranscription`
+  as pieces during the reply (Google's sample prints each response's text
+  as it arrives); the bridge replaced the bubble text per piece, keeping
+  only the last fragment. The bridge now accumulates pieces (space-joined,
+  punctuation hugging) and still accepts a cumulative snapshot verbatim.
+- **Wrong bubble order.** The user bubble finalized at turnComplete — after
+  the assistant bubble already existed — so replies sat ABOVE their
+  commands. The user side now finalizes the moment the first reply piece
+  arrives. A reconnect (v13.25.13 supervisor) also finalizes in-flight
+  partials exactly once, like a close.
+
+New pins: `bridge/transcripts.test.ts` (fragment accumulation, snapshot
+acceptance, user-first ordering, greeting, barge-in) and two-turn cases in
+`gen1/lib/transcript.test.ts`. Gates: pytest 1018 passed / 20 skipped ·
+vitest 279 passed · tsc clean · audit 93/0/1 · pyflakes clean. Installer
+NOT rebuilt (explicit-order rule): the installed release remains v13.25.13
+until ordered; hardware confirmation pending on the field machine.
+
+## v13.25.13 — Field fixes: voice session resumption, verified foreground, tab/window control (2026-12-26)
+
+User field report on the v13.25.12 install: windows never come forward;
+tab close/minimize/maximize don't work; speech is misheard and replies
+flip to a wrong language mid-Bangla; voice stops mid-conversation and
+must be restarted by hand; responsiveness decays over a session.
+
+- **Voice stops (session limits) — supervisor + resumption.** Gemini Live
+  connections last ~10 minutes (goAway ~60s ahead); AURA handled neither
+  goAway nor sessionResumption, so the socket died and release() tore the
+  mic down until manual restart. Now: `sessionResumption` enabled in the
+  locked setup (Rust), latest handle kept client-side, goAway and
+  unexpected drops reconnect automatically with bounded backoff
+  (1s→16s, 5 attempts) via fresh one-use tokens carrying the handle; mic
+  stream + AudioContext survive reconnects; the greeting is NOT resent
+  and transcripts are NOT reset on resume; exhausted attempts fail with
+  an honest message. Idle-socket kills (120s inactivity class) recover
+  the same way. The perceived over-session decay has this as its main
+  client-side cause (deaths + stale connections); model-internal drift
+  inside very long single sessions remains a Live property — a fresh
+  START resets it.
+- **Wrong-language flips + mishearing.** Input transcription was unpinned
+  (per-utterance auto-detect; Bangla latching to the wrong language and
+  replies following). The locked setup now pins
+  `inputAudioTranscription.languageCodes = [bn-BD, en-IN, en-US]`, and the
+  system prompt explicitly forbids any language but Bangla/English.
+  Capture side: AudioContext now runs at 16 kHz (browser-grade resampling
+  instead of box-average aliasing) and autoGainControl is explicit.
+  Residual STT errors (noise, accent) remain possible — captions show
+  what was actually heard.
+- **Foreground.** Two compounding causes: activation budget was 1.5–3s
+  (cold Chrome on the field HP outlasts it) — 8s now at every launch path,
+  poll still breaks the moment the window foregrounds; and Windows'
+  foreground lock refuses the plain SwitchToThisWindow/SetForegroundWindow
+  sequence from this long-lived background sidecar — WindowManager now
+  makes ONE bounded AttachThreadInput-assisted attempt after the plain
+  sequence (spec §6 amended with this field evidence), detach guaranteed
+  in `finally`, verdict still from GetForegroundWindow only.
+- **Tab close / keys to the wrong window.** windows_input focus was a bare
+  SetForegroundWindow (refused silently → Ctrl+W landed in AURA's own
+  window while evidence claimed success). Focus now goes through the
+  verified WindowManager sequence and REFUSES loudly when the target
+  can't be foregrounded. close_browser_tab reports before/after UIA tab
+  counts, and its verifier shape finally matches the real handler
+  evidence (the stale ("closed","tab_id") shape never matched, so every
+  tab close verified "uncertain"). set_window_state gained a
+  browser-class fallback for wordings like "Chrome browser" that appear
+  in no title.
+- Gates: pytest 1018 passed / 20 skipped · vitest 272 passed · tsc clean ·
+  audit 93/0/1 · pyflakes clean. Windows hardware NOT verified for this
+  round — these fixes exist precisely for the field machine to confirm.
+  Installer rebuilt on explicit user order (workflow run 52049142942,
+  success; self-test + install/uninstall e2e green) and published to
+  `windows-msi-latest` as v13.25.13.
+
+## v13.25.12 — Senior re-audit fixes: calculator DoS, verifier coverage, public-logs hygiene (2026-12-26)
+
+Complete re-audit on explicit order (security, correctness, tests, docs,
+dependencies), fixes below, installer rebuilt from this source on explicit
+order. No EXE had been built since v13.25.6 before this round.
+
+- **Calculator left-nested power tower (real hang/OOM).** `_calculate`
+  refused right-nested towers (9**9**9) but ((9**1000)**1000)**1000 passed
+  every check (each exponent is a plain literal) and asked Python for a
+  ~3-billion-bit integer before any size check could run. Now: nested
+  powers refused, expression length/node caps — all before evaluation.
+- **Verifier coverage completed.** 19 of 82 verbs (lock_pc, calculate,
+  open_folder, search_files, office_*, set_reminder, ...) had no evidence
+  shape, so successful runs reported uncertain/"evidence shape" failures.
+  All 82 TOOLS verbs now carry shapes mirroring their handlers, with
+  discriminating rules (lock_pc requires locked=True; open_folder requires
+  foreground-verified activation — the executor's own unverified verdict
+  still wins). Pinned by test: set(TOOLS) ⊆ _REQUIRED.
+- **Public-repo log hygiene.** logs/*.log (24 MB of runtime logs across
+  three days) were TRACKED in this public repository under a v9.8
+  gitignore exception. Content scan: no emails, API keys or tokens (the
+  phone-pattern hits were UUID substrings) — but runtime logs can contain
+  private conversation content. Runtime logs are no longer tracked; the
+  logs/ folder and files stay on disk untouched (v9.8 preserved where it
+  matters — locally). Historical blobs remain in git history; no history
+  rewrite was performed.
+- **installer/keys.json audited — safe by design, unchanged.** It holds
+  update-verification PUBLIC keys only (KeyRing stores pubkeys by
+  construction; the runtime loads its ring from the user's home directory,
+  not this path; scripts/msi_rollback_e2e.py asserts the same). Currently
+  empty; only ever committed as {"keys": {}}.
+- **Bangla calm lexicon.** "আমি শান্ত আছি" and "স্বস্তি লাগছে" missed every
+  calm marker and read neutral; markers added with word-boundary matching
+  ("শান্তি চুক্তি" still neutral, pinned by test).
+- **Firefox profile flag injection.** A profile name starting with "-"
+  landed raw after "-P" and would parse as a flag; invalid names (leading
+  dash, separators, surrounding whitespace) are now refused loudly.
+- Elsewhere clean: no eval outside the AST-whitelisted calculator, no
+  f-string SQL, subprocess always argv-list/shell=False, Tauri capabilities
+  window-only, no secrets in source, npm audit (production) 0
+  vulnerabilities, pyflakes clean (3 documented presence-probe imports),
+  skip reasons all platform/optional-dependency honest.
+- Gates: pytest 1012 passed / 20 skipped · vitest 267 passed · tsc clean ·
+  audit 93/0/1. Windows hardware NOT verified for this release (pending).
+
+## v13.25.11 — Real audio emotion, audit serialization fix, provider correction (2026-12-26)
+
+Three P0 objectives, Phase-0 audit first. No architecture replacement, no new
+dependencies, no EXE (explicit-order rule stands).
+
+- **AuditLog serialization (root cause confirmed in source).** `AuditLog.record()`
+  stored `str(result)` (Python repr) while `known_written_paths()` parsed with
+  `json.loads` — on a real database every row failed silently, so AURA never
+  recognized files it had created and the v13.25.10 conditional-overwrite exemption
+  never fired (v13.25.10's unit test had hand-made JSON rows and missed it). Now one
+  contract serves all writers/readers: `serialize_action_result` /
+  `deserialize_action_result` / `validate_action_result` in `diagnostics/audit.py`
+  (JSON always; Path/datetime/unicode handled; oversized results collapse to a
+  marker that keeps the path but not the body). Legacy repr rows read back through
+  validated `ast.literal_eval` (never `eval`); corrupt/truncated rows are skipped
+  safely. No schema change → no migration; history preserved. Provenance:
+  `written_path_records()` returns normalized path → {action_id, created_at, tool};
+  paths normalized via abspath+normcase (relative/absolute and Windows case variants
+  compare equal). End-to-end pin: chat-create then chat-update of the same file now
+  stays instant through the REAL ledger; user-created files still park.
+- **Real audio emotion (spec §3).** Correlation is order-inferred FIFO over
+  COMPLETED segments (see Current state) with local utterance/audio-segment/
+  transcript-event/turn IDs carried through bridge → runtime → state_view.
+  Fusion result exposes text_emotion / audio_emotion (arousal band: calm /
+  moderate / activated — audio alone cannot name a valence) / final_emotion /
+  confidence / audio_available / correlation_status / evidence / utterance_id.
+  Audio re-weights text candidates only; neutral words + loud audio stays neutral
+  (uncertain), never over-classified. Response adaptation unchanged
+  (frustrated/angry → deescalate, sad → comfort, confused → clarify, excited →
+  mirror, happy → celebrate, calm → steady). Pitch/F0: still unavailable — no
+  reliable estimator exists in the stack; reported as such, never fabricated.
+  Residual correlation risks (documented, labeled inferred): split/merge finals
+  degrade to partial/text-only; a never-transcribed segment can misattach until
+  expiry (10 s) or rate-rejection; out-of-order finals consume FIFO.
+- **Provider correction.** The xAI Grok adapter (`GrokProvider`, api.x.ai) was
+  removed from `build_providers()` and the manual-run chain, and the class deleted;
+  the chain is now the user's Gemini/Groq/OpenRouter compat endpoints then native
+  Gemini. Vision (`describe_image`) is preserved via Gemini + compat providers.
+  No xAI dependency, endpoint, key, or config remains in runtime code (historical
+  ADR/changelog mentions left as records).
+- Gates: pytest 966 passed / 20 skipped · vitest 267 passed · `tsc --noEmit` clean ·
+  audit 93/0/1. Windows hardware again NOT verified for this release (pending suites).
+
+## v13.25.10 — Voice reliability, permission hardening & runtime diagnostics (2026-12-26)
+
+Phase-0 audit first (Gemini contract, policy engine, executor overwrite paths, status
+channels), then three scoped fixes. No architecture replacement, no new dependencies,
+no EXE (built only on explicit order).
+
+- **Voice correlation → text-only contract (P0).** Verified again from the wire
+  contract: Gemini Live input transcripts carry `{text}` only — no utterance ID, no
+  sequence. Uniqueness/freshness/rate heuristics can reject a candidate but can never
+  prove Transcript→Utterance identity (the delayed-transcript-during-new-speech case
+  attaches the WRONG audio under every heuristic). So `correlateUtterance()` no longer
+  attaches anything: every final goes to text-only emotion analysis with feature keys
+  ABSENT (explicit unavailable, never zero). Counters remain as diagnostics
+  (completed / text-only / attach-refused / expired / duplicates, last status
+  `TEXT_ONLY`); session reset on reconnect clears records. The shell LevelBuffer that
+  fed level-derived features is removed. Losing valid audio features here is the safe
+  direction: a wrong-sounding emotion hint is worse than none.
+- **Permissions (P0).** (a) `move_file` / `rename_file` / `copy_file` / `zip_folder`
+  join the CONFIRM set (9 total; contracts regenerated, audit updated). (b)
+  `write_file` / `edit_spreadsheet` confirm conditionally in `policy.decide` when
+  overwriting an existing file AURA has never written (ledger-derived known-paths via
+  `tool_results`, threaded planner → policy → executor; the executor re-decides, so
+  direct backend calls cannot bypass). New files and AURA's own files stay instant.
+  (c) The approval banner now carries a `detail` line derived from the exact pending
+  payload (target, size, destination, reversibility), through chat + voice; the
+  runtime re-derives it at confirm time and fails closed (`E_APPROVAL_MISMATCH`,
+  nothing executes) if the target changed since the banner. Token semantics unchanged
+  (HMAC payload-bound, 120 s, single-use; expired/replayed/tampered → DENY).
+  (d) Latent bug fixed en route: the verifier had no evidence shapes for
+  move/copy/rename/zip (+ edit_spreadsheet / write_document / unzip / empty_recycle_bin
+  / shutdown_pc / cancel_shutdown), so approved runs reported FAILED after succeeding.
+- **Diagnostics (P1).** System Status no longer hardcodes numbers: tool counts derive
+  from the generated registry (83 total / 82 available / 9 approval-restricted /
+  1 blocked); vector state comes from the runtime probe (enabled, indexed, total,
+  last-indexed timestamp, honest keyword-only reason); `agent_rss_mb` and
+  `python_version` are real runtime process facts (new `get_system_status` fields) or
+  null — never fake 0; network throughput reads unavailable (not measured anywhere);
+  cpu/memory degrade to null when the runtime isn't answering; partial failures
+  degrade only their own block. `secret_protection` now distinguishes the two real
+  stores (provider keys: OS keyring; runtime memory vault: local encrypted).
+- **Docs (P1).** README/STATUS synced to v13.25.10 with real counts and an explicit
+  verification-tier section. Windows-integration suites are documented as PENDING
+  (real Windows + `AURA_WIN_IT=1` required) — not claimed as passed.
+- Gates: pytest 946 passed / 19 skipped · vitest 263 passed · `tsc --noEmit` clean ·
+  audit 93/0/1. No installer built (explicit-order rule).
+
+## v13.25.9 — Correlation tightening + STATUS Current State rewrite (2026-12-26)
+
+User P1: uniqueness alone is necessary, not sufficient — a sole pending
+candidate may be a stale utterance whose transcript was lost, while the
+arriving text belongs to speech local endpointing never segmented.
+correlateUtterance now additionally requires (a) freshness: a completed
+candidate must have ended ≤4 s before the transcript arrived (else STALE →
+text-only), and (b) rate sanity: transcript words-per-second against the
+candidate's duration must be speakable (0.5–8 w/s; gross mismatches only) —
+applied to live and completed attaches alike. The attach remains an
+inference (Gemini sends no utterance id); System Status labels it so and
+counts `stale` separately. Tests: T3's premise reversed (6 s-old candidate
+is STALE, 2.5 s still matches) plus T15 stale-survivor, T16/T17 rate
+refusals, T18 live-rate regression guard (correlation suite 20/20).
+STATUS.md "Current state" rewritten to v13.25.9 truth (it still described
+v13.14.4 and claimed no approval card exists); README approval wording
+aligned to the five-verb smart scope. The 2 s duplicate-guard tradeoff is
+unchanged (safe direction). NO EXE built.
+
+## v13.25.8 — Full A→Z audit cleanup (2026-12-26)
+
+User-ordered complete audit + cleanup. REAL BUG fixed: `tools/business.py`
+and `tools/plugins.py` were imported by tracked tests but never committed
+(fresh clone = import failure) — now tracked. Removed ~216 obsolete tracked
+files: review_assets screenshots/specs (28MB of v4–v7 UI captures), root
+one-off reports (AURA_V7_1_*, BUG_TRACKER, DEEP_AUDIT, FEATURE_MATRIX,
+SECURITY_AUDIT), tests/work-v74 generated screenshots, scripts/smoke_e2e.py;
+deleted untracked _incoming capture dump; .gitignore now covers both.
+The contract source model moved review_assets/AURA_v7_model.json →
+agent/aura_model.json with all references updated (generators, audits,
+tests) — regeneration shows zero contract drift. Kept deliberately: logs/
+(user directive v9.8). pyflakes sweep: every unused import removed across
+runtime/agent/scripts (only 3 documented presence-probe imports remain:
+winsdk×2, PIL.Image); vulture ≥80%: zero dead code; wiring.py gained a
+TYPE_CHECKING Runtime import. Module reachability verified (78 modules, no
+orphans; skips are all Windows-only tests). Hardware (user PC) verification
+still pending an ordered EXE build — NO EXE built this round.
+
+## v13.25.7 — Field fixes: Chrome-first, foreground fallback, direct song play, faster voice start (2026-12-26)
+
+User field report after v13.25.6 (voice starts again): (a) start felt slow,
+(b) opened windows stayed behind AURA, (c) links opened in Edge — directive:
+ALWAYS Chrome, (d) songs opened a results page instead of playing.
+Fixes: voice start overlaps mic acquisition with the WS handshake and runs
+Soul+emotion IPCs in parallel; per-phase timings (prep/mint/mic/socket/setup)
+ride the connected detail into the SAT-LINK feed. `start_uri` launches
+chrome.exe directly for http(s) (shell default only when Chrome is absent,
+evidence carries `browser`), passes the child pid + a 3s settle window to
+activation, and falls back to class-only browser-window activation
+(`find_window` gained token-less class mode) when the title token has not
+settled. `play_youtube` resolves the top hit directly from the results-page
+HTML (`/watch?v=` + title; `resolved_directly` in evidence) before the
+researcher fallback. Pins: tests/test_v13_25_7_field_fixes.py (8) + TS
+overlap/timings pin. NO EXE built — user ordered build-on-request only.
+
+## v13.25.6 — ROOT CAUSE fix: fake MEDIUM VAD enum broke every voice start (2026-12-26)
+
+Field diagnosis from the user's v13.25.5 install + provider_config.json
+(user-supplied): every START still failed HTTP 400 at mint. Root cause —
+v13.25.1 mapped the default Settings value `medium` to
+`START_SENSITIVITY_MEDIUM`/`END_SENSITIVITY_MEDIUM`, which **do not exist**
+in Google's Live API (only HIGH/LOW). Google validated the whole setup and
+rejected it 400. This is why voice worked on 13.22.2 (no realtimeInputConfig
+block) and broke from 13.25.1 onward. Fix: `medium` = Google default (block
+omitted); `low`/`high` unchanged. Defense in depth: the mint 400-ladder's
+last rung also drops realtimeInputConfig. Error visibility: frontend reason
+clip 220 → 900 chars; orb `.reason.err` now wraps/scrolls (max-height 110px)
+instead of clipping at 2 lines. Rust unit test flipped: medium asserts NO
+block. (v13.25.5's soul ladder was harmless but aimed at the wrong suspect.)
+
+## v13.25.5 — Voice-seter field fix: mint 400 self-heal (2026-12-26)
+
+User field report on the v13.25.4 EXE: every voice START failed with
+`E_LIVE_TOKEN_REQUEST: HTTP 400` at token mint (session never opened).
+The only setup growth since the last working build (v13.25.1) was
+instruction length (base-prompt sentence + soul/guidance merge), so the
+mint path now self-heals: on HTTP 400 it retries with the soul capped at
+900 chars, then with no soul at all — the base prompt always rides in
+full. Non-400 failures fail fast. Error snippet widened 160 → 900 chars
+(the rejection reason previously clipped mid-message). Rust unit test
+pins the cap ladder (base byte-identical at every rung); verified by the
+CI installer build (no local Rust toolchain in the sandbox).
+
+## v13.25.4 — Transcript↔utterance correlation reliability (2026-12-26)
+
+Focused fix for the v13.25.3 correlation seam. Root cause: the shim used an
+oldest-unconsumed rule — utterance A's audio could attach to transcript B
+when A's transcript was missing/delayed or delivery was out of order.
+Audit finding: Gemini Live `inputTranscription` carries `{text}` only (no
+utterance/sequence id in the verified contract), so exact-id matching is
+impossible without inventing fields. The sound substitute is a
+**uniqueness proof**: audio attaches only when exactly one candidate can
+own the transcript.
+
+- **Correlation contract (`shim.ts` `correlateUtterance`)**: live utterance
+  + any completed candidate → AMBIGUOUS; live alone → MATCHED (live);
+  exactly one completed candidate → MATCHED; ≥2 → AMBIGUOUS; identical
+  final text redelivered within 2 s of its match → DUPLICATE (can never
+  steal a second utterance — legit repeats later still match); none →
+  TEXT_ONLY. Non-matches post WITHOUT energy/variation/rate keys (never
+  zero-filled, never stale). 20 s is expiry/cleanup only, not the matcher.
+- **Lifecycle**: engine utterances now carry `startedAt` alongside
+  `endedAt`, duration, mean energy, variation, peak, completion and
+  consumption state; session reset (`connecting`) clears the log, consumed
+  set and all counters — ids restarting at 1 in a new session cannot leak
+  into the old session's records.
+- **Diagnostics**: System Status shows correlation state + counters
+  (completed / matched / ambiguous / expired / duplicates / text-only /
+  pending) — real counts from the shim, never fabricated.
+- **Tests**: new `v13-25-4-utterance-correlation.test.ts` (16 scenarios:
+  normal, consecutive, delayed, missing→ambiguous, expired→fresh match,
+  out-of-order, duplicate×2, legitimate repeat, ambiguous, playback
+  isolation, hangover-live, interrupted-complete, session restart,
+  bounded expiry, Bangla/English text-only) and
+  `tests/test_v13_25_4_utterance_correlation.py` (5 Python pins: omitted
+  features = unavailable ≠ zero evidence; Bangla/English/mixed text-only).
+- **Gates:** pytest 916 passed / 19 skipped · vitest 261/261 · `tsc` clean ·
+  audit 93/0/1. No installer built (user instruction).
+- **Hardware truth:** NOT verified in the sandbox. Known residual: a
+  duplicate redelivered >2 s after its match with a new utterance pending
+  is indistinguishable from legitimate repetition at this seam (the
+  pipeline finalizes each turn exactly once, so this is defense-in-depth
+  territory, documented in code).
+
+## v13.25.3 — Utterance boundaries + smart permission scope (2026-12-26)
+
+Two P0s from the v13.25.3 master prompt. No EXE built (user instruction:
+build only on request).
+
+- **Real user utterance boundaries (engine):** v13.25.2 reset aggregates on
+  the model's `turnComplete`, mixing response-time silence/playback into
+  every emotion mean. Now the engine endpoints LOCALLY on measured PCM:
+  an utterance opens after 2 consecutive above-floor frames (floor =
+  normalized 0.04 ≈ RMS 0.01; the bar rises ×1.6 while the assistant plays,
+  so speaker echo alone opens nothing) and ends after 1500 ms of continuous
+  below-floor audio (hangover — natural pauses stay inside). Session stats,
+  live utterance, completed utterances (FIFO queue of 3, unique ids) and
+  assistant output are separate measurements; `turnComplete` no longer
+  touches user aggregates. Server `interrupted` finalizes a substantial
+  (≥4-frame) utterance as interrupted without splitting a fresh onset;
+  documented `activityStart`/`activityEnd` are honored as corroborating
+  boundaries when a model sends them. Mute discards an in-progress utterance
+  (its audio was never sent, so it can never be mis-correlated).
+- **Transcript correlation (shim):** a final user transcript consumes the
+  oldest unconsumed completed utterance inside a 20 s window — or the live
+  utterance snapshot if the transcript landed before hangover elapsed —
+  exactly once by id. Delayed/duplicate transcripts and expired snapshots
+  fall back to text-only analysis with voice features explicitly
+  unavailable; stale audio is never attached (the v13.25.2 level-buffer
+  fallback was removed for exactly this reason).
+- **Smart permission scope (user-chosen):** five high-impact verbs park for
+  an explicit human Allow/Deny — `trash` (R3), `send_message` +
+  `submit_form` (R4), `empty_recycle_bin` + `shutdown_pc` (high-impact R2).
+  The machinery never left (payload-bound HMAC tokens, 120 s expiry,
+  single-use, AWAITING_APPROVAL, ConfirmResult, the banner): v13.14.2 had
+  flipped every verdict to ALLOW; contracts now carry 77 ALLOW / 5 CONFIRM /
+  1 DENY (run_shell). Chat parks via `approvals` in the reply; voice parks
+  via `pending_approval` and VoiceEngine awaits the same banner (60 s →
+  auto-deny). Caller-forged `approval_token` args fail schema validation
+  (DENY) before verdict logic. Everything else — including all other R2
+  writes/moves/clicks — stays instant.
+- **Emotion accuracy:** negation handling in `text_emotion.py` — immediately
+  negated markers ("ভালো লাগছে না", "not happy") are subtracted per
+  occurrence, never flipped. Found by probe: a long sad Bangla utterance
+  previously classified happy (0.85). Lexicon gaps filled: মনটা খারাপ /
+  খারাপ লাগছে (sad), boring/বোরিং (frustrated). Sarcasm/ambiguous lines
+  stay neutral (abstain > confident misread). Pitch/prosody remain
+  officially unmeasured.
+- **contextUpdate capability registry:** the broad model-name regex is now
+  an evidence-based registry (3.8-live / 4-live / live-1 supported;
+  2.5/3.1 not; unknown → startup hint only). The dedupe ref commits only
+  when the engine actually sent the update.
+- **Diagnostics:** System Status shows utterance state/id, endpointing
+  mode, emotion confidence and per-feature availability (`null` =
+  unavailable, never fabricated).
+- **Gates:** pytest 911 passed / 19 skipped · vitest 245/245 · `tsc` clean ·
+  audit 93/0/1. 11 legacy tests re-pinned to the new directive; 22 new
+  Python pins (permissions + emotion accuracy) and 8 new TS pins
+  (utterance lifecycle + correlation + registry).
+- **Hardware truth:** NOT verified in the sandbox. On the user's PC:
+  speak → pause naturally → speak again: two utterances, correct levels;
+  ask to delete a file → Allow/Deny banner must appear before anything is
+  trashed; Deny → file stays; Allow → file trashed. Say a long sad sentence
+  → reply should be gentle, not cheerful.
+
+## v13.25.2 — Voice intelligence: real measurement + per-turn emotion (2026-12-26)
+
+Follow-up to the user's P1 finding on v13.25.1: the "real" System Status
+counters were counting fixed event flags (0.15/0.4/0.5 emitted per
+transcript/connection event), and the same fabricated level fed the emotion
+features — nothing measured the microphone PCM. Fixed at the source:
+- **Engine (`use-live-voice.ts`):** every mic callback now measures the REAL
+  Float32 samples before downsampling (RMS, peak, mean-abs), a normalized
+  0–1 level (`rms×4`, display only) is smoothed (attack instant, release
+  ×0.72), and throttled (100 ms) `app.audio.measured` events carry the live
+  level (in/out — out measured from the decoded assistant PCM), a cumulative
+  processed-mic-frame counter + last-frame timestamp, voice-active estimate,
+  per-UTTERANCE aggregates (mean energy, std-dev variation, peak, window
+  seconds — reset on `turnComplete`/`interrupted`), and session diagnostics
+  (mic permission, AudioContext state, socket state, chosen devices,
+  fallback flags, playing). Muted: nothing streamed, nothing counted, level
+  forced to 0 — mute can never read as speech. Raw audio is never retained.
+- **Fake flags deleted:** `describeVoiceEvent()` no longer emits any level;
+  levels reach the orb and the shim ONLY from measured events.
+- **System Status (`shim.ts` + card):** frames_received = engine-processed
+  mic frames, input/output levels = measured (output honestly `null` when
+  unavailable), plus permission/selected-device-truncated/context/socket/
+  fallback/playing rows; a fallback note explains itself. Device-list probe
+  now triggers when EITHER kind is unnamed (was: both).
+- **Emotion features honest:** each final user turn posts the engine's
+  measured aggregates (energy/variation) and `rate` = transcript
+  chars/second over the measured window (the Python contract — previously
+  frames/sec). `state_view` now reports `uncertain` (neutral or <0.50
+  confidence steers nothing) and `features_available` — pitch/prosody are
+  ALWAYS false (no tracker exists; never invented).
+- **Per-turn guidance (docs-verified):** Gemini 3.8 Live / 4 Live / Live 1
+  support mid-session `contextUpdate` (it replaces the system instruction;
+  tools untouched when omitted). The startup instruction's emotion block is
+  marker-wrapped at mint time; after each analyzed turn the shim's
+  `emotionHint` rebuilds base+new-block (old block stripped, never stacked)
+  and the engine sends one deduped `contextUpdate`. Older models keep the
+  startup hint only. Socket/model gates fail closed to a no-op.
+- **Device honesty:** speaker-routing failure/unsupported now emits
+  `app.device.fallback` + a pill notice and sets diagnostics (was silent);
+  mic-permission probing + `devicechange` notices; denied-permission vs
+  no-microphone produce different, fixable error messages.
+- **VAD audit:** `voice.rs` sensitivity enums verified against the official
+  Gemini Live docs (2026-12-26) — `START_SENSITIVITY_*`/`END_SENSITIVITY_*`
+  in `realtimeInputConfig.automaticActivityDetection` are exactly as
+  shipped; no Rust change needed. Barge-in lifecycle + cleanup paths pinned
+  by tests (repeated/interrupt/stop/mute/devicechange).
+- **Gates:** pytest 889 passed / 19 skipped · vitest 237/237 · `tsc` clean ·
+  audit 93/0/1. No installer built (user instruction: build only on request).
+- **Hardware truth:** NOT verified in the sandbox (no mic/speaker/WebView2).
+  On the user's PC: speak loud/quiet → System Status levels + frames move;
+  mute → zero; unplug mic → fallback note; sad turn → adapted reply same
+  session (3.8-live); speaker pick on a setSinkId-less host → honest note.
+
+## v13.25.1 — Voice settings: demo → wired (2026-12-26)
+
+Audit finding (user asked "is it just a demo?"): the Settings → Voice
+section saved five values and the live session read only two of them
+(voice name + model). Input device, output device, VAD sensitivity and
+barge-in were display-only — `getUserMedia` took no constraint, playback
+had no sink routing, the Rust setup carried no `realtimeInputConfig`, and
+the server-interrupt cut ignored the toggle. System Status audio counters
+were hardcoded 0/null. All fixed, STONIC-patterns adapted (their Python
+sounddevice picker + `automaticActivityDetection` block + measured output
+levels are the reference; AURA uses WebRTC equivalents):
+- **Input device:** exact `deviceId` constraint at session start; a
+  missing pick falls back to the system default AND surfaces a pill notice
+  (`app.device.fallback`), never a silent wrong mic.
+- **Output device:** `AudioContext.setSinkId` feature-detected (WebView2/
+  Chromium), failure keeps the system default.
+- **VAD sensitivity:** new `voiceSettings.ts` parser feeds the mint; Rust
+  stamps `realtimeInputConfig.automaticActivityDetection`
+  START/END_SENSITIVITY_* into the locked setup from an allowlisted
+  low|medium|high (garbage/absent omits the block → Google default).
+- **Barge-in:** toggle gates the server-interrupt playback cut; the
+  explicit UI interrupt now really cuts playback (`interrupt()` in the
+  engine) instead of only unmuting.
+- **Device list:** permission probe when ids are empty (fresh profile),
+  numbered names for unnamed devices, empty-id entries dropped, denied =
+  honest unavailable; Refresh devices button in Settings.
+- **Enable voice:** START AI with voice off now lands in an honest STOPPED
+  + reason (was: mint-less ERROR scream); typing keeps working.
+- **Status counters:** real frames_received / input_level /
+  last_frame_age_s from the level frames, reset per session.
+Pins: `voiceSettings.test.ts` (6), `use-live-voice.devices.test.tsx` (7),
+`v13-25-voice-settings.test.ts` (7), Rust unit tests in voice.rs (compile
+via installer CI; sandbox has no cargo). Gates: pytest 884/19, vitest
+209/209, tsc clean, audit 93/0/1. Device/sink behaviour is proven on the
+user's PC (WebView2), everything else is test-pinned here.
+
+## v13.25.0 — Emotion & Empathy System (2026-12-26)
+
+A distinct system from the Soul (user-proposed design): AURA reads emotional
+**signals** from the user's own words and steers its reply tone to match.
+**Detection** (`runtime/myagent/emotion/`): a Bangla+English text lexicon
+over 9 emotions (happy/sad/angry/frustrated/worried/confused/excited/calm/
+neutral) with punctuation/caps signals; context trends over recent trusted
+turns (repeated frustration, sustained low mood, mood shift); voice arousal
+from coarse shell mic-level features only (energy mean/variation/rate —
+Gemini Live exposes no pitch/energy API). **Fusion** re-weights text
+candidates by voice closeness (voice never invents an emotion from loudness
+alone) and context only strengthens a reading the current words started.
+**Empathy** picks a strategy (comfort/deescalate/reassure/clarify/celebrate/
+mirror/steady) behind a 0.50 confidence gate with a margin discount for
+split evidence — thin or mixed evidence means no steering at all. The hint
+reaches the planner after the Soul, still under the safety preamble, and
+explicitly never announces the detected emotion; voice gets a short
+delivery line appended to the Live setup instruction (Rust caps it at 2000
+chars; the mint-retry-without-soul still protects voice start).
+**Privacy:** nothing is persisted — bounded in-memory state (max 32
+sessions), one `aura.emotion` log line per analyzed turn, the only store row
+is the on/off prefs key; Settings → Emotion & empathy toggle (mirrored to
+the runtime via MemoryManage `emotion_prefs`) gates chat hints, the voice
+hook and analysis alike. Contract: MemoryManage gained emotion_prefs/
+emotion_state/emotion_voice actions + energy/variation/rate fields (both
+validate mirrors updated); still 14 IPC ops / 83 verbs. This release also
+ships the foreground-window fix (14a3fc6): `activate_window` now scores
+windows opened AFTER the snapshot (`current − before`), not the old set.
+Pins: `tests/test_v13_25_emotion.py` (27), `v13-25-emotion.test.ts` (12).
+Gates: pytest 884/19, vitest 189/189, tsc clean, audit 93/0/1. Real
+foreground/voice behaviour is proven on the user's PC; the sandbox proves
+the scoring seam, the gate, and the wiring.
+
+## v13.24.0 — memory Phase 2: semantic search + automatic memory (2026-12-26)
+
+Both remaining memory gaps closed (user's call):
+**Semantic search.** Memories now carry vault-sealed embedding vectors
+(schema v7 `memory_embeddings`, float32, same Fernet vault as the text).
+Embeddings use the user's existing Gemini key (`gemini-embedding-001`,
+768 dims — the same env resolution the chat providers use); writes enqueue
+onto a background worker (save first, vectorize after), edits drop the
+stale vector, forget/prune purge it. `search` fuses the old keyword
+ranking with cosine similarity (vector-only hits need cosine >= 0.30 so
+recency never rescues irrelevance); with no embedder configured the old
+keyword order is bit-identical. The page chip shows the real indexed
+count, and Reindex is real again: a backfill that reports
+indexed/total/mode honestly. Files: `memory/embeddings.py` (embedder +
+worker, fail-soft everywhere), manager hybrid search/backfill/stats,
+schema v7.
+**Automatic memory.** The existing Settings → Memory toggle
+(automatic/categories/retention) now mirrors into the runtime
+(`memory_prefs` settings row via MemoryManage `prefs`) and actually works:
+after each trusted chat turn — and for each final user voice transcript —
+one strict extraction pass (`memory/extract.py`) pulls durable facts the
+user stated (name, preferences, projects, dates) in their own language,
+max 3/line, secrets re-filtered, categories honored, toggle off = zero
+provider calls. Rows land as provenance `automatic` (page-labeled,
+deletable, recallable); untrusted screen text can never extract. Retention
+days prune on save, as the Settings hint always promised. Contract:
+MemoryManage gained stats/reindex/prefs/extract actions + automatic/
+categories/retention_days fields (both validate mirrors updated).
+Pins: `tests/test_v13_24_memory_phase2.py` (13), `v13-24-memory.test.ts`
+(5). Gates: pytest 852/19, vitest 177/177, tsc clean, audit 93/0/1.
+Installer rebuilt (v13.24.0). Live embedding quality is proven on the
+user's PC (sandbox has no key); every code path degrades to keyword
+search without one.
+
+## v13.23.0 — Memory page wired to the real store (Phase 1) (2026-12-25)
+
+The Memory page was Soul's old disease: /v1/memory lived in a browser-local
+store the chat/voice engine never read, while the real (vault-sealed,
+consent-gated) memories sat in the runtime unreachable from the page. Now
+the shim delegates every /v1/memory route to the bridge /records/memory ->
+MemoryManage (the same store `remember_memory` writes and auto-recall reads),
+so page adds are recallable in chat/voice and chat-saved facts show on the
+page. Page types map to runtime kinds both ways (semantic<->fact,
+preference, episodic<->other, task_outcome<->project). Pre-wiring local
+memories import into the runtime once on first load (removed locally only
+after they land); a down runtime answers 503, never a fake empty list.
+The bridge gained explicit limit/text/kind passthrough + a search route,
+MemoryManage gained `limit` in the generated IPC contract (both
+`validate()` mirrors reject unknown fields — without it the live calls
+would fail while sandbox tests stayed green), and list clamps lifted
+100 -> 300. "Reindex" is now honestly "Refresh" (keyword search scans the
+live store; vector search remains off, Phase 2 undecided). Pins:
+`gen1/lib/v13-23-memory.test.ts` (10, stateful fake runtime),
+`tests/test_v13_23_memory_wiring.py` (4). Gates: pytest 839/19, vitest
+172/172, tsc clean, audit 93/0/1. Installer rebuilt (v13.23.0).
+
+## v13.22.2 — voice setup schema fix: the missing `items` (2026-12-25)
+
+Google's Live server closed every session with code 1007:
+`function_declarations[42].parameters.properties[paragraphs].items:
+missing f...` — the Rust `include_str!` embeds `contracts/voice_tools.json`
+verbatim as the session tools, and `write_document.paragraphs` was an
+`array` with no `items`. The API key was fine (mint succeeded); the SETUP
+was rejected, so voice could not start at all. Fixed at the source:
+`paragraphs` gains `items: {type: string}`; `edit_spreadsheet.cells` and
+`fill_form.values` declare `properties: {}` (free-form maps). The
+generator now validates every voice declaration at generation time
+(`_validate_voice_params`, Google-strict rules) so this class fails in
+CI, never on the user's microphone. 5 pins in
+`tests/test_v13_22_2_voice_schema.py`. Gates: pytest 835/19, vitest
+162/162, tsc clean, audit 93/0/1. Installer rebuilt (v13.22.2).
+
+## v13.22.1 — field fixes: window-callback crash + voice token start (2026-12-25)
+
+From the user's own runtime-6.log after installing v13.22.0 (the sandbox
+cannot reproduce either bug — both are Windows/Google-facing):
+
+- **Window verbs crashed on real Windows** (`close_window`, `focus_window`,
+  `type_keys`, `scroll`: "expected WinFunctionType instance instead of
+  WinFunctionType"). `_configure_user32` pinned `EnumWindows.argtypes` on
+  the process-global user32 function to a private callback type, and each
+  caller built its own distinct WINFUNCTYPE class — Windows enforces
+  callback-type identity, Linux test rigs did not. Fix:
+  `_shared_enum_cb_type()` (ONE type per process, shared by window_manager
+  and apps) and NO argtypes pin on the global function — callback
+  instances carry their own full-width prototype. This also un-breaks
+  pygetwindow, whose private callback type was being rejected under
+  AURA's pin. Pins: updated v13.14/v13.13 signature tests +
+  `tests/test_v13_22_1_field_fixes.py` (5).
+- **Voice would not start** (every START AI failed at token mint; the
+  user pressed START repeatedly, each attempt logging SoulGet ok then a
+  bare `E_LIVE_TOKEN_REQUEST`). Three-layer fix: (1) Rust merges the Soul
+  into the SINGLE systemInstruction part (same shape as the long-working
+  pre-Soul setup) instead of a second part; (2) mint errors now carry
+  Google's HTTP status + a short sanitized message (or the transport
+  kind) instead of one bare code; (3) VoiceEngine retries the mint ONCE
+  without the Soul before surfacing an error — the Soul can never take
+  voice down. `mapErr` separates key-rejected (401/403) from network.
+- Gates: pytest 830 passed / 19 skipped, vitest 162/162, tsc clean,
+  audit 93/0/1 (incl. dev_bridge 13/13). Installer rebuilt from this
+  commit (v13.22.1); v13.22.0 exe should be replaced.
+
+## v13.22.0 — Tier 4 finalized: local grounding seam + ROI crop + snap-to-UIA + PiP-lite (2026-12-20)
+
+Tier 4 (local grounding model + virtual-desktop/PiP) is now built to the
+limit of what is interfaceable and testable off the user's Windows machine.
+The two hardware halves — an actual GPU grounding model (UI-TARS-class) and a
+separate Windows session for true PiP — remain real-machine steps: they are
+documented here and wired, never simulated.
+
+- **Local grounding rung (Rung 1.5):** `make_http_grounder(url)` in
+  `tools/vision_control.py` POSTs the frame to a loopback endpoint
+  (`AURA_GROUNDING_URL`, e.g. a UI-TARS/OmniParser-class server on the user's
+  own GPU) and reads back one point (0..1 or thousandths, normalized by
+  `_norm_coord`). It runs BEFORE the cloud vision rung; a miss, a dead
+  endpoint, or bad coordinates are recorded in `attempts` and the cloud
+  ladder takes over — a coordinate is never invented. Unset = today's ladder,
+  byte for byte.
+- **ROI crop:** when the foreground window is clearly smaller than the frame,
+  the pixel rungs (local + cloud + grid) see only that window's crop —
+  sharper and cheaper — and coordinates map back by the crop offset
+  (origin-aware; evidence carries the screen-abs `roi` rect). Degenerate,
+  full-frame, or unreadable rects keep the full frame.
+- **Snap-to-element:** a vision point that lands on a real UIA element is
+  replaced by that element's exact rect centre (`snapped`/`rect` evidence,
+  label upgraded to the element's own name). Any UIA failure leaves the
+  vision point untouched.
+- **PiP-lite foreground restore:** passive `capture_window` records the
+  foreground title first and puts it back if the capture path moved focus
+  (`foreground_restored` evidence). Intentional clicks are never restored —
+  the user asked for them. A true separate-session PiP needs a second
+  Windows session on the real machine; this is the honest subset.
+- **No new verb:** 83 verbs / 82 voice tools unchanged; `attempts` gains
+  `roi:*` / `local:*` entries on the pixel rungs (one v13.1 pin updated).
+- 18 new pins in `tests/test_v13_22_tier4_grounding.py`. Gates: pytest
+  825 passed / 19 skipped, vitest 162/162, tsc clean, audit 93/0/1,
+  dev_bridge 13/13.
+
+## v13.21.0 — SOUL finalized: wired to the runtime (was a local mirage) (2026-12-25)
+
+The Soul page previously saved only to WebView localStorage (shim.ts
+admitted it: "local stores … until each surface is wired"); the planner
+prompt and voice instruction never saw the text, while the page claimed
+it applied to the next reply. Finalized end to end:
+
+- **Store:** settings table key='soul' via `orchestration/soul.py` —
+  reviewed DEFAULT_SOUL (name/identity/style/5 principles), hard caps
+  (name 40, identity/style 600, ≤12 principles × ≤200 chars) enforced in
+  BOTH the SoulPut IPC schema and validate_soul; over-cap writes are
+  E_SCHEMA_INVALID, never silently truncated. Blank soul renders an
+  empty prompt (built-in persona alone — pre-soul behaviour).
+- **Chat:** SoulGet/SoulPut IPC ops (12 → 14 ops); the rendered block
+  rides build_messages AFTER SECURITY_PREAMBLE and the reviewed persona
+  ("tone and identity only — rules win conflicts"), read fresh per
+  command so a save applies to the next reply, as the page promises.
+- **Voice:** the Python-rendered prompt (SoulGet.prompt — one rendering
+  source of truth) travels through create_gemini_live_token into the
+  Live systemInstruction as a second part; Rust re-sanitizes hard
+  (trim, 2000-char cap, control-char strip), following the model-id
+  hardening pattern. A Rust unit test pins the append/cap/strip.
+- **Page:** Reset-to-defaults button (uses SoulGet.defaults), per-field
+  caps shown as hints + maxLength. Verb counts unchanged (83/82 — IPC
+  ops are not verbs); 0 approval words. Pinned by
+  tests/test_v13_21_soul.py (17 tests). Gates: pytest 807 passed /
+  19 skipped, vitest 162/162, tsc clean, audit 93/0/1, dev_bridge 13/13.
+  Installer still deferred.
+
+## v13.20.0 — Tier 3 pair: WGC window capture + app-recipe memory (2026-12-25)
+
+The two remaining Tier-3 items the user picked, both behind safe fallbacks:
+
+- **WGC window capture (`perception/wgc_capture.py`):** capture_window now
+  grabs through Windows.Graphics.Capture (the window's own surface — clean
+  even when occluded) via a `WindowCapture` selector wired in wiring.py.
+  ANY WGC failure falls back to the proven mss rectangle grab, and the
+  evidence says which path took the picture (`capture_backend: wgc|mss`,
+  plus `capture_note` naming the failure on fallback). Worst case on a
+  machine where the blind-written D3D11 readback misbehaves is exactly
+  the old behaviour, with the reason logged for the next fix round.
+- **App-recipe memory (`orchestration/recipes.py` + `RecipeStore`, schema
+  v6):** a COMPLETED multi-step run is remembered against its goal
+  (≥2 steps, session/approval slots stripped). A similar future goal
+  (Jaccard ≥ 0.8 on normalized tokens; the app word differing scores 0.6
+  and never matches) offers the proven sequence to the planner as an
+  untrusted-framed hint — reuse/adapt, still verified, never blind replay.
+  New verbs `list_app_recipes` (R0) and `forget_recipe` (R1) make the
+  memory visible and erasable. The v6 migration also backfills the
+  reminders table for pre-v13.15 databases (it only existed in the v1
+  block — a latent gap since v13.15, now closed).
+- 83 verbs / 82 voice tools (0 approval words). Pinned by
+  tests/test_v13_20_wgc_recipes.py (14 tests). Gates: pytest 790 passed /
+  19 skipped, vitest 162/162, tsc clean, audit 93/0/1, dev_bridge 13/13.
+  Installer still deferred per the user ("পরে") — release serves v13.18.0;
+  v13.19.0 + v13.20.0 ride the next build.
+
+## v13.19.0 — Office hybrid GUI+API step 2: live COM (2026-12-25)
+
+Step 1 edited Office *files*; step 2 drives the already-open Word/Excel
+windows through COM (tools/office_live.py — GetActiveObject, house-style
+injected backend, lazy import):
+
+- **`office_status` (NEW, R1, read-only):** Word/Excel running flags + open
+  document/workbook names. A closed app reports ``running: false`` — data,
+  not an error. Missing pywin32 fails loudly naming the backend.
+- **`office_insert_text` (NEW, R2, voice):** type at the cursor of the open
+  Word document (Selection.TypeText), verified by the Content.Text length
+  delta. No Word / no document open → named ToolFailed.
+- **`office_set_cell` (NEW, R2, voice):** set a cell in the open workbook
+  (active or named sheet), verified by re-reading the cell. This is the
+  path that works while Excel holds the file lock step 1 honestly refuses.
+- 81 verbs / 80 voice tools (0 approval words). Pinned by
+  tests/test_v13_19_office_live.py (10 tests: fake-backend wiring, address
+  normalization, loud off-Windows failure). The COM object calls themselves
+  are Windows-only and verified on the user's machine (loud-failure design).
+  Gates: pytest 776 passed / 19 skipped, vitest 162/162, tsc clean,
+  audit 93/0/1, dev_bridge 13/13. Installer NOT rebuilt (user: "পরে") —
+  the windows-msi-latest release still serves v13.18.0.
+
+## v13.18.0 — Office hybrid GUI+API step 1: native file APIs (2026-12-25)
+
+The stepwise screen-control programme reaches Tier 3's first slice. Office
+work was GUI-only before (and file *writing* didn't exist at all —
+`read_document` only reads). Hybrid step 1 uses each app's native file API
+with the GUI path untouched as fallback, verified read-back on every write:
+
+- **`write_document` (NEW, R2, voice):** create a NEW .docx via python-docx
+  (title + paragraphs) instead of typing into Word's GUI. Refuses overwrite
+  (house rule); re-opens the file and compares every line before claiming
+  success.
+- **`edit_spreadsheet` (NEW, R2, voice):** set cells by address via openpyxl
+  (creates the workbook/sheet when missing, edits in place otherwise).
+  Read-back verification; formulas are written but honestly reported as
+  unverified (openpyxl cannot recompute cached values). A file Excel holds
+  open fails naming the lock — then the GUI path is the fallback.
+- Both obey the allowed-folders path guard (FILE_VERBS — dest is `path`).
+  Step 2 (live COM against the already-open Word/Excel window) and
+  PowerPoint (python-pptx decision) are explicitly next slices, not here.
+- 78 verbs / 77 voice tools (0 approval words). Pinned by
+  tests/test_v13_18_office_hybrid.py (11 tests). Gates: pytest 766 passed /
+  19 skipped, vitest 162/162, tsc clean, audit 93/0/1, dev_bridge 13/13.
+  Installer rebuilt at the user's "বানাও" — this release is the first to
+  carry v13.16.1 + v13.16.2 + v13.17.0 + v13.18.0 in one EXE.
+
+## v13.17.0 — screen-control upgrade: window/tab verbs fixed (2026-12-25)
+
+User field report: "কোন ট্যাপ নিজে থেকে মিনিমাইজ ক্লোজ করতে পারে না
+ম্যাক্সিমাইজও করতে পারে না" — tabs/windows could not minimize/close/maximize
+by themselves. Root causes found and fixed (research Tier 1–2, stepwise,
+prior behavior preserved):
+
+- **`set_window_state` (NEW verb, R2, voice):** minimize/maximize/restore by
+  window title via HWND (SW_MINIMIZE/SW_MAXIMIZE/SW_RESTORE); the resulting
+  state is read back from Windows (IsIconic/IsZoomed) and mismatches fail.
+- **`close_browser_tab` rewritten:** the v13.14 blanket refusal ("AURA no
+  longer has its own browser tabs") is gone — it now drives the user's OWN
+  Chrome: select the named tab (UIA click), focus, Ctrl+W, with a
+  list_tabs read-back. No Chrome window → loud failure, never a fake close.
+- **`close_window` rewritten:** PostMessageW(WM_CLOSE) + an is_window poll
+  (Win32Api.close_window/window_state, signatures pinned in
+  _configure_user32). An app asking about unsaved work is reported, not
+  forced (the old best-effort pygetwindow path is gone).
+- **Pattern-first click ladder (Tier 1):** wait-until-enabled (bounded poll,
+  still-disabled fails loudly) → scroll into view → UIA Invoke pattern →
+  physical click at the rect centre → vision ladder. `via: invoke|physical`
+  is reported honestly.
+- **Set-of-Marks (Tier 2):** analyze_screen draws numbered boxes from the
+  UIA rects it already collected onto the screenshot (no extra model) and
+  returns the `marks` grounding list (capped at 40, honest truncation flag).
+- **DPI awareness (Tier 1):** the sidecar sets PerMonitorV2 at startup
+  (ensure_dpi_awareness) so screenshots, UIA rects and SendInput share one
+  physical coordinate space on scaled (125%/150%) displays.
+- **AutomationId (Tier 1):** snapshot rows carry `automation_id`; find falls
+  back to an exact automation_id scan when no title matches.
+- 76 verbs / 75 voice tools (every ALLOW verb; 0 approval words anywhere).
+  Pinned by tests/test_v13_17_window_screen.py (20 tests). Gates:
+  pytest 755 passed/19 skipped, vitest 162/162, tsc clean, audit 93/0/1,
+  dev_bridge 13/13.
+
+## v13.16.2 — full autopsy round: 6 bugs found & fixed (2026-12-25)
+
+User-requested A-to-Z review (every new handler read line by line, policy
+gate, voice path, local intents, frontend replies, connectors/backends via
+the suite). Fixes, each with a regression pin in
+`tests/test_v13_16_2_autopsy.py`:
+
+1. **Policy hole (security):** the allow-list guarded `path` but never
+   `dest` — copy/move/zip/unzip could write anywhere (e.g. Startup).
+   `DEST_VERBS` now gets the same guard when `dest` is given.
+2. **Calculator hang:** `9**9**9` computed a ~10^8-digit number (hang/OOM
+   from one utterance); `1e308*10` yielded non-finite `inf` evidence.
+   Exponents must be plain literals ≤ 1000; non-finite and >4096-bit
+   results refused.
+3. **Search roots:** `search_files` walked a hardcoded home list including
+   Pictures (not an allowed root); now searches the engine's allow roots.
+4. **Rename crash:** Windows-invalid names (`a:b`, trailing dot) raised
+   raw OSError from `Path.rename`; validated up front.
+5. **DOCX tables:** table cell text was dropped by `read_document`.
+6. **Dead park machinery removed:** `_park_voice_approval` + the
+   `pending_approval` IPC log branch (unreachable since v13.14.2).
+
+Read-and-verified clean: voice rescue widening (R5 still refuses), reminder
+store (fires once, survives restart), zip-slip guard, overwrite refusals,
+local-intent false-positive surface ("unlock" never locks), clipboard/lock/
+shutdown honest failures off-Windows. Not provable in the Linux sandbox
+(real-Windows paths: clipboard, LockWorkStation, SHEmptyRecycleBin,
+shutdown.exe, UIA clicks) — covered by loud-failure tests + the user's own
+testing of the v13.16.0 build. Audit gained pins: no "press Allow" in
+voice.rs, no approval promise in the planner preamble.
+
+## v13.16.1 — expel the approval WORDS (2026-12-25, user field report)
+
+The card UI was removed in v13.14.2, but its language survived in prompts:
+the voice system prompt still told the model to tell the user to "press
+Allow in the banner" (no banner exists), the planner preamble said screen
+descriptions happen "after the user's approval", local-intent plan reasons
+said "(the gate still asks)", `formatReply` kept a "press Allow or Deny"
+sentence, and Settings still showed an "Ask before sensitive actions"
+toggle. All removed/reworded; five regression pins added
+(`tests/test_v13_16_no_approval_words.py`).
+
+Functional companion bug: the voice rescue in `handle_tool_invoke` only
+re-decided R2 verbs as trusted, so R3/R4 verbs called by voice (trash,
+send_message, submit_form) were refused and the model improvised. The
+rescue now covers every risk class (R5 still refuses — contract DENY).
+The dead park machinery (runtime `_park_voice_approval`, frontend banner
+emit) is left inert: approvals are always empty, nothing parks.
+
+## v13.16.0 — every skill by voice (2026-12-25)
+
+User directive ("আমিই তো বলব": the user speaks the instruction himself, so
+voice gets exactly the chat rule — the instruction is the consent). The
+32 verbs that were chat-only (file ops, messaging/forms, shutdown/recycle,
+window geometry, screen capture/record, Wi-Fi/Bluetooth switches, document
+and page reading…) are now declared for voice: **74 voice tools = every
+contract-ALLOW verb**. `VOICE_R2_OK` becomes `VOICE_RISK_OK` (27 names:
+the R2/R3/R4 verbs). The one verb still never declared is `run_shell` —
+R5 DENY in the contract on every path, voice included; that is a contract
+constant, not a voice restriction. Skills page derives it live:
+75 things · 74 run instantly · 74 by voice.
+
+## v13.15.1 — the tail of the 14: Recycle Bin + timed shutdown (2026-12-25)
+
+`empty_recycle_bin` (SHEmptyRecycleBin, R2), `shutdown_pc {in_minutes 1..1440}`
+(fixed `shutdown /s /t` argv, shell=False, ≥1-minute grace) and
+`cancel_shutdown` (`shutdown /a`) complete the round: 75 verbs, 74 instant,
+1 DENY. All three are deliberately **chat-only** — never on the voice list —
+so a misheard word can never empty the bin or power the PC off. Off-Windows
+they fail loudly (Linux's own shutdown dialect is never guessed at).
+Counts: pytest/vitest follow the new pins (75 things · 74 instantly ·
+42 by voice).
+
+## v13.15.0 — "add all 14": seventeen everyday verbs + voice for the chat-only four (2026-12-25)
+
+The user's requested skill round (all 14 suggestions accepted in one go). The
+contract grows 55 → 72 verbs; 71 run instantly (0 approval — the instruction
+is the consent), only `run_shell` stays DENY. Voice grows 28 → 42.
+
+New verbs (all evidence-carrying, all failing loudly without a backend):
+- **Files:** `search_files` (name search inside Documents/Desktop/Downloads/
+  Pictures), `rename_file` / `copy_file` / `move_file` (refuse to overwrite),
+  `zip_folder`, `unzip_archive` (zip-slip entries refused), `read_document`
+  (PDF/Word/Excel text via PyMuPDF + python-docx + openpyxl — new lock pins,
+  collected by the installer).
+- **Everyday:** `get_clipboard` / `set_clipboard` (pywin32 clipboard),
+  `list_windows` (WindowManager enumeration), `lock_pc` (LockWorkStation),
+  `calculate` (AST-whitelisted arithmetic only — eval never sees an
+  unvetted tree), `set_reminder` (new `reminders` table + ReminderStore;
+  due texts ride the user's next interaction via `due_reminders`, each
+  delivered exactly once — there is no background ticker, and the reply
+  copy says so).
+- **Reading & media:** `read_image_file` (photo of a page/bill → vision
+  model transcript, labelled AI-generated), `play_media` (a media file, or
+  the first media file of a folder, via the default player),
+  `search_browser` (Google results in the user's own Chrome — the system
+  browser path, never AURA's own), `browser_key` (back/forward/reload keys
+  to the open Chrome window).
+- **Voice joins:** `write_file`, `read_file`, `remember_memory`,
+  `forget_memory` were chat-only; they now ride voice too (`VOICE_R2_OK`
+  grows 3 → 6: + write_file, forget_memory, read_image_file). New verbs
+  search_files/get_clipboard/set_clipboard/calculate/list_windows/lock_pc/
+  play_media/search_browser/set_reminder also declare for voice.
+- **Offline chat intents** (`local_intents.py`): lock ("পিসি লক করো"),
+  calculate ("45*12 কত হয়" — parses the raw goal so parentheses survive),
+  reminder ("৫ মিনিট পর … মনে করিয়ে দিও", clock times too — the reminder
+  intent runs before recall so it never steals "মনে রাখো"), window list,
+  clipboard read, find-file. "unlock" locks nothing.
+- **Frontend:** friendly `formatReply` lines for all new verbs (🧮 = result,
+  ⏰ reminder lines, window/file lists render as lines) + the ⏰ due-reminder
+  prefix. Skills page counts derive from the registry: 72 things, 71 run
+  instantly, 42 by voice. Categories stay at ten (no "Other").
+
+Verification: pytest 722 passed / 19 skipped (26 new in
+`tests/test_v13_15_new_skills.py`), vitest 162/162 (5 new reply pins),
+tsc clean, audit 92/0/1, dev_bridge 13/13. Installer remains on the user's
+hold — not re-run; the new deps are pinned in `requirements.lock` and
+collected (`--collect-all fitz/docx`, openpyxl/lxml hidden imports) ready
+for the next build.
+
+## v13.14.4 — Skills prose truthfulness (2026-12-25)
+
+- **Stale page prose fixed at the generator:** `send_message`/`submit_form` still showed
+  the removed `approval_token`; `read_page` still mentioned tab references;
+  `record_screen` prose said 2..120 against the real 2..10 schema; `system_doctor` showed
+  `Needs: {}` and `recall_memory` showed a raw dict repr. All corrected via `PROSE_EN`
+  overrides (the v7 model export stays untouched), pinned by test.
+- Page now also hides the `Needs:` line for `none`-argument verbs.
+- Gates: pytest 696 passed / 19 skipped, vitest 157/157, tsc clean, audit 92/0/1,
+  dev_bridge 13/13. Installer still on HOLD per user directive.
+
+## v13.14.3 — Skills QA pass: many-way verification + pins (2026-12-25)
+
+- **Verified end-to-end in many ways:** policy registry ⇄ contract ⇄ desktop registry
+  field parity for all 55 verbs (risk class / verdict / approval / category /
+  description), voice lists mirror (28 = 28), all 55 humanized titles eyeballed
+  (`wifi` → `Wi-Fi` fixed), no stale approval wording left on the page.
+- **Fix:** `open_folder` sat alone in an "Other" group — now under Files & shell
+  (10 groups, no orphans; pinned by test).
+- **Pins added so it cannot drift silently:** Python parity tests (registry fields +
+  voice-list mirror) and 3 new Skills page tests (group subtitles, Needs-line only
+  when the verb takes arguments, per-row voice chip, case-insensitive/category search,
+  honest empty state).
+- Gates: pytest 696 passed / 19 skipped, vitest 156/156, tsc clean, audit 92/0/1,
+  dev_bridge 13/13. Installer still on HOLD per user directive.
+
+## v13.14.2 — approval card removed system-wide; Skills redesigned (2026-12-25)
+
+- **No Allow/Deny card anywhere (user directive):** "এই অপশনটা পুরোপুরি রিমুভ করে দাও —
+  আমি তো নির্দেশনা দিচ্ছি।" Every verb's contract verdict is now ALLOW with no approval
+  requirement, chat and voice alike; approval-required 18 → **0**. Risk classes still
+  describe each action (timeouts/scopes unchanged); `run_shell` stays the single DENY.
+  What deliberately remains in code: the policy engine's scope guards — the file
+  allow-list and the untrusted-content rule (screen/page text still cannot author
+  actions). The voice path's R2 rescue now lands on ALLOW (spoken screen verbs execute
+  instead of parking); `submit_form`/`send_message` no longer take an `approval_token`.
+- **Skills page redesigned friendly (user's call):** plain human titles ("Get weather",
+  technical verb id small beside it), category cards with one-line plain subtitles
+  ("Apps & windows — Open apps and bring windows to the front"), badges "runs instantly" /
+  "not allowed", filters Everything / Runs instantly / By voice, header counts
+  "54 run instantly · 1 not allowed · 28 by voice". No risk-class jargon on the page.
+- Gates: pytest 694 passed / 19 skipped, vitest 153/153, tsc clean, audit 92/0/1,
+  dev_bridge 13/13. Installer stays on HOLD per user directive until he asks.
+
+## v13.14.1 — Skills page finalized (2026-12-25)
+
+- **Skills counts now sum honestly:** the header shows all three buckets —
+  `36 automatic · 18 need approval · 1 denied · 28 voice` (the denied verb is
+  `run_shell`, R5; before, it sat in none of the buckets and 35+19 read as 54
+  of 55). Loading state added (no more "no matches" flash), and each verb row
+  now shows its argument spec line when it takes arguments.
+- **Installer workflow dangling resource fixed:** the v13.14.0 run failed at
+  "Build Windows MSI" because `tauri.conf.json` still bundled the removed
+  `ms-playwright` directory. Entry deleted; workflow is green-shaped again.
+  Per user directive the installer build stays on HOLD until he asks.
+- Gates: pytest 693 passed / 19 skipped, vitest 153/153 (2 new Skills tests),
+  tsc clean, audit 92/0/1, dev_bridge 13/13.
+
+## v13.14.0 — field-log P0.2 fixes (2026-12-25, from runtime-5.log)
+
+- **open_app crash fixed (the `_argtypes_` TypeError):** `_configure_user32` stored the
+  bare `WINFUNCTYPE` factory as EnumWindows' argtype (`getattr(ct, "WINFUNCTYPE", None)
+  or ct.CFUNCTYPE` short-circuits because a class is truthy) — every EnumWindows call
+  raised, so app activation died and URI opens "completed" in ~30 ms with nothing
+  visible. The factory is now CALLED (`_winfunc(BOOL, HWND, LPARAM)`), `apps.window_title_for`
+  uses the same discipline, and its poll helper degrades to "" instead of crashing a launch.
+  Pinned by a regression test with a present-but-uncalled WINFUNCTYPE fake.
+- **screen_click grab crash fixed:** `ScreenCapture` now exposes `grab_rgb()` (the
+  protocol shape VisionControl consumes); the doctor capture probe uses it too.
+- **explain_screenshot is R1 (user directive):** "স্ক্রিনে কি দেখা যাচ্ছে" runs
+  immediately — no Allow/Deny card. Trade-off recorded: the screenshot goes to the
+  user's own configured provider with no second confirmation.
+- **AURA's own managed browser REMOVED (user directive):** tabview deleted, executor
+  always opens links in the system default browser (Chrome), `read_page` is a bounded
+  HTTP fetch (`HttpFetchBackend`), Playwright/Chromium out of requirements, packaged
+  entry, and the installer workflow. play_youtube confirms via the foreground Chrome
+  window title; it has no other path left to fail through except Windows itself.
+- Approval-required contracts: 19 → 18. Gates: pytest 693 passed / 19 skipped,
+  vitest 151/151, tsc clean, audit 92/0/1, dev_bridge 13/13.
+
+## v13.13.1 — P0.1 foreground activation hardening (2026-12-25)
+
+Focused hardening of v13.13.0's activation work — same architecture, five fixes:
+
+- **FIX 1 honest executor evidence** (`executor.py`): `open_app` / `open_url` /
+  `open_windows_settings` / `play_youtube` / `open_folder` no longer get an
+  unconditional `ok=True, verified=True`. Evidence now separates the two facts:
+  `ok` = the launch was accepted (`launched` / `shell_accepted` / `opened`,
+  preserved verbatim and echoed as `launch_ok`), `verified` = the WindowManager
+  VERIFIED the foreground (`foreground_ok`, plus the activation `note`).
+  A started process behind other windows is reported exactly that way — never
+  as a verified, visible success. Non-window verbs are untouched. The verifier
+  (`orchestration/verifier.py`) refuses `ok` for any window verb whose carried
+  activation verdict did not succeed, and the chat reply (`backend.ts`) now
+  says "🪟 Brought to the front" or "🪟 Opened, but Windows kept it behind…".
+- **FIX 2 64-bit handle safety** (`window_manager.py`): `_configure_user32`
+  pins argtypes/restype for every user32 call — `GetForegroundWindow` returns
+  `wintypes.HWND`, the EnumWindows callback is `WINFUNCTYPE(BOOL, HWND,
+  LPARAM)`, pid out-params are `POINTER(DWORD)`, `GetWindowRect` writes a real
+  `_RECT` (four c_int32 LONGs). Before this, ctypes' default 32-bit int restype
+  truncated pointer-sized HWNDs on 64-bit Windows. Same pinning applied in
+  `apps.window_title_for` and `perception/events.windows_foreground`.
+- **FIX 3 correct window matching**: `find_window` keeps exact-pid identity
+  first, then ranks token candidates — a window that APPEARED during this
+  launch (pre-launch hwnd snapshot in `launch`/`start_uri`) beats pre-existing
+  ones, browser-suffix titles ("- Google Chrome", "- Microsoft Edge",
+  "— Mozilla Firefox") beat bare substrings, and `prefer_classes` is a HARD
+  filter (Chrome_WidgetWin_1 / MozillaWindowClass for links, CabinetWClass for
+  folders, ApplicationFrameWindow for Settings). An unrelated window that
+  merely contains the word "youtube" is never activated.
+- **FIX 4 own-window rect**: `get_window_rect` previously referenced
+  `self.user32` / an undefined `_RECT` / unimported names — it raised on every
+  call. It now goes through the initialized `Win32Api` backend (pinned
+  signatures) and returns None on refusal; `own_window_rect` degrades to None
+  (found / not-found / rect-failure / no-Windows-API all tested).
+- **FIX 5 real Windows tests** (`tests/test_window_activation_win11.py`, now
+  11 tests): all seven spec scenarios — Chrome foreground (isolated temp
+  profile), YouTube in the system browser with class+title proof, Settings
+  foreground, minimized-window restore, existing-browser reuse, honest
+  denial, and no-unrelated-window-changed — plus an end-to-end Executor test.
+  They are opt-in (`AURA_WIN_IT=1`, Windows only) and were NOT run in the
+  Linux sandbox: mock tests prove the workflow, only the user's PC proves
+  Windows (see the run command in that file's docstring).
+
+Gates: pytest **694 passed / 20 skipped** (11 of the skips are the real-Windows
+tests), vitest **151/151**, tsc + build clean, audit **92/0/1**, dev_bridge
+**13/13**. Version 13.13.1 across the pinned files.
+
+**Installer built (2026-12-25, on the user's explicit instruction lifting the
+hold):** workflow run 51710058181 on windows-latest — frozen-runtime self-test
+pass, silent MSI install/uninstall pass, version-rollback e2e pass — published
+to the `windows-msi-latest` GitHub Release as `AURA_13.13.1_x64-setup.exe`
+(359.2 MB, NSIS) and `AURA_13.13.1_x64_en-US.msi` (445.0 MB), legacy fixed
+names updated too. Unsigned (no signing secrets configured — SmartScreen may
+warn). The real-Windows activation tests above remain opt-in on the user's PC;
+building the installer does not run them.
+
+## v13.13.0 — P0 foreground window activation & focus management (2026-12-24)
+
+The user's master fix: AURA opens apps but they stay BEHIND the active window —
+what AURA opens must become visible/foreground whenever Windows permits, and a
+started process must NEVER be reported as success without verifying the window.
+
+**Source audit first** (per the spec): `apps.py` already had `activate_title`
+(round-2), the executor's `_open_*` spread the launcher's evidence, `media.py`
+merges `start_uri`'s output into play evidence — so the fix EXTENDED those seams
+instead of adding a second launcher (spec §2.1). One capability genuinely did
+not exist anywhere: File Explorer **at a path** (spec §5F).
+
+- `runtime/myagent/tools/window_manager.py` (NEW): the central **WindowManager**
+  — pid-first then title-token identification (never a similar-word guess; AURA's
+  own pid/title window is never a target), bounded readiness wait, `IsIconic` →
+  `SW_RESTORE` (9) on the TARGET only, activation sequence (switch →
+  SetForegroundWindow → BringWindowToTop → switch → foreground check, bounded
+  re-enumeration retries with 0.2 s sleeps — no focus-stealing loops), final
+  **verification via `GetForegroundWindow`**, and the §12 WINDOW ACTIVATION
+  DIAGNOSTICS report naming the real failing stage. No AttachThreadInput, no
+  thread hijack (§6). Real user32 answers on Windows; off-Windows the verdict is
+  `windows_api: unavailable` — honest, never a fake foreground.
+- `apps.py`: `WindowsLauncher.activate_window(pid, token)` is THE seam — every
+  launch path (`launch`, `start_uri`) returns `activation` + `activated_window`
+  in its evidence (Chrome's single-instance handoff falls back to the title
+  token; `activate_title` stays as a compat wrapper); new `open_folder` (argv-
+  only Popen to explorer.exe at a validated directory) + module-level
+  `resolve_folder` (known names → the real `%USERPROFILE%` folders, %VAR%
+  expansion, existing-directory check, loud ToolFailed otherwise).
+- `executor`: `_open_folder` handler + TOOLS entry; `gen_contracts`: `open_folder`
+  R1/ALLOW (no card — the policy table supplies scope/timeout); voice 27 →
+  **28** — chat registry + voice now both reach open_app / open_url /
+  open_windows_settings / play_youtube / open_folder (spec §9, proven by test).
+- **§26 own-UI guard**: `WindowManager.own_window_rect()` + `ComputerUse.own_rect`
+  — analyze drops AURA's own elements from the inventory, find returns an honest
+  miss when the only match sits inside AURA's window, click's vision rung
+  refuses coordinates there (screen_click remains the intentional path for
+  AURA's own UI); wired in `wiring.py`.
+- **Tests**: `tests/test_v13_12_window_manager.py` (24 — the spec's §11
+  scenarios: launch/restore/background/denial-with-bounded-retries/missing
+  window/exited pid/multi-window-per-process/own-never-targeted, the §7 result
+  shape with runtime values, the §12 report lines, §9 reachability) and
+  `tests/test_window_activation_win11.py` (3 REAL Windows integration tests:
+  skip unless win32 AND `AURA_WIN_IT=1` — they open one benign window, assert
+  the verdict's structure and honesty, touch no system settings, and never
+  force a success).
+
+Gates: pytest **668 passed / 12 skipped** (9 → 12: +3 real-Windows, skipped off
+Windows), vitest **151/151**, tsc + build clean, audit **92/0/1**, dev_bridge
+**13/13**. Version 13.13.0 across the pinned files.
+
+**Honest limits (unchanged):** this sandbox is Linux — the REAL Windows
+integration tests and the installed-app checks (spec §14) can only run on the
+user's PC with `AURA_WIN_IT=1`; mock tests prove the workflow, not the OS. The
+exe build hold (2026-12-24: "exe file akhon build koro na. ami bolle tarpor
+koro.") stands — no installer was produced this round, per that instruction
+(spec §14's installer step is deliberately NOT executed).
+
+## v13.12.0 — the Computer Use Engine + live dual-side transcription (2026-12-24)
+
+Two features from the user's spec, one shared principle: AURA sees, acts and
+re-checks on the real screen, and every word spoken on both sides of the
+conversation lands in the ONE existing chat — never a second system.
+
+**1. Computer Use Engine (`runtime/myagent/tools/computer_use.py`)** — the
+five-verb loop the user asked for: `capture_screen` (a real screenshot),
+`analyze_screen` (local OCR + a bounded Windows UI-Automation snapshot of the
+foreground window — pixels never leave the machine), `find_ui_element` (exact
+UIA rectangle, or `found:false` with the honest reason — coordinates are never
+guessed), `click_ui_element` (R2: the approval card shows the exact element
+name; the click uses the UIA rectangle first and VisionControl's locate ladder
+as the fallback; the real x/y is reported), `verify_action` (re-reads the
+screen after acting — `checked:false` when a backend is missing is never a
+pass, and the `reason` names the cause so the planner retries). Wiring builds
+the engine from injected backends; every missing backend is a named honest
+failure at use time. Voice reaches the loop: 23 → 27 curated tools
+(`analyze_screen`, `find_ui_element`, `click_ui_element`, `verify_action`;
+`capture_screen` reuses `take_screenshot`'s entry). `click_ui_element` is R1 —
+the user's directive: the click they asked for runs directly, no card.
+
+**2. Live dual-side transcription (`gen1/lib/transcript.ts` + the voice
+pipeline)** — one event pipeline for STT + chat + TTS: Gemini Live
+`inputTranscription` partials stream into the SAME chat draft box typed chat
+uses; on the turn boundary the user's final words become ONE `voice:true`
+bubble and the draft clears. `outputTranscription` (the text being spoken by
+the native Live audio — the repo audit confirmed this engine IS the TTS)
+streams into ONE assistant bubble and freezes at the final with exactly what
+was spoken. Turn guards land each side exactly once; barge-in/interruption
+finalizes the partials as-is. Persistence is a save-only `POST /v1/transcript`
+into the SAME bridge message store `/chat` writes (no model call — the reply
+was already spoken), so history, the sidebar and the model's context all see
+one conversation. Bubbles carry a small "voice" tag; the input placeholder
+shows `Speaking…` while the reply streams.
+
+**Round 2 (same day, the user's three corrections):**
+
+- **MEDIA LINK is real (STONIC-faithful).** The panel's capture used to be a
+  501 stub. Now `POST /v1/computer/screenshot` runs the new **`ScreenPreview`**
+  IPC op (11 → **12 ops**): the runtime executes the real `take_screenshot`
+  verb behind the normal policy gate, base64-encodes the file, **deletes it
+  before replying** (STONIC's rule — a preview is never kept on disk) and
+  returns `{image_b64, width, height}`. Honest panel codes: runtime/capture
+  unavailable → `NOT_AVAILABLE` ("SCREEN OBSERVATION OFF"), anything else →
+  `CAPTURE_FAILED`.
+- **`click_ui_element` lost its approval card.** The user's directive: "ami
+  take clik krte bolci tai se clik korbe … allow jodi amr hate clik korte e
+  hoy tahole to jekha klick korte bolbo sekhane neje e klick korte pari." It
+  is **R1/ALLOW now** (typed and voice both run it directly); `VOICE_R2_OK`
+  is back to the three R2 screen verbs. Pins updated (test_v13_12,
+  test_v74, audit.sh, STATUS).
+- **What AURA opens now actually shows.** Root cause: `os.startfile`/Popen
+  hand the URL to the browser's EXISTING window, which stays behind
+  everything, and nothing ever activated it ("open kore bose thake kintu
+  display te show kore na"). `WindowsLauncher` gained
+  **`activate_title(token)`** — poll for the visible window whose title
+  contains the token, `SW_RESTORE` only if THAT window is iconic, then
+  `SwitchToThisWindow` + `SetForegroundWindow` (works from a background
+  process; **nothing else is ever minimized**). `start_uri` derives the token
+  from the URI it just opened (youtube.com → `youtube`, ms-settings: →
+  `Settings`, unknown schemes → no token, no guess) and reports
+  `activated_window`; `launch` activates the new window, falling back to the
+  app's title token for single-instance browser handoffs.
+
+**Gates:** pytest **644 passed / 9 skipped** (+18 Computer-Use, +7
+Media-Link/activation tests), vitest **151 passed** (22 files, +7
+Transcript-Manager, +2 MEDIA LINK), `tsc --noEmit` clean, production build
+clean, `audit.sh` **92 passed / 0 failed / 1 skipped** (voice allow-list pins
+27; contract-drift allow-list the seven EXTRA_VERBS),
+`scripts/dev_bridge_check.py` **13/13**. Version 13.12.0 across the pinned
+files. No installer was produced (user hold on exe builds — trigger
+`windows-installer.yml` only on explicit request).
+
+## v13.11.0 — voice can SEE the screen; everything opens in the user's Chrome (2026-12-24)
+
+Field report on `runtime-4.log` (v13.10.0): "স্ক্রিন দেখতে পারছে না … স্ক্রিনে এটা করে
+ওটা করো সে সম্পূর্ণ করতে পারে না" (main) and "নিজস্ব ব্রাউজারটা বাদ দেওয়া উচিত … আমার
+যে ক্রোম ব্রাউজার আছে ডিফর যেটা সে সবসময় ওইটার ভিতরে কাজ করবে".
+
+**Root cause of the screen failure (from the log + code):** the log showed ZERO screen
+verbs ever invoked — and the voice path COULD NOT invoke them: `voice-tools.json`
+declared only 20 R0/R1 tools (no explain_screenshot/screen_click/screen_type), and
+`handle_tool_invoke` refused every R2 with E_UNTRUSTED_INSTRUCTION before a human could
+be asked. The spoken command fell to the Live model, which improvised "I cannot see".
+
+1. **Voice R2 → the approval card (the fix).** `handle_tool_invoke` now parks an R2 on
+   the SAME Allow/Deny banner as typed chat (`_park_voice_approval`): mint → pending
+   reply → `VoiceEngine.awaitVoiceApproval` emits `task.confirmation` → the human's
+   Allow runs it through the unchanged `handle_confirm` machinery → the REAL result is
+   handed back to the voice model (via `voice-approvals.ts`, resolved by the confirm
+   REST in backend.ts). No answer in 60 s → honest E_TIMEOUT + deny (no ghost action).
+   R3+ stays refused (pinned). voice_tools gains exactly three declarations
+   (explain_screenshot, screen_click, screen_type); `gen_contracts.py` validates that
+   set; voice.rs's system prompt now maps the screen verbs and drops the old
+   "approvals are not part of this voice session" line.
+2. **Local routing (typed path).** "স্ক্রিন দেখো/দেখাও" (bare screen word + view verb)
+   → explain_screenshot; the screen word never rides into a click target or typed text
+   ("স্ক্রিনে ওই বাটনে চাপ দাও" → target "ওই বাটনে"); "স্ক্রিনশট দেখাও" keeps its
+   pinned meaning (file, not describe).
+3. **The user's Chrome, always.** `open_url` defaults to managed:false (system browser =
+   their default Chrome, instant, their profile); `play_youtube` routes the same way and
+   confirms playback from the foreground window title when no managed tab exists; the
+   constructed `youtube.com/embed?listType=search` URL is gone — no match now opens the
+   NORMAL YouTube search page in their browser with an honest note.
+4. **Field diagnostics.** runtime.log now carries the user's command text, every
+   executed verb (`tool X ok/failed`), voice approvals, and the arg FIELD names of a
+   schema failure — the next field log can answer "which command, which tool, why".
+5. **Version 13.11.0 everywhere** (same pinned set as v13.10.0).
+
+Gates: pytest exit 0 (619 passed / 9 skipped), vitest 142/142 (21 files), tsc --noEmit
+clean, production build clean, audit.sh 92 passed / 0 failed / 1 skipped,
+dev_bridge_check 13/13 over the real socket.
+
+## v13.10.0 — version visible everywhere + the final build (2026-12-24)
+
+The user asked for the final build ("এখন বিল্ড দাও") AND for the version to be visible in the
+install file ("ইন্সটল ফাইলে ভার্সন এড কর — কত ভার্সন চলে"). The product version, frozen at
+0.1.0 by convention until now, is bumped to **13.10.0** — the round number the user already
+knows from every report — everywhere it is written, and pinned by tests so it can never drift:
+
+1. **The install file's NAME carries the version**: Tauri bundles are now
+   `AURA_13.10.0_x64-setup.exe` / `AURA_13.10.0_x64_en-US.msi` (productName_version_arch —
+   Tauri's own naming, driven by tauri.conf.json).
+2. **The app shows which version is running**: Settings → About & updates shows
+   `AURA · v13.10.0` AND the exact install file that matches this build
+   (`AURA_13.10.0_x64-setup.exe`); System Status shows the same app version; the runtime
+   start line in the log says `AURA runtime v13.10.0 starting (pid …)` (v13.10 marker).
+3. **Every version source agrees**: tauri.conf.json, Cargo.toml/Cargo.lock, package.json
+   (+lock), runtime `__version__`, the desktop bridge (info + health), gen_sbom.py and
+   SBOM.json — one number, `13.10.0`, verified by `tests/test_v13_11_version_consistency.py`
+   (4) and `v13-11-version.test.tsx` (2), which also pin the About page and the workflow.
+4. **The pre-version fixed links stay alive**: windows-installer.yml now re-uploads the same
+   build under the old names (`AURA_0.1.0_x64-setup.exe` / `AURA_0.1.0_x64_en-US.msi`) with
+   `--clobber`, so a link the user already saved never breaks — and the release page title
+   itself now reads `AURA — Windows installers (latest: v13.10.0)`.
+
+This build contains every fix through v13.10 (v13.3–v13.10 — screen OCR, event-loop
+starvation, approval banner, "write about X", ordinal songs, honest replies, audit chain).
+
+Gates: pytest 609 passed / 9 skipped; vitest 136/136 (20 files); tsc + production build clean;
+audit.sh 92/0/1; dev_bridge 13/13.
+
+## v13.10 — runtime-3.log audit: screen-OCR root cause, event-loop starvation, honest logs (2026-12-24)
+
+The user sent their cumulative `runtime.log` again ("আবারো অনেক সমস্যা ধরা পড়েছে — সমাধান করো
+এবং অটোক্সি করো"). Deep pass over all 121,291 lines (preserved as
+`logs/user-runtime-2026-12-24-b.log`) plus a code autopsy of every path the log touched.
+Real defects found and fixed — several had NEVER worked in any packaged build:
+
+1. **Screen OCR never worked in the product (still live in current source!)** — the log's
+   `RuntimeWarning: coroutine 'WindowsOcrBackend._recognize' was never awaited` ×3, last one
+   TODAY. The packaged runtime dispatches every op ON its own asyncio loop; `asyncio.run()`
+   inside a running loop raises BEFORE the coroutine is awaited, the executor's
+   `except Exception` swallowed it into `text = ""` — so "স্ক্রিনে কী লেখা আছে" ALWAYS
+   answered nothing on the user's PC. `read()` now runs the coroutine on a private thread
+   with its own loop (the pattern radio.py already used), bounded by a 60 s timeout; and
+   take_screenshot now says honestly which of three things happened — text below / no
+   readable text on the screen / text could not be read (with the real reason logged).
+2. **The executor ran ON the IPC event-loop thread** — a 51 s vision click froze every other
+   request, health probes included; the desktop shell concluded "engine down" and restarted a
+   healthy runtime (six `runtime listening` in a row in the log). Execution now happens on
+   worker threads (`asyncio.to_thread` for _execute / _run_with_recovery / handle_confirm /
+   handle_intake; the sqlite connection opened with `check_same_thread=False`, safe in
+   CPython's serialized mode with autocommit). Regression-proven: the new test fails on the
+   old code and passes on the new.
+3. **An optional backend nobody configured was reported as "degraded"** — every start logged
+   `degraded=whatsapp: whatsapp backend not configured (needs WHATSAPP_TOKEN…)`. Unconfigured
+   optional backends now land in their own `optional (not configured)` list; "degraded" is
+   reserved for something that was set up and broke (a real fault still lands there).
+4. **The E_TIMEOUT hint taught stale advice** — "Set Settings → Providers → Timeout (s) to
+   60 or more" is no longer the fix (v13.4 made the runtime honour the request's own 240 s
+   deadline); the hint now states the real wait ("try again — AURA waits up to 4 minutes")
+   and keeps the offline-commands guidance. The v9.9 test that pinned the old wording was
+   updated to pin the truth, with the reason in the test.
+5. **Every runtime start now announces itself** — `AURA runtime v0.1.0 starting (pid N,
+   Python X)` in the log. The old log interleaved lines from several builds with no version,
+   pid or (pre-v13.4) timestamps — diagnosing which line belonged to which build was guesswork.
+
+Already fixed in source but MISSING from the user's installed v13.2 (explains today's log, no
+new work needed): the volume crash `'AudioDevice' object has no attribute 'Activate'` (v13.4,
+verified end-to-end this round against the new pycaw wrapper shape), the 90 s dispatch
+E_TIMEOUT (v13.4 envelope deadline), and timestamped log lines (v13.4).
+
+New tests: tests/test_v13_10_log_audit.py (9 — in-loop OCR reproduction, honest screenshot
+messages, slow-tool-doesn't-starve-the-loop with old-code failure proof, optional-vs-degraded
+wiring both ways, startup marker) + updated v98 timeout-hint pin. Gates: pytest 605 passed /
+9 skipped; vitest 134/134 (19 files); tsc + production build clean; audit.sh 92/0/1;
+dev_bridge 13/13.
+
+## v13.9 — user-screenshot round: "write about X" and the vanishing Allow/Deny banner (2026-12-24)
+
+The user sent a screenshot from the installed build: typing "write about Open Ai" and
+"write about bangladesh" in chat produced ONLY the reply "⏳ This action needs your approval —
+review the Allow / Deny banner at the top of the window." — four times — and no banner was
+visible anywhere. "এই সমস্যাটা চেক করো নাই, এটা তোমার চোখে পড়ে নাই." Root-caused to FOUR
+real defects, all fixed and regression-pinned:
+
+1. **"write …" was a screen-typing command** — `_type_intent` accepted `write` as an English
+   lead word, so a request for TEXT became a `screen_type` plan ("type 'about open ai' onto
+   your screen") and the policy gate correctly asked for approval — for an action the user
+   never wanted. `write …` now always goes to the model (content answer); explicit
+   `type …` / `টাইপ করো …` still plan `screen_type` unchanged. Bonus false positive fixed:
+   "type of file is this" is a question, not a typing command.
+2. **The banner was wiped by the voice agent** — the gen1 store cleared a pending confirm
+   whenever `agent.state_changed` landed on STOPPED/ERROR. With "Auto-connect on send" (ON by
+   default) every chat send starts a Gemini Live session; when that start fails — exactly the
+   user's machine — the state flips to ERROR milliseconds after the banner appears and the
+   banner vanishes. A chat approval now clears ONLY on its own task.completed/failed/cancelled
+   or when the user answers. Five new vitest pins cover the full banner life cycle.
+3. **The planner was never told how to answer content requests** — SECURITY_PREAMBLE now
+   instructs: essays/stories/explanations go in the "question" field with "steps": [] and the
+   exact JSON shape is spelled out, so "write about Open Ai" deterministically yields the text
+   in chat instead of an improvised tool plan.
+4. **Our own hints taught a phrase that did not work** — error hints say 'say "run diagnostics"',
+   but only singular "diagnostic" was in the local-intent roots, so the exact phrase fell
+   through to the model — unavailable in exactly the situations that show those hints.
+   "run diagnostics" / "run a diagnostic" / "diagnostics" now run system_doctor offline;
+   negation still disarms. The approval reply text now also names the requested action and its
+   arguments in the chat itself, so a user always understands what is being asked even before
+   finding the banner; and voice auto-connect on send only fires when voice is actually enabled.
+
+New tests: tests/test_v13_9_user_screenshot_bugs.py (9, incl. the user's exact sentences run
+end-to-end through the real runtime with a recorded content answer, and a 23-phrase Bangla/
+English routing battery) + v13-9-approval-banner.test.ts (5) + 2 formatReply pins.
+Gates: pytest 596 passed / 9 skipped; vitest 134/134 (19 files); tsc + production build clean;
+audit.sh 92/0/1; dev_bridge 13/13.
+
+## v13.8 — code-by-code autopsy round: five real bugs found and fixed (2026-12-24)
+
+The user asked for another full code autopsy ("code by code autopsy chalao, bug pele fix koro, report
+dio, rating dao"). Audited this round: the approval-card chain (verified COMPLETE end to end —
+banner, ConfirmResult, multi-step park-and-continue), the Rust pipe transport (no hidden client
+timeout — sound), the theme store (clean), VoiceEngine (clean but swallowed the start reason), the
+song/YouTube path, the error-mapping layer, and the diagnostics timing. Five real defects fixed:
+
+1. **mapErr rewrote honest errors into wrong instructions** — generic substring matchers
+   ("token", "api key", "provider", "runtime", "consent") replaced real runtime messages with
+   guesses: "OpenRouter API key is not set (Settings → Providers → OpenRouter)" became "No GEMINI
+   API key is set — add it in Settings → Voice". Only exact codes/phrases are recognised now;
+   everything else passes through unchanged. (The v13.5 screen-read messages would have been
+   clobbered by this too — 'provider' matched them.)
+2. **A played song's chat reply was a bare "play_youtube → done"** — no title, no confirmation, no
+   numbered list — violating the standing "named song must play then confirm" requirement.
+   formatReply now renders "▶ Playing: <title>", the AURA-browser confirmation, the numbered list
+   with the ordinal hint, and the honest playback/search notes.
+3. **The spoken ordinal follow-up ("ফার্স্ট/সেকেন্ড/থার্ড গানটি চালাও") had NO deterministic
+   handling anywhere** — it depended on the model understanding an ordinal AND on the numbered list
+   surviving in history (it never did — see bug 2). The runtime now remembers the SHOWN list after
+   every play_youtube and answers an ordinal command by opening that exact remembered entry
+   (open_url, R1 ALLOW — instant, offline, deterministic); a polite question when there is no list
+   yet or the number is out of range. ordinal_song_index is strict: ordinal + media + play words
+   all required, spoken negation disarms.
+4. **The doctor could outlive its own deadline** — the vision live probe was unbounded and six 8 s
+   network probes could push the device self-test past its 120 s ToolInvoke limit. The probe is now
+   hard-bounded to 30 s (daemon thread) and each network probe takes 5 s.
+5. **A voice-start failure swallowed the real reason** — now named, bounded to 140 chars.
+
+New tests: tests/test_v13_8_code_autopsy.py (6) + apps/desktop/src/bridge/v13-8-autopsy.test.ts (7).
+Gates: pytest 587 passed/9 skipped, vitest 127/127, tsc + build clean, audit 92/0/1, dev_bridge
+13/13. NOT in the user's installed v13.2 build yet — reaches the PC with the next explicit build
+request.
+
+## v13.7 — provider settings hints answer "which model should I pick?" (2026-12-24)
+
+The user could not tell which model to choose after Test connection. The four Model ID hints in
+Settings → Providers now say exactly what to pick, in plain words, matching the product's real
+roles: the Nemotron card (their Google endpoint) recommends gemini-3.5-flash-lite from THEIR OWN
+list (fast, proven on their key, vision-capable — the stale "Nemotron 3 Ultra deployment" wording
+replaced); Groq recommends llama-3.3-70b-versatile or the biggest llama chat model and says to skip
+whisper/guard models; OpenRouter says the model is OPTIONAL (empty = openrouter/auto, chat backup
+and internet search both work) and that :free models cost nothing; Gemini Live says keep the
+default if unsure. Placeholders updated to match ("e.g. gemini-3.5-flash-lite", "optional — empty
+uses openrouter/auto"). No behaviour change — hint copy only, in the existing STONIC Field-hint
+pattern. Gates: vitest 120/120, tsc + build clean, audit 92/0/1, dev_bridge 13/13.
+
+## v13.6 — deep API-layer audit: "API-te ki somossa, connectivity thik ache kina" (2026-12-24)
+
+The user asked for a deep inspection of the whole provider/API layer: what each API does, how it
+works, whether it can work properly, and whether connectivity has problems. The audit verified the
+key flow end to end (Settings UI → OS keyring → sidecar env → runtime providers — the account
+names match on both sides, every save path restarts the sidecar; NO mismatch) and the
+provider_config.json shape written by the desktop matches exactly what the runtime reads. Four
+real defects found and fixed:
+
+1. **A slow provider froze the whole runtime** — OpenAiCompatProvider.complete ran its synchronous
+   network call directly inside the async function; the retry loop could block the single event
+   loop for 2×120 s, during which HealthProbe, TaskList and even CancelTask (STOP) could not get
+   through. Now `asyncio.to_thread` keeps the pipe answering.
+2. **No shared time budget on a chat completion** — 2×120 s = exactly the host's 240 s UserCommand
+   deadline, so a slow network still died with E_TIMEOUT. One 200 s budget now covers the whole
+   chain walk (compat + native Gemini paths); every request is capped by what remains and
+   exhaustion is an honest named error BEFORE the host's deadline.
+3. **An OpenRouter key without a picked model silently sat out the chain** — build_providers now
+   fills the documented, always-valid "openrouter/auto" (Groq deliberately gets no guessed default —
+   its model ids retire without notice; an empty id keeps it out, honestly).
+4. **The diagnosis could not see the user's own APIs** — the doctor's network check now probes
+   api.groq.com and openrouter.ai too; a 401 on a models endpoint reads as "reachable — the server
+   answered (no key sent)" instead of a failure.
+
+Plus: the Settings "Research max results" knob was written to provider_config.json and never read —
+it now drives the search verbs' default (explicit args still win, clamped 1..20). Audit facts for
+the user's report: Tavily is vestigial (v11.0 moved internet research to OpenRouter; no runtime
+code reads Tavily); one Gemini key serves chat + vision + Gemini Live voice; the user's own log
+proves Google connectivity works on their PC (chat round trips 12.5 s / 5.2 s ok=True; the v13.2
+screenshot proved the model list loads).
+
+New tests: tests/test_v13_6_api_layer_audit.py (8). Gates: pytest 581 passed/9 skipped, vitest
+120/120, tsc + build clean, audit 92/0/1, dev_bridge 13/13. NOT in the user's installed v13.2 build
+yet — reaches the PC with the next explicit build request.
+
+## v13.5 — "agent still cannot read the screen — check it": root cause found + fixed (2026-12-24)
+
+Field report: AURA "এখনো স্ক্রিন read করতে পারে না". Full A-to-Z trace of the screen-read path found
+one defect that explains the user's experience completely:
+
+1. **`GeminiProvider.describe_image` pinned `self.model` = DEFAULT_MODEL "gemini-3.8-flash" with
+   NO configured-model chain** — while the code's own v9.9 comment documents that this user's key
+   only has their configured Model ID (gemini-3.5-flash-lite) proven available. So every
+   explain_screenshot / screen_click vision call died on a Google 404 on THEIR machine and the
+   router answered "no provider could describe the image" — the agent literally could not read the
+   screen regardless of settings. Fixed: vision now walks the same verified-model chain as text
+   (configured Model ID first → default → catalog, 404 walks on) — router.py.
+2. **OpenAiCompatProvider gained `describe_image`** — the user's own working default slot (Gemini
+   on its OpenAI-compatible endpoint, multimodal gemini-3.5-flash-lite) now carries the screenshot
+   as standard OpenAI image parts; text-only models (Groq) refuse with an honest "cannot see images
+   (HTTP 400)". Screen reading no longer depends on the native adapter alone.
+3. **Router.describe_image honesty**: real per-provider reasons (our own error text only — raw
+   exception messages stay sanitised; the test_v74 security pin caught an echo regression during
+   this round and was honoured) + the final message names the Settings → Providers fix.
+4. **Doctor `vision` check**: a genuine 1×1-PNG live probe through the exact call the screen verbs
+   use — the diagnosis itself now says whether screen reading can work on this machine, and why
+   not when it cannot.
+5. Routing + product copy: plain phrasings ("স্ক্রিনটা পড়ো", "screen read koro", "screen poro") now
+   deterministically plan explain_screenshot ("স্ক্রিনে কী লেখা আছে" stays on the instant OCR
+   take_screenshot path; "স্ক্রিনশট দেখাও" stays with the model — pinned decision honoured); the
+   planner preamble forbids "I cannot see the screen" without planning the tool first; the
+   no-provider failure names Settings → Providers instead of environment variables.
+
+New tests: tests/test_v13_5_vision_screen_read.py (19). Gates: pytest 573 passed/9 skipped, vitest
+120/120, tsc + build clean, audit 92/0/1, dev_bridge 13/13. NOT in the user's installed v13.2 build
+yet — reaches the PC with the next explicit build request.
+
+## v13.4 — field-log round: the three real bugs behind "search broken / diagnostics broken / mechanical error" (2026-12-24)
+
+The user attached `runtime-2.log` (= `logs/user-runtime-2026-12-24.log`, 121,208 lines):
+"internet search still fails with a network problem; the self-diagnosis attempt failed;
+something mechanical-error-like (যান্ত্রিক ত্রুটি) blocks both." The log proved three defects:
+
+1. **pycaw API change crashed every volume verb** — `AttributeError: 'AudioDevice' object has
+   no attribute 'Activate'` (log lines 97462 + 121093) in `PycawBackend._endpoint`: the shipped
+   pycaw (requirements.lock) returns its own AudioDevice wrapper (.EndpointVolume, no .Activate)
+   where the old code called the old raw-IMMDevice API. Fixed: dual-API support (EndpointVolume
+   property first, Activate fallback, honest named ToolFailed if neither) — system.py.
+2. **The pipe worker murdered slow work at 90.0s** — desktop asks 240 s for UserCommand/ConfirmResult
+   (bridge.rs `deadline_ms_for`, Rust-test-pinned) but `MAX_DISPATCH_S = 90.0` clamped every dispatch
+   and replied E_TIMEOUT at exactly 90.0s ("dispatch op=UserCommand … exceeded 90.0s", log line
+   121060) — a slow live search inside UserCommand always died. Fixed: MAX_DISPATCH_S = 240.0 —
+   server.py.
+3. **The search path itself could hang for minutes** — OpenRouterProvider allowed 120 s PER REQUEST
+   (2 models × 2 shapes) before the DDG fallback (18 s × 2 endpoints × 2 attempts). Fixed: one shared
+   search budget (60 s web / 45 s news) — per-request cap 25 s, retries only while budget remains,
+   honest named error when spent — research/providers.py + search.py.
+
+Plus diagnosability & defense in depth: `_run_with_recovery` now converts ANY unexpected backend
+crash into an honest `E_TOOL_FAILED` naming verb+exception (never again "unhandled error in ipc
+op"); `Bridge.call` catches non-AuraError exceptions the same way (ipc.py); runtime.log now has
+timestamps + levels (packaged_entry.py) and verb/error-code names on IPC lines; the pipe warning
+names the real winerror/errno; doctor gained an `audio_live` check that performs one real volume
+read (would have caught bug #1 in the diagnosis itself); sidecar.rs rotates runtime.log → .1 past
+5 MB (the field file was 8 MB / 121k lines across many versions).
+
+New tests: tests/test_v13_4_field_log_fixes.py (17). Gates: pytest 554 passed/9 skipped, vitest
+120/120, tsc + build clean, audit 92/0/1, dev_bridge 13/13. Log preserved as
+logs/user-runtime-2026-12-24.log (+ README row). NOT in the user's installed v13.2 build yet —
+reaches the PC only with the next explicit build request.
+
+## v13.3 — the Live test tells the truth (this pass)
+
+Field report (user's screenshot, light theme working): Settings → Providers →
+Gemini Live showed a red "Failed: Live session could not be opened (15s timeout).
+The model list HAD loaded — so the key worked — but the message made it
+impossible to tell what had actually failed. Three real problems fixed:
+
+1. **The chosen Live model now drives everything.** The "Live model ID" field was
+   decoration — the voice token was hardcoded to the default model in Rust. Now
+   `create_gemini_live_token` takes the model, sanitises it hard (optional
+   "models/" prefix, then [A-Za-z0-9._-]{1,64}; anything else falls back to the
+   default), and BOTH the Test connection session and the real START AI voice
+   session use the model the user picked.
+2. **A working key is never painted red again.** The test's two steps are
+   separated honestly: if the key + model list load, `ok` is true; a live-session
+   hiccup becomes an AMBER warning — "Your key works and the model list below is
+   real. The live voice session check did not complete: <exact reason>. Voice may
+   still work — press START AI and speak, or press Test connection again."
+3. **The exact reason is captured, not guessed.** The old code printed "(15s
+   timeout)" for EVERY failure — including instant connection errors (proven in
+   the old jsdom test). Now: server close codes with reason strings are reported
+   ("the Live server closed the session (code 1008: …)"), connection errors say
+   so, and the patience window grew 15s → 30s for slow networks to Google.
+
+Gates: vitest 120/120 (updated the two pinned Live tests, added chosen-model +
+close-code honesty tests); tsc clean; build clean (Bangla 0 / legacy-name 0);
+pytest 537/9; audit 92/0; dev_bridge 13/13. Rust compiles in CI (unit tests added
+for the model sanitisation).
+
+## v13.2 — light theme (this pass)
+
+The user asked for a light theme. The dark theme is the original STONIC look and
+stays the default, untouched byte-for-byte; the light theme is opt-in:
+
+- **Settings → Interface → Theme**: Dark / Light. Persisted in the settings store
+  (`ui.theme`, sanitised — anything that is not "light" is "dark"), applied
+  instantly through one attribute on `<html>`, and re-applied from storage at
+  launch so there is never a flash of the wrong scheme.
+- **Full light palette** in the stylesheet: every panel, the title bar, chat
+  bubbles, inputs, popups, cards, task badges, logs, toasts, banners and the modal
+  get explicit light colours with readable contrast. Layout, sizes and positions
+  never change.
+- **Orb stays visible**: bright particle looks (near-white SPEAKING, light-cyan
+  LISTENING/STARTING) are deepened on the light theme; darker hues (STOPPED grey,
+  ERROR red, EXECUTING blue) stay as they are. The dark theme renders identically
+  to before.
+- Gates: vitest 119/119 (6 new theme tests), tsc clean, build clean with the light
+  block inside the shipped CSS (Bangla 0 / legacy-name 0); pytest 537/9, audit
+  92/0, dev_bridge 13/13 unchanged and green.
+
+## v13.1 — the research round (this pass)
+
+The user gave four sources and asked for deep study, keeping whatever makes AURA
+better: the JARVIS PC-assistant repo, the Self-Operating Computer framework,
+current vision-based-screen-control practice, and the Web Speech API. What was
+studied, and what was kept:
+
+1. **The locate ladder** (from Self-Operating Computer's OCR hash-map + Matt
+   Shumer's grid overlay + published computer-use accuracy guidance). `screen_click`
+   now finds its target cheapest-and-most-exact first:
+   - **UIA text fast path** — if the target's own visible label is in the
+     foreground window's accessibility tree, its real rectangle is used directly:
+     exact pixels, **no AI call, nothing leaves the machine**. Deterministic match
+     rule (exact wins, else smallest containing enabled element); any miss or
+     failure just steps down the ladder, logged honestly in `attempts`.
+   - **Vision in thousandths** (as before), now with the exact frame size stated
+     in the prompt for better grounding.
+   - **Labelled A1–H6 grid overlay fallback** (pure stdlib drawing, no new
+     dependency): when the model cannot localise from raw pixels, the same frame is
+     redrawn with a grid and the model names a cell — converted to that cell's real
+     center. An empty cell answer is an honest "not visible"; a malformed answer
+     fails loudly. Nothing ever guess-clicks.
+   The result reports `method` (uia / vision / vision-grid) and the full attempt
+   trail.
+2. **Screenshot space == click space** (the documented multi-monitor coordinate-drift
+   bug). The real capture backend now records the virtual screen's origin — which
+   is negative when a monitor sits left of the primary — and the pointer click is
+   offset by it. Previously a click on such a desk landed one monitor away.
+3. **Live voice captions** (the Web Speech API's interim-results idea — AURA's
+   WebView2 cannot use that API, so the same behavior was built on its own Gemini
+   Live engine): while the user speaks — Bangla or English — the core panel shows
+   "Heard: “…”" in real time, and AURA's spoken reply as "Speaking: “…”", bounded
+   to 140 characters, rendered in the existing caption slot (layout unchanged).
+4. **Bangla/Banglish voice understanding** strengthened in the live system prompt
+   ("gan chalao", "volume barao" understood; answer in the same language and
+   script the user used).
+
+Studied and deliberately NOT taken (honest): JARVIS's face-recognition login
+(privacy-invasive), its keyword-only vocabulary (AURA's bilingual local intents
+already exceed it); Self-Operating Computer's free multi-step operate loop (would
+bypass AURA's per-action approval gate — a supervised version is future work);
+SoM/YOLO element detection (heavy dependency for marginal gain over the grid).
+
+Gates after v13.1: pytest 537 passed / 9 skipped (16 new); vitest 113/113 (5 new);
+tsc clean; build clean, shipped bundle Bangla 0 / legacy-name 0; audit 92 passed /
+0 failed (new ladder + origin pin); dev_bridge_check 13/13 over the real socket.
+
+## v13.0 — the gaps closed (this round)
+
+Requested by the user: work through the honest gap list and fix it.
+
+1. **Vision-based screen control** (the headline). New `screen_click` / `screen_type`
+   verbs: AURA captures the screen, asks the configured vision-capable AI (Gemini /
+   Grok) to find what the user described, converts the model's normalised answer to
+   real pixels, and clicks / types there — or fails honestly when it cannot see the
+   target (never a guess click). Both verbs are R2: the Allow/Deny card shows the
+   exact target before anything runs, untrusted input can never author them, and the
+   local intent layer understands "click on X" / "X-এ ক্লিক করো" and "type X" /
+   "টাইপ করো X" offline. Verified by 22 new runtime tests + contract/policy/audit pins.
+2. **YouTube playback confirmation.** After starting a song in AURA's own browser,
+   the runtime now confirms playback from the managed tab's real title/URL when it
+   can (`playing_confirmed: true`) and says plainly when it cannot — it never claims
+   playback it did not verify.
+3. **Tasks page = real runtime records.** The runtime now persists every task (the
+   user's own goal text, state, executed actions, trace events) and a new `TaskList`
+   IPC op serves them. The Tasks page lists real records, opening one shows its real
+   steps and events, "Add" runs the goal as a real command through the same planner
+   and gate, and Cancel reaches the runtime's CancelTask. Pause/resume answer with an
+   honest "not available in this version".
+4. **Skills page = the real capability registry.** Generated from the same contract
+   the policy engine enforces (49 verbs), grouped into categories, searchable, with
+   honest badges: automatic / needs your approval / denied / voice-enabled. No
+   invented skills anywhere.
+5. **Device self-test.** System Status gained "Run device self-test": five real
+   read-only (R0) checks executed through the runtime on the user's own machine, each
+   reported with latency and honest unavailability — the user gets their own
+   real-device proof in one click.
+
+## v12.0 — final-version cleanup
+
+Requested by the user: rename every remaining legacy name to AURA; no non-English UI text
+and no demo/stub code anywhere in the product; treat this as the final version.
+
+Done:
+
+1. **Legacy name → AURA everywhere.** Window title, HTML title, every user-visible string,
+   the internal `window.aura` bridge (renamed from the legacy product name), storage/export file names, the
+   confirm header, and code comments. The shipped bundle now contains zero occurrences.
+2. **All user-visible text is English.** Settings hints, error messages, runtime replies
+   (greetings, confirmations, tool errors, doctor/health summaries, tab/media/screen
+   messages), the voice greeting instruction, persona profiles, research prompts (with
+   "answer in the user's language"), and the window/HTML titles.
+3. **Bangla command understanding is kept** — the local-intent word lists, app-name maps,
+   ordinal song selection, "remember …" phrases, secret-field detection and tab input
+   matching still accept Bangla input. The model still answers in the language the user
+   speaks. Zero capability was removed.
+4. **Demo/stub code removed.** The dead first-generation UI (never shipped, ~100 files)
+   and its tests were deleted; the in-browser fake engine was replaced by an honest
+   "AURA runs as the installed desktop app" answer; "lands next/later" placeholder strings
+   became final honest text ("not available in this version"); the dead "add a skill" form
+   was removed; the dev-only live relay and the standalone browser-preview artifact were
+   deleted; the About page now shows the real desktop host (Tauri 2 / WebView2).
+5. **Documentation.** `PRIVACY.md` and `THIRD_PARTY_NOTICES.md` created (the About page
+   referenced them); `README.md` rewritten for the final product; this file rewritten in
+   English; outdated working documents removed (git history keeps them); ADR titles and
+   quoted examples anglicized.
+
+## Known gaps (honest, next work)
+
+- Real-machine verification of the v13.0 features (vision click accuracy on a real
+  desktop, playback confirmation timing, the device self-test on real hardware) —
+  the next installer + the user's laptop prove these.
+- Skill registration (add-on skills) remains honestly unavailable — the built-in
+  registry is the capability surface and the page says so.
+- Packaged-app acceptance items that can only be verified on a real Windows machine
+  (real audio device volume read-back, real radio hardware, live WhatsApp send).
+
+## Verification commands
 
 ```bash
-bash agent/audit.sh           # 11/11 contract, safety, policy, permission-matrix, and P5 gate checks — PASS
-python3 -m pytest -q          # 218 runtime + installer + perception + browser + verifier + health + session + memory + persona tests (1 Windows named-pipe test skips off Windows)
-python3 scripts/gen_sbom.py > SBOM.json    # regenerate the SBOM (a test fails if it is stale)
-python3 scripts/smoke_e2e.py  # real socket: IPC → plan → approval → write → SQLite → trace
-python3 scripts/dev_bridge_check.py   # UI ⇄ real runtime over the socket, 11 checks
-cd apps/desktop && npm run verify     # typecheck + 88 UI tests + production build
-
-# the UI against the REAL Python gate (dev only; Vite proxies /ipc to the loopback runtime)
-python3 runtime/myagent/api/devserver.py --dir /tmp/aura_dev_work --http-port 5199 &
-# browser pack against a local page (dev only): add --browser --allow-local-hosts
-cd apps/desktop && npm run dev        # http://<host>:5180 — chip reads RUNTIME
-# live voice is optional; set GEMINI_API_KEY in this Vite server's environment (never in UI/source)
-# with no dev runtime up, the same page falls back to the mock and says so on the chip
+cd apps/desktop && npx tsc --noEmit && npx vitest run && npm run build
+PYTHONPATH=runtime python -m pytest -q        # 499 passed, 9 skipped
 ```
-
-## Gates
-
-| Gate | State | Evidence |
-|---|---|---|
-| Contract generated from the v7 file | **PASS** | `agent/gen_contracts.py` → 20 typed verbs, 9 IPC ops, permission matrix |
-| Policy gate, deny-by-default, one function | **PASS** | `runtime/myagent/policy/policy.py` — 64 adversarial cases, 0 bypass |
-| Approval bound to payload (tamper/replay/expiry/cross-verb) | **PASS** | `tests/test_policy.py` |
-| Path allow-list / traversal | **PASS** | 12 traversal cases denied; resolve-then-compare |
-| Homoglyph + malformed verb names | **PASS** | 5 spoof cases denied |
-| Payload budget (64 KB) + bounded schemas | **PASS** | `tests/test_policy.py` |
-| Executor unreachable without a verdict | **PASS** | `tests/test_executor.py` — no file appears before approval |
-| IPC: token, version, unknown fields, unknown ops, deadline | **PASS** | `tests/test_ipc.py` (7) |
-| Task machine matches the contract diagram | **PASS** | `tests/test_task.py` derives from `AURA_v7_model.json` |
-| Provider retry/fallback on transient failures; mapping and sanitization | **PASS (offline only)** | `tests/test_planner.py` — one bounded retry for retryable errors (429/5xx/timeout), then configured-provider fallback; permanent errors do not retry; mocked Gemini/Grok HTTP responses, no live API |
-| Gemini/Grok text adapters | **PARTIAL (live untested)** | `runtime/myagent/providers/router.py` — threaded HTTP, response caps, safe errors; Grok uses `/v1/responses` + strict planner JSON schema; mocked success/failure tests pass |
-| Encrypted turns at rest, FTS5, redacted replayable traces | **PASS** | `tests/test_storage.py` |
-| Untrusted content cannot author R2+ action | **PASS** | `tests/test_perception.py`, `test_planner.py` |
-| End-to-end over the socket | **PASS** | `scripts/smoke_e2e.py` → 6/6 |
-| Rust host / authenticated IPC | **PARTIAL (CI-proven compile + pipe; window/packaged path unproven)** | GitHub Actions on `windows-latest` passes end-to-end: full Python suite including Windows named-pipe and Playwright Chromium tests, `cargo fmt --check`, PyInstaller frozen runtime, MSVC `cargo check --all-targets` and native `cargo test` (PR #25 run 50100214391). Tauri window launch/shutdown and sidecar behavior inside an installed app remain unexercised (`ADR-023`) |
-| React UI (workspace shell, approval card, command center, Memory Explorer, persona and memory-context selectors) | **PARTIAL** | `apps/desktop` — 88 UI tests, including direct Tauri/Gemini WebSocket setup handshake; memory-context UI requires per-request consent and exact record selection; Tauri `invoke` provider path compiles on Windows CI, but installed-app launch/credential-store behavior remains unverified |
-| Live voice (reference-inspired UI, direct Gemini) | **PARTIAL (native path compile-verified; live path untested)** | Dev: PCM client + Vite same-origin relay using server env key. Packaged path: password input → OS credential store → native one-use Gemini token with locked setup and `tools: []`; mic consent, mute/stop, transcript. Windows CI compiles/tests the Rust host; actual installed keyring access and live Gemini calls remain unverified (`ADR-022`, `ADR-024`) |
-| Per-op IPC payload contract | **PASS** | `require_payload_fields` in `api/ipc.py`; unknown/missing/wrong-typed payload fields → `E_SCHEMA_INVALID` (3 new tests) |
-| Real Gemini / Grok call | **NOT TESTED** | no keys by design; adapters return `E_CONFIG_MISSING` / fixtures |
-| Windows verbs (UIA, capture, messaging, volume) | **IMPLEMENTED, BACKEND-GATED** | `tools/windows_uia.py`, `perception/capture.py`, `tools/messaging.py`, `tools/system.py`; tested against deterministic backends; real OS backends raise `E_TOOL_FAILED` until installed |
-| Signed updates (P7) | **PASS (verifier), apply unproven** | `installer/updater.py` — Ed25519 over `version+sha256+notes_url`; every failure is `E_UPGRADE_REFUSED`; rollback point recorded before apply; 21 tests incl. the `UpdateOffer` IPC path. MSI apply is injected and defaults to refusal |
-| Sandbox ceiling (P7) | **PARTIAL** | `security/sandbox.py` — wall-clock, 8-step budget, payload cap, sticky kill, `E_SANDBOX_ESCAPE`. Process-lifetime OS isolation now exists: kill-on-close Job Object in the Rust host (`sidecar/job.rs`, PR #8, CI-tested). Restricted-token/resource OS isolation is still not built and `report()` says so |
-| SBOM (P7) | **PASS** | `SBOM.json` (CycloneDX 1.5 subset) scans source-only imports, prunes local build caches, and uses `requirements.lock` plus npm lock for stable versions; regeneration test passes |
-| Perception boundary (P6) | **PASS (logic), backends unproven** | `perception/ocr.py` — tree beats OCR, `trust: untrusted` fixed at construction, password values scrubbed; Windows OCR / UIA-tree providers import-guarded |
-| PII redaction (P6) | **PASS** | `orchestration/input_router.py` — the only redactor; numbered typed placeholders; Luhn-checked cards; scan runs on redacted text |
-| Input intake (P6) | **PASS** | `IntakeFrame` wired (7 of 9 IPC ops inbound; `PlanStep`/`ActionResult` are outbound); size in bytes before redaction; bounded context buffer |
-| OS event observer (P6) | **PARTIAL** | `perception/events.py` — opt-in, throttled, erasable, closed event kinds with **no key event**; the Windows foreground provider is injectable and not built |
-| Browser pack — `read_page` / `fill_form` / `submit_form` (P8) | **PASS (real Playwright, local page)** | `runtime/myagent/tools/browser.py` — 20 tests in `tests/test_browser.py`; one of them drives headless Chromium (worker thread, `expect_navigation`, read-back of every filled value) against a local HTTP page and gets the confirmation `ORD-123456`; live in the UI through the real gate: page read → fill card → submit card → `ORD-778899` (`review_assets/ui_p8_three_verbs_done.png`). No backend installed → `E_TOOL_FAILED`, never a fake success |
-| Browser host guard | **PASS** | loopback, RFC1918, link-local and bank/gov hosts refused with `E_SCOPE_DENIED` before any request (6 blocked + 2 allowed pinned in tests and probed in `audit.sh`); `--allow-local-hosts` exists only in the dev server and only for local demos |
-| Browser safety | **PASS** | `fill_form` never submits, refuses credential-named fields and credential-shaped values (`E_POLICY_DENY`), verifies every value stuck (read-back), caps 40 fields; page text is returned as `trust: untrusted`; `submit_form` is a separate R4 step, one submit per form (`E_APPROVAL_MISMATCH`), confirmation must be printed by the page or the tool fails |
-| Result verifier | **PASS (evidence-shape gate)** | `orchestration/verifier.py` checks per-verb evidence before completion; malformed success → uncertain → `E_VERIFY_FAILED`, no later steps; `open_app` stays uncertain until host observes launch (`tests/test_verifier.py` + runtime integration) |
-| Health & diagnostics | **PASS (local aggregation)** | `diagnostics/health.py` separates core liveness from provider configuration; no provider → degraded notice, not safe mode; deep FTS failures are generic and do not leak exception text (`tests/test_health.py`, two `audit.sh` checks). Provider reachability is still request-time via retry/fallback, not probed at startup |
-| Session & context | **PASS (bounded core + UI continuation)** | `orchestration/session.py` uses at most 50 turns and a 4096 estimated-token history budget; SQLite schema v3 persists trust provenance and memory metadata, old unknown turns migrate untrusted, UI reuses returned session id in memory; untrusted history taints new plans (`tests/test_session.py`, runtime/planner tests) |
-| Memory manager + Explorer | **PASS (no automatic injection; explicit per-request context)** | `MemoryManage` CRUD requires consent for writes/edits/forget; schema v3 persists provenance and consent timestamp. The Command Center can include 1–3 exact selected records only after per-request consent; prompt marks them untrusted and Planner denies R2+ side effects. No auto-extraction/vector search (`ADR-021`, memory/IPC/planner/runtime/UI tests) |
-| Persona | **PASS (bounded style selector)** | Three reviewed Bangla/English profiles; selector saves only a profile ID locally, IPC enum and runtime reject arbitrary text; no change to tools/permissions or memory flow (`ADR-020`, persona and Command Center tests) |
-| SLOs measured | **NOT STARTED** | nothing to measure until the host runs |
-
-## What is in the repository
-
-```
-contracts/                     generated: tools (14 typed verbs), ipc (9 ops), permission matrix
-agent/gen_contracts.py         HTML export → contracts. idempotent; rerun after any model change
-agent/resolve_io.py            P0 finding: 77% of declared io has no edge (io_proposal.json)
-runtime/myagent/
-  policy/policy.py             the gate: R0–R5, tokens, allow-list, schema, untrusted
-  tools/executor.py            the only path to the disk; evidence, atomic writes, burst guard
-  tools/apps.py                app allow-list (exe_id, never a command line)
-  tools/browser.py             read_page / fill_form / submit_form over a host guard + real Playwright
-  api/ipc.py                   envelope, session token, deadlines, op registry from the contract
-  api/server.py                the pipe (named pipe on Windows, socket here)
-  orchestration/planner.py     plan → gate → verdicts; 8-step cap; unknown verbs dropped
-  orchestration/verifier.py    per-verb evidence checks; malformed success cannot complete
-  orchestration/session.py     bounded encrypted-turn context; preserves trust taint
-  memory/manager.py            explicit encrypted CRUD/search; no auto-extraction/injection
-  diagnostics/health.py        core liveness vs provider degradation; safe, aggregate-only report
-  providers/router.py          Gemini/Grok/fixture adapters, fallback, prompt building
-  storage/db.py                SQLite+WAL, migrations, FTS5, sealed turns, redacted traces
-  perception/untrusted.py      data/instruction boundary (labels, never rewrites)
-  task.py                      11-state machine, 3 terminal, fail-closed approval expiry
-  runtime.py                   the seam: UserCommand → plan → gate → approval → execute → verify
-apps/desktop/src/features/voice/ reference-inspired PCM live voice UI + lifecycle hook (dev relay only)
-apps/desktop/src/lib/live-relay.server.ts server-only Gemini Live relay (key from env)
-apps/desktop/live-vite-plugin.ts dev WebSocket upgrade, origin guard and one-session cap
-apps/desktop/src-tauri/        Tauri v2 host IPC/token handoff + sidecar supervisor; native build still unverified
-.github/workflows/windows-p1.yml Windows MSVC compile + named-pipe smoke + UI verification; green on GitHub Actions (runs 49742456796 on the PR, 49743207915 on main, 2026-12-16)
-docs/adr/                      24 ADRs, each pointing at the code and test that implements it
-docs/threat-model.md           STRIDE over 9 trust zones, marked ✅ / 🟡 / ⬜ honestly
-tests/                         218 tests in 18 files; Windows named-pipe smoke test is runner-only
-```
-
-## Next three sessions (in this order, because the gates depend on it)
-
-1. **P1 close-out — Windows host/runtime E2E.** The Rust host now initializes the authenticated
-   RuntimeClient, starts/restarts/reaps the sidecar, and the Python server has a current-user ACL
-   named-pipe listener plus a shared host token. Proven on GitHub Actions `windows-latest`
-   (2026-12-16, runs 49742456796 / 49743207915): native MSVC compile + native Rust tests, the
-   full Python suite with the named-pipe round-trip, and the frozen `aura-runtime.exe` build.
-   Still unproven: Tauri window launch/shutdown and the packaged sidecar path inside an
-   installed app — these need a real Windows desktop run.
-2. **The Windows half — closed through PR #13, and what remains.** Closed: the foreground-window
-   observer backend (`windows_foreground`, real user32) and the kill-on-close Job Object
-   (`sidecar/job.rs`) are CI-tested; the OCR/UIA guard refusals *and the real backends* now run
-   on the real runner — a live pywinauto click that changes a real window
-   (`tests/test_windows_uia_real.py`) and Windows.Media.Ocr reading a generated PNG through
-   `ContextExtractor` (PR #13); msiexec apply is built and the freshly built MSI installs and
-   uninstalls silently on that runner (PR #10); release checklist/SLOs/advisory review/rollback
-   live in `RELEASE.md` with an optional signtool step (PR #15). Still open: real signing
-   secrets (needs a CA certificate), shipping the OCR/UIA providers inside the frozen runtime,
-   a real audio device for pycaw, and the Tauri window itself.
-3. **Voice + core orchestration validation.** Selected memory context is now a per-request opt-in
-   in the UI and is tagged untrusted at the Planner. The reference-style live voice path is present
-   in the development UI, but needs a configured server key for a real call and a packaged relay
-   for Tauri. Other unbuilt pieces include `voice/stt.py`, `diagnostics/{audit,telemetry}.py`, and
-   provider adapters. No declared-only executable verb
-   remains; `run_shell` is prohibited by the contract and stays absent by design.
-
-## The bridge (UI ⇄ runtime) — what actually crosses the boundary
-
-```
-webview (src/lib/ipc.ts)
-  └─ validate(op, payload)            ← same rules as the contract, before sending
-     ├─ Tauri: invoke('ipc_call') → bridge.rs (rebuilds envelope, own token) → pipe/socket
-     └─ dev:   POST /ipc  → Vite proxy → devserver.py --http-port (loopback only) → Bridge
-                                          └─ require_payload_fields → token → handler → deadline
-                                             └─ Runtime → Planner → PolicyEngine → Executor
-```
-
-Proof on the real socket (`python3 scripts/dev_bridge_check.py`, 11/11): health, wrong token
-refused, plan → approval → executed, the file on disk holds the approved bytes, approval is
-single-use, a `run_shell` plan is cancelled with `E_POLICY_DENY` and **no approval is offered**,
-untrusted content cannot author a side effect, an unknown payload field is rejected.
-
-Two real defects this wiring exposed, both fixed at the boundary:
-- **`expires_at` unit mismatch** — the Python runtime mints epoch **seconds**, the card read
-  milliseconds → every real approval showed "মেয়াদ শেষ" on arrival. Normalised in `expiresAtMs`,
-  covered by a test with both units.
-- **payload fields were unchecked** — the envelope schema was enforced, the *payload* was not, so
-  `{"text":"x","lang":"bn","sudo":true}` reached the handler. Now rejected with `E_SCHEMA_INVALID`.
-
-`devserver.py --http-port` exposes the session token on loopback `GET /session-token`. That is a
-dev convenience and a deliberate hole: it never binds `0.0.0.0`, never runs without the flag, and
-the UI's dev transport returns `null` when `import.meta.env.DEV` is false.
-
-## Desktop UI (P1) — what exists, and what it is running on
-
-```
-apps/desktop/src
-  lib/ipc.ts                     one transport interface; envelope built + validated before send
-  lib/mock.ts                    in-browser runtime that enforces the same rules (deny R5,
-                                 approval for R2–R4, single-use, expiry, untrusted refuses)
-  features/approval/ApprovalCard exact args table + risk class + plain-Bangla consequence
-                                 + countdown; destructive classes need an explicit tick
-  features/command-center/       goal input, plan timeline with ALLOW/CONFIRM/DENY per step,
-                                 evidence panel after a decision
-  App.tsx                        status chip, safe mode (E_RUNTIME_DOWN), health sidebar
-```
-
-Screens rendered from the real code (Playwright, 1400 px + 420 px):
-`review_assets/ui_1_home.png` … `ui_8_mobile.png`; against the **real runtime**:
-`ui_real_1_approval.png`, `ui_real_2_done.png`, `ui_real_3_reject.png`; the P5 verb classes:
-`ui_p5_click_approval.png` (click_element card, by accessible name) and
-`ui_p5_click_failed_loudly.png` (approved, then E_TOOL_FAILED because no UIA backend is installed
-— the honest state on a machine without Windows); the P7 update card:
-`ui_p7_update_refused.png` (unknown key → E_UPGRADE_REFUSED) and
-`ui_p7_update_verified.png` (real Ed25519 offer signed by `scripts/sign_update.py`, verified in the
-browser through the runtime, and *not* installed — this build has no apply backend); the P6 HUD:
-`ui_p6_hud_intake.png` (scope, pause, and an `IntakeFrame` round trip showing 2 PII redactions
-and 2 injection flags from the real router); `ui_memory_explorer.png` (real runtime: explicit save, provenance shown; Playwright then edits and forgets the row, console errors 0).
-
-Honest boundary: the screenshots marked `ui_real_*.png` are driven by the **real** runtime
-(fixture provider, real PolicyEngine + Executor, real file on disk, real sha256 in the evidence
-panel). The `ui_1..8` set is the mock fallback. The Tauri window and the Windows named pipe are
-not exercised here — the Rust host parses but is not compiled in this sandbox.
-
-- **v7.9.0 — ল্যাপটপ-পরীক্ষার প্রতিটি ব্যর্থতার মূল কারণ (2026-12-20):** স্ক্রিনশটের অভিযোগ থেকে
-  গভীর বিশ্লেষণ — (১) **ত্রুটির কারণ এখন দৃশ্যমান**: 🔧 লাইনে আর শুধু কোড নয়, পুরো কারণ লেখা আসে;
-  (২) **ফ্রজেন রানটাইম শক্তিশালী**: PyInstaller এখন mss/Pillow/imageio-ffmpeg/comtypes/pycaw/certifi
-  সহ বাঁধে, selftest সব মডিউল exe-র ভেতরে আমদানি হয় কিনা যাচাই করে (আগে শুধু ২টি দেখত);
-  (৩) **netsh-পার্সার যেকোনো উইন্ডোজ-ভাষায়** কাজ করে (বাংলা লোকেলে "সিগন্যাল/স্টেট" বোঝে);
-  (৪) **"হাই/কেমন আছো/ধন্যবাদ"** এখন সার্ভার ছাড়াই মুহূর্তে উত্তর দেয় (E_TIMEOUT-এর সমাধান);
-  (৫) **"chrome খোলো"** এখন মডেল ছাড়াই লোকালি চলে; (৬) নতুন **system_doctor** — "ডায়াগনস্টিক চালাও"
-  বললে কোন অংশ জীবিত, কোনটা এবং কেন ভাঙা, সব নাম ধরে বলে (R0); (৭) নতুন **recall_memory** —
-  ভয়েসে "আমার মাম কে?" হলে সংরক্ষিত স্মৃতি খুঁজে দেখে, না পেলে সত্যি বলে (ভয়েস সেট ১৬→১৮);
-  (৮) রানটাইমের মেমরি-ম্যানেজার কার্যকরী পথে যুক্ত (লাইভে "মনে রাখো" ভাঙা ছিল);
-  (৯) **ChatGPT/Gemini-স্টাইল কথোপকথন-ট্যাব** — নতুন ট্যাব (+), প্রতিটি ট্যাব নিজের কথোপকথন ও
-  ইঞ্জিন-সেশন মনে রাখে, বন্ধ করে খোললেও থাকে, স্বয়ংক্রিয় শিরোনাম; (১০) চ্যাট-সারফেসে ট্যাব-বার ও
-  নতুন CSS। Gates: pytest **351** · vitest **133** · audit.sh **90/0/1** · typecheck · build ·
-  smoke_e2e · dev-bridge 11/11। পরবর্তী ধাপ: ল্যাপটপে নতুন MSI-র স্ক্রিনশট-প্রমাণ নিয়ে FINAL_RELEASE_REPORT.md।
-
-- **v7.9.0 রিলিজ (২০ ডিসেম্বর ২০২৬):** MSI **AURA-Windows-MSI 83,547,402 B** (run 50579992485)
-  — ফ্রজেন সেলফটেস্ট ১০/১০ রানটাইম-মডিউল exe-র ভেতরে আমদানিহয় (mss/Pillow/imageio-ffmpeg/
-  comtypes/pycaw/certifi সহ); Windows CI run 50578301264 success। CI-fix PR #43–#45: ফ্রজেন-
-  সেলফটেস্ট ডায়াগনস্টিক (`::error::` অ্যানোটেশন) ও comtypes-ওয়ার্ম-আপ বাদ (প্রমাণ: বাদেও ১০/১০ পাস)।
-  **চূড়ান্ত রিপোর্ট: FINAL_RELEASE_REPORT.md** — ল্যাপটপ-পরীক্ষার অপেক্ষায় §৩-এর ৮টি ধাপ।
-
-## Limits of this environment (so nothing is oversold)
-
-- No Windows, no WebView2: the Tauri window cannot be run here. The React UI *is* runnable and
-  screenshotted — in a browser, on the mock transport (see the section above).
-- The Rust host parses but is not compiled (no `tauri` crate available offline; crates.io reachable,
-  but a Tauri 2 build needs the Windows toolchain for a Windows target).
-- No API keys: real model calls are unverified by design; fixtures prove the pipeline.
-- Bengali STT quality: not measured.

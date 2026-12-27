@@ -3,20 +3,23 @@
  *
  * Two transports, one interface:
  *  1. `bridge()` — Tauri `invoke`, when the app runs inside the desktop host.
- *  2. `mock()`   — in-memory runtime for the browser preview, because the preview has no
- *                  Tauri host. The mock runs the *same* rules (approval required for R2+,
- *                  every action needs a token, decisions are single-use) so a UI bug cannot
- *                  be hidden behind a permissive fake.
+ *  2. `mock()`   — outside the desktop host there is no agent engine; this transport says so
+ *                  honestly on every call instead of pretending.
  *
- * Contract: contracts/ipc.schema.json — 10 ops, unknown fields rejected, `v` must be 7.
+ * Contract: contracts/ipc.schema.json — 12 ops, unknown fields rejected, `v` must be 7.
  */
 export const PERSONA_IDS = ['friendly_clear', 'concise', 'detailed'] as const
 export type PersonaId = typeof PERSONA_IDS[number]
 
 export type Op =
-  | 'UserCommand' | 'ConfirmResult' | 'CancelTask' | 'HealthProbe'
+  | 'UserCommand' | 'ConfirmResult' | 'CancelTask' | 'HealthProbe' | 'TaskList'
   | 'IntakeFrame' | 'PlanStep' | 'ActionResult' | 'UpdateOffer' | 'MemoryManage'
-  | 'ToolInvoke'
+  | 'ToolInvoke' | 'ScreenPreview' | 'SoulGet' | 'SoulPut'
+  | 'SkillList' | 'SkillGet' | 'SkillImport' | 'SkillEnable' | 'SkillDisable'
+  | 'SkillConfigure' | 'SkillDelete' | 'SkillHistory' | 'SkillDrafts'
+  | 'SkillDraftApprove' | 'SkillDraftReject' | 'SkillExecute'
+  | 'SkillMarketplace' | 'SkillMarketplaceInstall' | 'SkillSyncExport'
+  | 'SkillSyncImport' | 'SkillExecutableTrust' | 'SkillExecutableSet'
 
 export interface Envelope<T = unknown> {
   v: 7
@@ -55,6 +58,7 @@ export interface ApprovalView {
   args: Record<string, unknown>
   risk_class: string
   expires_at: number
+  detail?: string | null
 }
 
 export interface CommandResult {
@@ -101,13 +105,35 @@ const OP_SCHEMA: Record<Op, { required: string[]; allowed: string[] }> = {
   UserCommand: { required: ['text'], allowed: ['text', 'lang', 'session_id', 'untrusted_source', 'persona_id', 'use_memory_context', 'memory_ids', 'use_screen_context', 'screen_window'] },
   ConfirmResult: { required: ['approval_id', 'decision'], allowed: ['approval_id', 'decision', 'note'] },
   CancelTask: { required: ['task_id'], allowed: ['task_id'] },
+  TaskList: { required: [], allowed: ['limit', 'task_id'] },
   HealthProbe: { required: [], allowed: ['deep'] },
   IntakeFrame: { required: ['source', 'bytes_b64'], allowed: ['source', 'bytes_b64', 'meta'] },
   PlanStep: { required: ['task_id', 'verb', 'args'], allowed: ['task_id', 'verb', 'args'] },
   ActionResult: { required: ['task_id', 'verb', 'ok', 'evidence'], allowed: ['task_id', 'verb', 'ok', 'evidence', 'error'] },
   UpdateOffer: { required: ['version', 'sha256', 'signature'], allowed: ['version', 'sha256', 'signature', 'notes_url'] },
-  MemoryManage: { required: ['action'], allowed: ['action', 'query', 'text', 'kind', 'memory_id', 'consent'] },
+  MemoryManage: { required: ['action'], allowed: ['action', 'query', 'text', 'kind', 'memory_id', 'consent', 'limit', 'automatic', 'categories', 'retention_days', 'energy', 'variation', 'rate'] },
   ToolInvoke: { required: ['verb', 'args'], allowed: ['verb', 'args'] },
+  ScreenPreview: { required: [], allowed: [] },
+  SoulGet: { required: [], allowed: [] },
+  SoulPut: { required: [], allowed: ['name', 'identity', 'style', 'principles'] },
+  SkillList: { required: [], allowed: [] },
+  SkillGet: { required: ['id'], allowed: ['id'] },
+  SkillImport: { required: ['path'], allowed: ['path', 'dry_run'] },
+  SkillEnable: { required: ['id'], allowed: ['id'] },
+  SkillDisable: { required: ['id'], allowed: ['id'] },
+  SkillConfigure: { required: ['id', 'config'], allowed: ['id', 'config'] },
+  SkillDelete: { required: ['id'], allowed: ['id'] },
+  SkillHistory: { required: ['id'], allowed: ['id', 'limit'] },
+  SkillDrafts: { required: [], allowed: [] },
+  SkillDraftApprove: { required: ['id'], allowed: ['id'] },
+  SkillDraftReject: { required: ['id'], allowed: ['id'] },
+  SkillExecute: { required: ['id', 'goal'], allowed: ['id', 'goal', 'tool'] },
+  SkillMarketplace: { required: ['url'], allowed: ['url'] },
+  SkillMarketplaceInstall: { required: ['url', 'sha256'], allowed: ['url', 'sha256'] },
+  SkillSyncExport: { required: ['path'], allowed: ['path'] },
+  SkillSyncImport: { required: ['path'], allowed: ['path'] },
+  SkillExecutableTrust: { required: ['id'], allowed: ['id'] },
+  SkillExecutableSet: { required: ['enabled'], allowed: ['enabled'] },
 }
 
 /** Mirror of the runtime's envelope rule: reject, do not ignore. */
@@ -180,8 +206,17 @@ export function tauriTransport(): Transport | null {
  * instead of a blank. Null means: use the caller's default copy.
  */
 export function errorHint(code: string): string | null {
-  if (code === 'E_TIMEOUT') return 'সময় শেষ হয়েছে — নেটওয়ার্ক ও API key দেখে আবার চেষ্টা করুন'
-  if (code === 'E_RUNTIME_DOWN') return 'রানটাইম চালু নেই — অ্যাপটা বন্ধ করে আবার খুলুন'
+  if (code === 'E_TIMEOUT') return 'The AI model did not answer in time — your network is very slow or the provider is busy. Please try again — AURA waits up to 4 minutes for an answer. Commands like "volume down", "brightness down" and "open YouTube" run without any network.'
+  if (code === 'E_RUNTIME_DOWN') return 'The runtime is not running — close and reopen the app'
+  if (code === 'E_TOOL_FAILED') return 'The task could not be done — say "run diagnostics" and AURA will find the problem itself'
+  if (code === 'E_POLICY_DENY') return 'A safety policy blocked this action — ask for another way to do it'
+  if (code === 'E_APPROVAL_MISMATCH') return 'The approval does not match or has expired — trying again will request a fresh approval'
+  if (code === 'E_SCHEMA_INVALID') return 'The instruction was not understood — please rephrase it more simply'
+  if (code === 'E_VERIFY_FAILED') return 'The action ran but could not be verified — please check the result yourself'
+  if (code === 'E_SCOPE_DENIED') return 'This is outside the area AURA may touch — review the permission settings'
+  if (code === 'E_STEP_BUDGET') return 'That became too many steps at once — ask for the task in smaller pieces'
+  if (code === 'E_PROVIDER_UNAVAILABLE') return 'No AI model key is configured — add a Gemini or Groq key in Settings → Providers. Commands like "open Chrome" and "volume up" work without any key'
+  if (code === 'E_NO_BACKEND') return 'The system tooling for this task is unavailable — try "run diagnostics"'
   return null
 }
 

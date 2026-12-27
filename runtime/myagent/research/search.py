@@ -11,11 +11,10 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Any
 from urllib import parse as urlparse
 
 from ..errors import ToolFailed
-from .providers import SearchError, SearchProvider, SearchResult, provider_from_env
+from .providers import SearchError, SearchProvider, SearchResult, provider_from_env, search_budget
 
 MAX_QUERY_CHARS = 400
 MAX_TITLE_CHARS = 300
@@ -56,13 +55,25 @@ class WebResearcher:
         q = _check_query(query)
         limit = max(1, min(int(max_results), 20))
         prov = self._prov()
+        # v13.4 field fix (runtime.log 2026-12-24): the whole search runs inside
+        # ONE shared budget (60 s web, 45 s news) so it always finishes — with
+        # results or with an honest, named reason — long before the host's own
+        # deadline. A hanging search used to surface as a bare E_TIMEOUT that
+        # the user read as "internet search is broken".
         try:
-            raw = prov.search(q, news=news, max_results=limit)
+            with search_budget(45.0 if news else 60.0):
+                raw = prov.search(q, news=news, max_results=limit)
         except SearchError as exc:
             raise ToolFailed(f"live search unavailable: {exc}") from exc
         rows = _shape(raw)
-        return {"query": q, "provider": prov.name, "checked_at": time.time(),
-                "live": prov.name != "fixture", "results": rows}
+        result = {"query": q, "provider": prov.name, "checked_at": time.time(),
+                  "live": prov.name != "fixture", "results": rows}
+        # v11.0 — the OpenRouter provider's own answer (bounded), when it gave one.
+        # Additive only: the contract's pinned keys are all still present.
+        summary = getattr(prov, "last_summary", None)
+        if isinstance(summary, str) and summary.strip():
+            result["summary"] = summary
+        return result
 
     def search_web(self, query: str, *, max_results: int = 8) -> dict:
         return self._run(query, news=False, max_results=max_results)

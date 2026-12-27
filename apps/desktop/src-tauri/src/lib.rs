@@ -1,6 +1,8 @@
 // The Tauri library entrypoint is used by desktop/mobile targets; keep host setup here.
 mod bridge;
+mod preferences;
 mod provider_credentials;
+mod provider_test;
 mod ptt;
 mod sidecar;
 mod transport;
@@ -55,6 +57,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             bridge::ipc_call,
             bridge::mark_recording_stop,
+            bridge::window_control,
+            bridge::begin_window_drag,
+            bridge::save_provider_config,
             bridge::send_user_command,
             bridge::send_confirm_result,
             bridge::health_probe,
@@ -66,8 +71,11 @@ pub fn run() {
             voice::remove_gemini_api_key,
             voice::create_gemini_live_token,
             provider_credentials::provider_key_status,
+            provider_test::provider_connection_test,
             provider_credentials::save_provider_api_key,
             provider_credentials::remove_provider_api_key,
+            preferences::get_default_location,
+            preferences::set_default_location,
             ptt::configure_ptt_shortcut,
             ptt::ptt_shortcut_status,
             ptt::set_companion_overlay,

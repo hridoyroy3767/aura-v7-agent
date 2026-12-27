@@ -1,4 +1,4 @@
-# ADR-007 — অফিসিয়াল API আগে, ব্রাউজার অটোমেশন পরে
+# ADR-007 — Official API first, browser automation second
 
 **Status:** accepted · **Lock:** soft · **Owner:** architect (P0)
 

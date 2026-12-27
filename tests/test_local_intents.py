@@ -89,6 +89,24 @@ def test_pure_open_and_status_requests_map_locally():
         assert plan.source == "local"
 
 
+def test_v791_romanized_chit_chat_answers_offline():
+    # "ki koro" / "kemon acho" are conversation, not commands — they must answer
+    # instantly and locally, with no plan steps and no provider round-trip.
+    cases = {
+        "hi": "I am here and ready",
+        "hello": "I am here and ready",
+        "ki koro": "ready for you",
+        "kemon acho": "doing well",
+        "dhonnobad": "Always here",
+    }
+    for goal, needle in cases.items():
+        p = local_plan(goal)
+        assert p is not None, goal
+        assert p.steps == [] and p.question and needle in p.question, goal
+    # one word outside the chatter vocabulary disarms it entirely — the model keeps it
+    assert local_plan("hi qwertyuiop") is None
+
+
 def test_richer_utterances_stay_with_the_model():
     for text in [
         "ইউটিউবে গিয়ে আমার ভিডিওগুলো দেখাও",   # mentions YouTube but is not "open YouTube"
@@ -192,3 +210,19 @@ def test_v74_screen_explain_family_and_its_negatives():
     for text in ["স্ক্রিনে কি আছে না", "স্ক্রিনশট নাও", "স্ক্রিন রেকর্ড কর"]:
         plan = local_plan(text)
         assert plan is None or plan.steps[0].verb != "explain_screenshot", text
+
+
+def test_v792_use_verb_and_named_profile_open_offline():
+    """"ক্রোম ইউজ করো" and "হৃদয় রায় প্রোফাইলে ক্রোম খোলো" never need the model."""
+    from myagent.orchestration.local_intents import local_plan
+    plan = local_plan("ক্রোম ইউজ করো")                       # "use" family, v7.9.2
+    assert plan is not None and plan.steps[0].args["exe_id"] == "chrome"
+    plan = local_plan("হৃদয় রায় প্রোফাইলে ক্রোম খোলো")
+    assert plan is not None
+    assert (plan.steps[0].verb, plan.steps[0].args) == (
+        "open_app", {"exe_id": "chrome", "profile": "হৃদয় রায়"})
+    plan = local_plan("হৃদয়রায় প্রোফাইলে ক্রোম খোলো")          # joined name
+    assert plan is not None and plan.steps[0].args.get("profile") == "হৃদয়রায়"
+    # the profile stays optional: a plain open stays plain
+    plan = local_plan("ক্রোম খোলো")
+    assert plan is not None and plan.steps[0].args == {"exe_id": "chrome"}

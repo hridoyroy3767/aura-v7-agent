@@ -24,8 +24,9 @@ boundary does not move; its content gets a capability:
    missing from the contract or is R0/R1-exempt (CONFIRM/DENY verb).
 2. **Rust (`voice.rs`):** `live_setup()` embeds
    `tools: [{functionDeclarations: …}]`; the system prompt becomes the relay's
-   proven human-tone prompt with the honesty rules ("tool যা করেনি তা করেছ বলে
-   দাবি কোরো না", "যে কাজে অনুমতি লাগে সেগুলো এই voice session-এ নেই"). The token
+   a proven human-tone prompt with the honesty rules ("never claim a tool did
+   something it did not do", "actions that need approval are not part of this voice
+   session"). The token
    is still one-use (`uses: 1`), still fully locked (`fieldMask: ""`), still
    the Constrained endpoint. Rust tests pin the exact 14-name set and that the
    locked content equals the generated file.
@@ -35,7 +36,7 @@ boundary does not move; its content gets a capability:
    byte-compatible with the relay's proven frames. Failures (policy refusal,
    missing bridge, runtime error) become honest `ok:false` outputs with the
    `E_*` code; `toolCallCancellation` is honoured; the UI shows a `🔧 verb —
-   হয়ে গেছে/হয়নি` line per action.
+   a done/failed line per action.
 
 ## Why this preserves every safety property
 
@@ -50,7 +51,7 @@ boundary does not move; its content gets a capability:
 
 ## Consequences
 
-- "ওয়াইফাই স্ট্যাটাস বলো", "ক্রোম খোলো", "গান চালাও", "আবহাওয়া বলো" now work
+- "tell me the wifi status", "open Chrome", "play a song", "tell me the weather" now work
   spoken, in the installed app, with the same gate as typed commands.
 - Approval-gated actions (Wi-Fi toggle, recording, explain_screenshot) are
   intentionally NOT in the voice set; the model says so and asks the user to

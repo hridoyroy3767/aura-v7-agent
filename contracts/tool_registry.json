@@ -1,0 +1,832 @@
+[
+  {
+    "verb": "calculate",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "System",
+    "description": "result (number)",
+    "args": "expression: arithmetic only, e.g. 45*12 or (3+4)/2 (1..200 chars)"
+  },
+  {
+    "verb": "get_clipboard",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "System",
+    "description": "text currently on the clipboard",
+    "args": "none"
+  },
+  {
+    "verb": "get_latest_news",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Internet & research",
+    "description": "articles[] (title,url,published?,source)",
+    "args": "topic: str (2..120)"
+  },
+  {
+    "verb": "get_system_status",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "System",
+    "description": "battery/disk/ram/cpu/network snapshot",
+    "args": "—"
+  },
+  {
+    "verb": "get_volume",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Sound & display",
+    "description": "level + muted",
+    "args": "—"
+  },
+  {
+    "verb": "get_weather",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Internet & research",
+    "description": "live temperature, feels-like, description, humidity, wind, observed time",
+    "args": "location?: 1..80 chars (omit = auto by IP)"
+  },
+  {
+    "verb": "list_app_recipes",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Memory",
+    "description": "count + recipes (app, goal, step verbs, success_count, last_used)",
+    "args": "(no arguments)"
+  },
+  {
+    "verb": "list_browser_tabs",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Browser & media",
+    "description": "per-window tab titles + count",
+    "args": "window?: title substring (omit = all known browsers)"
+  },
+  {
+    "verb": "list_wifi_networks",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Network",
+    "description": "networks (ssid, signal, security) + current connection",
+    "args": "none"
+  },
+  {
+    "verb": "list_windows",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Windows control",
+    "description": "windows[] (title, class, pid, visible) + count",
+    "args": "none"
+  },
+  {
+    "verb": "read_document",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Files & shell",
+    "description": "format + extracted text (capped, with a truncated flag)",
+    "args": "path: .pdf, .docx or .xlsx file inside the allowed folders"
+  },
+  {
+    "verb": "read_file",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Files & shell",
+    "description": "bytes + sha256",
+    "args": "path: AbsPath (allow-listed)"
+  },
+  {
+    "verb": "read_page",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Browser & media",
+    "description": "text (untrusted) — fetched from the URL",
+    "args": "url: http|https page address to fetch and read"
+  },
+  {
+    "verb": "recall_memory",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Memory",
+    "description": "saved memories matching your words",
+    "args": "query: what to look for in saved memories (2..200 chars); limit?: how many, 1..10"
+  },
+  {
+    "verb": "search_contact",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Messaging & forms",
+    "description": "matches[] (exact/ambiguous)",
+    "args": "name: str, platform?: whatsapp|messenger|telegram|sms|mail"
+  },
+  {
+    "verb": "search_files",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Files & shell",
+    "description": "matches[] (path, is_dir, size) inside the user's allowed folders",
+    "args": "query: name text to look for (1..120); max_results?: 1..50"
+  },
+  {
+    "verb": "search_web",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "Internet & research",
+    "description": "results[] (title,url,snippet,date?)",
+    "args": "query: str (2..200)"
+  },
+  {
+    "verb": "system_doctor",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "System",
+    "description": "health of each part of this PC — ok, or unavailable with the honest reason",
+    "args": "none"
+  },
+  {
+    "verb": "adjust_volume",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Sound & display",
+    "description": "level before/after + applied delta",
+    "args": "delta: int -100..100 (nonzero)"
+  },
+  {
+    "verb": "analyze_screen",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Screen & vision",
+    "description": "text (local OCR) + elements + numbered `marks` overlay on the screenshot + checks",
+    "args": "window?: title substring (default: the foreground window)"
+  },
+  {
+    "verb": "browser_key",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Browser & media",
+    "description": "window + action + keys sent",
+    "args": "action: back | forward | reload"
+  },
+  {
+    "verb": "cancel_shutdown",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "System",
+    "description": "cancelled: whether Windows accepted the abort",
+    "args": "none"
+  },
+  {
+    "verb": "capture_screen",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Screen & vision",
+    "description": "captured + path/width/height/bytes of the screenshot",
+    "args": "none"
+  },
+  {
+    "verb": "capture_window",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Screen & vision",
+    "description": "frame + dpi",
+    "args": "window, session_token"
+  },
+  {
+    "verb": "click_ui_element",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Screen & vision",
+    "description": "clicked + method (uia rect / vision fallback) + the real x/y used",
+    "args": "name: exact element name from find_ui_element/analyze_screen (1..120); window?; control_type?"
+  },
+  {
+    "verb": "draft_message",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Messaging & forms",
+    "description": "draft_id",
+    "args": "channel, target, body"
+  },
+  {
+    "verb": "find_ui_element",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Screen & vision",
+    "description": "found + the UIA rectangle/label, or found=false with the honest reason",
+    "args": "name: exact accessible element name (1..120); window?: title substring; control_type?"
+  },
+  {
+    "verb": "focus_window",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Windows control",
+    "description": "window + focused",
+    "args": "window"
+  },
+  {
+    "verb": "forget_recipe",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Memory",
+    "description": "forgotten (rows deleted)",
+    "args": "app?: app/window name; goal?: the remembered goal text (at least one)"
+  },
+  {
+    "verb": "lock_pc",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "System",
+    "description": "locked: whether Windows accepted the lock",
+    "args": "none"
+  },
+  {
+    "verb": "media_control",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Sound & display",
+    "description": "the media key sent",
+    "args": "action (play_pause|next|previous|stop)"
+  },
+  {
+    "verb": "move_window",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Windows control",
+    "description": "window + left/top/width/height",
+    "args": "window, x, y, width, height"
+  },
+  {
+    "verb": "office_status",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Files & shell",
+    "description": "word/excel running flags + open document/workbook names (closed app = running:false, a fact not an error)",
+    "args": "(no arguments)"
+  },
+  {
+    "verb": "open_app",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Windows control",
+    "description": "pid + window_title",
+    "args": "exe_id (allow-list key); profile?: browser profile name as the user sees it (chrome/edge/firefox)"
+  },
+  {
+    "verb": "open_folder",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Files & shell",
+    "description": "opened + the real path/pid + the activation verdict (foreground, or the honest blocked reason)",
+    "args": "path: a known folder name (downloads/documents/desktop/pictures/music/videos) or an existing directory (1..260)"
+  },
+  {
+    "verb": "open_url",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Browser & media",
+    "description": "url + shell_accepted",
+    "args": "url: http|https (10..2048) — always opens in the system default browser (the user's own Chrome)"
+  },
+  {
+    "verb": "open_windows_settings",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Windows control",
+    "description": "section + uri + shell_accepted",
+    "args": "section?: bluetooth|wifi|display|sound|personalization|windows_update|network|apps|privacy (optional — empty = Settings home)"
+  },
+  {
+    "verb": "play_media",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Browser & media",
+    "description": "path opened with the default player",
+    "args": "path: a media file, or a folder (its first media file plays)"
+  },
+  {
+    "verb": "play_youtube",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Browser & media",
+    "description": "opened url + the numbered candidate list + how it was chosen",
+    "args": "query: 2..120 chars, optional index: 1..8 (pick from the numbered result list)"
+  },
+  {
+    "verb": "remember_memory",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Memory",
+    "description": "memory_id + the saved text",
+    "args": "text (1..400), kind? (fact|preference|goal|constraint)"
+  },
+  {
+    "verb": "scroll",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Windows control",
+    "description": "window + amount + scrolled",
+    "args": "window, x, y, amount"
+  },
+  {
+    "verb": "search_browser",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Browser & media",
+    "description": "the Google search url + shell_accepted + activation verdict",
+    "args": "query: what to search for (2..300 chars)"
+  },
+  {
+    "verb": "set_brightness",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Sound & display",
+    "description": "level before/after + applied change",
+    "args": "level: 0..100 | delta: int -100..100 (nonzero)"
+  },
+  {
+    "verb": "set_clipboard",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "System",
+    "description": "characters placed on the clipboard",
+    "args": "text: what to put on the clipboard (1..10000 chars)"
+  },
+  {
+    "verb": "set_mute",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Sound & display",
+    "description": "muted (read back)",
+    "args": "muted: bool"
+  },
+  {
+    "verb": "set_reminder",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "System",
+    "description": "id + the due time it was set for",
+    "args": "text: what to remind (1..200); in_minutes?: minutes from now (1..43200); at?: HH:MM local time"
+  },
+  {
+    "verb": "set_volume",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Sound & display",
+    "description": "level",
+    "args": "level: 0..100"
+  },
+  {
+    "verb": "switch_browser_tab",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Browser & media",
+    "description": "window + direction + keys sent",
+    "args": "window (browser window name), direction? (next|previous)"
+  },
+  {
+    "verb": "take_screenshot",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Screen & vision",
+    "description": "saved PNG path + size",
+    "args": "none"
+  },
+  {
+    "verb": "verify_action",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Screen & vision",
+    "description": "checked + verified + the reason (never a pass when a needed backend is missing)",
+    "args": "expect_text?: OCR text that must now show (1..160); expect_element?: UIA name that must now exist; expect_gone?: thing that must no longer show; window?"
+  },
+  {
+    "verb": "click_at",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Windows control",
+    "description": "window + x + y + clicked",
+    "args": "window, x, y"
+  },
+  {
+    "verb": "click_element",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Windows control",
+    "description": "element_snapshot",
+    "args": "window, name, control_type"
+  },
+  {
+    "verb": "close_browser_tab",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Browser & media",
+    "description": "the closed tab's id/title/url",
+    "args": "tab (id, title substring, or 'current')"
+  },
+  {
+    "verb": "close_window",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Windows control",
+    "description": "window + closed",
+    "args": "window"
+  },
+  {
+    "verb": "connect_wifi",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Network",
+    "description": "ssid + Windows' own connected read-back",
+    "args": "ssid: 1..32 chars (saved profile only)"
+  },
+  {
+    "verb": "copy_file",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "from + to + bytes + sha256",
+    "args": "path: source file; dest: destination path or an existing folder"
+  },
+  {
+    "verb": "edit_spreadsheet",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "path + sheet + cells_set + verified (read back; formulas reported unverified)",
+    "args": "path: .xlsx inside the allowed folders (created when missing); sheet?: name (created when missing); cells: {address: value} like {\"A1\": \"Name\", \"B2\": 42}"
+  },
+  {
+    "verb": "empty_recycle_bin",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "emptied: whether Windows accepted, + the flags used",
+    "args": "none"
+  },
+  {
+    "verb": "explain_screenshot",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Screen & vision",
+    "description": "AI description in the user's language + file path (labelled AI-generated)",
+    "args": "path?: .png under AURA_HOME (omit = take a screenshot now and explain it)"
+  },
+  {
+    "verb": "fill_form",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Messaging & forms",
+    "description": "field_map",
+    "args": "selector, values"
+  },
+  {
+    "verb": "forget_memory",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Memory",
+    "description": "forgotten memory id + text",
+    "args": "query (1..200)"
+  },
+  {
+    "verb": "move_file",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "from + to + bytes",
+    "args": "path: source file or folder; dest: destination path or an existing folder"
+  },
+  {
+    "verb": "office_insert_text",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "document + inserted_chars + verified (length delta read back)",
+    "args": "text: 1..5000 chars to type at the cursor of the open Word document"
+  },
+  {
+    "verb": "office_set_cell",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "workbook + sheet + address + value_set + verified (read back)",
+    "args": "address: A1-style cell (e.g. B3); value: string/number/boolean; sheet?: sheet name (default: the active sheet)"
+  },
+  {
+    "verb": "read_image_file",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Screen & vision",
+    "description": "AI description + all readable text in the image (labelled AI-generated)",
+    "args": "path: image file inside the allowed folders; question?: what to ask about it"
+  },
+  {
+    "verb": "record_screen",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Screen & vision",
+    "description": "saved video path (mp4; GIF if unavailable) + frames",
+    "args": "seconds: how long to record (2..10)"
+  },
+  {
+    "verb": "rename_file",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "from + to + bytes",
+    "args": "path: file or folder to rename; new_name: the new name only (no path)"
+  },
+  {
+    "verb": "screen_click",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Screen & vision",
+    "description": "clicked: x/y + the label the vision model found",
+    "args": "target: what to click, in the user's own words (1..200 chars)"
+  },
+  {
+    "verb": "screen_type",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Screen & vision",
+    "description": "typed: character count + whether the target was clicked first",
+    "args": "text: what to type (1..500); target?: where to type (clicked first)"
+  },
+  {
+    "verb": "set_bluetooth_state",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Network",
+    "description": "radio + state_after",
+    "args": "enabled: bool"
+  },
+  {
+    "verb": "set_value",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Windows control",
+    "description": "before/after value",
+    "args": "window, name, text"
+  },
+  {
+    "verb": "set_wifi_state",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Network",
+    "description": "radio + state_after",
+    "args": "enabled: bool"
+  },
+  {
+    "verb": "set_window_state",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Windows control",
+    "description": "window + state_before + state_after (read back from Windows itself)",
+    "args": "window: title substring; state: minimized | maximized | restored"
+  },
+  {
+    "verb": "shutdown_pc",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "System",
+    "description": "in_minutes + seconds + accepted (shutdown.exe exit status)",
+    "args": "in_minutes: minutes from now before power-off (1..1440)"
+  },
+  {
+    "verb": "type_keys",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Windows control",
+    "description": "window + keys + sent + characters",
+    "args": "window, keys"
+  },
+  {
+    "verb": "unzip_archive",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "archive + destination + file count",
+    "args": "path: .zip file; dest?: folder to extract into (default: beside the archive)"
+  },
+  {
+    "verb": "write_document",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "path + created + verified (re-opened and read back)",
+    "args": "path: NEW .docx inside the allowed folders; title?; paragraphs: 1..200 lines of text"
+  },
+  {
+    "verb": "write_file",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "path + new sha256 + diff",
+    "args": "path, content, expect_sha256?"
+  },
+  {
+    "verb": "zip_folder",
+    "risk_class": "R2",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-modify",
+    "category": "Files & shell",
+    "description": "archive path + bytes + file count",
+    "args": "path: folder to archive; dest?: zip path (default: <folder>.zip beside it)"
+  },
+  {
+    "verb": "trash",
+    "risk_class": "R3",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "local-destructive",
+    "category": "Files & shell",
+    "description": "trash_id (restorable)",
+    "args": "path"
+  },
+  {
+    "verb": "send_message",
+    "risk_class": "R4",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "external",
+    "category": "Messaging & forms",
+    "description": "message_id",
+    "args": "draft_id: the saved draft to send"
+  },
+  {
+    "verb": "submit_form",
+    "risk_class": "R4",
+    "requires_approval": true,
+    "verdict": "CONFIRM",
+    "scope": "external",
+    "category": "Messaging & forms",
+    "description": "confirmation_id",
+    "args": "form_id: the filled form to submit"
+  },
+  {
+    "verb": "run_shell",
+    "risk_class": "R5",
+    "requires_approval": false,
+    "verdict": "DENY",
+    "scope": "none",
+    "category": "Files & shell",
+    "description": "—",
+    "args": "—"
+  }
+]

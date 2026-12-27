@@ -5,13 +5,13 @@
 
 ## Context
 
-The user installed the v7.1.3 build and reported that "ইউটিউব ওপেন কর" still did nothing,
+The user installed the v7.1.3 build and reported that "open YouTube" (spoken in Bangla) still did nothing,
 and laid out the real requirement: a PC agent that opens and plays on YouTube, turns the
 volume, works in Settings, sees the screen and the browser tabs. The audit found three
 holes, none of them in the action layer (the contract already had `set_volume`,
 `capture_window`, `set_wifi_state`, … and the executor implemented them):
 
-1. **Natural speech missed the local matcher.** "তুমি ইউটিউব ওপেন কর" carried pronouns
+1. **Natural speech missed the local matcher.** The spoken sentence carried pronouns
    and politeness words the strict matcher refused — so the utterance fell through to the
    cloud planner, which was unreachable and answered `E_TIMEOUT`.
 2. **The voice screen had no way to type a command.** The user typed where they were and
@@ -31,7 +31,7 @@ holes, none of them in the action layer (the contract already had `set_volume`,
   audit-locked.
 - **The screen where the user talks must accept typing.** The voice panel gains a typed
   command box sent as *trusted* UserCommand — typed text is explicit intent. A voice
-  transcript re-submitted via «কমান্ড হিসেবে পাঠান» remains *untrusted* (rule 7 stands:
+  a transcript re-submitted via "Send as command" remains *untrusted* (rule 7 stands:
   untrusted content cannot author R2+).
 - **The voice prompt names its tools and forbids ability-denial.** Refusing when a tool
   exists is now itself out of policy for the assistant. Approval-requiring verbs (R2+)
@@ -39,8 +39,8 @@ holes, none of them in the action layer (the contract already had `set_volume`,
 
 ## Consequences
 
-- "ভলিউম কম করো", "রূপসাগর গান চালাও", "ট্যাবগুলো দেখাও" work offline, instantly, with
-  no cloud call; "ইউটিউব ওপেন কর" survives real sentence shapes.
+- "volume down", "play the song Rupasagar", "show the tabs" work offline, instantly, with
+  no cloud call; "open YouTube" survives real sentence shapes.
 - Deeper automation (per-tab page text, AI-described screenshots, clicks inside
   Settings) still needs approval or future work (browser extension / vision); those
   limits are documented, not faked.
