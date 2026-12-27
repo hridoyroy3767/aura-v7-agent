@@ -109,7 +109,9 @@ class SkillManager:
                     "id": manifest["id"], "name": manifest["name"],
                     "description": manifest["description"], "type": TYPE_KNOWLEDGE,
                     "version": manifest["version"], "source": SOURCE_BUILTIN,
-                    "status": existing["status"] if existing else ENABLED,
+                    "status": existing["status"] if existing else (
+                        DISABLED if manifest.get("initial_status") == "disabled"
+                        else ENABLED),
                     "trust_level": TRUST_BUILTIN, "manifest_hash": digest,
                     "manifest": manifest, "package_path": str(child),
                     "tools": manifest["tools"],

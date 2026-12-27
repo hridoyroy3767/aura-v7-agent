@@ -150,6 +150,7 @@ function SkillLibrary() {
   const enabledCount = skills.filter((x) => x.status === "enabled").length;
   const attentionCount = skills.filter((x) => x.status === "enabled" && x.type === "executable" && x.trust_level !== "approved").length;
   const notTestedCount = skills.filter((x) => (x.usage_count ?? 0) === 0).length;
+  const SKILL_RENDER_CAP = 120;  // v13.26.10: the shipped library is 3,000+ skills — render a page, search narrows
   const shownSkills = skills.filter((x) => {
     if (libFilter === "enabled" && x.status !== "enabled") return false;
     if (libFilter === "disabled" && x.status !== "disabled") return false;
@@ -195,7 +196,8 @@ function SkillLibrary() {
       <div className="sk-search"><Search size={15} /><input placeholder="Search skills…" value={libQuery} onChange={(e) => setLibQuery(e.target.value)} /></div>
     </div>
     {!!shownSkills.length && <div style={{ marginBottom: 14 }}>
-      {shownSkills.map((s, i) => { const Icon = skillIcon(s); const theme = SK_THEMES[i % SK_THEMES.length]; return <div key={s.id} className={`sk-card theme-${theme}`}>
+      {shownSkills.length > SKILL_RENDER_CAP && <div className="hl-note" style={{ marginBottom: 10 }}>Showing {SKILL_RENDER_CAP} of {shownSkills.length} skills — refine with Search.</div>}
+      {shownSkills.slice(0, SKILL_RENDER_CAP).map((s, i) => { const Icon = skillIcon(s); const theme = SK_THEMES[i % SK_THEMES.length]; return <div key={s.id} className={`sk-card theme-${theme}`}>
         <div className="sk-icon"><Icon size={27} /></div>
         <div className="sk-main">
           <div className="sk-name-row"><b>{s.name}</b>{skillBadge(s)}<span className="sk-typechip">{s.type}</span></div>

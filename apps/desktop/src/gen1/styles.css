@@ -217,7 +217,7 @@ select.smallin{appearance:none;background-image:none}.tog{width:42px;height:24px
 [data-theme="light"] .testwarn{color:#8a6420}
 
 /* ── Skills Library redesign (v13.26.2, colorful cards like the reference) ── */
-/* ── Skills page — clean professional pass (v13.26.9): flat panels, one
+/* ── Skills page — clean professional pass (v13.26.10): flat panels, one
    accent, no decoration. Layout only; every rule is used by live markup. ── */
 .sk-hero{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;padding:18px 20px;border-radius:14px;border:1px solid rgba(255,255,255,.09);background:#0c141b;margin-bottom:12px}
 .sk-hero-l{display:flex;align-items:center;gap:14px}

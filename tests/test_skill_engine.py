@@ -239,7 +239,15 @@ def test_builtins_register_and_survive_disable(store, tmp_path):
     assert {"web-research", "pdf-analyzer", "file-organizer",
             "windows-troubleshooter", "youtube-assistant",
             "document-summarizer", "excel-analyst", "system-info"} <= ids
-    assert all(s["status"] == "enabled" for s in listing["skills"])  # shipped reviewed: enabled
+    by_id = {s["id"]: s for s in listing["skills"]}
+    # AURA's own shipped builtins are enabled; the v13.26.10 muse library
+    # (3,000+ community skills) ships disabled-by-default and never
+    # auto-activates — the user enables from the Skills page.
+    assert all(by_id[i]["status"] == "enabled" for i in
+               {"web-research", "pdf-analyzer", "file-organizer",
+                "windows-troubleshooter", "youtube-assistant",
+                "document-summarizer", "excel-analyst", "system-info"})
+    assert by_id["1password-pro"]["status"] == "disabled"
     mgr.disable("web-research")
     mgr.ensure_builtins()                                   # must NOT re-enable
     assert mgr.get_skill("web-research")["status"] == "disabled"

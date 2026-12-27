@@ -125,6 +125,7 @@ def parse_knowledge_manifest(text: str) -> tuple[dict, str]:
     for ref in references:
         if "/" in ref or "\\" in ref or ref in (".", "..") or not ref:
             raise _err(f"reference must be a plain filename inside the skill folder: {ref!r}")
+    _raw_init = str(meta.get("initial_status") or "").strip().lower()
     manifest = {
         "id": name,
         "name": str(meta.get("title") or name).strip()[:MAX_NAME_CHARS],
@@ -136,6 +137,9 @@ def parse_knowledge_manifest(text: str) -> tuple[dict, str]:
         "tools": tools,
         "references": references,
         "type": "knowledge",
+        # A shipped library may land disabled (engine rule: imported things
+        # never auto-activate); the user's later choice always wins.
+        "initial_status": _raw_init if _raw_init in ("enabled", "disabled") else "",
     }
     if not body:
         raise _err("SKILL.md body is empty — a knowledge skill needs instructions")
