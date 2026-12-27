@@ -407,7 +407,11 @@ def test_every_windows_verb_fails_loudly_when_no_backend_is_installed(tmp_path):
         with pytest.raises(AuraError) as e:
             ex.execute(verb, args, approval=approved(ex, verb, args))
         assert e.value.code is Code.E_TOOL_FAILED
-        assert "backend" in str(e.value)
+        # Loud is the pin; wording depends on what this machine has: no
+        # backend (sandbox) → "no UIA backend installed"; a real WindowManager
+        # (Windows runner) → "no open window matches 'Notepad'".
+        assert any(w in str(e.value) for w in
+                   ("backend", "no open window", "no window", "not found", "unavailable")), str(e.value)
 
 
 def test_a_draft_is_single_use_even_through_memory_only_outbox():

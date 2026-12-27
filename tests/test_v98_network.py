@@ -256,7 +256,7 @@ def test_play_youtube_search_failure_carries_plain_reason(monkeypatch):
         def search_web(self, q, max_results=8):
             raise ssl.SSLCertVerificationError("CERTIFICATE_VERIFY_FAILED in frozen runtime")
 
-    m = media.MediaLauncher(researcher=_Researcher(), launcher=_L())
+    m = media.MediaLauncher(researcher=_Researcher(), launcher=_L(), direct_resolver=lambda q: None)
     out = m.play_youtube("রূপসাগর")
     assert out["found_video"] is False
     assert out["error_note"] and "could not be searched" in out["error_note"]
