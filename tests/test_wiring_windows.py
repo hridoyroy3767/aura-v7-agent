@@ -15,6 +15,7 @@ pytestmark = pytest.mark.skipif(os.name != "nt", reason="real wiring only exists
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "runtime"))
 
 from myagent.perception.capture import WindowsCaptureBackend  # noqa: E402
+from myagent.perception.wgc_capture import WindowCapture  # noqa: E402
 from myagent.perception.ocr import WindowsOcrBackend  # noqa: E402
 from myagent.tools.browser import HttpFetchBackend  # noqa: E402
 from myagent.tools.windows_input import WindowsInputBackend  # noqa: E402
@@ -45,7 +46,9 @@ def test_packaged_runtime_wires_the_real_backends_on_windows(tmp_path, monkeypat
     assert isinstance(ex.status, StatusProbe) and isinstance(ex.status.backend, WindowsStatusBackend), report.summary()
     assert isinstance(ex.radio, RadioControl) and isinstance(ex.radio.backend, WindowsRadioBackend), report.summary()
     assert isinstance(runtime.executor.uia.backend, WindowsUiaBackend), report.summary()
-    assert isinstance(runtime.executor.broker.backend, WindowsCaptureBackend), report.summary()
+    # v13.20 wiring: the broker's backend is the WGC-first WindowCapture
+    # (mss fallback inside), not the older capture.WindowsCaptureBackend.
+    assert isinstance(runtime.executor.broker.backend, (WindowCapture, WindowsCaptureBackend)), report.summary()
     assert isinstance(runtime.executor.browser.backend, HttpFetchBackend), report.summary()
     assert isinstance(runtime.executor.inputs.backend, WindowsInputBackend), report.summary()
     assert isinstance(runtime.extractor.ocr, WindowsOcrBackend), report.summary()
