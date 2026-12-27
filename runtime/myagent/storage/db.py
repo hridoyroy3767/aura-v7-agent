@@ -24,7 +24,7 @@ try:
 except ImportError:  # pragma: no cover
     _HAVE_FERNET = False
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 MIGRATIONS: list[str] = [
     # v1 — the tables the contract names, plus the FTS index
@@ -93,6 +93,45 @@ MIGRATIONS: list[str] = [
     "memory_id TEXT PRIMARY KEY, model TEXT NOT NULL, dims INTEGER NOT NULL,"
     "embedding BLOB NOT NULL, created_at REAL NOT NULL);"
     "CREATE INDEX IF NOT EXISTS memory_embeddings_model ON memory_embeddings(model);",
+    # v13.26 — Dynamic Skill Engine tables (knowledge/learned/executable skills,
+    # their declared tools, config, approvals, execution history, learned drafts).
+    """
+    CREATE TABLE IF NOT EXISTS skills(
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+      type TEXT NOT NULL, version TEXT NOT NULL DEFAULT '1.0.0',
+      source TEXT NOT NULL, status TEXT NOT NULL, trust_level TEXT NOT NULL,
+      manifest_hash TEXT NOT NULL DEFAULT '', manifest_json TEXT NOT NULL DEFAULT '{}',
+      package_path TEXT NOT NULL DEFAULT '',
+      usage_count INTEGER NOT NULL DEFAULT 0, success_count INTEGER NOT NULL DEFAULT 0,
+      failure_count INTEGER NOT NULL DEFAULT 0, last_used REAL,
+      installed_at REAL NOT NULL, updated_at REAL NOT NULL);
+    CREATE INDEX IF NOT EXISTS skills_status ON skills(status);
+    CREATE INDEX IF NOT EXISTS skills_type ON skills(type);
+    CREATE TABLE IF NOT EXISTS skill_tools(
+      skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+      tool_name TEXT NOT NULL, permission_requirements TEXT NOT NULL DEFAULT '[]',
+      PRIMARY KEY(skill_id, tool_name));
+    CREATE TABLE IF NOT EXISTS skill_config(
+      skill_id TEXT PRIMARY KEY REFERENCES skills(id) ON DELETE CASCADE,
+      config_json TEXT NOT NULL DEFAULT '{}', updated_at REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS skill_approvals(
+      id TEXT PRIMARY KEY, skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+      approved_by TEXT NOT NULL DEFAULT 'user', approved_at REAL NOT NULL,
+      approval_scope TEXT NOT NULL DEFAULT '', revoked_at REAL);
+    CREATE TABLE IF NOT EXISTS skill_execution_history(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+      task_id TEXT, execution_status TEXT NOT NULL,
+      started_at REAL NOT NULL, completed_at REAL,
+      result_summary TEXT NOT NULL DEFAULT '', error_summary TEXT NOT NULL DEFAULT '',
+      tools_used TEXT NOT NULL DEFAULT '[]');
+    CREATE INDEX IF NOT EXISTS skill_history_skill ON skill_execution_history(skill_id, started_at);
+    CREATE TABLE IF NOT EXISTS skill_drafts(
+      id TEXT PRIMARY KEY, source_recipe_id INTEGER,
+      proposed_skill_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+      created_at REAL NOT NULL, approved_at REAL, skill_id TEXT);
+    CREATE INDEX IF NOT EXISTS skill_drafts_status ON skill_drafts(status);
+    """,
 ]
 
 

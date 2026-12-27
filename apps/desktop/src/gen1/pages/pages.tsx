@@ -42,6 +42,135 @@ const humanizeVerb = (verb: string) =>
     .replace(/\byoutube\b/g, "YouTube").replace(/\bwifi\b/g, "Wi-Fi")
     .replace(/^./, (c) => c.toUpperCase());
 
+/* v13.26 — Dynamic Skill Engine library: real runtime skills (knowledge /
+ * learned / executable). Imported skills are installed DISABLED; learned
+ * drafts wait here for approval. The tools registry below stays the
+ * built-in capability list these skills stand on. */
+function fmtWhen(ts: any): string {
+  if (!ts) return "never";
+  try { return new Date(Number(ts) * 1000).toLocaleString(); } catch { return "never"; }
+}
+function SkillLibrary() {
+  const [skills, setSkills] = useState<any[]>([]); const [stats, setStats] = useState<any>(null);
+  const [drafts, setDrafts] = useState<any[]>([]); const [err, setErr] = useState("");
+  const [openId, setOpenId] = useState(""); const [detail, setDetail] = useState<any>(null);
+  const [cfgText, setCfgText] = useState("{}"); const [tryGoal, setTryGoal] = useState("");
+  const [impPath, setImpPath] = useState(""); const [preview, setPreview] = useState<any>(null);
+  const load = async () => {
+    try { const r = await get("/v1/skills"); setSkills(r.skills ?? []); setStats(r.stats ?? null); setErr(""); }
+    catch (e) { setErr("Skill engine is not answering right now — the tool list below still works."); }
+    try { const d = await get("/v1/skills/pending"); setDrafts(d.drafts ?? []); } catch { /* pending list is best-effort */ }
+  };
+  useEffect(() => { load(); }, []);
+  const act = async (path: string, body?: any, okMsg?: string) => {
+    try { const r = await post(path, body ?? {}); if (okMsg) toast(okMsg); await load(); return r; }
+    catch (e) { toast(errText(e), true); return null; }
+  };
+  const openDetail = async (id: string) => {
+    if (openId === id) { setOpenId(""); setDetail(null); return; }
+    setOpenId(id); setDetail(null); setTryGoal("");
+    try { const d = await get(`/v1/skills/${id}`); setDetail(d); setCfgText(JSON.stringify(d.config ?? {}, null, 2)); }
+    catch (e) { toast(errText(e), true); }
+  };
+  const saveCfg = async (id: string) => {
+    let cfg: any; try { cfg = JSON.parse(cfgText); } catch { toast("Config must be valid JSON.", true); return; }
+    await act(`/v1/skills/${id}/configure`, { config: cfg }, "Skill config saved.");
+    setOpenId(""); setDetail(null);
+  };
+  const validateImport = async () => {
+    setPreview(null);
+    try { const r = await post("/v1/skills/import", { path: impPath, dry_run: true }); setPreview(r.preview ?? r); }
+    catch (e) { toast(errText(e), true); }
+  };
+  const installImport = async () => {
+    const r = await act("/v1/skills/import", { path: impPath, dry_run: false }, "Skill installed — enable it when you're ready.");
+    if (r) { setPreview(null); setImpPath(""); }
+  };
+  return <><h4 style={{ margin: "2px 0 8px" }}>Skill library</h4>
+    {stats && <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+      {[`${stats.total} skills`, `${stats.enabled} enabled`, `${stats.disabled} disabled`, `${stats.learned} learned`, `${stats.pending_drafts} pending approval`].map((s) => <span key={s} className="chip dim">{s}</span>)}
+    </div>}
+    {err && <div className="hl-note" style={{ marginBottom: 12 }}>{err}</div>}
+    {!!skills.length && <div className="card" style={{ marginBottom: 14 }}>
+      {skills.map((s) => <div key={s.id} className="row-item">
+        <b style={{ color: "#d7dee2", fontSize: 13 }}>{s.name}</b>
+        <span className="chip dim" style={{ marginLeft: 6, fontFamily: "var(--mono)", fontSize: 10 }}>{s.id}</span>
+        <span className={"chip dim" + (s.status === "enabled" ? "" : "")} style={{ marginLeft: 6 }}>{s.type}</span>
+        <span className="meta" style={{ marginLeft: 8 }}>{s.status === "enabled"
+          ? <span className="st COMPLETED">enabled</span>
+          : s.status === "disabled" ? <span className="st FAILED">disabled</span>
+          : <span className="st">{s.status}</span>}</span>
+        <div style={{ color: "#6d787e", marginTop: 2 }}>{s.description}</div>
+        <div style={{ color: "#566067", marginTop: 2, fontSize: 11 }}>
+          v{s.version} · {(s.tools ?? []).length} tool(s) · used {s.usage_count ?? 0}× ({s.success_count ?? 0} ok, {s.failure_count ?? 0} failed) · last {fmtWhen(s.last_used)}
+        </div>
+        <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+          <button className="mini dim" onClick={() => openDetail(s.id)}>{openId === s.id ? "Hide details" : "Details"}</button>
+          {s.status === "enabled"
+            ? <button className="mini dim" onClick={() => act(`/v1/skills/${s.id}/disable`, {}, "Skill disabled.")}>Disable</button>
+            : <button className="mini" onClick={() => act(`/v1/skills/${s.id}/enable`, {}, "Skill enabled.")}>Enable</button>}
+          {s.source !== "builtin" && <button className="mini danger" onClick={async () => { if (confirm(`Remove skill "${s.name}"? This deletes its registration (and its imported files).`)) { try { await del(`/v1/skills/${s.id}`); toast("Skill removed."); load(); } catch (e) { toast(errText(e), true); } } }}>Remove</button>}
+        </div>
+        {openId === s.id && detail && <div style={{ marginTop: 10, borderTop: "1px solid var(--line-chip)", paddingTop: 10 }}>
+          <div style={{ color: "#8b98a0", fontSize: 11 }}>
+            Source: {detail.source} · trust: {detail.trust_level} · tools: {(detail.tools ?? []).join(", ") || "—"}
+          </div>
+          {detail.type === "learned" && detail.manifest?.instructions &&
+            <pre style={{ whiteSpace: "pre-wrap", fontSize: 11, color: "#9fb2ba", margin: "8px 0" }}>{String(detail.manifest.instructions).slice(0, 1500)}</pre>}
+          {detail.type === "knowledge" &&
+            <div style={{ color: "#8b98a0", fontSize: 11, marginTop: 6 }}>Instructions load from its SKILL.md only when a request matches this skill.</div>}
+          {detail.type === "executable" &&
+            <div className="hl-note" style={{ marginTop: 8 }}>Executable skill — validated and stored, but execution is disabled on this build (a separate process is not a sandbox; OS isolation isn't verified yet). No code from it has run.</div>}
+          <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+            <input className="smallin" style={{ flex: 1, minWidth: 220 }} placeholder="Try it: type a goal for this skill…" value={tryGoal} onChange={(e) => setTryGoal(e.target.value)} />
+            <button className="mini" disabled={!tryGoal.trim() || detail.type === "executable"} onClick={async () => { const r = await act(`/v1/skills/${s.id}/execute`, { goal: tryGoal.trim() }); if (r && !r.error) toast(`Skill run finished: ${r.state ?? "done"}`); }}>Run with this skill</button>
+          </div>
+          <label style={{ display: "block", marginTop: 10, fontSize: 11, color: "#8b98a0" }}>Config (JSON — never put secrets here; they don't belong in skill config)
+            <textarea className="smallin" rows={3} style={{ marginTop: 4, fontFamily: "var(--mono)", fontSize: 11 }} value={cfgText} onChange={(e) => setCfgText(e.target.value)} /></label>
+          <button className="mini" style={{ marginTop: 6 }} onClick={() => saveCfg(s.id)}>Save config</button>
+          {!!detail.recent_history?.length && <div style={{ marginTop: 10 }}>
+            <div style={{ fontSize: 11, color: "#8b98a0", marginBottom: 4 }}>Recent runs</div>
+            {detail.recent_history.map((h: any) => <div key={h.id} style={{ fontSize: 11, color: "#9fb2ba" }}>
+              {fmtWhen(h.started_at)} — {h.execution_status}{h.error_summary ? ` · ${h.error_summary}` : ""}
+            </div>)}
+          </div>}
+        </div>}
+      </div>)}
+    </div>}
+    {!skills.length && !err && <div className="hl-note" style={{ marginBottom: 12 }}>No skills registered yet.</div>}
+    {!!drafts.length && <div className="card" style={{ marginBottom: 14 }}>
+      <h4>Pending approvals — learned from successful runs</h4>
+      <div style={{ color: "#6d787e", marginBottom: 8 }}>AURA noticed a multi-step job that worked and drafted a reusable routine. Nothing runs until you approve it.</div>
+      {drafts.map((d) => { const p = d.proposed ?? {}; return <div key={d.id} className="row-item">
+        <b style={{ color: "#d7dee2", fontSize: 13 }}>{p.name}</b>
+        <div style={{ color: "#6d787e", marginTop: 2 }}>{p.description}</div>
+        <div style={{ color: "#566067", marginTop: 2, fontSize: 11 }}>
+          Tools: {(p.tools ?? []).join(", ")} · Parameters: {(p.parameters ?? []).map((x: any) => x.name).join(", ") || "none"} · drafted {fmtWhen(d.created_at)}
+        </div>
+        <pre style={{ whiteSpace: "pre-wrap", fontSize: 11, color: "#9fb2ba", margin: "6px 0" }}>{String(p.instructions ?? "").slice(0, 1200)}</pre>
+        <div style={{ display: "flex", gap: 6 }}>
+          <button className="mini" onClick={() => act(`/v1/skills/drafts/${d.id}/approve`, {}, "Learned skill approved and enabled.")}>Approve &amp; enable</button>
+          <button className="mini danger" onClick={() => act(`/v1/skills/drafts/${d.id}/reject`, {}, "Draft rejected.")}>Reject</button>
+        </div>
+      </div>; })}
+    </div>}
+    <div className="card" style={{ marginBottom: 18 }}>
+      <h4>Import a skill</h4>
+      <div style={{ color: "#6d787e", marginBottom: 8 }}>Point AURA at a skill folder or ZIP on this PC (a folder with SKILL.md, or skill.json + code). Validate first — import never enables a skill automatically.</div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <input className="smallin" style={{ flex: 1, minWidth: 260 }} placeholder="C:\Users\you\my-skill  or  C:\Users\you\my-skill.zip" value={impPath} onChange={(e) => setImpPath(e.target.value)} />
+        <button className="mini" disabled={!impPath.trim()} onClick={validateImport}>Validate</button>
+        <button className="mini" disabled={!impPath.trim() || !preview} onClick={installImport}>Install</button>
+      </div>
+      {preview && <div style={{ marginTop: 10, fontSize: 12, color: "#9fb2ba" }}>
+        <div><b style={{ color: "#d7dee2" }}>{preview.manifest?.name}</b> ({preview.kind}) · v{preview.manifest?.version} · {preview.file_count} files · digest {preview.digest}…</div>
+        <div style={{ marginTop: 2 }}>{preview.manifest?.description}</div>
+        {!!preview.warnings?.length && preview.warnings.map((w: string) => <div key={w} className="hl-note" style={{ marginTop: 6 }}>{w}</div>)}
+      </div>}
+    </div>
+  </>;
+}
+
 export function SkillsPage() {
   const [tools, setTools] = useState<any[]>([]); const [q, setQ] = useState(""); const [filter, setFilter] = useState("all"); const [loaded, setLoaded] = useState(false);
   const load = async () => { try { const r = await get("/v1/tools"); setTools(r.tools ?? []); } catch (e) { toast(errText(e), true); } finally { setLoaded(true); } };
@@ -57,6 +186,8 @@ export function SkillsPage() {
   const blockedCount = tools.filter((t) => t.verdict === "DENY").length;
   const voiceCount = tools.filter((t) => t.voice).length;
   return <Page title="Skills" right={<><span className="chip dim">{tools.length} things AURA can do</span><span className="chip dim">{instantCount} run instantly · {blockedCount} not allowed · {voiceCount} by voice</span></>}>
+    <SkillLibrary />
+    <h4 style={{ margin: "4px 0 8px" }}>Built-in tools</h4>
     <div className="hl-note" style={{ marginBottom: 12 }}>Ask AURA in chat or out loud, in your own words — everything below runs right away when you ask; there are no permission cards to approve anymore. The only thing it will never do is run raw shell commands (run_shell stays blocked for safety).</div>
     <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap", alignItems: "center" }}>
       <input className="smallin" style={{ maxWidth: 280 }} placeholder="Search what AURA can do…" value={q} onChange={(e) => setQ(e.target.value)} />

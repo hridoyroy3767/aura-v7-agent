@@ -258,7 +258,7 @@ def test_task_list_is_a_registered_contract_op():
 
 def test_schema_migration_v5_adds_the_goal_column(tmp_path):
     store = Store(tmp_path / "aura.db", vault=Vault(b"k" * 32))
-    assert store.version() == 7          # v13.24: +memory_embeddings (v13.20: recipes/reminders)
+    assert store.version() == 8          # v13.24: +memory_embeddings (v13.20: recipes/reminders)
     cols = [r["name"] for r in store.conn.execute("PRAGMA table_info(tasks)")]
     assert "goal" in cols
     tables = {r[0] for r in store.conn.execute(

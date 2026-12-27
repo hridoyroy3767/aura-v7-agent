@@ -15,6 +15,9 @@ export type Op =
   | 'UserCommand' | 'ConfirmResult' | 'CancelTask' | 'HealthProbe' | 'TaskList'
   | 'IntakeFrame' | 'PlanStep' | 'ActionResult' | 'UpdateOffer' | 'MemoryManage'
   | 'ToolInvoke' | 'ScreenPreview' | 'SoulGet' | 'SoulPut'
+  | 'SkillList' | 'SkillGet' | 'SkillImport' | 'SkillEnable' | 'SkillDisable'
+  | 'SkillConfigure' | 'SkillDelete' | 'SkillHistory' | 'SkillDrafts'
+  | 'SkillDraftApprove' | 'SkillDraftReject' | 'SkillExecute'
 
 export interface Envelope<T = unknown> {
   v: 7
@@ -111,6 +114,18 @@ const OP_SCHEMA: Record<Op, { required: string[]; allowed: string[] }> = {
   ScreenPreview: { required: [], allowed: [] },
   SoulGet: { required: [], allowed: [] },
   SoulPut: { required: [], allowed: ['name', 'identity', 'style', 'principles'] },
+  SkillList: { required: [], allowed: [] },
+  SkillGet: { required: ['id'], allowed: ['id'] },
+  SkillImport: { required: ['path'], allowed: ['path', 'dry_run'] },
+  SkillEnable: { required: ['id'], allowed: ['id'] },
+  SkillDisable: { required: ['id'], allowed: ['id'] },
+  SkillConfigure: { required: ['id', 'config'], allowed: ['id', 'config'] },
+  SkillDelete: { required: ['id'], allowed: ['id'] },
+  SkillHistory: { required: ['id'], allowed: ['id', 'limit'] },
+  SkillDrafts: { required: [], allowed: [] },
+  SkillDraftApprove: { required: ['id'], allowed: ['id'] },
+  SkillDraftReject: { required: ['id'], allowed: ['id'] },
+  SkillExecute: { required: ['id', 'goal'], allowed: ['id', 'goal'] },
 }
 
 /** Mirror of the runtime's envelope rule: reject, do not ignore. */

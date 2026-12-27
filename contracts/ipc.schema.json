@@ -32,6 +32,18 @@
         "ScreenPreview",
         "SoulGet",
         "SoulPut",
+        "SkillConfigure",
+        "SkillDelete",
+        "SkillDisable",
+        "SkillDraftApprove",
+        "SkillDraftReject",
+        "SkillDrafts",
+        "SkillEnable",
+        "SkillExecute",
+        "SkillGet",
+        "SkillHistory",
+        "SkillImport",
+        "SkillList",
         "TaskList",
         "ToolInvoke",
         "UpdateOffer",
@@ -327,6 +339,157 @@
         }
       },
       "description": "v13.21 — merge + validate + persist the Soul (tone/identity only)"
+    },
+    "SkillList": {
+      "direction": "ui\u2192host\u2192runtime",
+      "kind": "request",
+      "required": [],
+      "properties": {
+
+      },
+      "description": "v13.26 — Skill Engine: list registered skills + counts (Library/Installed/Learned/pending)"
+    },
+    "SkillGet": {
+      "direction": "ui\u2192host\u2192runtime",
+      "kind": "request",
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+}
+      },
+      "description": "v13.26 — one skill record + manifest detail + recent history"
+    },
+    "SkillImport": {
+      "direction": "ui\u2192host\u2192runtime",
+      "kind": "request",
+      "required": ["path"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 1024
+},
+        "dry_run": {
+          "type": "boolean"
+}
+      },
+      "description": "v13.26 — validate (dry_run) or install a skill package from a local folder/ZIP path; never auto-enables"
+    },
+    "SkillEnable": {
+      "direction": "ui\u2192host\u2192runtime",
+      "kind": "request",
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+}
+      },
+      "description": "v13.26 — enable an installed skill"
+    },
+    "SkillDisable": {
+      "direction": "ui\u2192host\u2192runtime",
+      "kind": "request",
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+}
+      },
+      "description": "v13.26 — disable a skill (matcher then ignores it completely)"
+    },
+    "SkillConfigure": {
+      "direction": "ui\u2192host\u2192runtime",
+      "kind": "request",
+      "required": ["id", "config"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+},
+        "config": {
+          "type": "object"
+}
+      },
+      "description": "v13.26 — merge a skill's configuration JSON (validated against its declared keys; no secrets stored)"
+    },
+    "SkillDelete": {
+      "direction": "ui\u2192host\u2192runtime",
+      "kind": "request",
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+}
+      },
+      "description": "v13.26 — remove a skill registration (user/imported/learned only; built-ins cannot be deleted)"
+    },
+    "SkillHistory": {
+      "direction": "ui\u2192host\u2192runtime",
+      "kind": "request",
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+},
+        "limit": {
+          "type": "integer"
+}
+      },
+      "description": "v13.26 — a skill's execution history, newest first"
+    },
+    "SkillDrafts": {
+      "direction": "ui\u2192host\u2192runtime",
+      "kind": "request",
+      "required": [],
+      "properties": {
+
+      },
+      "description": "v13.26 — pending learned-skill drafts awaiting the user's approval"
+    },
+    "SkillDraftApprove": {
+      "direction": "ui\u2192host\u2192runtime",
+      "kind": "request",
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+}
+      },
+      "description": "v13.26 — approve a learned draft: creates the skill enabled, trust=user_approved"
+    },
+    "SkillDraftReject": {
+      "direction": "ui\u2192host\u2192runtime",
+      "kind": "request",
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+}
+      },
+      "description": "v13.26 — reject a learned draft (kept for audit, never offered again)"
+    },
+    "SkillExecute": {
+      "direction": "ui\u2192host\u2192runtime",
+      "kind": "request",
+      "required": ["id", "goal"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+},
+        "goal": {
+          "type": "string",
+          "maxLength": 2000
+}
+      },
+      "description": "v13.26 — run a goal with a specific enabled knowledge/learned skill forced; executable skills stay disabled on this build"
     },
     "MemoryManage": {
       "direction": "ui→runtime",

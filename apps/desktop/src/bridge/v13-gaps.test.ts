@@ -5,7 +5,7 @@
  *  - task detail for an unknown id is an honest 404.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { handleApi, setTransport } from './backend';
+import { handleApi, setTransport, SKILLS } from './backend';
 import type { Transport } from '../lib/ipc';
 
 const calls: Array<{ op: string; payload: Record<string, unknown> }> = [];
@@ -85,14 +85,27 @@ describe('the real capability registry (Skills page source)', () => {
     expect(shell?.verdict).toBe('DENY');
   });
 
-  it('the legacy /skills answer is derived from the same registry', async () => {
+  it('the legacy SKILLS catalogue is still derived from the same registry (v13.26)', () => {
+    // v13.26: GET /skills now proxies the runtime SkillList op (the Dynamic
+    // Skill Engine); the static catalogue survives as the exported fallback
+    // other surfaces lean on, so its derivation stays pinned here.
+    expect(SKILLS.length).toBe(83);
+    expect(SKILLS.find((s) => s.name === 'screen_click')?.permission_level).toBe(0);   // v13.14.2: runs instantly, no approval level
+    expect(SKILLS.find((s) => s.name === 'set_volume')?.permission_level).toBe(1);     // reversible
+    expect(SKILLS.find((s) => s.name === 'get_volume')?.permission_level).toBe(0);     // read-only
+    expect(SKILLS.find((s) => s.name === 'run_shell')?.permission_level).toBe(3);      // denied
+  });
+
+  it('GET /skills proxies SkillList to the runtime and surfaces its result (v13.26)', async () => {
     const res = await handleApi('GET', '/skills');
-    const skills = res.body as Array<{ name: string; permission_level: number }>;
-    expect(skills.length).toBe(83);
-    expect(skills.find((s) => s.name === 'screen_click')?.permission_level).toBe(0);   // v13.14.2: runs instantly, no approval level
-    expect(skills.find((s) => s.name === 'set_volume')?.permission_level).toBe(1);     // reversible
-    expect(skills.find((s) => s.name === 'get_volume')?.permission_level).toBe(0);     // read-only
-    expect(skills.find((s) => s.name === 'run_shell')?.permission_level).toBe(3);      // denied
+    expect(res.status).toBe(200);
+    expect(calls.some((c) => c.op === 'SkillList')).toBe(true);
+    const pending = await handleApi('GET', '/skills/pending');
+    expect(pending.status).toBe(200);
+    expect(calls.some((c) => c.op === 'SkillDrafts')).toBe(true);
+    const enable = await handleApi('POST', '/skills/enable', JSON.stringify({ id: 'web-research' }));
+    expect(enable.status).toBe(200);
+    expect(calls.some((c) => c.op === 'SkillEnable' && c.payload.id === 'web-research')).toBe(true);
   });
 });
 

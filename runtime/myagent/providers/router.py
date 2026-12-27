@@ -695,7 +695,8 @@ def build_messages(user_text: str, *, tools: list[dict], context: list[Message] 
                    persona_id: str | None = None,
                    memory_context: list[dict] | None = None,
                    soul: str | None = None,
-                   emotion_hint: str | None = None) -> list[Message]:
+                   emotion_hint: str | None = None,
+                   skill_context: str | None = None) -> list[Message]:
     items = (list(tools.items()) if isinstance(tools, dict) and tools and isinstance(next(iter(tools.values())), dict)
              else list(tools))
     lines = []
@@ -716,7 +717,11 @@ def build_messages(user_text: str, *, tools: list[dict], context: list[Message] 
     # v13.25: the empathy hint renders after the Soul, still under the
     # preamble (safety rules win). It carries tone guidance only.
     emotion_block = f"\n\n{emotion_hint}" if emotion_hint else ""
-    sys = SECURITY_PREAMBLE + "\n\n" + persona_prompt(lang, persona_id) + soul_block + emotion_block + f"\n\nAvailable tools (the complete list):\n{tool_lines}\n\n" \
+    # v13.26 Skill Engine: a matched user-approved skill's instructions ride
+    # after the Soul/emotion hints, still under SECURITY_PREAMBLE (rules win).
+    # Progressive disclosure: only the winning skill's capped body lands here.
+    skill_block = f"\n\n{skill_context}" if skill_context else ""
+    sys = SECURITY_PREAMBLE + "\n\n" + persona_prompt(lang, persona_id) + soul_block + emotion_block + skill_block + f"\n\nAvailable tools (the complete list):\n{tool_lines}\n\n" \
           f"Answer in {'Bangla' if lang == 'bn' else 'English'} for any user-facing text."
     msgs = [Message("system", sys)]
     if context:

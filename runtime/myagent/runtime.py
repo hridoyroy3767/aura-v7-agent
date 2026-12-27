@@ -146,7 +146,18 @@ class Runtime:
         if getattr(self.executor, "recipes", None) is None:
             self.executor.recipes = self.recipes
         self.audit = self.audit or AuditLog(self.store.conn)
-        self.planner = Planner(self.router, self.engine, load_registry())
+        # v13.26 — Dynamic Skill Engine: best-effort like recipes; a broken
+        # skills store must never stop the runtime from answering.
+        self.skills = None
+        try:
+            from .skills.manager import SkillManager
+            _registry = load_registry()
+            self.skills = SkillManager(self.store.conn, tool_verbs=set(_registry))
+            self.skills.ensure_builtins()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("skill engine unavailable: %s", exc)
+            _registry = load_registry()
+        self.planner = Planner(self.router, self.engine, _registry)
 
     # ── plumbing ───────────────────────────────────────────────────────────
     def wire(self, bridge: Bridge) -> Bridge:
@@ -202,6 +213,54 @@ class Runtime:
         @bridge.op("SoulPut")
         async def soul_put(payload: dict) -> dict:
             return self.handle_soul_put(payload)
+
+        @bridge.op("SkillList")
+        async def skill_list(payload: dict) -> dict:
+            return self.handle_skill_list()
+
+        @bridge.op("SkillGet")
+        async def skill_get(payload: dict) -> dict:
+            return self.handle_skill_get(payload)
+
+        @bridge.op("SkillImport")
+        async def skill_import(payload: dict) -> dict:
+            return self.handle_skill_import(payload)
+
+        @bridge.op("SkillEnable")
+        async def skill_enable(payload: dict) -> dict:
+            return self.handle_skill_enable(payload)
+
+        @bridge.op("SkillDisable")
+        async def skill_disable(payload: dict) -> dict:
+            return self.handle_skill_disable(payload)
+
+        @bridge.op("SkillConfigure")
+        async def skill_configure(payload: dict) -> dict:
+            return self.handle_skill_configure(payload)
+
+        @bridge.op("SkillDelete")
+        async def skill_delete(payload: dict) -> dict:
+            return self.handle_skill_delete(payload)
+
+        @bridge.op("SkillHistory")
+        async def skill_history(payload: dict) -> dict:
+            return self.handle_skill_history(payload)
+
+        @bridge.op("SkillDrafts")
+        async def skill_drafts(payload: dict) -> dict:
+            return self.handle_skill_drafts()
+
+        @bridge.op("SkillDraftApprove")
+        async def skill_draft_approve(payload: dict) -> dict:
+            return self.handle_skill_draft_approve(payload)
+
+        @bridge.op("SkillDraftReject")
+        async def skill_draft_reject(payload: dict) -> dict:
+            return self.handle_skill_draft_reject(payload)
+
+        @bridge.op("SkillExecute")
+        async def skill_execute(payload: dict) -> dict:
+            return await self.handle_skill_execute(payload)
 
         @bridge.op("IntakeFrame")
         async def intake_frame(payload: dict) -> dict:
@@ -336,7 +395,8 @@ class Runtime:
                              use_memory_context: bool = False,
                              memory_ids: list[str] | None = None,
                              use_screen_context: bool = False,
-                             screen_window: str | None = None) -> dict:
+                             screen_window: str | None = None,
+                             _forced_skill_id: str | None = None) -> dict:
         # v13.11 field diagnostics: the runtime.log never carried the user's own
         # words, so a field log could not answer "which command was this?".
         # The text is the user's, on the user's own machine, already stored in
@@ -460,9 +520,37 @@ class Runtime:
                     soul_text = soul_prompt(load_soul(self.store)) or None
                 except Exception:  # noqa: BLE001
                     soul_text = None
+                # v13.26 Skill Engine: match an enabled skill by metadata and
+                # hand the planner its capped context (progressive disclosure).
+                # Never on untrusted screen text — a skill must not be chosen
+                # by page/OCR content. Best-effort: matching never breaks planning.
+                skill_record = None
+                skill_context = None
+                skill_hist_id = None
+                if getattr(self, "skills", None) is not None:
+                    try:
+                        if _forced_skill_id:
+                            skill_context = self.skills.context_for(_forced_skill_id)
+                            _row = self.skills.require(_forced_skill_id)
+                            skill_record = {"id": _forced_skill_id, "name": _row.get("name", _forced_skill_id),
+                                            "_score": None, "_forced": True}
+                        elif not blocks:
+                            skill_record, skill_context = self.skills.match_context(text)
+                    except AuraError:
+                        raise
+                    except Exception as exc:  # noqa: BLE001
+                        log.warning("skill matching skipped: %s", exc)
+                        skill_record = None
+                        skill_context = None
+                _skill_info = None
+                if skill_record:
+                    _skill_info = {"id": skill_record["id"], "name": skill_record.get("name", skill_record["id"]),
+                                   "score": skill_record.get("_score"),
+                                   "forced": bool(skill_record.get("_forced"))}
                 plan = await self.planner.plan(text, lang=lang, persona_id=persona_id,
                                                        soul=soul_text,
                                                        emotion_hint=emotion_hint,
+                                                       skill_context=skill_context,
                                                        context=history.messages if history else None,
                                                        untrusted_blocks=blocks or None,
                                                        memory_context=memory_context or None,
@@ -481,6 +569,9 @@ class Runtime:
                                  error_code=task.error_code, ended=True)
             return {"task_id": task.id, "session_id": sid, "state": task.state.value, "error": exc.to_dict()}
 
+        skill_record = locals().get("skill_record")
+        skill_hist_id = None
+        _skill_info = locals().get("_skill_info")
         task.to(State.PLANNING)
         self.store.trace(task.id, 2, "plan", plan.to_dict())
 
@@ -497,6 +588,8 @@ class Runtime:
                     "error": {"code": Code.E_POLICY_DENY.value, "message": "plan contains a denied step"}}
 
         task.to(State.POLICY_CHECK)
+        if skill_record and getattr(self, "skills", None) is not None:
+            skill_hist_id = self.skills.begin_execution(skill_record["id"], task.id)
         if plan.needs_approval:
             task.to(State.AWAITING_APPROVAL)
             approvals = []
@@ -518,7 +611,13 @@ class Runtime:
             task.approval_id = approvals[0]["approval_id"] if approvals else None
             self.store.trace(task.id, 3, "awaiting_approval", {"count": len(approvals)})
             self.store.save_task(task.id, session_id=sid, goal=text, state=task.state.value)
+            if skill_hist_id is not None and getattr(self, "skills", None) is not None:
+                self.skills.finish_execution(skill_hist_id, skill_record["id"], False,
+                                             error_summary="awaiting approval (not yet executed)",
+                                             tools_used=[s.verb for s in plan.steps],
+                                             status="awaiting_approval", count_usage=False)
             return {"task_id": task.id, "session_id": sid, "state": task.state.value, "plan": plan.to_dict(),
+                    **({"skill": _skill_info} if _skill_info else {}),
                     **({"screen": screen_info} if screen_info else {}),
                     **({"memory": {"auto": [m["text"] for m in auto_memories]}} if auto_memories else {}),
                     "approvals": approvals}
@@ -533,6 +632,15 @@ class Runtime:
         # sqlite connection is shared safely — see storage/db.py).
         result = await asyncio.to_thread(self._execute, task, plan)
         result["session_id"] = sid
+        if _skill_info:
+            result["skill"] = _skill_info
+        if skill_hist_id is not None and getattr(self, "skills", None) is not None:
+            _ok = str(result.get("state")) == State.COMPLETED.value
+            _err = (result.get("error") or {}).get("message", "") if isinstance(result.get("error"), dict) else ""
+            self.skills.finish_execution(
+                skill_hist_id, skill_record["id"], _ok,
+                result_summary=f"{len(plan.steps)} planned step(s), state={result.get('state')}",
+                error_summary=str(_err), tools_used=[s.verb for s in plan.steps])
         # The plan travels with every completed result too — a local chatter answer
         # (plan.question) or a model clarifying question must reach the UI, and the
         # caller needs the step breakdown even when nothing needed approval.
@@ -801,6 +909,13 @@ class Runtime:
                                     recipe["goal_norm"], recipe["steps"])
             log.info("recipe saved id=%s app=%r steps=%d",
                      rid, recipe["app_hint"], len(recipe["steps"]))
+            # v13.26 — a proven multi-step run may propose a Learned Skill
+            # draft (approval-gated; never auto-activated). Best-effort.
+            if getattr(self, "skills", None) is not None:
+                try:
+                    self.skills.maybe_draft_from_recipe(recipe, rid)
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("learned draft skipped: %s", exc)
         except Exception as exc:  # noqa: BLE001 — best-effort memory, never fatal
             log.warning("recipe capture skipped: %s", exc)
 
@@ -1031,6 +1146,65 @@ class Runtime:
         log.info("soul saved (name=%r, principles=%d)",
                  soul.get("name"), len(soul.get("principles") or []))
         return {**soul, "prompt": soul_prompt(soul)}
+
+    # ── v13.26 Dynamic Skill Engine ops ────────────────────────────────────
+    def _skills_or_raise(self):
+        skills = getattr(self, "skills", None)
+        if skills is None:
+            raise AuraError("skill engine unavailable on this runtime",
+                            code=Code.E_RUNTIME_DOWN)
+        return skills
+
+    def handle_skill_list(self) -> dict:
+        return self._skills_or_raise().list_skills()
+
+    def handle_skill_get(self, payload: dict) -> dict:
+        got = self._skills_or_raise().get_skill(str(payload.get("id") or ""))
+        if got is None:
+            raise AuraError(f"unknown skill: {payload.get('id')!r}",
+                            code=Code.E_SCHEMA_INVALID)
+        return got
+
+    def handle_skill_import(self, payload: dict) -> dict:
+        return self._skills_or_raise().import_package(
+            str(payload.get("path") or ""), dry_run=bool(payload.get("dry_run")))
+
+    def handle_skill_enable(self, payload: dict) -> dict:
+        return self._skills_or_raise().enable(str(payload.get("id") or ""))
+
+    def handle_skill_disable(self, payload: dict) -> dict:
+        return self._skills_or_raise().disable(str(payload.get("id") or ""))
+
+    def handle_skill_configure(self, payload: dict) -> dict:
+        return self._skills_or_raise().configure(str(payload.get("id") or ""),
+                                                  payload.get("config") or {})
+
+    def handle_skill_delete(self, payload: dict) -> dict:
+        return self._skills_or_raise().delete(str(payload.get("id") or ""))
+
+    def handle_skill_history(self, payload: dict) -> dict:
+        sid = str(payload.get("id") or "")
+        limit = payload.get("limit") or 20
+        return {"skill_id": sid,
+                "history": self._skills_or_raise().history(sid, int(limit))}
+
+    def handle_skill_drafts(self) -> dict:
+        return {"drafts": self._skills_or_raise().list_drafts(status="pending")}
+
+    def handle_skill_draft_approve(self, payload: dict) -> dict:
+        return self._skills_or_raise().approve_draft(str(payload.get("id") or ""))
+
+    def handle_skill_draft_reject(self, payload: dict) -> dict:
+        return self._skills_or_raise().reject_draft(str(payload.get("id") or ""))
+
+    async def handle_skill_execute(self, payload: dict) -> dict:
+        """Run a goal with one specific enabled skill forced. Executable
+        skills refuse here (context_for raises honestly) — no code runs."""
+        skills = self._skills_or_raise()
+        sid = str(payload.get("id") or "")
+        skills.context_for(sid)  # pre-validate: unknown/disabled/executable fail loudly
+        return await self.handle_command(str(payload.get("goal") or ""),
+                                         _forced_skill_id=sid)
 
     def handle_memory_manage(self, payload: dict) -> dict:
         """Expose explicit memory CRUD, never implicit extraction or plan-context injection."""

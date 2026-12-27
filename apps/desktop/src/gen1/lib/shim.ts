@@ -970,7 +970,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             reason: vectorReason,
           },
         },
-        app: { version: '13.25.15', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
+        app: { version: '13.26.0', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
         secret_protection: 'provider keys: OS keyring \u00b7 memory vault: local encrypted',
       },
     };
@@ -1139,8 +1139,20 @@ if (p === '/v1/memory/reindex' && m === 'POST') {
   if (p === '/v1/soul' && m === 'GET') return bridgeCall('GET', '/soul');
   if (p === '/v1/soul' && m === 'PUT') return bridgeCall('PUT', '/soul', body);
 
-  /* skills + tools — the real AURA verb registry */
-  if (p === '/v1/skills' && m === 'GET') return { status: 200, data: { skills: load('skills', []) } };
+  /* v13.26 — Dynamic Skill Engine: real runtime ops (was a localStorage
+   * stub). REST-shaped /v1 routes proxy to the flat bridge routes. */
+  if (p === '/v1/skills' && m === 'GET') return bridgeCall('GET', '/skills');
+  if (p === '/v1/skills/pending' && m === 'GET') return bridgeCall('GET', '/skills/pending');
+  if (p === '/v1/skills/import' && m === 'POST') return bridgeCall('POST', '/skills/import', body);
+  const skillAction = p.match(/^\/v1\/skills\/([^/]+)\/(enable|disable|configure|execute|history)$/);
+  if (skillAction && m === 'POST') return bridgeCall('POST', `/skills/${skillAction[2]!}`, { ...(body ?? {}), id: decodeURIComponent(skillAction[1]!) });
+  const draftAction = p.match(/^\/v1\/skills\/drafts\/([^/]+)\/(approve|reject)$/);
+  if (draftAction && m === 'POST') return bridgeCall('POST', `/skills/draft-${draftAction[2]!}`, { id: decodeURIComponent(draftAction[1]!) });
+  const skillOne = p.match(/^\/v1\/skills\/([^/]+)$/);
+  if (skillOne && m === 'GET') return bridgeCall('POST', '/skills/get', { id: decodeURIComponent(skillOne[1]!) });
+  if (skillOne && m === 'DELETE') return bridgeCall('POST', '/skills/delete', { id: decodeURIComponent(skillOne[1]!) });
+
+  /* tools — the real AURA verb registry */
   if (p === '/v1/tools' && m === 'GET') {
     const r = await bridgeCall('GET', '/registry');
     const body2 = (r.data ?? {}) as Rec;
@@ -1390,7 +1402,7 @@ export function installGen1Bridge(): void {
     },
     info: async () => ({
       service: 'ready',
-      version: '13.25.15', platform: navigator.platform || 'windows',
+      version: '13.26.0', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       shell: 'Tauri 2 (WebView2)',
     }),

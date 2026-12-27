@@ -1,25 +1,26 @@
 # AURA — build status
 
-Last updated: 2026-12-27 · v13.25.15 · every number below is reproducible with the
+Last updated: 2026-12-27 · v13.26.0 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
 
 - **Installed product:** the GitHub `windows-msi-latest` release carries the v13.25.15
   EXE/MSI (built 2026-12-27 on explicit user order, workflow run 52058871224; CI-verified:
-  frozen-runtime self-test, silent install + uninstall, version-rollback e2e). Source is at v13.25.15;
+  frozen-runtime self-test, silent install + uninstall, version-rollback e2e). Source is at v13.26.0
+  (Dynamic Skill Engine, below) — that code is NOT in the published installer yet;
   a new installer is produced only on explicit user request — never by default.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
-  Logs & Diagnostics. 279 vitest tests / 36 files, `tsc --noEmit` clean.
-- **Runtime:** 83 verbs — 73 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), schema v7, generated
-  from `agent/aura_model.json`; 14 IPC ops; deny-by-default policy engine (HMAC-bound
+  Logs & Diagnostics. 280 vitest tests / 36 files, `tsc --noEmit` clean.
+- **Runtime:** 83 verbs — 73 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), DB schema v8, generated
+  from `agent/aura_model.json`; 26 IPC ops; deny-by-default policy engine (HMAC-bound
   approval tokens, 120 s, single-use); offline local intents (Bangla + English);
   OpenRouter-first web research with DuckDuckGo/Bing fallback; encrypted consented memory
-  (schema v7, sealed embeddings); self-healing sidecar. Provider chain: the user's
+  (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1018 pytest passed, 20 skipped
+  1061 pytest passed, 20 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -66,6 +67,58 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.0 — Dynamic Skill Engine: knowledge + learned skills (executable execution stays disabled) (2026-12-27)
+
+The production Skill Engine, built inside the existing architecture — no
+second orchestration engine, and skills grant no permissions of their own:
+
+- **P0 foundation.** IPC contract grown by 12 ops (26 total) with payload
+  specs; DB schema v8 adds `skills`, `skill_tools`, `skill_config`,
+  `skill_approvals`, `skill_execution_history`, `skill_drafts` (FK cascades,
+  indexes, migration-safe). Strict manifest validation for knowledge skills
+  (SKILL.md YAML frontmatter subset) and executable skills (`skill.json`:
+  key whitelist, plain `.py` entrypoint, permission whitelist, no duplicate
+  tools). Package security: zip-slip / absolute-path / symlink rejection,
+  file-count and total-size caps, content digests.
+- **P1 knowledge skills.** Folder/ZIP import installs DISABLED — never
+  auto-enabled. Lifecycle: enable / disable / configure / delete (built-ins
+  cannot be deleted; config rejects secret-looking keys). A deterministic
+  matcher (no new embedding model) scores enabled skills against the goal;
+  on match, progressive disclosure loads the SKILL.md body + declared
+  references (capped) into the planner prompt under the security preamble.
+  Skills Center UI (Skills page top): library with counts, import
+  validate→install, details, run-with-skill, config editor, per-skill
+  history — every action wired to the runtime ops, nothing simulated. Eight
+  built-in starter packs on real verbs only: web-research, pdf-analyzer,
+  file-organizer, windows-troubleshooter, youtube-assistant,
+  document-summarizer, excel-analyst, system-info.
+- **P2 self-learning.** Recipe Memory is unchanged; beside its capture, a
+  successful multi-step run now drafts a parameterized learned skill into a
+  pending-approval queue (paths → `{{params}}`, session/approval tokens and
+  secret-looking args stripped, failed runs never drafted, duplicate
+  signatures suppressed). Approving creates the skill enabled
+  (trust = user_approved); rejecting archives the draft. The Skills page
+  shows pending drafts with their tool list and parameters.
+- **P3 executable skills — deliberately not executable yet.** Manifest
+  validation, integrity digests and import/store are implemented; execution
+  stays DISABLED on this build because a separate child process is not a
+  sandbox. The API and UI refuse plainly (`context_for` raises a policy
+  deny); no imported code has run, and none will until OS-level isolation is
+  implemented and verified.
+- **Invariants preserved.** The PolicyEngine still decides every step —
+  matched or forced skill context only informs the planner; CONFIRM verbs
+  still park for approval (the run is recorded as `awaiting_approval`
+  without counting usage). The matcher is skipped when the goal came from
+  untrusted screen text. Skill-engine init is best-effort: a failure there
+  leaves the runtime booting normally with skills unavailable.
+
+Gates: pytest 1061 passed / 20 skipped · vitest 280 passed / 36 files ·
+`tsc --noEmit` clean · audit 93/0/1 · pyflakes clean on new/changed files.
+New pins: `tests/test_skill_engine.py` (manifests, package security,
+lifecycle, matcher, drafts, history, planner injection, contract).
+No installer built (explicit user request only); skill import/matching on
+real Windows hardware is not yet field-verified.
 
 ## v13.25.15 — Settings card renamed: "Gemini — Reasoning Brain" (2026-12-27)
 

@@ -9,7 +9,7 @@ import type {
   ConfigResponse, HealthCheck, LogEvent, Message, Metrics, SettingValue, Skill,
   Status, VoiceStatus, WorkspaceRecord,
 } from '../ui/api';
-import { errorHint, tauriTransport, validate, type Transport, type CommandResult } from '../lib/ipc';
+import { errorHint, tauriTransport, validate, type Transport, type CommandResult, type Op } from '../lib/ipc';
 import { detectCommandLanguage } from '../lib/language';
 import { runtimeTransport } from '../lib/runtime';
 import { createMock } from '../lib/mock';
@@ -177,7 +177,7 @@ async function buildStatus(): Promise<Status> {
     if (mr.ok && typeof mr.result?.stats?.total === 'number') memoryTotal = mr.result.stats.total;
   } catch { /* honest null — partial failure must not blank other diagnostics */ }
   return {
-    version: '13.25.15', health,
+    version: '13.26.0', health,
     activity,
     metrics,
     checks,
@@ -819,7 +819,28 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
     const note = messageResponse(session, 'user', approved ? 'Allow requested action' : 'Deny requested action', formatReply(result));
     return { status: 200, body: note.body };
   }
-  if (path === '/skills' && m === 'GET') return { status: 200, body: SKILLS };
+  // v13.26 — Dynamic Skill Engine, wired to the runtime ops. The static
+  // SKILLS catalogue above is retired for this route (kept exported as the
+  // offline tool-shape fallback other surfaces/tests lean on).
+  const skillOp = async (op: Op, payload: Record<string, unknown>) => {
+    const reply = await (await pipe()).call<Record<string, unknown>>(op, payload);
+    if (!reply.ok || !reply.result) {
+      return { status: 502, body: { error: reply.error ?? { code: 'E_RUNTIME_DOWN', message: 'skill engine unavailable' } } };
+    }
+    return { status: 200, body: reply.result };
+  };
+  if (path === '/skills' && m === 'GET') return skillOp('SkillList', {});
+  if (path === '/skills/pending' && m === 'GET') return skillOp('SkillDrafts', {});
+  if (path === '/skills/import' && m === 'POST') return skillOp('SkillImport', (body ?? {}) as Record<string, unknown>);
+  if (path === '/skills/get' && m === 'POST') return skillOp('SkillGet', (body ?? {}) as Record<string, unknown>);
+  if (path === '/skills/enable' && m === 'POST') return skillOp('SkillEnable', (body ?? {}) as Record<string, unknown>);
+  if (path === '/skills/disable' && m === 'POST') return skillOp('SkillDisable', (body ?? {}) as Record<string, unknown>);
+  if (path === '/skills/configure' && m === 'POST') return skillOp('SkillConfigure', (body ?? {}) as Record<string, unknown>);
+  if (path === '/skills/delete' && m === 'POST') return skillOp('SkillDelete', (body ?? {}) as Record<string, unknown>);
+  if (path === '/skills/history' && m === 'POST') return skillOp('SkillHistory', (body ?? {}) as Record<string, unknown>);
+  if (path === '/skills/draft-approve' && m === 'POST') return skillOp('SkillDraftApprove', (body ?? {}) as Record<string, unknown>);
+  if (path === '/skills/draft-reject' && m === 'POST') return skillOp('SkillDraftReject', (body ?? {}) as Record<string, unknown>);
+  if (path === '/skills/execute' && m === 'POST') return skillOp('SkillExecute', (body ?? {}) as Record<string, unknown>);
   if (path === '/registry' && m === 'GET') {
     return { status: 200, body: { tools: toolRegistry, voice: voiceToolNames } };
   }

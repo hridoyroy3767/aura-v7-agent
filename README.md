@@ -48,7 +48,7 @@ commands and answers in the language you speak.
   research, memory, perception, diagnostics. Frozen into the installer by PyInstaller.
 - `contracts/` — generated JSON contracts (IPC ops, tool verbs, voice tools) — the single
   source of truth; regenerate with `python agent/gen_contracts.py`, never hand-edit.
-- `tests/` — the Python suite (1018 passing + 20 Windows-only skips, v13.25.15).
+- `tests/` — the Python suite (1061 passing + 20 Windows-only skips, v13.26.0).
 - `docs/adr/` — architecture decision records; `PRIVACY.md`, `THIRD_PARTY_NOTICES.md`,
   `RELEASE.md`, `STATUS.md`.
 
@@ -71,15 +71,16 @@ PYTHONPATH=runtime python -m pytest -q
 Windows compilation of the Tauri host and the installer build run on the GitHub Actions
 Windows runner (`.github/workflows/windows-installer.yml`).
 
-## Verification status (v13.25.15)
+## Verification status (v13.26.0)
 
 Evidence is reported in tiers — a lower tier never upgrades a claim to a higher one:
 
 - **Implemented + automated-test verified** (Linux sandbox, this release): policy gate and
   approval flow (payload-bound tokens, conditional overwrite confirmation, stale-approval
   fail-closed), chat + voice tool paths against fake transports, voice text-only emotion
-  contract, runtime diagnostics derivation, memory/keyword fallback, contract generation.
-  Counts: pytest 1018 passed / 20 skipped, vitest 279 passed, `tsc --noEmit` clean,
+  contract, runtime diagnostics derivation, memory/keyword fallback, contract generation, Dynamic Skill Engine (knowledge + learned skills through the normal
+  planner + policy path; executable-skill execution stays disabled by design).
+  Counts: pytest 1061 passed / 20 skipped, vitest 280 passed, `tsc --noEmit` clean,
   `audit.sh` 93 passed / 0 failed / 1 skipped.
 - **Mock verified only**: provider HTTP shapes, Gemini Live token minting (error surfaces are
   real HTTP errors; a successful live session needs a real key + network), screen capture /
@@ -87,7 +88,7 @@ Evidence is reported in tiers — a lower tier never upgrades a claim to a highe
 - **Windows-integration tested**: the gated suites `tests/test_window_activation_win11.py`
   (real Chrome / YouTube / Settings / foreground) and `tests/test_windows_half.py` exist and
   are **pending** — they skip unless run on real Windows with `AURA_WIN_IT=1`. No result from
-  them is claimed for v13.25.15.
+  them is claimed for v13.26.0.
 - **Not yet verified on hardware for this release**: microphone measurement, device
   selection/fallback, voice interruption/reconnect, window foregrounding, volume/brightness
   honesty on real devices. Each must be exercised on the target machine before it is
