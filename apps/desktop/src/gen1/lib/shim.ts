@@ -970,7 +970,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             reason: vectorReason,
           },
         },
-        app: { version: '13.26.0', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
+        app: { version: '13.26.1', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
         secret_protection: 'provider keys: OS keyring \u00b7 memory vault: local encrypted',
       },
     };
@@ -1144,6 +1144,12 @@ if (p === '/v1/memory/reindex' && m === 'POST') {
   if (p === '/v1/skills' && m === 'GET') return bridgeCall('GET', '/skills');
   if (p === '/v1/skills/pending' && m === 'GET') return bridgeCall('GET', '/skills/pending');
   if (p === '/v1/skills/import' && m === 'POST') return bridgeCall('POST', '/skills/import', body);
+  if (p === '/v1/skills/marketplace' && m === 'POST') return bridgeCall('POST', '/skills/marketplace', body);
+  if (p === '/v1/skills/marketplace-install' && m === 'POST') return bridgeCall('POST', '/skills/marketplace-install', body);
+  if (p === '/v1/skills/sync-export' && m === 'POST') return bridgeCall('POST', '/skills/sync-export', body);
+  if (p === '/v1/skills/sync-import' && m === 'POST') return bridgeCall('POST', '/skills/sync-import', body);
+  if (p === '/v1/skills/executable-trust' && m === 'POST') return bridgeCall('POST', '/skills/executable-trust', body);
+  if (p === '/v1/skills/executable-set' && m === 'POST') return bridgeCall('POST', '/skills/executable-set', body);
   const skillAction = p.match(/^\/v1\/skills\/([^/]+)\/(enable|disable|configure|execute|history)$/);
   if (skillAction && m === 'POST') return bridgeCall('POST', `/skills/${skillAction[2]!}`, { ...(body ?? {}), id: decodeURIComponent(skillAction[1]!) });
   const draftAction = p.match(/^\/v1\/skills\/drafts\/([^/]+)\/(approve|reject)$/);
@@ -1402,7 +1408,7 @@ export function installGen1Bridge(): void {
     },
     info: async () => ({
       service: 'ready',
-      version: '13.26.0', platform: navigator.platform || 'windows',
+      version: '13.26.1', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       shell: 'Tauri 2 (WebView2)',
     }),

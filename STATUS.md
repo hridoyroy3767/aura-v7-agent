@@ -1,26 +1,26 @@
 # AURA — build status
 
-Last updated: 2026-12-27 · v13.26.0 · every number below is reproducible with the
+Last updated: 2026-12-27 · v13.26.1 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
 
 - **Installed product:** the GitHub `windows-msi-latest` release carries the v13.25.15
   EXE/MSI (built 2026-12-27 on explicit user order, workflow run 52058871224; CI-verified:
-  frozen-runtime self-test, silent install + uninstall, version-rollback e2e). Source is at v13.26.0
+  frozen-runtime self-test, silent install + uninstall, version-rollback e2e). Source is at v13.26.1
   (Dynamic Skill Engine, below) — that code is NOT in the published installer yet;
   a new installer is produced only on explicit user request — never by default.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
   Logs & Diagnostics. 280 vitest tests / 36 files, `tsc --noEmit` clean.
 - **Runtime:** 83 verbs — 73 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), DB schema v8, generated
-  from `agent/aura_model.json`; 26 IPC ops; deny-by-default policy engine (HMAC-bound
+  from `agent/aura_model.json`; 32 IPC ops; deny-by-default policy engine (HMAC-bound
   approval tokens, 120 s, single-use); offline local intents (Bangla + English);
   OpenRouter-first web research with DuckDuckGo/Bing fallback; encrypted consented memory
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1061 pytest passed, 20 skipped
+  1068 pytest passed, 20 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -67,6 +67,37 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.1 — Skill Engine completed: voice draft approval, restricted executable execution, marketplace + sync (2026-12-27)
+
+Closes the three items v13.26.0 deliberately left out:
+
+- **Voice/chat learned-draft approval.** Saying "approve the <name> skill",
+  "skill ta approve koro", "reject the received draft" or "pending learned
+  skills dekhao" (Bangla numerals/words included) is resolved deterministically
+  in `handle_command` before any model runs — no planner, no guessing: with
+  several drafts pending it lists them and asks for a name. A bare "approve"
+  (action-card confirmation) never triggers it; untrusted screen text never can.
+- **Executable execution — restricted, OFF by default.** Three independent
+  gates, all required: the engine toggle in the Skills page (default OFF,
+  persisted), the skill enabled, and a recorded trust approval for the EXACT
+  current package digest (any file change voids it; tampering is detected and
+  refused). A run executes ONE declared tool in a separate process (frozen
+  builds re-enter via `--skill-runner`) with a scrubbed environment, 30 s
+  timeout-kill and capped output; every run lands in execution history. The
+  UI says plainly what remains true: a separate process is NOT a sandbox —
+  trusted code runs with the user's privileges while it runs.
+- **Marketplace.** An https JSON index (size-capped, entry-validated) lists
+  packages with SHA-256 pins; install downloads, verifies the pin, then goes
+  through the same hardened import — landing DISABLED. http is refused outright.
+- **Library sync.** Export writes packages + records (no secrets exist in
+  skill config by construction) into any folder; import restores them DISABLED
+  and skips identical skills. Point the folder at a Google Drive / Dropbox
+  synced directory and the library follows the user between PCs.
+- Contract: +6 ops (32 total). Gates: pytest 1068 passed / 20 skipped ·
+  vitest 280 passed · tsc clean · audit 93/0/1. No installer built (explicit
+  request only); Windows-hardware behavior of the runner/marketplace/sync is
+  not yet field-verified.
 
 ## v13.26.0 — Dynamic Skill Engine: knowledge + learned skills (executable execution stays disabled) (2026-12-27)
 

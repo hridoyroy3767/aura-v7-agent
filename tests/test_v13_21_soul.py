@@ -122,7 +122,7 @@ def test_soul_sits_under_the_security_preamble():
 def test_soul_ops_in_contract():
     spec = json.loads((REPO / "contracts" / "ipc.schema.json").read_text())
     ops = spec["properties"]["op"]["enum"]
-    assert "SoulGet" in ops and "SoulPut" in ops and len(ops) == 26  # v13.26: +12 Skill ops
+    assert "SoulGet" in ops and "SoulPut" in ops and len(ops) == 32  # v13.26: +12 Skill ops
     put = spec["x-ops"]["SoulPut"]["properties"]
     assert put["name"]["maxLength"] == 40
     assert put["identity"]["maxLength"] == 600

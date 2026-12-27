@@ -118,3 +118,25 @@ def render_context(record: dict) -> str:
             "gate still decides every step.]")
     body = str(manifest.get("instructions") or "")
     return f"{head}\n{body}"[:MAX_CONTEXT_CHARS]
+
+
+# ── spoken/chat draft-approval phrases (v13.26.1 voice approval) ──────────
+_APPROVE_WORDS = ("approve", "accept", "অনুমোদন", "অ্যাপ্রুভ")
+_REJECT_WORDS = ("reject", "deny", "discard", "বাতিল", "রিজেক্ট")
+_NOUN_WORDS = ("skill", "draft", "learned", "routine", "স্কিল", "ড্রাফ্ট")
+
+
+def draft_intent(text: str) -> tuple[str | None, str]:
+    """(action, hint) for sentences like "approve the song-copy skill" /
+    "pending skill gula dekhao" — (None, "") for anything else. A bare
+    "approve" (confirming an action card) never matches: a skill/draft
+    noun is required."""
+    low = " " + " ".join(str(text or "").lower().split()) + " "
+    if any(w in low for w in _APPROVE_WORDS) and any(w in low for w in _NOUN_WORDS):
+        return "approve", str(text or "")
+    if any(w in low for w in _REJECT_WORDS) and any(w in low for w in _NOUN_WORDS):
+        return "reject", str(text or "")
+    if (("pending" in low or "waiting" in low) and any(w in low for w in _NOUN_WORDS)) \
+            or ("show" in low and "draft" in low):
+        return "list", str(text or "")
+    return None, ""

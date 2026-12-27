@@ -3,19 +3,23 @@
 Lifecycle rule (hard): importing registers a skill as INSTALLED, never
 ENABLED. Only an explicit enable (or an approved learned draft, or a
 shipped reviewed builtin) makes the matcher able to see it. Executable
-skills can be imported/validated/enabled as records, but execution is
-disabled on this build — a subprocess is not a sandbox, and pretending
-otherwise would be a security lie (prompt §11E).
+skills run only behind an OFF-by-default engine toggle + a per-digest trust
+approval in a separate process — and the code is honest everywhere that a
+separate process is NOT a sandbox (prompt §11E).
 """
 from __future__ import annotations
 
 import json
 import logging
+import os
 import pathlib
 import shutil
+import subprocess
+import sys
+import time
 
 from ..errors import AuraError, Code
-from . import knowledge, learned, matcher, security
+from . import knowledge, learned, marketplace, matcher, security
 from .manifest import (manifest_hash, package_digest, parse_knowledge_manifest,
                        validate_executable_manifest)
 from .models import (DISABLED, ENABLED, INSTALLED, MAX_CONFIG_BYTES,
@@ -28,9 +32,11 @@ from .store import SkillStore
 log = logging.getLogger(__name__)
 
 EXECUTABLE_EXECUTION_NOTE = (
-    "Executable skills are disabled on this build: a separate process is "
-    "not a security sandbox, and OS-level isolation is not yet verified. "
-    "The package was validated and stored, but no skill code has run.")
+    "Executable skills run ONLY when you trusted the exact package digest "
+    "AND turned execution on in the Skills page. The runner is a separate "
+    "process with a scrubbed environment — that is NOT a sandbox: while it "
+    "runs, skill code has your PC's privileges. Default: OFF.")
+EXECUTABLE_TIMEOUT_SECONDS = 30
 
 
 def _err(message: str, code: Code = Code.E_SCHEMA_INVALID) -> AuraError:
@@ -129,6 +135,7 @@ class SkillManager:
             "learned": sum(1 for r in records if r.type == TYPE_LEARNED),
             "executable": sum(1 for r in records if r.type == TYPE_EXECUTABLE),
             "pending_drafts": len(self.store.list_drafts(status="pending")),
+            "executable_execution_enabled": self.executable_execution_enabled(),
             "executable_note": EXECUTABLE_EXECUTION_NOTE,
         }
         return {"skills": [r.to_dict() for r in records], "stats": stats}
@@ -138,7 +145,10 @@ class SkillManager:
         if row is None:
             return None
         rec = _record_from_row(row)
-        return rec.to_dict(recent_history=self.store.history(skill_id, 5))
+        out = rec.to_dict(recent_history=self.store.history(skill_id, 5))
+        if rec.type == TYPE_EXECUTABLE:
+            out["execution"] = self.executable_status(skill_id)
+        return out
 
     def require(self, skill_id: str) -> dict:
         row = self.store.get_skill_row(skill_id)
@@ -149,6 +159,9 @@ class SkillManager:
     # ── import ─────────────────────────────────────────────────────────────
     def import_package(self, path_str: str, *, dry_run: bool = False) -> dict:
         files, _kind = security.read_package(path_str)
+        return self._import_files(files, dry_run=dry_run)
+
+    def _import_files(self, files: dict, *, dry_run: bool = False) -> dict:
         files = security.unwrap_single_top_folder(files)
         if "SKILL.md" in files:
             return self._import_knowledge(files, dry_run=dry_run)
@@ -301,6 +314,299 @@ class SkillManager:
     def history(self, skill_id: str, limit: int = 20) -> list[dict]:
         self.require(skill_id)
         return self.store.history(skill_id, limit)
+
+    # ── executable execution (v13.26.1 — engine toggle + per-digest trust) ──
+    _ENGINE_PREFS_KEY = "skill_engine_prefs"
+
+    def _engine_prefs(self) -> dict:
+        try:
+            row = self.store.conn.execute(
+                "SELECT value_json FROM settings WHERE key=?",
+                (self._ENGINE_PREFS_KEY,)).fetchone()
+            return json.loads(row[0]) if row and row[0] else {}
+        except Exception:  # noqa: BLE001 — preferences must never break listing
+            return {}
+
+    def _set_engine_pref(self, key: str, value) -> None:
+        prefs = self._engine_prefs()
+        prefs[key] = value
+        self.store.conn.execute(
+            "INSERT INTO settings(key,value_json,schema_version,updated_at) "
+            "VALUES(?,?,1,?) ON CONFLICT(key) DO UPDATE SET "
+            "value_json=excluded.value_json, updated_at=excluded.updated_at",
+            (self._ENGINE_PREFS_KEY, json.dumps(prefs), time.time()))
+
+    def executable_execution_enabled(self) -> bool:
+        return self._engine_prefs().get("executable_execution") is True
+
+    def set_executable_execution_enabled(self, enabled: bool) -> dict:
+        self._set_engine_pref("executable_execution", bool(enabled))
+        log.warning("executable skill execution turned %s by the user",
+                    "ON" if enabled else "OFF")
+        return {"executable_execution_enabled": bool(enabled)}
+
+    def _current_digest(self, row: dict) -> str:
+        files, _ = security.read_package(row.get("package_path") or "")
+        files = security.unwrap_single_top_folder(files)
+        return package_digest(files)
+
+    def trust_executable(self, skill_id: str) -> dict:
+        """User explicitly trusts the EXACT current package bytes. Any later
+        file change changes the digest and voids this trust (the gate
+        re-checks the digest on every run)."""
+        row = self.require(skill_id)
+        if row.get("type") != TYPE_EXECUTABLE:
+            raise _err(f"skill {skill_id!r} is not an executable skill")
+        digest = self._current_digest(row)
+        if digest != (row.get("manifest_hash") or ""):
+            raise _err("package files changed since import — re-import the "
+                       "package before trusting it")
+        self.store.add_approval(skill_id, scope=f"execute:{digest[:16]}")
+        self.store.set_trust(skill_id, TRUST_APPROVED)
+        log.warning("executable skill trusted (digest %s…): %s", digest[:12], skill_id)
+        return self.get_skill(skill_id)
+
+    def _executable_gate(self, skill_id: str) -> tuple[dict, str]:
+        """(row, current_digest) or raise the first honest refusal."""
+        row = self.require(skill_id)
+        if row.get("type") != TYPE_EXECUTABLE:
+            raise _err(f"skill {skill_id!r} is not an executable skill")
+        if row.get("status") != ENABLED:
+            raise AuraError(f"skill {skill_id!r} is not enabled "
+                            f"(status: {row.get('status')})", code=Code.E_POLICY_DENY)
+        if not self.executable_execution_enabled():
+            raise AuraError("Executable-skill execution is OFF. Turn it on in "
+                            "the Skills page (Skill library → Executable "
+                            "execution) — a separate process is not a sandbox.",
+                            code=Code.E_POLICY_DENY)
+        digest = self._current_digest(row)
+        if not self.store.has_active_approval(skill_id, f"execute:{digest[:16]}"):
+            raise AuraError("This exact package version is not trusted yet. "
+                            "Open the skill in the Skills page and choose "
+                            "'Trust this package' — any file change needs a "
+                            "fresh trust.", code=Code.E_POLICY_DENY)
+        return row, digest
+
+    def executable_status(self, skill_id: str) -> dict:
+        row = self.require(skill_id)
+        tools = [t.get("name") for t in (row.get("manifest") or {}).get("tools_declared") or []]
+        try:
+            digest = self._current_digest(row)
+            digest_ok = digest == (row.get("manifest_hash") or "")
+            trusted = bool(digest_ok and self.store.has_active_approval(
+                skill_id, f"execute:{digest[:16]}"))
+        except Exception:  # noqa: BLE001 — status is advisory; the gate re-checks
+            digest_ok, trusted = False, False
+        engine_on = self.executable_execution_enabled()
+        reasons = []
+        if row.get("status") != ENABLED:
+            reasons.append("skill is not enabled")
+        if not engine_on:
+            reasons.append("engine execution toggle is OFF")
+        if not digest_ok:
+            reasons.append("package files differ from import (re-import needed)")
+        elif not trusted:
+            reasons.append("this package digest is not trusted yet")
+        return {"ready": bool(trusted and engine_on and row.get("status") == ENABLED),
+                "trusted": trusted, "digest_matches": digest_ok,
+                "engine_enabled": engine_on, "tools": tools, "reasons": reasons}
+
+    def run_executable(self, skill_id: str, tool: str | None = None,
+                       payload: dict | None = None, *,
+                       timeout: float = EXECUTABLE_TIMEOUT_SECONDS) -> dict:
+        """Run ONE declared tool of a trusted executable skill in a separate
+        process (scrubbed environment, timeout kill, capped output). The
+        planner/policy path is untouched — this runs only on the user's
+        explicit per-skill Run action."""
+        row, _digest = self._executable_gate(skill_id)
+        manifest = row.get("manifest") or {}
+        declared = [t.get("name") for t in manifest.get("tools_declared") or []]
+        tool = str(tool or (declared[0] if declared else ""))
+        if tool not in declared:
+            raise _err(f"skill {skill_id!r} does not declare tool {tool!r} "
+                       f"(declared: {declared})")
+        if not isinstance(payload, dict):
+            payload = {}
+        hist = self.begin_execution(skill_id, None)
+        env = {k: v for k, v in os.environ.items()
+               if k in ("PATH", "SystemRoot", "SYSTEMROOT", "TEMP", "TMP",
+                        "LANG", "LC_ALL", "PATHEXT")}
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env["PYTHONUTF8"] = "1"
+        pkg_dir = str(row.get("package_path") or "")
+        entrypoint = str(manifest.get("entrypoint") or "")
+        if getattr(sys, "frozen", False):
+            cmd = [sys.executable, "--skill-runner", pkg_dir, entrypoint, tool]
+        else:
+            runner = pathlib.Path(__file__).resolve().parent / "runner.py"
+            cmd = [sys.executable, str(runner), pkg_dir, entrypoint, tool]
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        try:
+            proc = subprocess.run(cmd, input=body, capture_output=True,
+                                  timeout=timeout, env=env, cwd=pkg_dir)
+            lines = (proc.stdout or b"")[-131072:].decode("utf-8", errors="replace").strip().splitlines()
+            reply = json.loads(lines[-1]) if lines else {}
+        except subprocess.TimeoutExpired:
+            self.finish_execution(hist, skill_id, False,
+                                  error_summary=f"tool {tool} timed out after {timeout:g}s",
+                                  tools_used=[tool])
+            raise AuraError(f"executable skill {skill_id!r} timed out after "
+                            f"{timeout:g}s — the process was killed",
+                            code=Code.E_TIMEOUT)
+        except Exception as exc:  # noqa: BLE001
+            self.finish_execution(hist, skill_id, False,
+                                  error_summary=str(exc)[:200], tools_used=[tool])
+            raise _err(f"could not start skill runner: {exc}")
+        if reply.get("ok") is True:
+            self.finish_execution(hist, skill_id, True,
+                                  result_summary=f"{tool} ok", tools_used=[tool])
+            return {"skill_id": skill_id, "tool": tool, "ok": True,
+                    "result": reply.get("result")}
+        err = str(reply.get("error") or "runner returned no result")[:500]
+        self.finish_execution(hist, skill_id, False, error_summary=err,
+                              tools_used=[tool])
+        return {"skill_id": skill_id, "tool": tool, "ok": False, "error": err}
+
+    # ── marketplace (v13.26.1) ─────────────────────────────────────────────
+    def marketplace_list(self, url: str) -> dict:
+        entries = marketplace.fetch_index(url)
+        return {"count": len(entries), "entries": entries}
+
+    def marketplace_install(self, url: str, sha256: str) -> dict:
+        data = marketplace.download_package(url, sha256)
+        files = security.extract_zip(data)
+        return self._import_files(files, dry_run=False)
+
+    # ── library sync export/import (v13.26.1) ──────────────────────────────
+    def export_library(self, path_str: str) -> dict:
+        """Write packages + records (never secrets — config carries none by
+        construction) into a folder. Point it at a Google Drive / Dropbox
+        synced folder and the library follows the user between PCs."""
+        if not str(path_str or "").strip():
+            raise _err("export folder path is required")
+        dest = pathlib.Path(str(path_str)).expanduser()
+        dest.mkdir(parents=True, exist_ok=True)
+        entries, exported = [], []
+        for row in self.store.list_skill_rows():
+            if row.get("source") == SOURCE_BUILTIN:
+                continue
+            pkg = row.get("package_path") or ""
+            has_pkg = bool(pkg and pathlib.Path(pkg).is_dir())
+            if has_pkg:
+                target = dest / "packages" / row["id"]
+                if target.exists():
+                    shutil.rmtree(target, ignore_errors=True)
+                shutil.copytree(pkg, target,
+                                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            entries.append({
+                "id": row["id"], "name": row.get("name", ""),
+                "type": row.get("type", ""), "version": row.get("version", ""),
+                "source": row.get("source", ""), "trust_level": row.get("trust_level", ""),
+                "manifest": row.get("manifest") or {}, "config": row.get("config") or {},
+                "tools": [t.get("tool_name") for t in row.get("tools") or []],
+                "manifest_hash": row.get("manifest_hash", ""), "has_package": has_pkg})
+            exported.append(row["id"])
+        (dest / "library.json").write_text(
+            json.dumps({"aura_skills_export": 1, "skills": entries},
+                       ensure_ascii=False, indent=1), encoding="utf-8")
+        log.info("skill library exported: %d skill(s) -> %s", len(exported), dest)
+        return {"folder": str(dest), "exported": exported, "count": len(exported)}
+
+    def import_library(self, path_str: str) -> dict:
+        """Restore an exported library. Everything lands DISABLED (the same
+        rule as every import); identical skills are skipped, not duplicated."""
+        src = pathlib.Path(str(path_str or "")).expanduser()
+        lib = src / "library.json"
+        if not lib.is_file():
+            raise _err(f"no library.json in {src} — export a library there first")
+        try:
+            doc = json.loads(lib.read_text(encoding="utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            raise _err(f"library.json is not readable JSON: {exc}") from exc
+        imported, skipped, errors = [], [], []
+        for entry in doc.get("skills") or []:
+            sid = str(entry.get("id") or "")
+            try:
+                existing = self.store.get_skill_row(sid)
+                if existing:
+                    same = ((existing.get("manifest_hash") or "") == (entry.get("manifest_hash") or "")
+                            or (entry.get("has_package") is False
+                                and existing.get("type") == entry.get("type")))
+                    if same:
+                        skipped.append(sid)
+                    else:
+                        errors.append(f"{sid}: a different skill with this id "
+                                      "already exists — remove it first")
+                    continue
+                if entry.get("has_package"):
+                    self.import_package(str(src / "packages" / sid))  # DISABLED, always
+                elif entry.get("type") == TYPE_LEARNED:
+                    manifest = entry.get("manifest") or {}
+                    self.store.upsert_skill({
+                        "id": sid, "name": entry.get("name", sid),
+                        "description": manifest.get("description", ""),
+                        "type": TYPE_LEARNED, "version": entry.get("version", "1.0.0"),
+                        "source": SOURCE_LEARNED, "status": INSTALLED,
+                        "trust_level": entry.get("trust_level") or TRUST_APPROVED,
+                        "manifest_hash": entry.get("manifest_hash") or manifest_hash(manifest),
+                        "manifest": manifest, "package_path": "",
+                        "tools": entry.get("tools") or manifest.get("tools") or []})
+                    if entry.get("config"):
+                        self.store.set_config(sid, entry["config"])
+                else:
+                    errors.append(f"{sid}: export entry has no package and is "
+                                  "not a learned skill")
+                    continue
+                imported.append(sid)
+            except Exception as exc:  # noqa: BLE001 — one bad entry must not block the rest
+                errors.append(f"{sid}: {exc}")
+        log.info("skill library imported: %s (skipped %s, errors %s)",
+                 imported, skipped, errors)
+        return {"imported": imported, "skipped": skipped, "errors": errors}
+
+    # ── spoken/chat draft approval (v13.26.1) ──────────────────────────────
+    def act_on_draft_intent(self, action: str, hint: str = "") -> dict:
+        """Resolve approve/reject/list against pending drafts. Ambiguity is
+        answered with the option list — never a guess."""
+        pending = self.store.list_drafts(status="pending")
+        names = [str((d.get("proposed") or {}).get("name") or d["id"]) for d in pending]
+        if action == "list":
+            if not pending:
+                msg = "No learned skill is waiting for your approval."
+            else:
+                msg = (f"{len(pending)} learned skill(s) waiting for your approval: "
+                       + "; ".join(names)
+                       + ". Say 'approve the <name> skill', or approve it on the Skills page.")
+            return {"action": action, "message": msg, "pending": names}
+        if not pending:
+            return {"action": action,
+                    "message": "No learned skill is waiting for your approval — nothing to do."}
+        target = None
+        h = (hint or "").strip().lower()
+        if h:
+            for d in pending:
+                p = d.get("proposed") or {}
+                if (h and (str(p.get("name", "")).lower() in h
+                           or str(p.get("id", "")).lower() in h
+                           or d["id"].lower() in h)):
+                    target = d
+                    break
+        if target is None and len(pending) == 1:
+            target = pending[0]
+        if target is None:
+            return {"action": action,
+                    "message": "More than one learned skill is pending — tell me which "
+                               "one by name: " + "; ".join(names) + "."}
+        name = str((target.get("proposed") or {}).get("name") or target["id"])
+        if action == "approve":
+            skill = self.approve_draft(target["id"])
+            return {"action": action, "draft_id": target["id"], "skill": skill,
+                    "message": f"Approved — learned skill '{skill.get('name', skill.get('id'))}' is now enabled."}
+        if action == "reject":
+            self.reject_draft(target["id"])
+            return {"action": action, "draft_id": target["id"],
+                    "message": f"Rejected — the '{name}' draft is archived and will not run."}
+        return {"action": action, "message": "Nothing done."}
 
     # ── matching / execution context ───────────────────────────────────────
     def match_context(self, goal: str) -> tuple[dict | None, str | None]:

@@ -177,7 +177,7 @@ async function buildStatus(): Promise<Status> {
     if (mr.ok && typeof mr.result?.stats?.total === 'number') memoryTotal = mr.result.stats.total;
   } catch { /* honest null — partial failure must not blank other diagnostics */ }
   return {
-    version: '13.26.0', health,
+    version: '13.26.1', health,
     activity,
     metrics,
     checks,
@@ -841,6 +841,12 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
   if (path === '/skills/draft-approve' && m === 'POST') return skillOp('SkillDraftApprove', (body ?? {}) as Record<string, unknown>);
   if (path === '/skills/draft-reject' && m === 'POST') return skillOp('SkillDraftReject', (body ?? {}) as Record<string, unknown>);
   if (path === '/skills/execute' && m === 'POST') return skillOp('SkillExecute', (body ?? {}) as Record<string, unknown>);
+  if (path === '/skills/marketplace' && m === 'POST') return skillOp('SkillMarketplace', (body ?? {}) as Record<string, unknown>);
+  if (path === '/skills/marketplace-install' && m === 'POST') return skillOp('SkillMarketplaceInstall', (body ?? {}) as Record<string, unknown>);
+  if (path === '/skills/sync-export' && m === 'POST') return skillOp('SkillSyncExport', (body ?? {}) as Record<string, unknown>);
+  if (path === '/skills/sync-import' && m === 'POST') return skillOp('SkillSyncImport', (body ?? {}) as Record<string, unknown>);
+  if (path === '/skills/executable-trust' && m === 'POST') return skillOp('SkillExecutableTrust', (body ?? {}) as Record<string, unknown>);
+  if (path === '/skills/executable-set' && m === 'POST') return skillOp('SkillExecutableSet', (body ?? {}) as Record<string, unknown>);
   if (path === '/registry' && m === 'GET') {
     return { status: 200, body: { tools: toolRegistry, voice: voiceToolNames } };
   }

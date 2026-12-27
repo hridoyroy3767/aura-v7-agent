@@ -107,6 +107,17 @@ class SkillStore:
         self.conn.execute("UPDATE skill_approvals SET revoked_at=? "
                           "WHERE skill_id=? AND revoked_at IS NULL", (_now(), skill_id))
 
+    def has_active_approval(self, skill_id: str, scope_prefix: str) -> bool:
+        row = self.conn.execute(
+            "SELECT 1 FROM skill_approvals WHERE skill_id=? AND revoked_at IS NULL "
+            "AND approval_scope LIKE ? LIMIT 1",
+            (skill_id, scope_prefix + "%")).fetchone()
+        return row is not None
+
+    def set_trust(self, skill_id: str, trust_level: str) -> None:
+        self.conn.execute("UPDATE skills SET trust_level=?, updated_at=? WHERE id=?",
+                          (trust_level, _now(), skill_id))
+
     # ── execution history ──────────────────────────────────────────────────
     def begin_history(self, skill_id: str, task_id: str | None) -> int:
         cur = self.conn.execute(

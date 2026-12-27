@@ -262,6 +262,30 @@ class Runtime:
         async def skill_execute(payload: dict) -> dict:
             return await self.handle_skill_execute(payload)
 
+        @bridge.op("SkillMarketplace")
+        async def skill_marketplace(payload: dict) -> dict:
+            return self.handle_skill_marketplace(payload)
+
+        @bridge.op("SkillMarketplaceInstall")
+        async def skill_marketplace_install(payload: dict) -> dict:
+            return self.handle_skill_marketplace_install(payload)
+
+        @bridge.op("SkillSyncExport")
+        async def skill_sync_export(payload: dict) -> dict:
+            return self.handle_skill_sync_export(payload)
+
+        @bridge.op("SkillSyncImport")
+        async def skill_sync_import(payload: dict) -> dict:
+            return self.handle_skill_sync_import(payload)
+
+        @bridge.op("SkillExecutableTrust")
+        async def skill_executable_trust(payload: dict) -> dict:
+            return self.handle_skill_executable_trust(payload)
+
+        @bridge.op("SkillExecutableSet")
+        async def skill_executable_set(payload: dict) -> dict:
+            return self.handle_skill_executable_set(payload)
+
         @bridge.op("IntakeFrame")
         async def intake_frame(payload: dict) -> dict:
             # v13.10: frame OCR is synchronous and can take seconds — off the loop
@@ -491,6 +515,22 @@ class Runtime:
                                           needs_approval=0, denied=0)
             # v13.25: defaults for the local-plan shortcut above (ordinal
             # commands build their plan without the planner block below).
+            if plan is None and not untrusted and not blocks \
+                    and getattr(self, "skills", None) is not None:
+                # v13.26.1 — spoken/chat learned-draft approval ("approve
+                # the <name> skill", "pending skills dekhao"): deterministic,
+                # before any model runs; the answer rides the same local
+                # question path as the ordinal-song intent above.
+                try:
+                    from .skills.learned import draft_intent
+                    _d_action, _d_hint = draft_intent(text)
+                    if _d_action is not None:
+                        _d_res = self.skills.act_on_draft_intent(_d_action, _d_hint)
+                        plan = PlanResult(steps=[], blocked=[],
+                                          question=str(_d_res.get("message") or ""),
+                                          provider="local", needs_approval=0, denied=0)
+                except Exception as exc:  # noqa: BLE001 — never break planning
+                    log.warning("skill draft intent skipped: %s", exc)
             emotion_hint, emotion_state = None, None
             if plan is None:
                 # v13.20: offer the planner a proven recipe when this goal
@@ -1198,13 +1238,41 @@ class Runtime:
         return self._skills_or_raise().reject_draft(str(payload.get("id") or ""))
 
     async def handle_skill_execute(self, payload: dict) -> dict:
-        """Run a goal with one specific enabled skill forced. Executable
-        skills refuse here (context_for raises honestly) — no code runs."""
+        """Run a goal with one specific enabled skill forced. Knowledge/
+        learned skills go through the normal planner+policy path; an
+        executable skill runs ONE declared tool in the restricted runner —
+        but only past the manager gate (engine toggle ON + this exact
+        digest trusted), else an honest policy deny."""
         skills = self._skills_or_raise()
         sid = str(payload.get("id") or "")
-        skills.context_for(sid)  # pre-validate: unknown/disabled/executable fail loudly
-        return await self.handle_command(str(payload.get("goal") or ""),
-                                         _forced_skill_id=sid)
+        row = skills.require(sid)
+        goal = str(payload.get("goal") or "")
+        if row.get("type") == "executable":
+            tool = str(payload.get("tool") or "") or None
+            return await asyncio.to_thread(
+                skills.run_executable, sid, tool, {"goal": goal})
+        skills.context_for(sid)  # pre-validate: unknown/disabled fail loudly
+        return await self.handle_command(goal, _forced_skill_id=sid)
+
+    def handle_skill_marketplace(self, payload: dict) -> dict:
+        return self._skills_or_raise().marketplace_list(str(payload.get("url") or ""))
+
+    def handle_skill_marketplace_install(self, payload: dict) -> dict:
+        return self._skills_or_raise().marketplace_install(
+            str(payload.get("url") or ""), str(payload.get("sha256") or ""))
+
+    def handle_skill_sync_export(self, payload: dict) -> dict:
+        return self._skills_or_raise().export_library(str(payload.get("path") or ""))
+
+    def handle_skill_sync_import(self, payload: dict) -> dict:
+        return self._skills_or_raise().import_library(str(payload.get("path") or ""))
+
+    def handle_skill_executable_trust(self, payload: dict) -> dict:
+        return self._skills_or_raise().trust_executable(str(payload.get("id") or ""))
+
+    def handle_skill_executable_set(self, payload: dict) -> dict:
+        return self._skills_or_raise().set_executable_execution_enabled(
+            bool(payload.get("enabled")))
 
     def handle_memory_manage(self, payload: dict) -> dict:
         """Expose explicit memory CRUD, never implicit extraction or plan-context injection."""

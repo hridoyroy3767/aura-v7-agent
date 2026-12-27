@@ -7,7 +7,6 @@ import asyncio
 import logging
 import os
 import sys
-from pathlib import Path
 
 from myagent.api.server import bridge_for_host, serve
 from myagent.wiring import build_runtime
@@ -63,6 +62,11 @@ def selftest() -> int:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--skill-runner":
+        # v13.26.1 — frozen executable-skill runner: the sidecar exe doubles
+        # as the restricted subprocess host (see skills/runner.py).
+        from myagent.skills.runner import main as _runner_main
+        raise SystemExit(_runner_main(sys.argv[2:]))
     if os.environ.get("AURA_SELFTEST") == "1":
         raise SystemExit(selftest())
     main()

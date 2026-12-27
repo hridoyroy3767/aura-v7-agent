@@ -18,6 +18,8 @@ export type Op =
   | 'SkillList' | 'SkillGet' | 'SkillImport' | 'SkillEnable' | 'SkillDisable'
   | 'SkillConfigure' | 'SkillDelete' | 'SkillHistory' | 'SkillDrafts'
   | 'SkillDraftApprove' | 'SkillDraftReject' | 'SkillExecute'
+  | 'SkillMarketplace' | 'SkillMarketplaceInstall' | 'SkillSyncExport'
+  | 'SkillSyncImport' | 'SkillExecutableTrust' | 'SkillExecutableSet'
 
 export interface Envelope<T = unknown> {
   v: 7
@@ -125,7 +127,13 @@ const OP_SCHEMA: Record<Op, { required: string[]; allowed: string[] }> = {
   SkillDrafts: { required: [], allowed: [] },
   SkillDraftApprove: { required: ['id'], allowed: ['id'] },
   SkillDraftReject: { required: ['id'], allowed: ['id'] },
-  SkillExecute: { required: ['id', 'goal'], allowed: ['id', 'goal'] },
+  SkillExecute: { required: ['id', 'goal'], allowed: ['id', 'goal', 'tool'] },
+  SkillMarketplace: { required: ['url'], allowed: ['url'] },
+  SkillMarketplaceInstall: { required: ['url', 'sha256'], allowed: ['url', 'sha256'] },
+  SkillSyncExport: { required: ['path'], allowed: ['path'] },
+  SkillSyncImport: { required: ['path'], allowed: ['path'] },
+  SkillExecutableTrust: { required: ['id'], allowed: ['id'] },
+  SkillExecutableSet: { required: ['enabled'], allowed: ['enabled'] },
 }
 
 /** Mirror of the runtime's envelope rule: reject, do not ignore. */

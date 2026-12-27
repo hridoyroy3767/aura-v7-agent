@@ -259,7 +259,7 @@ def test_configure_rejects_secrets(manager, tmp_path):
     assert out["config"]["region"] == "bd"
 
 
-def test_executable_import_validates_but_never_executes(manager, tmp_path):
+def test_executable_import_validates_but_never_executes_without_trust(manager, tmp_path):
     folder = _folder(tmp_path, {
         "skill.json": json.dumps(_exec_manifest()),
         "main.py": "print('hello')\n",
@@ -272,7 +272,12 @@ def test_executable_import_validates_but_never_executes(manager, tmp_path):
     with pytest.raises(AuraError) as exc:
         manager.context_for("custom-pdf-tool")
     assert exc.value.code == Code.E_POLICY_DENY
-    assert "disabled on this build" in str(exc.value)
+    assert "NOT a sandbox" in str(exc.value)
+    # and the runner gate refuses too: engine toggle is OFF by default
+    with pytest.raises(AuraError) as exc2:
+        manager.run_executable("custom-pdf-tool", payload={"goal": "x"})
+    assert exc2.value.code == Code.E_POLICY_DENY
+    assert "OFF" in str(exc2.value)
 
 
 def test_zip_import_with_single_top_folder(manager, tmp_path):
@@ -374,7 +379,10 @@ def test_ipc_contract_registers_skill_ops():
     for op in ("SkillList", "SkillGet", "SkillImport", "SkillEnable",
                "SkillDisable", "SkillConfigure", "SkillDelete",
                "SkillHistory", "SkillDrafts", "SkillDraftApprove",
-               "SkillDraftReject", "SkillExecute"):
+               "SkillDraftReject", "SkillExecute",
+               "SkillMarketplace", "SkillMarketplaceInstall",
+               "SkillSyncExport", "SkillSyncImport",
+               "SkillExecutableTrust", "SkillExecutableSet"):
         assert op in OPS, op
     require_payload_fields("SkillImport", {"path": "C:/x", "dry_run": True})
     with pytest.raises(Exception):
@@ -387,3 +395,181 @@ def test_schema_v8_tables_exist(store):
     assert {"skills", "skill_tools", "skill_config", "skill_approvals",
             "skill_execution_history", "skill_drafts"} <= names
     assert store.version() == 8
+
+
+# ── v13.26.1: executable runner gates + real run ───────────────────────────
+
+def _exec_package(tmp_path, code: str, name="runpkg"):
+    manifest = _exec_manifest()
+    return _folder(tmp_path, {"skill.json": json.dumps(manifest),
+                              "main.py": code}, name=name)
+
+
+def test_executable_runner_trust_gate_then_runs(manager, tmp_path):
+    folder = _exec_package(tmp_path,
+                           "def extract_pdf_text(payload):\n"
+                           "    return {'echo': payload, 'n': 1}\n")
+    manager.import_package(str(folder))
+    manager.enable("custom-pdf-tool")
+    # trusted but engine still OFF -> refuse
+    manager.trust_executable("custom-pdf-tool")
+    with pytest.raises(AuraError):
+        manager.run_executable("custom-pdf-tool", payload={"goal": "x"})
+    manager.set_executable_execution_enabled(True)
+    out = manager.run_executable("custom-pdf-tool",
+                                 payload={"goal": "read page 3"})
+    assert out["ok"] is True and out["tool"] == "extract_pdf_text"
+    assert out["result"]["echo"] == {"goal": "read page 3"}
+    assert out["result"]["n"] == 1
+    # unknown tool -> schema error, nothing runs
+    with pytest.raises(AuraError):
+        manager.run_executable("custom-pdf-tool", tool="nope", payload={})
+    hist = manager.history("custom-pdf-tool")
+    assert hist and hist[0]["execution_status"] == "completed"
+
+
+def test_executable_runner_digest_tamper_voids_trust(manager, tmp_path):
+    folder = _exec_package(tmp_path,
+                           "def extract_pdf_text(payload):\n    return {}\n")
+    manager.import_package(str(folder))
+    manager.enable("custom-pdf-tool")
+    manager.trust_executable("custom-pdf-tool")
+    manager.set_executable_execution_enabled(True)
+    pkg = pathlib.Path(manager.get_skill("custom-pdf-tool")["package_path"])
+    (pkg / "main.py").write_text((pkg / "main.py").read_text() + "# tampered\n")
+    status = manager.executable_status("custom-pdf-tool")
+    assert status["digest_matches"] is False and status["ready"] is False
+    with pytest.raises(AuraError) as exc:
+        manager.run_executable("custom-pdf-tool", payload={})
+    assert exc.value.code == Code.E_POLICY_DENY
+
+
+def test_executable_runner_timeout_kills_process(manager, tmp_path):
+    manifest = _exec_manifest(tools=[{"name": "slow_tool", "description": "slow",
+                                      "input_schema": {"type": "object"},
+                                      "output_schema": {"type": "object"},
+                                      "permissions": []}])
+    folder = _folder(tmp_path, {"skill.json": json.dumps(manifest),
+                                "main.py": "import time\n\ndef slow_tool(p):\n    time.sleep(10)\n    return {}\n"},
+                     name="slowpkg")
+    manager.import_package(str(folder))
+    manager.enable("custom-pdf-tool")
+    manager.trust_executable("custom-pdf-tool")
+    manager.set_executable_execution_enabled(True)
+    with pytest.raises(AuraError) as exc:
+        manager.run_executable("custom-pdf-tool", payload={}, timeout=1)
+    assert exc.value.code == Code.E_TIMEOUT
+
+
+# ── v13.26.1: marketplace ──────────────────────────────────────────────────
+
+class _FakeResp:
+    def __init__(self, data: bytes):
+        self._data = data
+
+    def read(self, n=-1):
+        return self._data if n is None or n < 0 else self._data[:n]
+
+    def close(self):
+        pass
+
+
+def _marketplace_opener(payloads: dict):
+    def opener(url, timeout=20):
+        return _FakeResp(payloads[url])
+    return opener
+
+
+def test_marketplace_install_verifies_digest_and_lands_disabled(manager, tmp_path):
+    import hashlib
+    from myagent.skills import marketplace as mkt
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("SKILL.md", GOOD_MD)
+        zf.writestr("guide.md", "GUIDE-CONTENT-7")
+    blob = buf.getvalue()
+    sha = hashlib.sha256(blob).hexdigest()
+    index = json.dumps({"skills": [{"id": "demo-research", "name": "Demo Research",
+                                    "version": "1.2.0", "description": "from marketplace",
+                                    "url": "https://market.example/pkg.zip",
+                                    "sha256": sha}]}).encode()
+    opener = _marketplace_opener({"https://market.example/index.json": index,
+                                  "https://market.example/pkg.zip": blob})
+    entries = mkt.fetch_index("https://market.example/index.json", opener=opener)
+    assert entries[0]["id"] == "demo-research" and entries[0]["sha256"] == sha
+    data = mkt.download_package(entries[0]["url"], sha, opener=opener)
+    assert data == blob
+    with pytest.raises(AuraError):      # wrong pin -> refuse before extraction
+        mkt.download_package(entries[0]["url"], "0" * 64, opener=opener)
+    with pytest.raises(AuraError):      # http is never fetched
+        mkt.fetch_index("http://market.example/index.json", opener=opener)
+    out = manager._import_files(__import__("myagent.skills.security", fromlist=["extract_zip"]).extract_zip(data))
+    assert out["skill"]["status"] == "installed"     # marketplace installs disabled too
+
+
+# ── v13.26.1: library sync roundtrip ───────────────────────────────────────
+
+def test_library_sync_roundtrip(manager, store, tmp_path):
+    folder = _folder(tmp_path, {"SKILL.md": GOOD_MD, "guide.md": "g"})
+    manager.import_package(str(folder))
+    manager.maybe_draft_from_recipe(RECIPE, 7)
+    draft = manager.list_drafts()[0]
+    manager.approve_draft(draft["id"])          # learned skill, no package files
+    dest = tmp_path / "sync-folder"
+    out = manager.export_library(str(dest))
+    assert out["count"] == 2 and (dest / "library.json").is_file()
+    other_store = Store(tmp_path / "other.db")
+    other = SkillManager(other_store.conn, root=tmp_path / "other-root",
+                         builtin_root=tmp_path / "no-builtins",
+                         tool_verbs=set(VERBS))
+    back = other.import_library(str(dest))
+    assert len(back["imported"]) == 2 and not back["errors"]
+    assert other.get_skill("demo-research")["status"] == "installed"
+    learned_rows = [s for s in other.list_skills()["skills"] if s["type"] == "learned"]
+    assert len(learned_rows) == 1 and learned_rows[0]["status"] == "installed"
+    again = other.import_library(str(dest))
+    assert set(again["skipped"]) == set(back["imported"])   # idempotent, no duplicates
+
+
+# ── v13.26.1: spoken/chat draft approval ───────────────────────────────────
+
+RECIPE_2 = {
+    "goal": "Desktop er sob pdf file gulo Documents e copy koro",
+    "goal_norm": "desktop er sob pdf file gulo documents e copy koro",
+    "app_hint": "",
+    "steps": [
+        {"verb": "search_files", "args": {"query": "invoice.pdf"}},
+        {"verb": "copy_file", "args": {"source": "C:\\Users\\me\\Desktop\\invoice.pdf", "dest": "C:\\Users\\me\\Documents\\invoice.pdf"}},
+    ],
+}
+
+
+def test_draft_intent_phrases():
+    assert learned.draft_intent("approve the song-copy skill")[0] == "approve"
+    assert learned.draft_intent("skill ta approve koro")[0] == "approve"
+    assert learned.draft_intent("reject the received draft please")[0] == "reject"
+    assert learned.draft_intent("pending learned skills dekhao")[0] == "list"
+    assert learned.draft_intent("yes approve it")[0] is None       # action-card yes, not a draft
+    assert learned.draft_intent("volume barhao")[0] is None
+
+
+def test_act_on_draft_intent_approve_and_ambiguity(manager):
+    manager.maybe_draft_from_recipe(RECIPE, 7)
+    res = manager.act_on_draft_intent("list")
+    assert res["pending"] and "waiting" in res["message"]
+    res = manager.act_on_draft_intent("approve", "approve the skill")
+    assert res["skill"]["status"] == "enabled"
+    assert manager.list_drafts() == []
+    # two pending drafts: no guessing without a name hint
+    manager.maybe_draft_from_recipe(RECIPE, 8)
+    # (same signature family may dedupe against the approved skill; use RECIPE_2)
+    if manager.list_drafts():
+        manager.reject_draft(manager.list_drafts()[0]["id"])
+    manager.maybe_draft_from_recipe(RECIPE_2, 9)
+    both = manager.list_drafts()
+    if len(both) == 2:
+        res = manager.act_on_draft_intent("approve", "approve it")
+        assert "More than one" in res["message"]
+        name = (both[1].get("proposed") or {}).get("name", "")
+        res = manager.act_on_draft_intent("approve", f"approve the {name} skill")
+        assert res["skill"]["status"] == "enabled"

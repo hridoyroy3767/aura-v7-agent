@@ -106,6 +106,20 @@ describe('the real capability registry (Skills page source)', () => {
     const enable = await handleApi('POST', '/skills/enable', JSON.stringify({ id: 'web-research' }));
     expect(enable.status).toBe(200);
     expect(calls.some((c) => c.op === 'SkillEnable' && c.payload.id === 'web-research')).toBe(true);
+    // v13.26.1: marketplace / sync / executable-trust routes proxy too
+    for (const [path, op, body] of [
+      ['/skills/marketplace', 'SkillMarketplace', { url: 'https://m.example/index.json' }],
+      ['/skills/marketplace-install', 'SkillMarketplaceInstall', { url: 'https://m.example/p.zip', sha256: 'a'.repeat(64) }],
+      ['/skills/sync-export', 'SkillSyncExport', { path: 'C:/sync' }],
+      ['/skills/sync-import', 'SkillSyncImport', { path: 'C:/sync' }],
+      ['/skills/executable-trust', 'SkillExecutableTrust', { id: 'custom-pdf-tool' }],
+      ['/skills/executable-set', 'SkillExecutableSet', { enabled: true }],
+    ] as const) {
+      calls.length = 0;
+      const r = await handleApi('POST', path, JSON.stringify(body));
+      expect(r.status).toBe(200);
+      expect(calls.some((c) => c.op === op)).toBe(true);
+    }
   });
 });
 

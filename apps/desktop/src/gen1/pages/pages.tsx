@@ -56,6 +56,8 @@ function SkillLibrary() {
   const [openId, setOpenId] = useState(""); const [detail, setDetail] = useState<any>(null);
   const [cfgText, setCfgText] = useState("{}"); const [tryGoal, setTryGoal] = useState("");
   const [impPath, setImpPath] = useState(""); const [preview, setPreview] = useState<any>(null);
+  const [mktUrl, setMktUrl] = useState(""); const [mktEntries, setMktEntries] = useState<any[]>([]);
+  const [syncPath, setSyncPath] = useState(""); const [syncMsg, setSyncMsg] = useState("");
   const load = async () => {
     try { const r = await get("/v1/skills"); setSkills(r.skills ?? []); setStats(r.stats ?? null); setErr(""); }
     catch (e) { setErr("Skill engine is not answering right now — the tool list below still works."); }
@@ -119,11 +121,15 @@ function SkillLibrary() {
             <pre style={{ whiteSpace: "pre-wrap", fontSize: 11, color: "#9fb2ba", margin: "8px 0" }}>{String(detail.manifest.instructions).slice(0, 1500)}</pre>}
           {detail.type === "knowledge" &&
             <div style={{ color: "#8b98a0", fontSize: 11, marginTop: 6 }}>Instructions load from its SKILL.md only when a request matches this skill.</div>}
-          {detail.type === "executable" &&
-            <div className="hl-note" style={{ marginTop: 8 }}>Executable skill — validated and stored, but execution is disabled on this build (a separate process is not a sandbox; OS isolation isn't verified yet). No code from it has run.</div>}
+          {detail.type === "executable" && <div style={{ marginTop: 8 }}>
+            <div className="hl-note">Executable skill: code runs in a separate process ONLY when (1) execution is turned on below, (2) this exact package version is trusted, and (3) the skill is enabled. A separate process is <b>not a sandbox</b> — while it runs, the code has your PC's privileges. Tools: {(detail.execution?.tools ?? []).join(", ") || "—"}.</div>
+            {!!detail.execution?.reasons?.length && <div style={{ fontSize: 11, color: "#c9a45c", marginTop: 4 }}>Not ready: {detail.execution.reasons.join(" · ")}</div>}
+            {detail.execution?.ready && <div style={{ fontSize: 11, color: "#7fb069", marginTop: 4 }}>Ready to run — type a goal above and press Run.</div>}
+            {!detail.execution?.trusted && <button className="mini danger" style={{ marginTop: 6 }} onClick={async () => { if (confirm(`Trust "${s.name}" exactly as it is now? Its code will be able to run on this PC when you execute it. Any later file change voids this trust.`)) { await act(`/v1/skills/executable-trust`, { id: s.id }, "Package trusted."); setOpenId(""); setDetail(null); } }}>Trust this package</button>}
+          </div>}
           <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
             <input className="smallin" style={{ flex: 1, minWidth: 220 }} placeholder="Try it: type a goal for this skill…" value={tryGoal} onChange={(e) => setTryGoal(e.target.value)} />
-            <button className="mini" disabled={!tryGoal.trim() || detail.type === "executable"} onClick={async () => { const r = await act(`/v1/skills/${s.id}/execute`, { goal: tryGoal.trim() }); if (r && !r.error) toast(`Skill run finished: ${r.state ?? "done"}`); }}>Run with this skill</button>
+            <button className="mini" disabled={!tryGoal.trim() || (detail.type === "executable" && !detail.execution?.ready)} onClick={async () => { const r = await act(`/v1/skills/${s.id}/execute`, { goal: tryGoal.trim() }); if (r && !r.error) { if (r.result !== undefined) toast(`Skill result: ${JSON.stringify(r.result).slice(0, 160)}`); else if (r.error) toast(`Skill run: ${String(r.error.message ?? r.error).slice(0, 160)}`, true); else toast(`Skill run finished: ${r.state ?? "done"}`); } }}>Run with this skill</button>
           </div>
           <label style={{ display: "block", marginTop: 10, fontSize: 11, color: "#8b98a0" }}>Config (JSON — never put secrets here; they don't belong in skill config)
             <textarea className="smallin" rows={3} style={{ marginTop: 4, fontFamily: "var(--mono)", fontSize: 11 }} value={cfgText} onChange={(e) => setCfgText(e.target.value)} /></label>
@@ -167,6 +173,46 @@ function SkillLibrary() {
         <div style={{ marginTop: 2 }}>{preview.manifest?.description}</div>
         {!!preview.warnings?.length && preview.warnings.map((w: string) => <div key={w} className="hl-note" style={{ marginTop: 6 }}>{w}</div>)}
       </div>}
+    </div>
+    <div className="card" style={{ marginBottom: 14 }}>
+      <h4>Executable execution</h4>
+      <div style={{ color: "#6d787e", marginBottom: 8 }}>
+        Currently <b style={{ color: stats?.executable_execution_enabled ? "#c9803a" : "#7fb069" }}>{stats?.executable_execution_enabled ? "ON" : "OFF"}</b> (default OFF).
+        Even when ON, an executable skill runs only if it is enabled AND you trusted its exact package version in its details.
+        A separate process is <b>not a sandbox</b> — trusted code runs with your PC's privileges while it runs.
+      </div>
+      <button className={"mini" + (stats?.executable_execution_enabled ? " danger" : "")} onClick={async () => {
+        const turnOn = !stats?.executable_execution_enabled;
+        if (turnOn && !confirm("Turn ON executable-skill execution? Skills you trusted can then run code on this PC (separate process, timeout-killed — still not a sandbox). Leave it OFF unless you need it.")) return;
+        await act("/v1/skills/executable-set", { enabled: turnOn }, turnOn ? "Executable execution is ON." : "Executable execution is OFF.");
+      }}>{stats?.executable_execution_enabled ? "Turn OFF" : "Turn ON (I understand the risk)"}</button>
+    </div>
+    <div className="card" style={{ marginBottom: 14 }}>
+      <h4>Marketplace</h4>
+      <div style={{ color: "#6d787e", marginBottom: 8 }}>Browse a skill index (an https JSON file listing packages with SHA-256 pins). Installing only downloads + validates + installs DISABLED — nothing runs from there.</div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <input className="smallin" style={{ flex: 1, minWidth: 260 }} placeholder="https://example.com/aura-skills/index.json" value={mktUrl} onChange={(e) => setMktUrl(e.target.value)} />
+        <button className="mini" disabled={!mktUrl.trim()} onClick={async () => { try { const r = await post("/v1/skills/marketplace", { url: mktUrl.trim() }); setMktEntries(r.entries ?? []); if (!(r.entries ?? []).length) toast("Index loaded — no skills listed."); } catch (e) { toast(errText(e), true); } }}>Browse</button>
+      </div>
+      {!!mktEntries.length && <div style={{ marginTop: 10 }}>
+        {mktEntries.map((e: any) => <div key={e.id} className="row-item">
+          <b style={{ color: "#d7dee2", fontSize: 13 }}>{e.name}</b>
+          <span className="chip dim" style={{ marginLeft: 6, fontFamily: "var(--mono)", fontSize: 10 }}>{e.id}</span>
+          <div style={{ color: "#6d787e", marginTop: 2 }}>{e.description}</div>
+          <div style={{ color: "#566067", marginTop: 2, fontSize: 11 }}>v{e.version} · sha256 {String(e.sha256).slice(0, 12)}…</div>
+          <button className="mini" style={{ marginTop: 6 }} onClick={async () => { const r = await act("/v1/skills/marketplace-install", { url: e.url, sha256: e.sha256 }, "Installed from marketplace — enable it in the library when ready."); if (r) setMktEntries([]); }}>Install (disabled)</button>
+        </div>)}
+      </div>}
+    </div>
+    <div className="card" style={{ marginBottom: 18 }}>
+      <h4>Library sync (cloud folder)</h4>
+      <div style={{ color: "#6d787e", marginBottom: 8 }}>Export your whole skill library into a folder — point it at a <b>Google Drive or Dropbox synced folder</b> and your skills follow you to your other PC. Importing on the other side lands everything DISABLED; identical skills are skipped.</div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <input className="smallin" style={{ flex: 1, minWidth: 260 }} placeholder="C:\Users\you\Google Drive\AURA-skills" value={syncPath} onChange={(e) => setSyncPath(e.target.value)} />
+        <button className="mini" disabled={!syncPath.trim()} onClick={async () => { const r = await act("/v1/skills/sync-export", { path: syncPath.trim() }); if (r) setSyncMsg(`Exported ${r.count} skill(s) to ${r.folder}`); }}>Export library</button>
+        <button className="mini" disabled={!syncPath.trim()} onClick={async () => { const r = await act("/v1/skills/sync-import", { path: syncPath.trim() }); if (r) setSyncMsg(`Imported: ${(r.imported ?? []).join(", ") || "none"} · skipped: ${(r.skipped ?? []).join(", ") || "none"}`); }}>Import library</button>
+      </div>
+      {syncMsg && <div style={{ marginTop: 8, fontSize: 12, color: "#9fb2ba" }}>{syncMsg}</div>}
     </div>
   </>;
 }

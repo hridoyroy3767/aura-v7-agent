@@ -47,7 +47,13 @@
         "TaskList",
         "ToolInvoke",
         "UpdateOffer",
-        "UserCommand"
+        "UserCommand",
+        "SkillExecutableSet",
+        "SkillExecutableTrust",
+        "SkillMarketplace",
+        "SkillMarketplaceInstall",
+        "SkillSyncExport",
+        "SkillSyncImport"
       ]
     },
     "payload": {
@@ -341,155 +347,177 @@
       "description": "v13.21 — merge + validate + persist the Soul (tone/identity only)"
     },
     "SkillList": {
-      "direction": "ui\u2192host\u2192runtime",
+      "direction": "ui→host→runtime",
       "kind": "request",
       "required": [],
-      "properties": {
-
-      },
+      "properties": {},
       "description": "v13.26 — Skill Engine: list registered skills + counts (Library/Installed/Learned/pending)"
     },
     "SkillGet": {
-      "direction": "ui\u2192host\u2192runtime",
+      "direction": "ui→host→runtime",
       "kind": "request",
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "properties": {
         "id": {
           "type": "string",
           "maxLength": 128
-}
+        }
       },
       "description": "v13.26 — one skill record + manifest detail + recent history"
     },
     "SkillImport": {
-      "direction": "ui\u2192host\u2192runtime",
+      "direction": "ui→host→runtime",
       "kind": "request",
-      "required": ["path"],
+      "required": [
+        "path"
+      ],
       "properties": {
         "path": {
           "type": "string",
           "maxLength": 1024
-},
+        },
         "dry_run": {
           "type": "boolean"
-}
+        }
       },
       "description": "v13.26 — validate (dry_run) or install a skill package from a local folder/ZIP path; never auto-enables"
     },
     "SkillEnable": {
-      "direction": "ui\u2192host\u2192runtime",
+      "direction": "ui→host→runtime",
       "kind": "request",
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "properties": {
         "id": {
           "type": "string",
           "maxLength": 128
-}
+        }
       },
       "description": "v13.26 — enable an installed skill"
     },
     "SkillDisable": {
-      "direction": "ui\u2192host\u2192runtime",
+      "direction": "ui→host→runtime",
       "kind": "request",
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "properties": {
         "id": {
           "type": "string",
           "maxLength": 128
-}
+        }
       },
       "description": "v13.26 — disable a skill (matcher then ignores it completely)"
     },
     "SkillConfigure": {
-      "direction": "ui\u2192host\u2192runtime",
+      "direction": "ui→host→runtime",
       "kind": "request",
-      "required": ["id", "config"],
+      "required": [
+        "id",
+        "config"
+      ],
       "properties": {
         "id": {
           "type": "string",
           "maxLength": 128
-},
+        },
         "config": {
           "type": "object"
-}
+        }
       },
       "description": "v13.26 — merge a skill's configuration JSON (validated against its declared keys; no secrets stored)"
     },
     "SkillDelete": {
-      "direction": "ui\u2192host\u2192runtime",
+      "direction": "ui→host→runtime",
       "kind": "request",
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "properties": {
         "id": {
           "type": "string",
           "maxLength": 128
-}
+        }
       },
       "description": "v13.26 — remove a skill registration (user/imported/learned only; built-ins cannot be deleted)"
     },
     "SkillHistory": {
-      "direction": "ui\u2192host\u2192runtime",
+      "direction": "ui→host→runtime",
       "kind": "request",
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "properties": {
         "id": {
           "type": "string",
           "maxLength": 128
-},
+        },
         "limit": {
           "type": "integer"
-}
+        }
       },
       "description": "v13.26 — a skill's execution history, newest first"
     },
     "SkillDrafts": {
-      "direction": "ui\u2192host\u2192runtime",
+      "direction": "ui→host→runtime",
       "kind": "request",
       "required": [],
-      "properties": {
-
-      },
+      "properties": {},
       "description": "v13.26 — pending learned-skill drafts awaiting the user's approval"
     },
     "SkillDraftApprove": {
-      "direction": "ui\u2192host\u2192runtime",
+      "direction": "ui→host→runtime",
       "kind": "request",
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "properties": {
         "id": {
           "type": "string",
           "maxLength": 128
-}
+        }
       },
       "description": "v13.26 — approve a learned draft: creates the skill enabled, trust=user_approved"
     },
     "SkillDraftReject": {
-      "direction": "ui\u2192host\u2192runtime",
+      "direction": "ui→host→runtime",
       "kind": "request",
-      "required": ["id"],
+      "required": [
+        "id"
+      ],
       "properties": {
         "id": {
           "type": "string",
           "maxLength": 128
-}
+        }
       },
       "description": "v13.26 — reject a learned draft (kept for audit, never offered again)"
     },
     "SkillExecute": {
-      "direction": "ui\u2192host\u2192runtime",
+      "direction": "ui→host→runtime",
       "kind": "request",
-      "required": ["id", "goal"],
+      "required": [
+        "id",
+        "goal"
+      ],
       "properties": {
         "id": {
           "type": "string",
           "maxLength": 128
-},
+        },
         "goal": {
           "type": "string",
           "maxLength": 2000
-}
+        },
+        "tool": {
+          "type": "string",
+          "maxLength": 128
+        }
       },
-      "description": "v13.26 — run a goal with a specific enabled knowledge/learned skill forced; executable skills stay disabled on this build"
+      "description": "v13.26.1 — run a goal with a specific enabled skill: knowledge/learned via the normal planner path; executable via the restricted runner when trusted + engine on"
     },
     "MemoryManage": {
       "direction": "ui→runtime",
@@ -605,6 +633,94 @@
           "maxLength": 2048
         }
       }
+    },
+    "SkillMarketplace": {
+      "direction": "ui→host→runtime",
+      "kind": "request",
+      "required": [
+        "url"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "maxLength": 1024
+        }
+      },
+      "description": "v13.26.1 — fetch + validate a marketplace index JSON (https only, size-capped); nothing installs yet"
+    },
+    "SkillMarketplaceInstall": {
+      "direction": "ui→host→runtime",
+      "kind": "request",
+      "required": [
+        "url",
+        "sha256"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "sha256": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "description": "v13.26.1 — download a marketplace package (https, digest-verified, package-security scanned) and install it DISABLED"
+    },
+    "SkillSyncExport": {
+      "direction": "ui→host→runtime",
+      "kind": "request",
+      "required": [
+        "path"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 1024
+        }
+      },
+      "description": "v13.26.1 — export the skill library (packages + records, no secrets) into a folder; point it at a Drive/Dropbox-synced folder for cloud carry-over"
+    },
+    "SkillSyncImport": {
+      "direction": "ui→host→runtime",
+      "kind": "request",
+      "required": [
+        "path"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 1024
+        }
+      },
+      "description": "v13.26.1 — import a previously exported library folder; skills arrive DISABLED, existing identical skills are skipped"
+    },
+    "SkillExecutableTrust": {
+      "direction": "ui→host→runtime",
+      "kind": "request",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        }
+      },
+      "description": "v13.26.1 — trust the EXACT current executable package digest (any later file change voids the trust); records an approval row"
+    },
+    "SkillExecutableSet": {
+      "direction": "ui→host→runtime",
+      "kind": "request",
+      "required": [
+        "enabled"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "description": "v13.26.1 — turn executable-skill execution on/off engine-wide (default OFF; trusted+enabled per skill still required)"
     }
   },
   "x-channels": [

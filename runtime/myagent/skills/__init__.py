@@ -6,9 +6,10 @@ Three skill levels, one lifecycle, zero permission grants of their own:
   Planner → Policy → Executor path (the skill only adds reviewed context).
 * learned    — reusable routines drafted from SUCCESSFUL multi-step runs
   (RecipeStore bridge); nothing activates without the user's approval.
-* executable — code packages with a strict manifest. Registration and
-  validation are implemented; EXECUTION STAYS DISABLED on this build
-  (a child process is not a sandbox — see manager.EXECUTABLE_EXECUTION_NOTE).
+* executable — code packages with a strict manifest. Execution runs only
+  behind an OFF-by-default engine toggle + a per-digest trust approval, in a
+  separate timeout-killed process (NOT a sandbox — see
+  manager.EXECUTABLE_EXECUTION_NOTE).
 
 The central PolicyEngine still decides every single step. A skill can
 never widen permissions, read secrets, or bypass approval.
