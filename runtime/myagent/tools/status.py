@@ -150,8 +150,15 @@ def _local_time_fields(now=None) -> dict:
         n = n.astimezone()
     off = n.strftime("%z")
     off_fmt = f"UTC{off[:3]}:{off[3:]}" if len(off) == 5 else (n.tzname() or "local time")
+    bengali = ""
+    try:
+        from ..bengali_calendar import bengali_date_text
+        bengali = bengali_date_text(n)
+    except Exception:  # noqa: BLE001 — a calendar aid, never a status gate
+        bengali = ""
     return {"local_time": n.strftime("%Y-%m-%d %H:%M:%S"),
-            "timezone": f"{n.tzname() or 'local time'} ({off_fmt})"}
+            "timezone": f"{n.tzname() or 'local time'} ({off_fmt})",
+            "bengali_date": bengali}
 
 
 def settings_uri(section: str | None) -> str:

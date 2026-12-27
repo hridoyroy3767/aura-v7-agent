@@ -24,7 +24,10 @@ def compose(query: str, rows: list[dict], *, news: bool) -> tuple[str, str]:
     lines = []
     for i, row in enumerate(rows, start=1):
         stamp = f" ({row['published']})" if row.get("published") else ""
-        lines.append(f"[{i}] {row['title']}{stamp}\n    {row['url']}\n    {row.get('snippet') or ''}")
+        line = f"[{i}] {row['title']}{stamp}\n    {row['url']}\n    {row.get('snippet') or ''}"
+        if row.get("excerpt"):  # v13.26.9: fetched page text — still rows only
+            line += f"\n    Page text: {row['excerpt']}"
+        lines.append(line)
     body = "\n".join(lines) if lines else "(no results came back)"
     system = ("You are AURA, a voice assistant. Answer ONLY from the results below — add "
               "nothing, cite every claim with its source number [n], and say nothing the "

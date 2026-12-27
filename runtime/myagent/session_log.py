@@ -2,10 +2,12 @@
 
 A "session" is one run of the runtime: from process start (the packaged
 sidecar booting, or the dev server's ``__main__``) until the process stops.
-Each session gets its own file under ``<AURA_HOME>/logs/`` named with the
-start date and time — ``session-2026-12-27_164530.log`` — headed by a
-start banner (local date/time + timezone, version, pid) and closed, on a
-clean stop, by an end banner with the session's duration. Every record the
+Each session gets its own file under ``<AURA_HOME>/logs/``. While it runs
+it is named with the start date and time — ``session-2026-12-27_164530.log``
+— headed by a start banner (local date/time + timezone, version, pid); on
+a clean stop an end banner with the duration is written and the file is
+renamed to carry BOTH ends — ``session-2026-12-27_164530_to-165205.log`` —
+so the logs folder alone shows when each session ran and for how long. Every record the
 ``aura.*`` loggers emit during the session lands in that one file (each
 record is flushed immediately, so even a hard kill keeps everything up to
 the last line).
@@ -94,15 +96,42 @@ def start_session_log(home: pathlib.Path | None = None,
         return None
 
 
+def _rename_at_stop(state, end_wall) -> None:
+    """v13.26.9: after the handler is CLOSED (Windows refuses renaming an
+    open file), give the file its final name carrying both ends of the
+    session: session-<start>_to-<end>.log (end is time-of-day on the same
+    date, full stamp across midnight). Collisions get a numeric suffix,
+    exactly like the start-name collision rule."""
+    path: pathlib.Path = state["path"]
+    start_wall = state["started_wall"]
+    start_stamp = _stamp(start_wall)[0]
+    end_part = (end_wall.strftime("%H%M%S")
+                if end_wall.date() == start_wall.date()
+                else end_wall.strftime("%Y-%m-%d_%H%M%S"))
+    candidate = path.with_name(f"session-{start_stamp}_to-{end_part}.log")
+    n = 2
+    while candidate.exists():
+        candidate = path.with_name(f"session-{start_stamp}_to-{end_part}_{n}.log")
+        n += 1
+    if candidate != path:
+        path.replace(candidate)
+
+
 def stop_session_log(now: datetime | None = None) -> None:
-    """Write the end banner (with duration), flush, detach, close.
-    Idempotent; safe to call from atexit and from finally blocks."""
+    """Write the end banner (with duration), flush, detach, close — then
+    rename to the start_to-end name. Idempotent; safe to call from atexit
+    and from finally blocks. A hard kill keeps the start-only name (and no
+    end banner); a rename Windows refuses keeps the start name too. The
+    rename is a courtesy — it must never raise into the shutdown path."""
     global _state
     if _state is None:
         return
     state, _state = _state, None
+    end_wall = now or datetime.now().astimezone()
+    if end_wall.tzinfo is None:
+        end_wall = end_wall.astimezone()
     try:
-        _stamp_txt = _stamp(now or datetime.now().astimezone())[1]
+        _stamp_txt = _stamp(end_wall)[1]
         log.info("=== AURA session end %s · duration %s ===",
                  _stamp_txt, _duration(time.monotonic() - state["started_mono"]))
     except Exception:  # noqa: BLE001
@@ -114,6 +143,10 @@ def stop_session_log(now: datetime | None = None) -> None:
         finally:
             root.removeHandler(state["handler"])
             state["handler"].close()
+    try:
+        _rename_at_stop(state, end_wall)
+    except Exception:  # noqa: BLE001 — filename cosmetics never break shutdown
+        pass
 
 
 def current_session_log() -> pathlib.Path | None:

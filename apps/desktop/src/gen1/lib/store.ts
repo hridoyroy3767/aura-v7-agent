@@ -74,7 +74,10 @@ export function initBridge() {
       // on task.completed / task.failed / task.cancelled (the line below) or when the
       // user answers it — never because a voice session changed state.
     if (ev.type === "chat.delta") { const { message_id, delta, conversation_id } = ev.payload; store.set((s) => { if (s.conversationId && conversation_id !== s.conversationId) return {}; const m = s.messages.slice(); const i = m.findIndex((x) => x.id === message_id); if (i >= 0 && m[i]) m[i] = { ...(m[i] as ChatMsg), content: (m[i] as ChatMsg).content + delta }; else m.push({ id: message_id, role: "assistant", content: delta, streaming: true }); return { messages: m }; }); return; }
-    if (ev.type === "chat.message_complete") { const p = ev.payload; store.set((s) => { if (s.conversationId && p.conversation_id !== s.conversationId) return {}; const m = s.messages.filter((x) => x.id !== p.message_id); m.push({ id: p.message_id, role: "assistant", content: p.content, tools: p.tools }); return { messages: m }; }); return; }
+    // v13.26.9 FIELD FIX: a reply heard via Live AND received via chat used to
+    // render TWICE (identical bubbles back to back). The chat copy wins; this
+    // turn's earlier voice copy (after the last user bubble) is dropped.
+    if (ev.type === "chat.message_complete") { const p = ev.payload; store.set((s) => { if (s.conversationId && p.conversation_id !== s.conversationId) return {}; const lastUser = s.messages.reduce((acc, x, i) => (x.role === "user" ? i : acc), -1); const m = s.messages.filter((x, i) => x.id !== p.message_id && !(i > lastUser && x.role === "assistant" && x.voice && x.content.trim() === String(p.content || "").trim())); m.push({ id: p.message_id, role: "assistant", content: p.content, tools: p.tools }); return { messages: m }; }); return; }
     if (ev.type === "task.confirmation") store.set({ confirm: { task_id: ev.payload.task_id || ev.task_id, question: String(ev.payload.question || "Allow this action?"), detail: ev.payload.detail ? String(ev.payload.detail) : null } });
     if (/^task\.(completed|failed|cancelled)$/.test(ev.type) && store.get().confirm?.task_id === (ev.task_id || ev.payload?.task_id)) store.set({ confirm: null });
     if (ev.type.startsWith("task.")) refreshTasks(); if (ev.type === "settings.changed") loadSettings();
@@ -91,7 +94,7 @@ export async function stopAgent() { try { await post("/v1/agent/stop"); } catch 
 export async function sendChat(text: string) {
   const s = store.get(); if (!text.trim() || s.sending) return;
   const um: ChatMsg = { id: "u" + Date.now(), role: "user", content: text }; store.set({ messages: [...s.messages, um], sending: true, chatDraft: "" });
-  try { const r = await post("/v1/chat", { text, conversation_id: s.conversationId }); store.set((st) => ({ conversationId: r.conversation_id, sending: false, messages: st.messages.some((m) => m.id === r.message_id) ? st.messages : [...st.messages, { id: r.message_id, role: "assistant", content: r.content, tools: r.tools }] })); refreshTasks(); }
+  try { const r = await post("/v1/chat", { text, conversation_id: s.conversationId }); store.set((st) => { if (st.messages.some((m) => m.id === r.message_id)) return { conversationId: r.conversation_id, sending: false }; const lastUser = st.messages.reduce((acc, x, i) => (x.role === "user" ? i : acc), -1); const base = st.messages.filter((x, i) => !(i > lastUser && x.role === "assistant" && x.voice && x.content.trim() === String(r.content || "").trim())); return { conversationId: r.conversation_id, sending: false, messages: [...base, { id: r.message_id, role: "assistant", content: r.content, tools: r.tools }] }; }); refreshTasks(); }
   catch (e) { store.set((st) => ({ sending: false, messages: [...st.messages.filter((m) => !m.streaming), { id: "e" + Date.now(), role: "error", content: errText(e), link: e instanceof ApiError ? e.settingsLink : undefined }] })); }
 }
 /** v13.12 — the Transcript Manager's writes into the SAME messages array.
@@ -118,7 +121,13 @@ export function streamVoice(text: string): void {
 export function finalizeVoice(text: string, interrupted: boolean): void {
   void interrupted; // the bubble keeps the spoken text either way (spec: interruption keeps what was heard)
   store.set((s) => {
-    const msgs = [...s.messages];
+    let msgs = [...s.messages];
+    // v13.26.9 FIELD FIX: the same reply rendered via chat AND via voice used
+    // to show twice (identical bubbles, field 2026-12-27). Whichever renders
+    // last drops this turn's earlier copy; bubbles before the last user
+    // message (earlier turns, even identical) are never touched.
+    const lastUser = msgs.reduce((acc, x, i) => (x.role === "user" ? i : acc), -1);
+    if (text) msgs = msgs.filter((x, i) => !(i > lastUser && x.role === "assistant" && !x.voice && x.content.trim() === text.trim()));
     let i = -1;
     for (let k = msgs.length - 1; k >= 0; k--) { const m = msgs[k]; if (m && m.role === "assistant" && m.voice) { i = k; break; } }
     const cur = i >= 0 ? msgs[i] : undefined;

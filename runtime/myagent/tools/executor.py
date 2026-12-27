@@ -427,16 +427,26 @@ def _research_default_max_results() -> int:
         return 8
 
 
-def _search_web(ex: Executor, a: dict) -> dict:
+def _researcher(ex: Executor):
+    """The researcher for this executor, with page-fetch enrichment wired
+    (v13.26.9): snippets alone could not answer precise questions, so the
+    top result pages ride along as excerpts via the read_page backend."""
     from ..research import WebResearcher
     researcher = ex.research if ex.research is not None else WebResearcher()
+    if getattr(researcher, "page_reader", None) is None \
+            and getattr(ex, "browser", None) is not None:
+        researcher.page_reader = ex.browser.read_page
+    return researcher
+
+
+def _search_web(ex: Executor, a: dict) -> dict:
+    researcher = _researcher(ex)
     return researcher.search_web(a["query"],
                                  max_results=int(a.get("max_results", _research_default_max_results())))
 
 
 def _get_latest_news(ex: Executor, a: dict) -> dict:
-    from ..research import WebResearcher
-    researcher = ex.research if ex.research is not None else WebResearcher()
+    researcher = _researcher(ex)
     # the contract's slot for news is `topic` (2..120), not `query`
     return researcher.get_latest_news(a["topic"],
                                       max_results=int(a.get("max_results", _research_default_max_results())))
