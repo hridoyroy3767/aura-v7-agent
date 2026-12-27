@@ -494,9 +494,10 @@ mod tests {
             mint_http_error(401, "API key not valid"),
             "E_LIVE_TOKEN_REQUEST: HTTP 401 API key not valid"
         );
-        let noisy = "a\nb\u{7}c ".repeat(120);
+        let noisy = "a\nb\u{7}c ".repeat(400);
         let snippet = mint_snippet(&noisy);
-        assert_eq!(snippet.chars().count(), 160);
+        // v13.25.5: the clip is 900 chars (was 160 before the field fix).
+        assert_eq!(snippet.chars().count(), 900);
         assert!(!snippet.contains('\n') && !snippet.contains('\u{7}'));
         assert_eq!(mint_snippet("  spaced   out  "), "spaced out");
     }
