@@ -80,26 +80,44 @@ fn vad_sensitivity_fields(vad: Option<&str>) -> Option<(&'static str, &'static s
     }
 }
 
-fn live_setup_with_voice_and_model(voice: Option<&str>, model: Option<&str>, soul: Option<&str>) -> Value {
+fn live_setup_with_voice_and_model(
+    voice: Option<&str>,
+    model: Option<&str>,
+    soul: Option<&str>,
+) -> Value {
     live_setup_full(voice, model, soul, None)
 }
 
 /// v13.25.1 — the old 3-arg builder grew a 4th knob (VAD sensitivity). The
 /// 3-arg wrapper above keeps every existing caller/test untouched.
-fn live_setup_full(voice: Option<&str>, model: Option<&str>, soul: Option<&str>, vad_sensitivity: Option<&str>) -> Value {
+fn live_setup_full(
+    voice: Option<&str>,
+    model: Option<&str>,
+    soul: Option<&str>,
+    vad_sensitivity: Option<&str>,
+) -> Value {
     live_setup_full_capped(voice, model, soul, vad_sensitivity, 2000, None)
 }
 
 /// v13.25.5 — same builder with an explicit soul budget. The mint path
 /// retries with a shrinking budget when Google rejects the setup (below);
 /// the base prompt is NEVER capped or trimmed in any variant.
-fn live_setup_full_capped(voice: Option<&str>, model: Option<&str>, soul: Option<&str>, vad_sensitivity: Option<&str>, soul_cap_chars: usize, resume_handle: Option<&str>) -> Value {
+fn live_setup_full_capped(
+    voice: Option<&str>,
+    model: Option<&str>,
+    soul: Option<&str>,
+    vad_sensitivity: Option<&str>,
+    soul_cap_chars: usize,
+    resume_handle: Option<&str>,
+) -> Value {
     let model_id = model
         .map(str::trim)
         .map(|m| m.strip_prefix("models/").unwrap_or(m))
         .filter(|m| {
-            !m.is_empty() && m.len() <= 64
-                && m.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+            !m.is_empty()
+                && m.len() <= 64
+                && m.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
         })
         .unwrap_or(LIVE_MODEL);
     let mut setup = json!({
@@ -147,7 +165,10 @@ fn live_setup_full_capped(voice: Option<&str>, model: Option<&str>, soul: Option
     // keeps the setup shape identical to the long-working pre-Soul form.
     if let Some(text) = soul.map(str::trim).filter(|t| !t.is_empty()) {
         let capped: String = text.chars().take(soul_cap_chars.min(2000)).collect();
-        let clean: String = capped.chars().filter(|c| !c.is_control() || *c == '\n').collect();
+        let clean: String = capped
+            .chars()
+            .filter(|c| !c.is_control() || *c == '\n')
+            .collect();
         let clean = clean.trim();
         if !clean.is_empty() {
             if let Some(parts) = setup["systemInstruction"]["parts"].as_array_mut() {
@@ -160,7 +181,10 @@ fn live_setup_full_capped(voice: Option<&str>, model: Option<&str>, soul: Option
             }
         }
     }
-    if let Some(name) = voice.map(str::trim).filter(|v| !v.is_empty() && v.len() <= 64) {
+    if let Some(name) = voice
+        .map(str::trim)
+        .filter(|v| !v.is_empty() && v.len() <= 64)
+    {
         setup["generationConfig"]["speechConfig"] = json!({
             "voiceConfig": { "prebuiltVoiceConfig": { "voiceName": name } }
         });
@@ -216,7 +240,6 @@ pub async fn remove_gemini_api_key() -> Result<(), String> {
     .map_err(|_| "E_CREDENTIAL_STORE".to_string())?
 }
 
-
 /// v13.22.1 — mint-failure strings the frontend can show verbatim. The bare
 /// code hid every cause (rejected key vs blocked network vs bad request)
 /// behind one message; these carry the HTTP status / transport kind plus a
@@ -255,13 +278,19 @@ fn mint_snippet(text: &str) -> String {
 }
 
 #[tauri::command]
-pub async fn create_gemini_live_token(voice: Option<String>, model: Option<String>, soul: Option<String>, vad_sensitivity: Option<String>, resume_handle: Option<String>) -> Result<VoiceToken, String> {
+pub async fn create_gemini_live_token(
+    voice: Option<String>,
+    model: Option<String>,
+    soul: Option<String>,
+    vad_sensitivity: Option<String>,
+    resume_handle: Option<String>,
+) -> Result<VoiceToken, String> {
     // v13.25.13 — resumption handle from the client, sanitized like the
     // model id: trimmed, sane length, no control chars; anything else is
     // dropped and the session simply starts fresh (never a mint failure).
-    let resume_handle = resume_handle
-        .map(|h| h.trim().to_string())
-        .filter(|h| !h.is_empty() && h.chars().count() <= 4096 && h.chars().all(|c| !c.is_control()));
+    let resume_handle = resume_handle.map(|h| h.trim().to_string()).filter(|h| {
+        !h.is_empty() && h.chars().count() <= 4096 && h.chars().all(|c| !c.is_control())
+    });
     let api_key = tauri::async_runtime::spawn_blocking(read_key)
         .await
         .map_err(|_| "E_CREDENTIAL_STORE".to_string())??;
@@ -287,8 +316,17 @@ pub async fn create_gemini_live_token(voice: Option<String>, model: Option<Strin
             Some(text) => Some(text.chars().take(soul_cap).collect()),
         };
         let setup = live_setup_full_capped(
-            voice.as_deref(), model.as_deref(), soul_variant.as_deref(),
-            if include_vad { vad_sensitivity.as_deref() } else { None }, soul_cap, resume_handle.as_deref());
+            voice.as_deref(),
+            model.as_deref(),
+            soul_variant.as_deref(),
+            if include_vad {
+                vad_sensitivity.as_deref()
+            } else {
+                None
+            },
+            soul_cap,
+            resume_handle.as_deref(),
+        );
         let body = live_token_request(setup.clone());
         let response = client
             .post(AUTH_TOKEN_ENDPOINT)
@@ -354,14 +392,46 @@ mod tests {
         // v13.25.5 mint-retry ladder: 2000 → 900 → 0 soul chars; the base
         // prompt must survive every rung byte-for-byte.
         let long_soul = "x".repeat(5000);
-        let text_of = |s: &Value| s["systemInstruction"]["parts"][0]["text"].as_str().unwrap().to_string();
-        let full = text_of(&live_setup_full_capped(None, None, Some(&long_soul), None, 2000, None));
+        let text_of = |s: &Value| {
+            s["systemInstruction"]["parts"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let full = text_of(&live_setup_full_capped(
+            None,
+            None,
+            Some(&long_soul),
+            None,
+            2000,
+            None,
+        ));
         assert!(full.starts_with(VOICE_SYSTEM_PROMPT));
-        assert_eq!(full.chars().count(), VOICE_SYSTEM_PROMPT.chars().count() + 2 + 2000);
-        let trimmed = text_of(&live_setup_full_capped(None, None, Some(&long_soul), None, 900, None));
+        assert_eq!(
+            full.chars().count(),
+            VOICE_SYSTEM_PROMPT.chars().count() + 2 + 2000
+        );
+        let trimmed = text_of(&live_setup_full_capped(
+            None,
+            None,
+            Some(&long_soul),
+            None,
+            900,
+            None,
+        ));
         assert!(trimmed.starts_with(VOICE_SYSTEM_PROMPT));
-        assert_eq!(trimmed.chars().count(), VOICE_SYSTEM_PROMPT.chars().count() + 2 + 900);
-        let bare = text_of(&live_setup_full_capped(None, None, Some(&long_soul), None, 0, None));
+        assert_eq!(
+            trimmed.chars().count(),
+            VOICE_SYSTEM_PROMPT.chars().count() + 2 + 900
+        );
+        let bare = text_of(&live_setup_full_capped(
+            None,
+            None,
+            Some(&long_soul),
+            None,
+            0,
+            None,
+        ));
         assert_eq!(bare, VOICE_SYSTEM_PROMPT);
     }
 
@@ -369,7 +439,8 @@ mod tests {
     fn setup_uses_the_chosen_live_model() {
         let s = live_setup_with_voice_and_model(None, Some("models/gemini-4-live"), None);
         assert_eq!(s["model"], "models/gemini-4-live");
-        let s2 = live_setup_with_voice_and_model(None, Some("gemini-3.8-live-extended-thinking"), None);
+        let s2 =
+            live_setup_with_voice_and_model(None, Some("gemini-3.8-live-extended-thinking"), None);
         assert_eq!(s2["model"], "models/gemini-3.8-live-extended-thinking");
     }
 
@@ -402,12 +473,16 @@ mod tests {
         assert!(text.starts_with(base));
         assert!(text.contains("\n\nName: AURA\nIdentity: x"));
         let hostile = live_setup_with_voice_and_model(None, None, Some("ok\u{1}bad\u{7}"));
-        let text = hostile["systemInstruction"]["parts"][0]["text"].as_str().unwrap();
+        let text = hostile["systemInstruction"]["parts"][0]["text"]
+            .as_str()
+            .unwrap();
         assert!(!text.contains('\u{1}') && !text.contains('\u{7}'));
         assert!(text.starts_with(base));
         let long = "y".repeat(3000);
         let capped = live_setup_with_voice_and_model(None, None, Some(long.as_str()));
-        let text = capped["systemInstruction"]["parts"][0]["text"].as_str().unwrap();
+        let text = capped["systemInstruction"]["parts"][0]["text"]
+            .as_str()
+            .unwrap();
         assert_eq!(text.chars().count(), base.chars().count() + 2 + 2000);
     }
 
