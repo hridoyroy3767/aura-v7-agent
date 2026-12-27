@@ -83,6 +83,46 @@ describe('Transcript Manager (v13.12)', () => {
     expect(store.get().messages.map((m) => m.content)).toEqual(['partial words', 'I was saying']);
   });
 
+  // v13.25.14 FIELD REGRESSION: streamVoice replaced the PREVIOUS turn's
+  // finalized assistant bubble instead of pushing a new one per turn — a
+  // whole session kept ONE assistant bubble at the first turn's slot
+  // (scrolled off-screen), so the user saw only his own words. Frames below
+  // arrive in the real bridge order (user final lands before the reply).
+  it('two turns land as user/assistant/user/assistant bubbles, in order', async () => {
+    const { handleTranscript } = await import('./transcript');
+    const { store } = await import('./store');
+    handleTranscript(f('user', 'ক্রোম খোলো', false));
+    handleTranscript(f('user', 'ক্রোম খোলো', true));
+    handleTranscript(f('assistant', 'খুলছি', false));
+    handleTranscript(f('assistant', 'খুলছি, একটু অপেক্ষা করো', false));
+    handleTranscript(f('assistant', 'খুলছি, একটু অপেক্ষা করো', true));
+    handleTranscript(f('user', 'এটা বন্ধ করো', false));
+    handleTranscript(f('user', 'এটা বন্ধ করো', true));
+    handleTranscript(f('assistant', 'বন্ধ করলাম', false));
+    handleTranscript(f('assistant', 'বন্ধ করলাম', true));
+    const msgs = store.get().messages;
+    expect(msgs.map((m) => `${m.role}:${m.content}`)).toEqual([
+      'user:ক্রোম খোলো',
+      'assistant:খুলছি, একটু অপেক্ষা করো',
+      'user:এটা বন্ধ করো',
+      'assistant:বন্ধ করলাম',
+    ]);
+    expect(msgs.filter((m) => m.role === 'assistant' && m.voice)).toHaveLength(2);
+  });
+
+  it('a later reply never overwrites an earlier finalized bubble', async () => {
+    const { handleTranscript } = await import('./transcript');
+    const { store } = await import('./store');
+    handleTranscript(f('assistant', 'first reply', false));
+    handleTranscript(f('assistant', 'first reply', true));
+    handleTranscript(f('assistant', 'second reply starts', false));
+    const voiceMsgs = store.get().messages.filter((m) => m.role === 'assistant' && m.voice);
+    expect(voiceMsgs).toHaveLength(2);
+    expect(voiceMsgs[0]?.content).toBe('first reply');
+    expect(voiceMsgs[1]?.content).toBe('second reply starts');
+    expect(store.get().voiceStreaming).toBe(true);
+  });
+
   it('never routes voice turns through the model chat — only /v1/transcript', async () => {
     const { handleTranscript } = await import('./transcript');
     handleTranscript(f('user', 'hello', true));

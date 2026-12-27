@@ -246,7 +246,11 @@ export function VoiceEngine() {
       }
       if (event.type === 'app.connected') resetVoiceTranscripts();
       feedVoiceTranscript(event);
-      if (event.type === 'app.closed') finalizeVoiceTranscripts(true);
+      // v13.25.14: a reconnect (v13.25.13 supervisor) breaks the socket
+      // mid-turn just like a close does — land the in-flight partials as
+      // final exactly once instead of carrying stale buffers (and a stale
+      // streaming bubble) into the resumed session.
+      if (event.type === 'app.closed' || event.type === 'app.reconnecting') finalizeVoiceTranscripts(true);
       const described = describeVoiceEvent(event);
       if (!described) return;
       reportVoiceState(described.patch);

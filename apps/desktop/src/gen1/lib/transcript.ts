@@ -83,8 +83,11 @@ export function handleTranscript(f: TranscriptFrame): void {
   persist('assistant', text);
 }
 
-/** Called on a fresh voice session: clear guards so the next turn can land. */
+/** Called on a fresh voice session: clear guards so the next turn can land.
+ *  v13.25.14: also drop any stale streaming flag — after a reconnect/reset
+ *  the next reply must push its OWN bubble, never replace an old one. */
 export function resetTranscriptTurn(): void {
   userFinalized = false;
   assistantFinalized = false;
+  store.set({ voiceStreaming: false });
 }

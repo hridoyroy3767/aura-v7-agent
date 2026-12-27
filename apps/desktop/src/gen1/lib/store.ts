@@ -104,7 +104,13 @@ export function streamVoice(text: string): void {
     let i = -1;
     for (let k = msgs.length - 1; k >= 0; k--) { const m = msgs[k]; if (m && m.role === "assistant" && m.voice) { i = k; break; } }
     const cur = i >= 0 ? msgs[i] : undefined;
-    if (cur) msgs[i] = { ...cur, content: text };
+    // v13.25.14 FIELD FIX: only replace the tail bubble while THIS turn is
+    // still streaming (voiceStreaming). The old tail-search replaced the
+    // PREVIOUS turn's finalized bubble too — so a whole session kept exactly
+    // one assistant bubble (at the first turn's slot, scrolled off-screen)
+    // and every later reply silently overwrote it. The user saw his own
+    // bubbles arrive and never hers.
+    if (cur && s.voiceStreaming) msgs[i] = { ...cur, content: text };
     else msgs.push({ id: "a" + Date.now(), role: "assistant", content: text, voice: true });
     return { messages: msgs, voiceStreaming: true };
   });
@@ -116,10 +122,13 @@ export function finalizeVoice(text: string, interrupted: boolean): void {
     let i = -1;
     for (let k = msgs.length - 1; k >= 0; k--) { const m = msgs[k]; if (m && m.role === "assistant" && m.voice) { i = k; break; } }
     const cur = i >= 0 ? msgs[i] : undefined;
-    if (cur) msgs[i] = { ...cur, content: text || cur.content };
+    // v13.25.14: same turn-scoping as streamVoice — a finalized bubble from
+    // an earlier turn is never overwritten; a reply whose partials never
+    // arrived pushes its own bubble instead.
+    if (cur && s.voiceStreaming) msgs[i] = { ...cur, content: text || cur.content };
     else if (text) msgs.push({ id: "a" + Date.now(), role: "assistant", content: text, voice: true });
     return { messages: msgs, voiceStreaming: false };
   });
 }
-export const newChat = () => store.set({ conversationId: null, messages: [], sending: false });
-export async function openConversation(id: string) { try { const r = await get(`/v1/conversations/${id}/messages`); store.set({ conversationId: id, messages: r.messages.map((m: any) => ({ id: m.id, role: m.role, content: m.content })), tab: "CHATS" }); } catch (e) { toast(errText(e), true); } }
+export const newChat = () => store.set({ conversationId: null, messages: [], sending: false, voiceStreaming: false });
+export async function openConversation(id: string) { try { const r = await get(`/v1/conversations/${id}/messages`); store.set({ conversationId: id, messages: r.messages.map((m: any) => ({ id: m.id, role: m.role, content: m.content })), tab: "CHATS", voiceStreaming: false }); } catch (e) { toast(errText(e), true); } }

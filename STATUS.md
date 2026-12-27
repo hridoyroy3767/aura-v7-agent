@@ -1,17 +1,17 @@
 # AURA — build status
 
-Last updated: 2026-12-26 · v13.25.13 · every number below is reproducible with the
+Last updated: 2026-12-27 · v13.25.14 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
 
 - **Installed product:** the GitHub `windows-msi-latest` release carries the v13.25.13
   EXE/MSI (built 2026-12-27 on explicit user order, workflow run 52049142942; CI-verified:
-  frozen-runtime self-test, silent install + uninstall, version-rollback e2e). Source is at v13.25.13;
+  frozen-runtime self-test, silent install + uninstall, version-rollback e2e). Source is at v13.25.14;
   a new installer is produced only on explicit user request — never by default.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
-  Logs & Diagnostics. 272 vitest tests / 35 files, `tsc --noEmit` clean.
+  Logs & Diagnostics. 279 vitest tests / 36 files, `tsc --noEmit` clean.
 - **Runtime:** 83 verbs — 73 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), schema v7, generated
   from `agent/aura_model.json`; 14 IPC ops; deny-by-default policy engine (HMAC-bound
   approval tokens, 120 s, single-use); offline local intents (Bangla + English);
@@ -66,6 +66,40 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.25.14 — Voice replies now appear in the chat (Transcript Manager turn/fragment fixes) (2026-12-27)
+
+User field report (screenshot, v13.25.13 install): the chat box shows only
+his own spoken words; AURA's replies never appear as bubbles, although she
+audibly answers. Three compounding defects in the v13.12 dual-side
+transcription pipeline:
+
+- **One-bubble-ever (the visible cause).** `streamVoice`/`finalizeVoice`
+  searched from the tail for ANY assistant voice bubble and replaced it —
+  including the PREVIOUS turn's finalized one. A session therefore kept
+  exactly one assistant bubble, frozen at the first reply's slot (scrolled
+  off-screen while the list auto-scrolls to the newest user bubble), its
+  content silently overwritten by every later reply. Bubbles are now
+  turn-scoped via the `voiceStreaming` flag: replace only while the current
+  turn streams, push a new bubble otherwise; `newChat`/`openConversation`/
+  session-reset clear the stale flag.
+- **Fragments treated as full text.** Gemini streams `outputTranscription`
+  as pieces during the reply (Google's sample prints each response's text
+  as it arrives); the bridge replaced the bubble text per piece, keeping
+  only the last fragment. The bridge now accumulates pieces (space-joined,
+  punctuation hugging) and still accepts a cumulative snapshot verbatim.
+- **Wrong bubble order.** The user bubble finalized at turnComplete — after
+  the assistant bubble already existed — so replies sat ABOVE their
+  commands. The user side now finalizes the moment the first reply piece
+  arrives. A reconnect (v13.25.13 supervisor) also finalizes in-flight
+  partials exactly once, like a close.
+
+New pins: `bridge/transcripts.test.ts` (fragment accumulation, snapshot
+acceptance, user-first ordering, greeting, barge-in) and two-turn cases in
+`gen1/lib/transcript.test.ts`. Gates: pytest 1018 passed / 20 skipped ·
+vitest 279 passed · tsc clean · audit 93/0/1 · pyflakes clean. Installer
+NOT rebuilt (explicit-order rule): the installed release remains v13.25.13
+until ordered; hardware confirmation pending on the field machine.
 
 ## v13.25.13 — Field fixes: voice session resumption, verified foreground, tab/window control (2026-12-26)
 
