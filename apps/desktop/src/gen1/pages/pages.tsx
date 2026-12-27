@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react"; import { Page } from "./shell"; import { TasksView } from "../components/dashboard";
+import { Fragment, useEffect, useState } from "react"; import { Page } from "./shell"; import { TasksView } from "../components/dashboard";
 import { del, get, post, put, patch as apiPatch, bridge } from "../lib/api";
-import { Sparkles, Package, CheckCircle2, AlertTriangle, HelpCircle, Search, LayoutGrid, Ban, GraduationCap, Clock, FileText, Table, FolderOpen, Image, Video, Music, MessageSquare, BookOpen, Terminal, Brain, Settings, Globe, Download, Power, Trophy, Info, Pause, Play, Trash2, Upload, Store, RefreshCw, Volume2, Sun, CloudSun, Newspaper, Wifi, Camera, Eye, AppWindow, Mic, Zap, Wrench, Activity } from "lucide-react"; import { errText, go, toast, useStore } from "../lib/store";
+import { Sparkles, Package, CheckCircle2, Search, LayoutGrid, Ban, GraduationCap, Clock, FileText, Table, FolderOpen, Image, Video, Music, MessageSquare, BookOpen, Terminal, Brain, Settings, Globe, Download, Trophy, Pause, Play, Upload, Store, RefreshCw, Volume2, Sun, CloudSun, Newspaper, Wifi, Camera, Eye, AppWindow, Mic, Zap, Wrench, Activity, Layers, User, Plus, Shield, EllipsisVertical, RotateCcw, ChevronDown, ChevronUp } from "lucide-react"; import { errText, go, toast, useStore } from "../lib/store";
 
 /* ---------------- MEMORY ---------------- */
 export function MemoryPage() {
@@ -85,28 +85,42 @@ const SK_THEMES = ["blue", "emerald", "amber", "rose", "violet", "cyan"];
 function skillIcon(s: any) {
   const hay = `${s.name} ${s.id} ${s.description ?? ""}`.toLowerCase();
   if (/pdf/.test(hay)) return FileText;
-  if (/excel|spreadsheet|sheet|csv/.test(hay)) return Table;
-  if (/folder|organizer|organiser|tidy/.test(hay)) return FolderOpen;
-  if (/image|photo|screenshot|vision|screen|ocr/.test(hay)) return Image;
-  if (/video|movie|record|Lecture|Lecture/.test(hay)) return Video;
+  if (/youtube/.test(hay)) return Play;
+  if (/excel|spreadsheet|sheet|csv|chart|analytics|data/.test(hay)) return Table;
+  if (/folder|organizer|organiser|tidy|files?\b/.test(hay)) return FolderOpen;
+  if (/image|photo|screenshot|vision|screen|ocr|logo|design|3d|art/.test(hay)) return Image;
+  if (/video|movie|record|camera/.test(hay)) return Video;
   if (/music|audio|sound|volume/.test(hay)) return Music;
-  if (/message|message|mail|contact/.test(hay)) return MessageSquare;
+  if (/security|password|vault|shield|privacy/.test(hay)) return Shield;
+  if (/code|coding|developer|program|debug|git\b/.test(hay)) return Terminal;
+  if (/power|battery|energy/.test(hay)) return Zap;
+  if (/message|mail|contact|chat/.test(hay)) return MessageSquare;
   if (/weather|news|web|search|browser|internet/.test(hay)) return Globe;
   if (/remind|calendar|schedule|clock|timer/.test(hay)) return Clock;
-  if (/system|pc status|doctor|info|battery/.test(hay)) return Settings;
+  if (/system|pc status|doctor|windows|info/.test(hay)) return Settings;
   if (s.type === "executable") return Terminal;
   if (s.type === "learned") return GraduationCap;
   if (s.type === "knowledge") return BookOpen;
   return Brain;
 }
-function skillBadge(s: any) {
-  if (s.type === "executable" && s.trust_level !== "approved")
-    return <span className="sk-badge amber"><AlertTriangle size={12} /> Needs Attention</span>;
-  if ((s.usage_count ?? 0) === 0)
-    return <span className="sk-badge blue"><HelpCircle size={12} /> Not Tested</span>;
-  if (s.status === "enabled")
-    return <span className="sk-badge green"><CheckCircle2 size={12} /> Enabled</span>;
-  return <span className="sk-badge grey"><Ban size={12} /> Disabled</span>;
+/* v13.26.11 — table helpers: status dot+label (reference), type labels, and a
+ * stable category-pill hue so the same category always wears the same color. */
+function skillStatusPill(s: any) {
+  const st = s.status;
+  if (st === "enabled") return <span className="sk-status on"><i />Active</span>;
+  if (st === "disabled") return <span className="sk-status off"><i />Disabled</span>;
+  if (st === "pending_approval") return <span className="sk-status pend"><i />Pending</span>;
+  if (st === "error") return <span className="sk-status err"><i />Error</span>;
+  if (st === "executing") return <span className="sk-status run"><i />Running</span>;
+  return <span className="sk-status inst"><i />Installed</span>;
+}
+const SK_TYPE_LABEL: Record<string, string> = { knowledge: "Knowledge", learned: "Learned", executable: "Executable" };
+function catPillClass(cat: string): string {
+  let h = 0; for (const c of cat) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return "cat" + (h % 6);
+}
+function skillCategory(s: any): string {
+  return s.manifest?.category || (s.type === "learned" ? "Learned" : s.source === "builtin" ? "Builtin" : "General");
 }
 function SkillLibrary() {
   const [skills, setSkills] = useState<any[]>([]); const [stats, setStats] = useState<any>(null);
@@ -117,6 +131,8 @@ function SkillLibrary() {
   const [mktUrl, setMktUrl] = useState(""); const [mktEntries, setMktEntries] = useState<any[]>([]);
   const [syncPath, setSyncPath] = useState(""); const [syncMsg, setSyncMsg] = useState("");
   const [libFilter, setLibFilter] = useState("all"); const [libQuery, setLibQuery] = useState("");
+  const [sortKey, setSortKey] = useState(""); const [sortDir, setSortDir] = useState(1);
+  const [menuId, setMenuId] = useState("");
   const load = async () => {
     try { const r = await get("/v1/skills"); setSkills(r.skills ?? []); setStats(r.stats ?? null); setErr(""); }
     catch (e) { setErr("Skill engine is not answering right now — the tool list below still works."); }
@@ -148,70 +164,116 @@ function SkillLibrary() {
     if (r) { setPreview(null); setImpPath(""); }
   };
   const enabledCount = skills.filter((x) => x.status === "enabled").length;
-  const attentionCount = skills.filter((x) => x.status === "enabled" && x.type === "executable" && x.trust_level !== "approved").length;
-  const notTestedCount = skills.filter((x) => (x.usage_count ?? 0) === 0).length;
-  const SKILL_RENDER_CAP = 120;  // v13.26.10: the shipped library is 3,000+ skills — render a page, search narrows
+  const disabledCount = skills.filter((x) => x.status === "disabled").length;
+  const learnedCount = skills.filter((x) => x.type === "learned").length;
+  const usedCount = skills.filter((x) => (x.usage_count ?? 0) > 0).length;
+  const SKILL_RENDER_CAP = 120;  // the library is 3,000+ skills — render a page, search narrows
   const shownSkills = skills.filter((x) => {
-    if (libFilter === "enabled" && x.status !== "enabled") return false;
-    if (libFilter === "disabled" && x.status !== "disabled") return false;
-    if ((libFilter === "learned" || libFilter === "pending") && x.type !== "learned") return false;
+    if (libFilter === "library" && x.source !== "builtin" && x.source !== "imported") return false;
+    if (libFilter === "installed" && x.status !== "enabled" && x.status !== "installed") return false;
+    if (libFilter === "my" && x.source !== "user" && x.source !== "learned" && x.type !== "learned") return false;
+    if (libFilter === "pending" && x.type !== "learned") return false;
     if (libQuery.trim()) {
       const hay = `${x.name} ${x.id} ${x.description ?? ""}`.toLowerCase();
       if (!hay.includes(libQuery.trim().toLowerCase())) return false;
     }
     return true;
+  }).sort((a, b) => {
+    if (libFilter === "history") return (b.last_used ?? 0) - (a.last_used ?? 0);
+    if (!sortKey) return 0;
+    if (sortKey === "name") return sortDir * String(a.name).localeCompare(String(b.name));
+    if (sortKey === "usage") return sortDir * ((a.usage_count ?? 0) - (b.usage_count ?? 0));
+    return sortDir * ((a.last_used ?? 0) - (b.last_used ?? 0));
   });
-  const FILTERS = [
-    ["all", "All Skills", LayoutGrid, skills.length],
-    ["enabled", "Enabled", CheckCircle2, enabledCount],
-    ["disabled", "Disabled", Ban, skills.filter((x) => x.status === "disabled").length],
-    ["learned", "Learned", GraduationCap, skills.filter((x) => x.type === "learned").length],
-    ["pending", "Pending Approval", Clock, drafts.length],
+  const toggleSort = (k: string) => { if (sortKey === k) setSortDir(-sortDir); else { setSortKey(k); setSortDir(k === "name" ? 1 : -1); } };
+  const focusImport = () => {
+    document.getElementById("sk-import-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setTimeout(() => document.getElementById("sk-import-input")?.focus(), 350);
+  };
+  const createSkill = () => {
+    // AURA's real creation path: it drafts learned skills from successful
+    // multi-step runs (Pending approvals below) — authored skills arrive via
+    // Import. No fake editor: point at the real panel and say so plainly.
+    document.getElementById("sk-drafts-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    toast(drafts.length
+      ? "AURA drafted new skills from your successful runs — approve below to create yours."
+      : "AURA creates learned skills automatically from successful multi-step runs — ask it to do a job, then approve the draft in Pending. To add your own skill file, use Import Skill.");
+  };
+  const TABS = [
+    ["all", "All Skills", LayoutGrid],
+    ["library", "Library", Layers],
+    ["installed", "Installed", Download],
+    ["my", "My Skills", User],
+    ["pending", "Pending", Clock],
+    ["history", "History", RotateCcw],
   ] as const;
-  return <>
+  return <div className="sk-page">
     <div className="sk-hero">
       <div className="sk-hero-l">
-        <div className="sk-hero-ico"><Sparkles size={30} /></div>
+        <div className="sk-hero-ico"><Sparkles size={26} /></div>
         <div>
-          <h3 className="sk-hero-title">Skills Library</h3>
-          <div className="sk-hero-sub">Discover and use powerful skills to get more done with AURA.</div>
+          <h3 className="sk-hero-title">Skills</h3>
+          <div className="sk-hero-sub">Manage, install and use powerful Skills.</div>
         </div>
       </div>
-      <div className="sk-stats">
-        <div className="sk-stat violet"><span className="ic"><Package size={17} /></span><span><b>{skills.length}</b><small>Total Skills</small></span></div>
-        <div className="sk-stat green"><span className="ic"><CheckCircle2 size={17} /></span><span><b>{enabledCount}</b><small>Enabled</small></span></div>
-        <div className="sk-stat amber"><span className="ic"><AlertTriangle size={17} /></span><span><b>{attentionCount}</b><small>Needs Attention</small></span></div>
-        <div className="sk-stat blue"><span className="ic"><HelpCircle size={17} /></span><span><b>{notTestedCount}</b><small>Not Tested</small></span></div>
+      <div className="sk-hero-actions">
+        <button className="sk-btn sk-btn-import" onClick={focusImport}><Upload size={15} /> Import Skill</button>
+        <button className="sk-btn sk-btn-create" onClick={createSkill}><Plus size={15} /> Create Skill</button>
       </div>
     </div>
-    <div className="sk-steps">
-      <div className="sk-step"><span className="sk-step-ic blue"><Download size={18} /></span><span><b>1 · Add a skill</b><small>Import a folder/ZIP, or install one from the Marketplace below.</small></span></div>
-      <div className="sk-step"><span className="sk-step-ic green"><Power size={18} /></span><span><b>2 · Enable it</b><small>Press Enable on its card below. New skills always start switched OFF, so nothing runs by surprise.</small></span></div>
-      <div className="sk-step"><span className="sk-step-ic violet"><MessageSquare size={18} /></span><span><b>3 · Just ask</b><small>Talk to AURA in chat or voice — “summarize this PDF”, “organize my downloads”. It picks the right skill itself.</small></span></div>
-    </div>
     {err && <div className="hl-note" style={{ marginBottom: 12 }}>{err}</div>}
-    <div className="sk-filters">
-      {FILTERS.map(([id, label, Icon, count]) => <button key={id} className={"sk-chipf" + (libFilter === id ? " active" : "")} onClick={() => setLibFilter(id)}><Icon size={14} /> {label}{id === "pending" && count > 0 ? <span className="sk-chipf-n">{count}</span> : null}</button>)}
-      <span style={{ flex: 1 }} />
+    <div className="sk-tabsbar">
+      <div className="sk-tabs">
+        {TABS.map(([id, label, Icon]) => <button key={id} className={"sk-tab" + (libFilter === id ? " active" : "")} onClick={() => setLibFilter(id)}><Icon size={14} /> {label}{id === "pending" && drafts.length > 0 ? <span className="sk-tab-n">{drafts.length}</span> : null}</button>)}
+      </div>
       <div className="sk-search"><Search size={15} /><input placeholder="Search skills…" value={libQuery} onChange={(e) => setLibQuery(e.target.value)} /></div>
     </div>
-    {!!shownSkills.length && <div style={{ marginBottom: 14 }}>
+    <div className="sk-statsbar">
+      <div className="sk-stat6"><span className="ic blue"><Package size={16} /></span><span><b>{skills.length}</b><small>Total Skills</small></span></div>
+      <div className="sk-stat6"><span className="ic green"><CheckCircle2 size={16} /></span><span><b>{enabledCount}</b><small>Active</small></span></div>
+      <div className="sk-stat6"><span className="ic grey"><Pause size={16} /></span><span><b>{disabledCount}</b><small>Disabled</small></span></div>
+      <div className="sk-stat6"><span className="ic violet"><GraduationCap size={16} /></span><span><b>{learnedCount}</b><small>Learned</small></span></div>
+      <div className="sk-stat6"><span className="ic amber"><Clock size={16} /></span><span><b>{drafts.length}</b><small>Pending</small></span></div>
+      <div className="sk-stat6"><span className="ic cyan"><Activity size={16} /></span><span><b>{usedCount}</b><small>Recent Usage</small></span></div>
+    </div>
+    {!!shownSkills.length && <div className="sk-tablewrap">
       {shownSkills.length > SKILL_RENDER_CAP && <div className="hl-note" style={{ marginBottom: 10 }}>Showing {SKILL_RENDER_CAP} of {shownSkills.length} skills — refine with Search.</div>}
-      {shownSkills.slice(0, SKILL_RENDER_CAP).map((s, i) => { const Icon = skillIcon(s); const theme = SK_THEMES[i % SK_THEMES.length]; return <div key={s.id} className={`sk-card theme-${theme}`}>
-        <div className="sk-icon"><Icon size={27} /></div>
-        <div className="sk-main">
-          <div className="sk-name-row"><b>{s.name}</b>{skillBadge(s)}<span className="sk-typechip">{s.type}</span></div>
-          <div className="sk-desc">{s.description}</div>
-          <div className="sk-meta"><Info size={12} /> v{s.version} · {(s.tools ?? []).length} tool(s) · Used {s.usage_count ?? 0}× ({s.success_count ?? 0} ok, {s.failure_count ?? 0} failed) · Last {fmtWhen(s.last_used)}</div>
-          <div className="sk-actions">
-            <button className="mini dim" onClick={() => openDetail(s.id)}>{openId === s.id ? "Hide details" : "Details"}</button>
-            {s.status === "enabled"
-              ? <button className="mini dim" onClick={() => act(`/v1/skills/${s.id}/disable`, {}, "Skill disabled.")}><Pause size={12} /> Disable</button>
-              : <button className="mini" onClick={() => act(`/v1/skills/${s.id}/enable`, {}, "Skill enabled.")}><Play size={12} /> Enable</button>}
-            {s.source !== "builtin" && <button className="mini danger" onClick={async () => { if (confirm(`Remove skill "${s.name}"? This deletes its registration (and its imported files).`)) { try { await del(`/v1/skills/${s.id}`); toast("Skill removed."); load(); } catch (e) { toast(errText(e), true); } } }}><Trash2 size={12} /> Remove</button>}
-          </div>
-          {openId === s.id && detail && <div style={{ marginTop: 12, borderTop: "1px solid rgba(255,255,255,.09)", paddingTop: 12 }}>
-            <div style={{ color: "#9fb2ba", fontSize: 12 }}>
+      <table className="sk-table">
+        <thead><tr>
+          <th className="sk-th-num">#</th>
+          <th><button className="sk-sort" onClick={() => toggleSort("name")}>Skill Name{sortKey === "name" ? (sortDir === 1 ? <ChevronUp size={12} /> : <ChevronDown size={12} />) : null}</button></th>
+          <th>Type</th>
+          <th>Category</th>
+          <th>Version</th>
+          <th>Status</th>
+          <th><button className="sk-sort" onClick={() => toggleSort("used")}>Last Used{sortKey === "used" ? (sortDir === 1 ? <ChevronUp size={12} /> : <ChevronDown size={12} />) : null}</button></th>
+          <th><button className="sk-sort" onClick={() => toggleSort("usage")}>Usage Count{sortKey === "usage" ? (sortDir === 1 ? <ChevronUp size={12} /> : <ChevronDown size={12} />) : null}</button></th>
+          <th className="sk-th-act">Actions</th>
+        </tr></thead>
+        <tbody>
+          {shownSkills.slice(0, SKILL_RENDER_CAP).map((s, i) => { const Icon = skillIcon(s); const cat = skillCategory(s); const isOpen = openId === s.id; return <Fragment key={s.id}>
+            <tr className={isOpen ? "open" : ""}>
+              <td className="sk-td-num">{i + 1}</td>
+              <td><div className="sk-namecell"><span className={"sk-tile theme-" + SK_THEMES[i % SK_THEMES.length]}><Icon size={17} /></span><span className="sk-namecell-t"><b>{s.name}</b><small>{s.description}</small></span></div></td>
+              <td><span className={"sk-typepill t-" + s.type}>{SK_TYPE_LABEL[s.type] ?? s.type}</span></td>
+              <td><span className={"sk-catpill " + catPillClass(cat)}>{cat}</span></td>
+              <td className="sk-td-ver">v{s.version ?? "—"}</td>
+              <td>{skillStatusPill(s)}</td>
+              <td className="sk-td-dim">{fmtWhen(s.last_used)}</td>
+              <td className="sk-td-dim">{s.usage_count ?? 0}</td>
+              <td><div className="sk-rowact">
+                <button className={"sk-toggle" + (s.status === "enabled" ? " on" : "")} role="switch" aria-checked={s.status === "enabled"} aria-label={s.status === "enabled" ? `Disable ${s.name}` : `Enable ${s.name}`} onClick={() => s.status === "enabled" ? act(`/v1/skills/${s.id}/disable`, {}, "Skill disabled.") : act(`/v1/skills/${s.id}/enable`, {}, "Skill enabled.")}><i /></button>
+                <div className="sk-kebabwrap">
+                  <button className="sk-kebab" aria-label={`More actions for ${s.name}`} onClick={() => setMenuId(menuId === s.id ? "" : s.id)}><EllipsisVertical size={15} /></button>
+                  {menuId === s.id && <div className="sk-menu">
+                    <button onClick={() => { setMenuId(""); openDetail(s.id); }}>{isOpen ? "Hide details" : "Details"}</button>
+                    {s.source !== "builtin" && <button className="danger" onClick={async () => { setMenuId(""); if (confirm(`Remove skill "${s.name}"? This deletes its registration (and its imported files).`)) { try { await del(`/v1/skills/${s.id}`); toast("Skill removed."); load(); } catch (e) { toast(errText(e), true); } } }}>Remove</button>}
+                    <div className="sk-menu-meta">v{s.version ?? "—"} · {(s.tools ?? []).length} tool(s) · Used {s.usage_count ?? 0}× ({s.success_count ?? 0} ok, {s.failure_count ?? 0} failed)</div>
+                  </div>}
+                </div>
+              </div></td>
+            </tr>
+            {isOpen && detail && <tr className="sk-detailrow"><td colSpan={9}><div style={{ color: "#9fb2ba", fontSize: 12 }}>
               Source: {detail.source} · trust: {detail.trust_level} · tools: {(detail.tools ?? []).join(", ") || "—"}
             </div>
             {detail.type === "learned" && detail.manifest?.instructions &&
@@ -236,14 +298,15 @@ function SkillLibrary() {
               {detail.recent_history.map((h: any) => <div key={h.id} style={{ fontSize: 12, color: "#c3d3db" }}>
                 {fmtWhen(h.started_at)} — {h.execution_status}{h.error_summary ? ` · ${h.error_summary}` : ""}
               </div>)}
-            </div>}
-          </div>}
-        </div>
-      </div>; })}
+            </div>}</td></tr>}
+          </Fragment>; })}
+        </tbody>
+      </table>
     </div>}
     {!skills.length && !err && <div className="hl-note" style={{ marginBottom: 12 }}>No skills registered yet — import one below to get started.</div>}
     {!!skills.length && !shownSkills.length && <div className="hl-note" style={{ marginBottom: 12 }}>No skills match this filter{libQuery.trim() ? ` for “${libQuery.trim()}”` : ""}.</div>}
-    {!!drafts.length && <div className="card sk-sect a" style={{ marginBottom: 14 }}>
+
+    {!!drafts.length && <div id="sk-drafts-panel" className="card sk-sect a" style={{ marginBottom: 14 }}>
       <h4><Trophy size={16} style={{ verticalAlign: "-3px", color: "#e5b85c" }} /> Pending approvals — learned from successful runs</h4>
       <div style={{ color: "#8b98a0", marginBottom: 8 }}>AURA noticed a multi-step job that worked and drafted a reusable routine. Nothing runs until you approve it — press <b>Approve &amp; enable</b> to keep it as a learned skill, or Reject to throw it away.</div>
       {drafts.map((d) => { const pr = d.proposed ?? {}; return <div key={d.id} className="row-item">
@@ -259,11 +322,11 @@ function SkillLibrary() {
         </div>
       </div>; })}
     </div>}
-    <div className="card sk-sect b" style={{ marginBottom: 18 }}>
+    <div id="sk-import-panel" className="card sk-sect b" style={{ marginBottom: 18 }}>
       <h4><Upload size={16} style={{ verticalAlign: "-3px" }} /> Import a skill — step 1: add your own</h4>
       <div style={{ color: "#8b98a0", marginBottom: 8 }}>Point AURA at a skill folder or ZIP on this PC (a folder with SKILL.md for knowledge skills, or skill.json + code for executable ones). Press Validate to check it first — installing never switches a skill on automatically; you press Enable on its card when you're ready.</div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        <input className="smallin" style={{ flex: 1, minWidth: 260 }} placeholder="C:\Users\you\my-skill  or  C:\Users\you\my-skill.zip" value={impPath} onChange={(e) => setImpPath(e.target.value)} />
+        <input className="smallin" style={{ flex: 1, minWidth: 260 }} placeholder="C:\Users\you\my-skill  or  C:\Users\you\my-skill.zip" id="sk-import-input" value={impPath} onChange={(e) => setImpPath(e.target.value)} />
         <button className="mini" disabled={!impPath.trim()} onClick={validateImport}>Validate</button>
         <button className="mini" disabled={!impPath.trim() || !preview} onClick={installImport}>Install</button>
       </div>
@@ -313,7 +376,7 @@ function SkillLibrary() {
       </div>
       {syncMsg && <div style={{ marginTop: 8, fontSize: 12, color: "#9fb2ba" }}>{syncMsg}</div>}
     </div>
-  </>;
+  </div>;
 }
 
 export function SkillsPage() {
