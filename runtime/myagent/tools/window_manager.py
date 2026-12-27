@@ -26,9 +26,13 @@ no repeated focus stealing — a fixed small sequence, `retries` bounded
 comes first because a background process may legally call it where
 SetForegroundWindow alone is refused. Field evidence (v13.25.12, HP laptop):
 once Windows' foreground-lock timeout has expired for this long-lived
-background sidecar, even SwitchToThisWindow is refused, so ONE bounded
-AttachThreadInput-assisted attempt follows a failed plain attempt (attach,
-SetForegroundWindow/BringWindowToTop, detach in `finally`). Every attempt is
+background sidecar, even SwitchToThisWindow is refused, so bounded
+AttachThreadInput-assisted attempts follow a failed plain attempt
+(v13.26.6: attach to BOTH the target window's thread and the current
+foreground thread, tap Alt to clear the lock, then
+SetForegroundWindow/BringWindowToTop, detach in `finally`, verify again;
+the 2026-12-27 field evidence showed attaching only the foreground thread
+was still refused). Every attempt is
 still followed by real GetForegroundWindow verification — `foreground` is
 only ever True when Windows itself confirms it.
 
@@ -155,6 +159,8 @@ def _configure_user32(user32: Any, ct: Any = None) -> Any:
     try:
         user32.AttachThreadInput.argtypes = [wt.DWORD, wt.DWORD, wt.BOOL]
         user32.AttachThreadInput.restype = wt.BOOL
+        user32.keybd_event.argtypes = [wt.BYTE, wt.BYTE, wt.DWORD, wt.ULONG_PTR]
+        user32.keybd_event.restype = None
     except AttributeError:
         pass
     user32.GetWindowRect.argtypes = [wt.HWND, ct.POINTER(_RECT)]
@@ -323,35 +329,75 @@ class Win32Api:
             pass
 
     def foreground_assisted(self, hwnd: int) -> bool:
-        """v13.25.13 — ONE AttachThreadInput-assisted foreground attempt.
+        """v13.26.6 assisted attempt — delegating to _assisted_foreground."""
+        return _assisted_foreground(self, hwnd)
 
-        This sidecar is a long-lived BACKGROUND process: once Windows'
-        foreground-lock timeout expires, SwitchToThisWindow and
-        SetForegroundWindow are both refused (the v13.25.12 field symptom
-        "opened but stayed behind"). Attaching this thread to the CURRENT
-        foreground window's thread for the duration of the call is the
-        standard way around that lock; the detach is in `finally`, and the
-        caller still verifies with GetForegroundWindow afterwards. Returns
-        False (never raises) whenever the current foreground thread cannot
-        be determined or attached."""
+
+def _assisted_foreground(api, hwnd: int) -> bool:
+    """v13.26.6 — ONE AttachThreadInput-assisted foreground attempt done
+    the classic way (module-level so tests drive the REAL recipe against
+    a fake lock-model backend; Win32Api.foreground_assisted delegates here)
+    the way Windows actually permits it (the classic recipe used by
+    Chromium's desktop window code):
+
+    this sidecar is a long-lived BACKGROUND process, so once the
+    foreground-lock timeout expires SetForegroundWindow is refused
+    outright — and the v13.25.13 attempt, which attached ONLY to the
+    current foreground window's thread, was ALSO refused on the field
+    HP laptop (2026-12-27: `open_folder ok` ×3, Explorer stayed behind
+    the chat). The recipe that lifts the lock:
+
+      1. attach this thread to the TARGET window's thread AND to the
+         current foreground window's thread (the input queues merge —
+         that merge is what makes the foreground call legal),
+      2. tap Alt (keybd_event down+up): Windows clears the foreground
+         lock for a process whose thread has "input" from a foreground
+         thread — the well-known side effect,
+      3. SetForegroundWindow + BringWindowToTop while attached,
+      4. detach everything in `finally`; the caller still verifies with
+         GetForegroundWindow afterwards.
+
+    Returns False (never raises) whenever a thread cannot be determined
+    or attached — assistance is best-effort, verification decides."""
+    try:
+        user32 = api._user32
+        cur_tid = api._ctypes.windll.kernel32.GetCurrentThreadId()
+        attached: list[int] = []
         try:
-            user32 = self._user32
-            fg = self.get_foreground()
-            if not fg:
+            fg = api.get_foreground()
+            tids = []
+            if fg:
+                fg_tid = user32.GetWindowThreadProcessId(
+                    wintypes.HWND(int(fg)), None)
+                if fg_tid and fg_tid != cur_tid and fg_tid not in tids:
+                    tids.append(fg_tid)
+            tgt_tid = user32.GetWindowThreadProcessId(
+                wintypes.HWND(int(hwnd)), None)
+            if tgt_tid and tgt_tid != cur_tid and tgt_tid not in tids:
+                tids.append(tgt_tid)
+            for tid in tids:
+                if user32.AttachThreadInput(cur_tid, tid, True):
+                    attached.append(tid)
+            if not attached:
                 return False
-            fg_tid = user32.GetWindowThreadProcessId(wintypes.HWND(int(fg)), None)
-            cur_tid = self._ctypes.windll.kernel32.GetCurrentThreadId()
-            if not fg_tid or fg_tid == cur_tid:
-                return False
-            if not user32.AttachThreadInput(cur_tid, fg_tid, True):
-                return False
+            # tap Alt while attached — clears the foreground lock
             try:
-                return bool(self.set_foreground(hwnd) or self.bring_to_top(hwnd))
-            finally:
-                user32.AttachThreadInput(cur_tid, fg_tid, False)
-        except Exception:  # noqa: BLE001 — assistance is best-effort; verification decides
-            return False
-
+                user32.keybd_event(0x12, 0, 0, 0)          # VK_MENU down
+                user32.keybd_event(0x12, 0, 2, 0)          # KEYEVENTF_KEYUP
+            except Exception:  # noqa: BLE001 — the tap is an aid, not the act
+                pass
+            ok = bool(api.set_foreground(hwnd))
+            if not ok:
+                ok = api.bring_to_top(hwnd) or api.set_foreground(hwnd)
+            return ok
+        finally:
+            for tid in attached:
+                try:
+                    user32.AttachThreadInput(cur_tid, tid, False)
+                except Exception:  # noqa: BLE001 — detach best-effort
+                    pass
+    except Exception:  # noqa: BLE001 — assistance is best-effort; verification decides
+        return False
 
 def _new_result(**base: Any) -> dict:
     """The §7 structure — every key present, real values only, never defaults
@@ -593,10 +639,28 @@ class WindowManager:
                 # assisted call (test fakes) simply skip it.
                 assisted = getattr(api, "foreground_assisted", None)
                 if assisted is not None:
-                    assisted_ok = bool(assisted(hwnd))
-                    self._stage("foreground_activation_assisted", assisted_ok,
-                                "AttachThreadInput-assisted SetForegroundWindow")
-                    fg_ok = api.get_foreground() == hwnd and api.is_window(hwnd)
+                    assisted_ok = False
+                    for _a_try in range(3):
+                        try:
+                            assisted_ok = bool(assisted(hwnd))
+                        except Exception:  # noqa: BLE001 — assistance never breaks activation
+                            assisted_ok = False
+                        self._stage("foreground_activation_assisted", assisted_ok,
+                                    "AttachThreadInput-assisted SetForegroundWindow")
+                        fg_ok = api.get_foreground() == hwnd and api.is_window(hwnd)
+                        if fg_ok:
+                            break
+                        # retry only while the attempt is doing something:
+                        # the foreground window actually changed, or the
+                        # call itself reported success (the lock may need a
+                        # moment). A hard refusal repeats identically —
+                        # stop instead of stealing focus three times.
+                        now_fg = api.get_foreground()
+                        if now_fg == hwnd:
+                            fg_ok = api.is_window(hwnd)
+                            break
+                        if not assisted_ok and _a_try > 0:
+                            break
             result["foreground"] = fg_ok
             result["focused"] = fg_ok      # a verified foreground window IS the focused one
             self._stage("foreground_activation", fg_ok,

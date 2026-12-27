@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "13.26.5"
+VERSION = "13.26.6"
 
 
 def test_single_version_everywhere():
@@ -30,10 +30,10 @@ def test_single_version_everywhere():
 def test_counts_in_docs_match_last_full_gate():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     status = (ROOT / "STATUS.md").read_text(encoding="utf-8")
-    assert "1088 passing + 20" in readme
-    assert "1088 pytest passed, 20 skipped" in status
+    assert "1094 passing + 20" in readme
+    assert "1094 pytest passed, 20 skipped" in status
     assert "280 vitest tests / 36 files" in status
-    assert "pytest 1088 passed / 20 skipped, vitest 280 passed" in readme
+    assert "pytest 1094 passed / 20 skipped, vitest 280 passed" in readme
 
 
 def test_permission_scope_prose_matches_contract():

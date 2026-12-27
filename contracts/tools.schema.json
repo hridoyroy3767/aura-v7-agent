@@ -1539,7 +1539,7 @@
       "timeoutMs": 10000,
       "idempotent": false,
       "scope": "local-reversible",
-      "returns": "opened + the real path/pid + the activation verdict (foreground, or the honest blocked reason)",
+      "returns": "opened + the real path/pid + foreground=true only when Windows VERIFIED the folder window in front, else foreground=false with the honest blocked reason; never claim in-front unless foreground=true",
       "argsSpec": "path: a known folder name (downloads/documents/desktop/pictures/music/videos) or an existing directory (1..260)",
       "argsSchema": {
         "type": "object",
