@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"; import { Page } from "./shell"; import { TasksView } from "../components/dashboard";
 import { del, get, post, put, patch as apiPatch, bridge } from "../lib/api";
-import { Sparkles, Package, CheckCircle2, AlertTriangle, HelpCircle, Search, LayoutGrid, Ban, GraduationCap, Clock, FileText, Table, FolderOpen, Image, Video, Music, MessageSquare, BookOpen, Terminal, Brain, Settings, Globe, Download, Power, Trophy, Info, Pause, Play, Trash2, Upload, Store, RefreshCw } from "lucide-react"; import { errText, go, toast, useStore } from "../lib/store";
+import { Sparkles, Package, CheckCircle2, AlertTriangle, HelpCircle, Search, LayoutGrid, Ban, GraduationCap, Clock, FileText, Table, FolderOpen, Image, Video, Music, MessageSquare, BookOpen, Terminal, Brain, Settings, Globe, Download, Power, Trophy, Info, Pause, Play, Trash2, Upload, Store, RefreshCw, Volume2, Sun, CloudSun, Newspaper, Wifi, Camera, Eye, AppWindow, Mic, Zap, Wrench, Activity } from "lucide-react"; import { errText, go, toast, useStore } from "../lib/store";
 
 /* ---------------- MEMORY ---------------- */
 export function MemoryPage() {
@@ -37,6 +37,33 @@ const SKILL_GROUPS: Record<string, { label: string; sub: string }> = {
   "Screen & vision": { label: "Screen & vision", sub: "See your screen, explain it, and click or type when you ask." },
   "Windows control": { label: "Apps & windows", sub: "Open apps and bring windows to the front." },
 };
+/* v13.26.5 — full-page redesign: an icon for every tool group and verb,
+ * so the built-in capability list reads as colorful cards, not raw rows. */
+const CATEGORY_ICONS: Record<string, any> = {
+  "Internet & research": Globe, "System": Activity, "Sound & display": Volume2,
+  "Browser & media": Play, "Network": Wifi, "Files & shell": FolderOpen,
+  "Memory": Brain, "Messaging & forms": MessageSquare,
+  "Screen & vision": Eye, "Windows control": AppWindow,
+};
+function toolIcon(t: any) {
+  const hay = `${t.verb} ${t.description ?? ""}`.toLowerCase();
+  if (/volume|mute|sound/.test(hay)) return Volume2;
+  if (/brightness|bright/.test(hay)) return Sun;
+  if (/weather/.test(hay)) return CloudSun;
+  if (/news/.test(hay)) return Newspaper;
+  if (/wifi|wi-fi|network/.test(hay)) return Wifi;
+  if (/screenshot|capture|record/.test(hay)) return Camera;
+  if (/memory|remember|recall|forget/.test(hay)) return Brain;
+  if (/message|contact|mail/.test(hay)) return MessageSquare;
+  if (/folder|file|document|spreadsheet/.test(hay)) return FolderOpen;
+  if (/window|app|focus|launch/.test(hay)) return AppWindow;
+  if (/image|photo|vision|ocr|screen|click|type/.test(hay)) return Eye;
+  if (/video|youtube|media|play/.test(hay)) return Play;
+  if (/music|audio|radio/.test(hay)) return Music;
+  if (/shell|terminal|command/.test(hay)) return Terminal;
+  if (/reminder|calendar|clock|timer/.test(hay)) return Clock;
+  return Wrench;
+}
 const humanizeVerb = (verb: string) =>
   verb.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()
     .replace(/\burl\b/g, "URL").replace(/\bui\b/g, "UI").replace(/\bapi\b/g, "API")
@@ -149,6 +176,7 @@ function SkillLibrary() {
           <div className="sk-hero-sub">Discover and use powerful skills to get more done with AURA.</div>
         </div>
       </div>
+      <div className="sk-orb" aria-hidden="true" />
       <div className="sk-stats">
         <div className="sk-stat violet"><span className="ic"><Package size={17} /></span><span><b>{skills.length}</b><small>Total Skills</small></span></div>
         <div className="sk-stat green"><span className="ic"><CheckCircle2 size={17} /></span><span><b>{enabledCount}</b><small>Enabled</small></span></div>
@@ -169,7 +197,8 @@ function SkillLibrary() {
     </div>
     {!!shownSkills.length && <div style={{ marginBottom: 14 }}>
       {shownSkills.map((s, i) => { const Icon = skillIcon(s); const theme = SK_THEMES[i % SK_THEMES.length]; return <div key={s.id} className={`sk-card theme-${theme}`}>
-        <span className="sk-watermark"><Icon size={132} strokeWidth={1} /></span>
+        <svg className="sk-wave" viewBox="0 0 600 70" preserveAspectRatio="none" aria-hidden="true"><path d="M0,45 C140,15 280,65 420,35 C500,18 560,30 600,22 L600,70 L0,70 Z" /></svg>
+        <span className="sk-medal"><Icon size={46} strokeWidth={1.3} /></span>
         <div className="sk-icon"><Icon size={27} /></div>
         <div className="sk-main">
           <div className="sk-name-row"><b>{s.name}</b>{skillBadge(s)}<span className="sk-typechip">{s.type}</span></div>
@@ -215,7 +244,7 @@ function SkillLibrary() {
     </div>}
     {!skills.length && !err && <div className="hl-note" style={{ marginBottom: 12 }}>No skills registered yet — import one below to get started.</div>}
     {!!skills.length && !shownSkills.length && <div className="hl-note" style={{ marginBottom: 12 }}>No skills match this filter{libQuery.trim() ? ` for “${libQuery.trim()}”` : ""}.</div>}
-    {!!drafts.length && <div className="card" style={{ marginBottom: 14 }}>
+    {!!drafts.length && <div className="card sk-sect a" style={{ marginBottom: 14 }}>
       <h4><Trophy size={16} style={{ verticalAlign: "-3px", color: "#e5b85c" }} /> Pending approvals — learned from successful runs</h4>
       <div style={{ color: "#8b98a0", marginBottom: 8 }}>AURA noticed a multi-step job that worked and drafted a reusable routine. Nothing runs until you approve it — press <b>Approve &amp; enable</b> to keep it as a learned skill, or Reject to throw it away.</div>
       {drafts.map((d) => { const pr = d.proposed ?? {}; return <div key={d.id} className="row-item">
@@ -231,7 +260,7 @@ function SkillLibrary() {
         </div>
       </div>; })}
     </div>}
-    <div className="card" style={{ marginBottom: 18 }}>
+    <div className="card sk-sect b" style={{ marginBottom: 18 }}>
       <h4><Upload size={16} style={{ verticalAlign: "-3px" }} /> Import a skill — step 1: add your own</h4>
       <div style={{ color: "#8b98a0", marginBottom: 8 }}>Point AURA at a skill folder or ZIP on this PC (a folder with SKILL.md for knowledge skills, or skill.json + code for executable ones). Press Validate to check it first — installing never switches a skill on automatically; you press Enable on its card when you're ready.</div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -245,7 +274,7 @@ function SkillLibrary() {
         {!!preview.warnings?.length && preview.warnings.map((w: string) => <div key={w} className="hl-note" style={{ marginTop: 6 }}>{w}</div>)}
       </div>}
     </div>
-    <div className="card" style={{ marginBottom: 14 }}>
+    <div className="card sk-sect e" style={{ marginBottom: 14 }}>
       <h4><Terminal size={16} style={{ verticalAlign: "-3px" }} /> Executable execution</h4>
       <div style={{ color: "#8b98a0", marginBottom: 8 }}>
         Currently <b style={{ color: stats?.executable_execution_enabled ? "#c9803a" : "#7fb069" }}>{stats?.executable_execution_enabled ? "ON" : "OFF"}</b> (default OFF).
@@ -258,7 +287,7 @@ function SkillLibrary() {
         await act("/v1/skills/executable-set", { enabled: turnOn }, turnOn ? "Executable execution is ON." : "Executable execution is OFF.");
       }}>{stats?.executable_execution_enabled ? "Turn OFF" : "Turn ON (I understand the risk)"}</button>
     </div>
-    <div className="card" style={{ marginBottom: 14 }}>
+    <div className="card sk-sect c" style={{ marginBottom: 14 }}>
       <h4><Store size={16} style={{ verticalAlign: "-3px" }} /> Marketplace — step 1 (alternative): get skills online</h4>
       <div style={{ color: "#8b98a0", marginBottom: 8 }}>Browse a skill index (an https JSON file listing packages with SHA-256 pins). Installing only downloads + validates + installs DISABLED — nothing runs from there until you enable it.</div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -275,7 +304,7 @@ function SkillLibrary() {
         </div>)}
       </div>}
     </div>
-    <div className="card" style={{ marginBottom: 18 }}>
+    <div className="card sk-sect d" style={{ marginBottom: 18 }}>
       <h4><RefreshCw size={16} style={{ verticalAlign: "-3px" }} /> Library sync (cloud folder)</h4>
       <div style={{ color: "#8b98a0", marginBottom: 8 }}>Export your whole skill library into a folder — point it at a <b>Google Drive or Dropbox synced folder</b> and your skills follow you to your other PC. Importing on the other side lands everything DISABLED; identical skills are skipped.</div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -304,26 +333,39 @@ export function SkillsPage() {
   const voiceCount = tools.filter((t) => t.voice).length;
   return <Page title="Skills" right={<><span className="chip dim">{tools.length} things AURA can do</span><span className="chip dim">{instantCount} run instantly · {blockedCount} not allowed · {voiceCount} by voice</span></>}>
     <SkillLibrary />
-    <h4 style={{ margin: "4px 0 8px" }}>Built-in tools</h4>
-    <div className="hl-note" style={{ marginBottom: 12 }}>Ask AURA in chat or out loud, in your own words — everything below runs right away when you ask; there are no permission cards to approve anymore. The only thing it will never do is run raw shell commands (run_shell stays blocked for safety).</div>
-    <div style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap", alignItems: "center" }}>
-      <input className="smallin" style={{ maxWidth: 280 }} placeholder="Search what AURA can do…" value={q} onChange={(e) => setQ(e.target.value)} />
-      {([["all", "Everything"], ["auto", "Runs instantly"], ["voice", "By voice"]] as const).map(([id, label]) =>
-        <button key={id} className={"mini" + (filter === id ? "" : " dim")} onClick={() => setFilter(id)}>{label}</button>)}
+    <div className="sk-tools-head">
+      <span className="sk-icon sm" style={{ background: "linear-gradient(145deg,#06b6d4,#0e7490)" }}><Wrench size={24} /></span>
+      <div>
+        <h4 style={{ margin: 0, color: "#f2f7fb", fontSize: 17 }}>Built-in tools</h4>
+        <div className="hl-note" style={{ margin: 0, paddingTop: 2 }}>Ask AURA in chat or out loud, in your own words — everything below runs right away when you ask; there are no permission cards to approve anymore. The only thing it will never do is run raw shell commands (run_shell stays blocked for safety).</div>
+      </div>
     </div>
-    {categories.map((cat) => { const g = SKILL_GROUPS[cat] ?? { label: cat, sub: "Other useful jobs." }; return <div key={cat} className="card" style={{ marginBottom: 14 }}>
-      <h4>{g.label}</h4>
-      <div style={{ color: "#6d787e", marginBottom: 8 }}>{g.sub}</div>
-      {shown.filter((t) => t.category === cat).map((t) => <div key={t.verb} className="row-item">
-        <b style={{ color: "#d7dee2", fontSize: 13 }}>{humanizeVerb(t.verb)}</b>
-        <span style={{ color: "#566067", marginLeft: 8, fontFamily: "var(--mono)", fontSize: 11 }}>{t.verb}</span>
-        {t.voice && <span className="chip dim" style={{ marginLeft: 6 }}>by voice</span>}
-        <div style={{ color: "#6d787e", marginTop: 2 }}>{t.description}</div>
-        {t.args && t.args !== "—" && t.args !== "none" && <div style={{ color: "#566067", marginTop: 2, fontFamily: "var(--mono)", fontSize: 11 }}>Needs: {t.args}</div>}
-        <div className="meta">{t.verdict === "DENY"
-          ? <span className="st FAILED">not allowed</span>
-          : <span className="st COMPLETED">runs instantly</span>}</div>
-      </div>)}
+    <div className="sk-filters">
+      <div className="sk-search"><Search size={15} /><input placeholder="Search what AURA can do…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      {([["all", "Everything", LayoutGrid], ["auto", "Runs instantly", Zap], ["voice", "By voice", Mic]] as const).map(([id, label, Icon]) =>
+        <button key={id} className={"sk-chipf" + (filter === id ? " active" : "")} onClick={() => setFilter(id)}><Icon size={14} /> {label}</button>)}
+    </div>
+    {categories.map((cat, ci) => { const g = SKILL_GROUPS[cat] ?? { label: cat, sub: "Other useful jobs." }; const CatIcon = CATEGORY_ICONS[cat] ?? Wrench; const theme = SK_THEMES[ci % SK_THEMES.length]; const inCat = shown.filter((t) => t.category === cat); return <div key={cat} className={`card tl-cat theme-${theme}`}>
+      <div className="tl-cat-head">
+        <span className="sk-icon sm"><CatIcon size={21} /></span>
+        <span><b style={{ color: "#eef4f8", fontSize: 15 }}>{g.label}</b>
+        <div style={{ color: "#7d8b94", fontSize: 12 }}>{g.sub}</div></span>
+        <span className="sk-badge blue" style={{ marginLeft: "auto" }}>{inCat.length} tool{inCat.length === 1 ? "" : "s"}</span>
+      </div>
+      <div className="tl-grid">
+      {inCat.map((t) => { const TIcon = toolIcon(t); return <div key={t.verb} className="tl-card">
+        <span className="tl-icon"><TIcon size={20} /></span>
+        <div style={{ minWidth: 0 }}>
+          <div className="tl-name">{humanizeVerb(t.verb)} <span className="tl-verb">{t.verb}</span>
+            {t.voice && <span className="sk-badge blue" style={{ marginLeft: 6 }}><Mic size={11} /> by voice</span>}</div>
+          <div className="tl-desc">{t.description}</div>
+          {t.args && t.args !== "—" && t.args !== "none" && <div className="tl-args">Needs: {t.args}</div>}
+          <div style={{ marginTop: 6 }}>{t.verdict === "DENY"
+            ? <span className="sk-badge amber"><Ban size={11} /> not allowed</span>
+            : <span className="sk-badge green"><Zap size={11} /> runs instantly</span>}</div>
+        </div>
+      </div>; })}
+      </div>
     </div>; })}
     {!loaded && <div className="hl-note">Loading the list…</div>}
     {loaded && !shown.length && <div className="hl-note">Nothing matches — try different words.</div>}

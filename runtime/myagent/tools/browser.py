@@ -228,9 +228,15 @@ class HttpFetchBackend:
 
     def read(self, url: str) -> PageText:
         import urllib.request
+        # v13.26.5: a toy UA ("AURA-reader") gets bot-walled by many sites;
+        # a full Chrome UA + language headers reads like a normal browser
+        # visit (still no cookies/JS — server-rendered text only).
         req = urllib.request.Request(url, headers={
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AURA-reader",
-            "Accept": "text/html,application/xhtml+xml"})
+            "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                           "AppleWebKit/537.36 (KHTML, like Gecko) "
+                           "Chrome/131.0.0.0 Safari/537.36"),
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9,bn;q=0.8"})
         try:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
                 raw = resp.read(self.max_bytes + 1)
@@ -238,7 +244,14 @@ class HttpFetchBackend:
         except Exception as exc:  # noqa: BLE001 — named, classified, never silent
             from ..net import classify_network_error
             raise ToolFailed(f"could not fetch {url}: {classify_network_error(exc)}") from exc
-        title, text = _html_to_text(raw[:self.max_bytes].decode(charset, errors="replace"))
+        data = raw[:self.max_bytes]
+        if data[:2] == b"\x1f\x8b":  # gzip body some servers send anyway
+            try:
+                import gzip as _gzip
+                data = _gzip.decompress(data)
+            except Exception:  # noqa: BLE001 — keep raw bytes; decode replaces
+                pass
+        title, text = _html_to_text(data.decode(charset, errors="replace"))
         return PageText(url=url, title=title, text=text)
 
     def fill(self, selector: str, values: dict[str, str]) -> dict[str, str]:

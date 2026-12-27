@@ -131,7 +131,7 @@ describe('Skills page (capability registry)', () => {
     // human titles first, technical verb id small beside them
     expect(screen.getByText('Run shell')).toBeTruthy();
     expect(screen.getByText('not allowed')).toBeTruthy();
-    const explainRow = screen.getByText('Explain screenshot').closest('.row-item') as HTMLElement;
+    const explainRow = screen.getByText('Explain screenshot').closest('.tl-card') as HTMLElement;
     expect(within(explainRow).getByText('runs instantly')).toBeTruthy();
   });
 
@@ -165,13 +165,13 @@ describe('Skills page (capability registry)', () => {
   it('shows the Needs line only when a verb takes arguments; voice chip is per-row', async () => {
     render(<SkillsPage />);
     await screen.findByText('83 things AURA can do');
-    const newsRow = screen.getByText('Get latest news').closest('.row-item') as HTMLElement;
+    const newsRow = screen.getByText('Get latest news').closest('.tl-card') as HTMLElement;
     expect(within(newsRow).getByText(/Needs: topic/)).toBeTruthy();
-    const volRow = screen.getByText('Get volume').closest('.row-item') as HTMLElement;
+    const volRow = screen.getByText('Get volume').closest('.tl-card') as HTMLElement;
     expect(within(volRow).queryByText(/Needs:/)).toBeNull();
-    const weatherRow = screen.getByText('Get weather').closest('.row-item') as HTMLElement;
+    const weatherRow = screen.getByText('Get weather').closest('.tl-card') as HTMLElement;
     expect(within(weatherRow).getByText('by voice')).toBeTruthy();
-    const shellRow = screen.getByText('Run shell').closest('.row-item') as HTMLElement;
+    const shellRow = screen.getByText('Run shell').closest('.tl-card') as HTMLElement;
     expect(within(shellRow).queryByText('by voice')).toBeNull();
     expect(within(shellRow).getByText('not allowed')).toBeTruthy();
   });
@@ -193,7 +193,7 @@ describe('Skills page (capability registry)', () => {
     render(<SkillsPage />);
     await screen.findByText('83 things AURA can do');
     fireEvent.change(screen.getByPlaceholderText('Search what AURA can do…'), { target: { value: 'capture screen' } });
-    const row = (await screen.findByText('Capture screen')).closest('.row-item') as HTMLElement;
+    const row = (await screen.findByText('Capture screen')).closest('.tl-card') as HTMLElement;
     expect(within(row).queryByText(/Needs:/)).toBeNull();
   });
 });
