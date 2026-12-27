@@ -5,8 +5,8 @@ commands in `README.md`.
 
 ## Current state
 
-- **Installed product:** the GitHub `windows-msi-latest` release carries the v13.25.13
-  EXE/MSI (built 2026-12-27 on explicit user order, workflow run 52049142942; CI-verified:
+- **Installed product:** the GitHub `windows-msi-latest` release carries the v13.25.15
+  EXE/MSI (built 2026-12-27 on explicit user order, workflow run 52058871224; CI-verified:
   frozen-runtime self-test, silent install + uninstall, version-rollback e2e). Source is at v13.25.15;
   a new installer is produced only on explicit user request — never by default.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
@@ -79,8 +79,9 @@ mapping and the runtime chain are untouched — renaming those would break
 saved configuration for zero user benefit).
 
 Installer rebuilt on explicit user order immediately after this commit
-(CI-verified; the Installed-product line above records the run once its
-assets are published). Gates: pytest 1018 passed / 20 skipped · vitest
+(workflow run 52058871224, success; CI-verified) and published to
+`windows-msi-latest` as v13.25.15 — this build also carries the v13.25.14
+chat-transcript fixes, so the field machine gets both fixes at once. Gates: pytest 1018 passed / 20 skipped · vitest
 279 passed · tsc clean · audit 93/0/1 · pyflakes clean.
 
 ## v13.25.14 — Voice replies now appear in the chat (Transcript Manager turn/fragment fixes) (2026-12-27)
