@@ -382,7 +382,11 @@ class WindowsLauncher:
         # for containing the word "chrome".
         token = title or self._app_title_token(path, exe_id)
         hints = self._app_window_hints(path, exe_id)
-        act = (self.activate_window(proc.pid, token, hints=hints,
+        # v13.25.13: 8s activation budget — a cold Chrome on the field HP
+        # takes longer than the old 1.5s default to put a window up; the
+        # poll breaks the moment the window foregrounds, so fast launches
+        # pay nothing.
+        act = (self.activate_window(proc.pid, token, timeout=8.0, hints=hints,
                                     exclude_hwnds=before) if token
                else self._activation_unavailable("no window token for this app"))
         return {"exe_id": exe_id, "pid": proc.pid, "path": path,
@@ -596,7 +600,7 @@ class WindowsLauncher:
         # only REAL Explorer windows (CabinetWClass) are eligible — a browser
         # tab titled "Downloads" must never be activated for a folder open.
         token = title or pathlib.PureWindowsPath(resolved).name or "explorer"
-        act = self.activate_window(proc.pid, token,
+        act = self.activate_window(proc.pid, token, timeout=8.0,
                                    hints={"prefer_classes": ("CabinetWClass",)},
                                    exclude_hwnds=before)
         return {"opened": True, "path": resolved, "pid": proc.pid,
@@ -655,7 +659,7 @@ class WindowsLauncher:
         # that merely CONTAINS the host word is never activated.
         hints = self._uri_window_hints(uri)
         token = hints["token"]
-        act = (self.activate_window(proc_pid, token, hints=hints, timeout=3.0,
+        act = (self.activate_window(proc_pid, token, hints=hints, timeout=8.0,
                                     exclude_hwnds=before) if token
                else self._activation_unavailable(f"no window token for {uri!r}"))
         # v13.25.7 — if the title token had not settled within the window
@@ -666,7 +670,7 @@ class WindowsLauncher:
         if uri.startswith(("http://", "https://")) and act.get("window_found") is False:
             fb_hints = {"prefer_classes": self.BROWSER_CLASSES,
                         "title_suffixes": self.BROWSER_SUFFIXES}
-            act2 = self.activate_window(proc_pid, "", hints=fb_hints,
+            act2 = self.activate_window(proc_pid, "", hints=fb_hints, timeout=8.0,
                                         exclude_hwnds=before)
             if act2.get("window_found"):
                 act2["activation_fallback"] = "browser-class"

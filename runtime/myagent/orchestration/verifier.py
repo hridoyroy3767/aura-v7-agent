@@ -75,7 +75,10 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "list_browser_tabs": ("windows", "count"),
     "get_weather": ("location", "country", "temp_c", "feels_like_c", "desc"),
     "media_control": ("action", "sent"),
-    "close_browser_tab": ("closed", "tab_id"),
+    # v13.25.13: the v13.17 handler sends Ctrl+W and reports keys/counts —
+    # the old ("closed","tab_id") shape never matched, so every tab close
+    # verified "uncertain" however it went.
+    "close_browser_tab": ("window", "tab", "keys_sent"),
     "switch_browser_tab": ("window", "direction", "keys", "switched"),
     "system_doctor": ("ok", "problems", "checks", "summary"),
     "connect_wifi": ("ssid", "connected", "connected_ssid", "source"),
@@ -338,7 +341,7 @@ def _valid(result: Mapping, verb: str, data: Mapping) -> bool:
         return (data.get("action") in {"play_pause", "next", "previous", "stop"}
                 and data.get("sent") is True)
     if verb == "close_browser_tab":
-        return data.get("closed") is True and _nonempty_string(data, "tab_id")
+        return data.get("keys_sent") == "^{w}"
     if verb == "switch_browser_tab":
         return (data.get("direction") in {"next", "previous"}
                 and _nonempty_string(data, "keys") and data.get("switched") is True)

@@ -134,7 +134,7 @@ describe('v13.25.1 device picks', () => {
     stubMedia(getUserMedia);
     const { view } = await connectAndActivate({ inputDeviceId: 'mic-42' });
     expect(getUserMedia).toHaveBeenCalledWith({
-      audio: { echoCancellation: true, noiseSuppression: true, deviceId: { exact: 'mic-42' } },
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, deviceId: { exact: 'mic-42' } },
     });
     view.unmount();
   });

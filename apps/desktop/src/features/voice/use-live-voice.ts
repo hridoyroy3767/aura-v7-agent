@@ -18,11 +18,14 @@ export type LiveEvent = {
   };
   toolCall?: { functionCalls?: Array<{ id?: string; name?: string; args?: Record<string, unknown> }> };
   toolCallCancellation?: { ids?: string[] };
+  /** v13.25.13 — server lifecycle notices for session resumption. */
+  goAway?: { timeLeft?: string };
+  sessionResumptionUpdate?: { newHandle?: string; resumable?: boolean };
   [key: string]: unknown;
 };
 
 type LiveState = {
-  status: "idle" | "connecting" | "connected" | "stopping" | "closed";
+  status: "idle" | "connecting" | "connected" | "reconnecting" | "stopping" | "closed";
   error: string | null;
   muted: boolean;
   playbackBlocked: boolean;
@@ -30,7 +33,7 @@ type LiveState = {
 
 const initialState: LiveState = { status: "idle", error: null, muted: false, playbackBlocked: false };
 
-export function useLiveVoice(options: { url?: string; invokeTool?: (verb: string, args: Record<string, unknown>) => Promise<unknown>; onEvent?: (event: LiveEvent) => void | Promise<void> } = {}) {
+export function useLiveVoice(options: { url?: string; invokeTool?: (verb: string, args: Record<string, unknown>) => Promise<unknown>; onEvent?: (event: LiveEvent) => void | Promise<void>; remint?: (handle: string | null) => Promise<{ url: string; setup: Record<string, unknown> }> } = {}) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const controller = useRef<ReturnType<typeof createLiveVoice> | null>(null);
   const mounted = useRef(false);
@@ -77,6 +80,8 @@ export function useLiveVoice(options: { url?: string; invokeTool?: (verb: string
       invokeTool: latest.current.invokeTool, onEvent(event) {
       if (!mounted.current || controller.current !== voice) return;
       if (event.type === "app.connected") setCall((p) => ({ ...p, status: "connected" }));
+      else if (event.type === "app.reconnecting") setCall((p) => ({ ...p, status: "reconnecting" }));
+      else if (event.type === "app.reconnected") setCall((p) => ({ ...p, status: "connected" }));
       else if (event.type === "app.stopping") setCall((p) => ({ ...p, status: "stopping" }));
       else if (event.type === "app.closed") {
         controller.current = null;
@@ -109,6 +114,10 @@ type VoiceOptions = { url: string; direct?: boolean; setup?: Record<string, unkn
   inputDeviceId?: string | null; outputDeviceId?: string | null; allowInterruption?: boolean;
   /** v13.25.2 — caller-computed (model-gated) contextUpdate support. */
   supportsContextUpdate?: boolean;
+  /** v13.25.13 — mint a FRESH one-use token + setup for a reconnect; the
+      resumption handle (when we hold one) rides inside the locked setup so
+      Google restores the conversation instead of starting over. */
+  remint?: (handle: string | null) => Promise<{ url: string; setup: Record<string, unknown> }>;
   /** v7.5: packaged voice-to-PC bridge. A model `toolCall` runs through here — the
    *  caller wires it to the runtime's `ToolInvoke` IPC op (untrusted path; every
    *  ALLOW verb executes on the spoken instruction since v13.16 — there is no
@@ -126,6 +135,24 @@ const TARGET_RATE = 16_000;
  * assistant PCM before playback) — nothing here retains audio.
  */
 export interface FrameMeasurement { rms: number; peak: number; meanAbs: number }
+
+/** v13.25.13 — the resumption handle carried by a server event, if any.
+    *  Only a resumable update with a non-empty handle counts: a stale or
+    *  empty handle would resume the WRONG snapshot or none at all. */
+export function resumptionHandleFromEvent(event: LiveEvent): string | null {
+  const u = event.sessionResumptionUpdate;
+  if (u?.resumable === true && typeof u.newHandle === "string" && u.newHandle) return u.newHandle;
+  return null;
+}
+
+/** Bounded reconnect backoff (attempt is 0-based). Total window ≈31s —
+ *  inside the server's post-drop resumption window with room to spare. */
+export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 16000] as const;
+export const MAX_RECONNECT_ATTEMPTS = RECONNECT_DELAYS_MS.length;
+export function nextReconnectDelayMs(attempt: number): number {
+  const i = Math.max(0, Math.min(Math.trunc(attempt), RECONNECT_DELAYS_MS.length - 1));
+  return RECONNECT_DELAYS_MS[i] ?? 16000;
+}
 
 export function measureFrame(samples: Float32Array): FrameMeasurement {
   if (!samples.length) return { rms: 0, peak: 0, meanAbs: 0 };
@@ -273,7 +300,7 @@ export async function decodeLiveEvent(data: unknown): Promise<LiveEvent> {
 }
 
 function createLiveVoice(options: VoiceOptions) {
-  let state: "starting" | "active" | "stopping" | "closed" = "starting";
+  let state: "starting" | "active" | "reconnecting" | "stopping" | "closed" = "starting";
   let socket: WebSocket | undefined;
   let stream: MediaStream | undefined;
   let context: AudioContext | undefined;
@@ -281,6 +308,17 @@ function createLiveVoice(options: VoiceOptions) {
   let source: MediaStreamAudioSourceNode | undefined;
   let muteNode: GainNode | undefined;
   let timeout: ReturnType<typeof setTimeout> | undefined;
+  // v13.25.13 — session-resumption supervisor state. Google ends every
+  // connection after ~10 minutes (goAway ~60s ahead); without resumption
+  // that was a hard voice death. These survive across reconnects; the mic
+  // stream and AudioContext deliberately do too (release() is terminal).
+  let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+  let goAwayTimer: ReturnType<typeof setTimeout> | undefined;
+  let resumptionHandle: string | null = null;
+  let userStopped = false;
+  let everActivated = false;
+  let micConnected = false;
+  let reconnectAttempts = 0;
   // v13.25.7 — voice-start phase timings (performance.now marks; reported on
   // app.connected so the status surface can show where start time went).
   let startT0 = 0;
@@ -480,6 +518,8 @@ function createLiveVoice(options: VoiceOptions) {
     if (state === "closed") return;
     state = "closed";
     clearTimeout(timeout);
+    clearTimeout(reconnectTimer); clearTimeout(goAwayTimer);
+    userStopped = true;
     if (deviceChangeHandler) {
       try { navigator.mediaDevices?.removeEventListener?.("devicechange", deviceChangeHandler); } catch { /* noop */ }
       deviceChangeHandler = null;
@@ -530,7 +570,16 @@ function createLiveVoice(options: VoiceOptions) {
     muteNode = context.createGain();
     muteNode.gain.value = 0;
     processor.onaudioprocess = ({ inputBuffer }) => {
-      if (state !== "active") return;
+      if (state === "closed" || state === "stopping") return;
+      if (state !== "active" || socket?.readyState !== WebSocket.OPEN) {
+        // v13.25.13 — reconnect gap (or pre-setup): audio captured now
+        // reaches nobody. Discard it honestly (never folded into an
+        // utterance, never sent late) while the meter decays.
+        inputLevelSm *= 0.7; lastRms = 0; lastPeak = 0;
+        discardUtterance();
+        emitMeasured();
+        return;
+      }
       const samples = inputBuffer.getChannelData(0);
       if (muted) {
         // Muted: send nothing, count nothing, open no utterance, and let the
@@ -577,17 +626,30 @@ function createLiveVoice(options: VoiceOptions) {
     muteNode.connect(context.destination);
   }
   async function activate() {
-    if (state !== "starting") return;
+    if (state !== "starting" && state !== "reconnecting") return;
+    const resumed = everActivated;
     // v13.25.7 — the mic was acquired in PARALLEL with the socket handshake;
     // by setupComplete it is normally already ready. A rejection here was
     // already routed through failStartup() by the mic promise's own catch.
     if (micPromise) {
       try { stream = await micPromise; } catch { return; }
     }
-    if (state !== "starting") return;
+    if (state !== "starting" && state !== "reconnecting") return;
     state = "active";
     clearTimeout(timeout);
-    connectMicrophone();
+    reconnectAttempts = 0;
+    if (!micConnected) {
+      connectMicrophone();
+      micConnected = true;
+    }
+    everActivated = true;
+    if (resumed) {
+      // v13.25.13 — session resumed with its context intact: NO new
+      // greeting (the model keeps the conversation), and a distinct event
+      // so the UI does NOT reset transcripts mid-conversation.
+      emit({ type: "app.reconnected" });
+      return;
+    }
     send({ realtimeInput: { text: "Start the conversation naturally. Greet the user briefly and ask how you can help. Speak in the language the user uses." } });
     const now = performance.now();
     emit({ type: "app.connected", timings: {
@@ -614,13 +676,180 @@ function createLiveVoice(options: VoiceOptions) {
     }
   }
 
+  function teardownSocket() {
+    const s = socket;
+    socket = undefined;
+    if (!s) return;
+    s.onopen = null; s.onmessage = null; s.onerror = null; s.onclose = null;
+    try { if (s.readyState < WebSocket.CLOSING) s.close(1000, "reconnecting"); } catch { /* already gone */ }
+  }
+
+  // v13.25.13 — the session supervisor. Gemini Live ends every connection
+  // after ~10 minutes (goAway ~60s ahead) and can also drop idle sockets
+  // without notice; neither may kill the conversation any more. Reconnect
+  // with the latest resumption handle (context intact), bounded backoff,
+  // and an honest terminal failure only after the attempts run out. The
+  // microphone stream + AudioContext deliberately SURVIVE reconnects —
+  // release() (user stop / terminal failure) is the only teardown.
+  function scheduleReconnect(reason: string): void {
+    if (userStopped || state === "stopping" || state === "closed") return;
+    if (reconnectTimer) return;
+    if (!everActivated) { fail("The Gemini Live connection closed", "socket"); return; }
+    if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+      fail("Voice connection dropped and could not be restored automatically — press START AI to reconnect.", "reconnect-exhausted");
+      return;
+    }
+    state = "reconnecting";
+    discardUtterance();
+    stopPlayback();
+    emit({ type: "app.reconnecting", reason, attempt: reconnectAttempts + 1 });
+    const delay = nextReconnectDelayMs(reconnectAttempts);
+    reconnectAttempts += 1;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = undefined;
+      void attemptReconnect();
+    }, delay);
+  }
+
+  async function attemptReconnect(): Promise<void> {
+    if (userStopped || state !== "reconnecting") return;
+    teardownSocket();
+    let url = options.url;
+    let setup = options.setup;
+    if (options.remint) {
+      try {
+        const fresh = await options.remint(resumptionHandle);
+        url = fresh.url; setup = fresh.setup;
+      } catch {
+        // Mint refused (network down, handle rejected?): drop the handle
+        // so the next attempt goes out as a fresh session — reconnecting
+        // beats staying dead, and the state stays honest via app.reconnecting.
+        resumptionHandle = null;
+        scheduleReconnect("mint-failed");
+        return;
+      }
+    }
+    if (userStopped || state !== "reconnecting") return;
+    openSocket(url, setup);
+  }
+
+  function openSocket(url: string, setup: Record<string, unknown> | undefined) {
+    socket = new WebSocket(url);
+    timeout = setTimeout(() => {
+      if (everActivated && !userStopped && state !== "stopping" && state !== "closed") {
+        teardownSocket();
+        scheduleReconnect("setup-timeout");
+      } else {
+        fail("Gemini Live setup timed out. Please try again.", "timeout");
+      }
+    }, 25_000);
+    socket.onopen = () => {
+      socketOpenAt = performance.now();
+      if (!options.direct) return;
+      if (!setup) return fail("Gemini Live setup configuration is missing", "setup");
+      send({ setup });
+    };
+    socket.onmessage = async ({ data }) => {
+      let event: LiveEvent;
+      try {
+        event = await decodeLiveEvent(data);
+      } catch (error) {
+        const cause = error instanceof Error ? error.message : "unknown decode failure";
+        fail(`Gemini Live response format could not be decoded [${describeFrame(data)}: ${cause}]`, "response-decode");
+        return;
+      }
+      try {
+        const handle = resumptionHandleFromEvent(event);
+        if (handle) resumptionHandle = handle;
+        if (event.goAway && state === "active") {
+          // v13.25.13 — the server ends this connection in ~60s: let the
+          // current exchange finish briefly, then reconnect WITH the
+          // resumption handle instead of dying mid-sentence.
+          clearTimeout(goAwayTimer);
+          goAwayTimer = setTimeout(() => {
+            goAwayTimer = undefined;
+            if (state === "active") scheduleReconnect("goaway");
+          }, 1200);
+        }
+        if (event.type === "app.connected") {
+          void activate();
+          emit(event);
+          return;
+        }
+        if (event.setupComplete) {
+          void activate();
+          return;
+        }
+        if (event.type === "app.error") { if (state === "reconnecting") { scheduleReconnect("server-error"); return; } return fail(event.error?.message ?? "Gemini Live connection failed", "relay"); }
+        if ("error" in event) { if (state === "reconnecting") { scheduleReconnect("server-rejected"); return; } return fail("Gemini Live rejected the session setup or input", "server-rejected"); }
+        if (event.toolCall?.functionCalls?.length) {
+          // v7.5: the packaged voice-to-PC bridge — same contract as the dev relay:
+          // run each call through ToolInvoke, answer with toolResponse, never echo
+          // the raw toolCall. The runtime's policy gate decides what actually runs.
+          await runClientToolCalls(event.toolCall.functionCalls);
+          return;
+        }
+        if (event.toolCallCancellation?.ids?.length) {
+          for (const id of event.toolCallCancellation.ids) {
+            cancelledCalls.add(id);
+            while (cancelledCalls.size > 512) {
+              const oldest = cancelledCalls.values().next().value;
+              if (oldest === undefined) break;
+              cancelledCalls.delete(oldest);
+            }
+          }
+          emit(event);
+          return;
+        }
+        // v13.25.3 — utterance boundaries come from LOCAL endpointing on
+        // measured PCM, corroborated by documented server activity signals
+        // when present. turnComplete marks the end of the MODEL's turn; it
+        // says nothing about when the USER stopped speaking, so it no
+        // longer resets user aggregates (that was the v13.25.2 defect:
+        // response-time silence diluted every emotion mean).
+        if (event.serverContent?.interrupted) {
+          // Barge-in: finalize a substantial in-progress utterance as
+          // interrupted (continuing speech opens a fresh one), then cut
+          // playback when the toggle allows (v13.25.1).
+          if (utteranceActive && turnAgg.count >= INTERRUPT_FINALIZE_MIN_FRAMES) endUtterance(true);
+          if (options.allowInterruption !== false) stopPlayback();
+        }
+        if (event.serverContent?.activityStart && !utteranceActive) startUtterance(Date.now());
+        if (event.serverContent?.activityEnd && utteranceActive) endUtterance(false);
+        const parts = event.serverContent?.modelTurn?.parts ?? [];
+        for (const part of parts) if (part.inlineData?.data) playPcm(part.inlineData.data);
+        emit(event);
+      } catch (error) {
+        const cause = error instanceof Error && error.message ? error.message : "unknown processing failure";
+        fail(`Gemini Live message could not be processed [${cause}]`, "response-process");
+      }
+    };
+    socket.onerror = () => {
+      if (everActivated && !userStopped && state !== "stopping" && state !== "closed") scheduleReconnect("socket-error");
+      else fail("Could not connect to the Gemini Live server", "socket");
+    };
+    socket.onclose = () => {
+      if (userStopped || state === "stopping" || state === "closed") return;
+      if (everActivated) scheduleReconnect("socket-closed");
+      else fail("The Gemini Live connection closed", "socket");
+    };
+  }
+
   async function start() {
     startT0 = performance.now();
     try {
       if (!navigator.mediaDevices?.getUserMedia) { permissionState = "unavailable"; throw new Error("This browser does not support microphone access"); }
       const AudioContextCtor = window.AudioContext;
       if (!AudioContextCtor) throw new Error("This browser does not support live audio playback");
-      context = new AudioContextCtor();
+      // v13.25.13 — run the context AT the 16 kHz Gemini expects: the
+      // browser resamples properly instead of our box-average downsample
+      // (which aliases highs into mud — a real mishearing contributor).
+      // Hosts that refuse 16 kHz fall back to the device rate + downsample.
+      try {
+        context = new AudioContextCtor({ sampleRate: TARGET_RATE });
+      } catch {
+        context = new AudioContextCtor();
+      }
       await context.resume();
       // v13.25.1 — Settings → Voice output device: route playback there when
       // the host supports AudioContext.setSinkId (Chromium/WebView2 feature-
@@ -647,7 +876,8 @@ function createLiveVoice(options: VoiceOptions) {
       // system default AND says so (app.device.fallback → voice pill detail),
       // never a silent wrong-mic session.
       const wantedInput = (options.inputDeviceId ?? '').trim();
-      const baseAudio: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true };
+      // v13.25.13: AGC explicit (was host-default) — a quiet laptop mic otherwise arrives too low for STT.
+      const baseAudio: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
       // v13.25.7 — acquire the microphone WITHOUT awaiting it here: the
       // WebSocket handshake (TLS + setupComplete) runs concurrently, so a
       // slow mic/warmup no longer serializes ahead of the network setup.
@@ -684,78 +914,15 @@ function createLiveVoice(options: VoiceOptions) {
         return acquired;
       })();
       micPromise.catch((micErr) => { if (state === "starting") failStartup(micErr); });
-      socket = new WebSocket(options.url);
-      timeout = setTimeout(() => fail("Gemini Live setup timed out. Please try again.", "timeout"), 25_000);
-      socket.onopen = () => {
-        socketOpenAt = performance.now();
-        if (!options.direct) return;
-        if (!options.setup) return fail("Gemini Live setup configuration is missing", "setup");
-        send({ setup: options.setup });
-      };
-      socket.onmessage = async ({ data }) => {
-        let event: LiveEvent;
-        try {
-          event = await decodeLiveEvent(data);
-        } catch (error) {
-          const cause = error instanceof Error ? error.message : "unknown decode failure";
-          fail(`Gemini Live response format could not be decoded [${describeFrame(data)}: ${cause}]`, "response-decode");
-          return;
-        }
-        try {
-          if (event.type === "app.connected") {
-            void activate();
-            emit(event);
-            return;
-          }
-          if (event.setupComplete) {
-            void activate();
-            return;
-          }
-          if (event.type === "app.error") return fail(event.error?.message ?? "Gemini Live connection failed", "relay");
-          if ("error" in event) return fail("Gemini Live rejected the session setup or input", "server-rejected");
-          if (event.toolCall?.functionCalls?.length) {
-            // v7.5: the packaged voice-to-PC bridge — same contract as the dev relay:
-            // run each call through ToolInvoke, answer with toolResponse, never echo
-            // the raw toolCall. The runtime's policy gate decides what actually runs.
-            await runClientToolCalls(event.toolCall.functionCalls);
-            return;
-          }
-          if (event.toolCallCancellation?.ids?.length) {
-            for (const id of event.toolCallCancellation.ids) cancelledCalls.add(id);
-            emit(event);
-            return;
-          }
-          // v13.25.3 — utterance boundaries come from LOCAL endpointing on
-          // measured PCM, corroborated by documented server activity signals
-          // when present. turnComplete marks the end of the MODEL's turn; it
-          // says nothing about when the USER stopped speaking, so it no
-          // longer resets user aggregates (that was the v13.25.2 defect:
-          // response-time silence diluted every emotion mean).
-          if (event.serverContent?.interrupted) {
-            // Barge-in: finalize a substantial in-progress utterance as
-            // interrupted (continuing speech opens a fresh one), then cut
-            // playback when the toggle allows (v13.25.1).
-            if (utteranceActive && turnAgg.count >= INTERRUPT_FINALIZE_MIN_FRAMES) endUtterance(true);
-            if (options.allowInterruption !== false) stopPlayback();
-          }
-          if (event.serverContent?.activityStart && !utteranceActive) startUtterance(Date.now());
-          if (event.serverContent?.activityEnd && utteranceActive) endUtterance(false);
-          const parts = event.serverContent?.modelTurn?.parts ?? [];
-          for (const part of parts) if (part.inlineData?.data) playPcm(part.inlineData.data);
-          emit(event);
-        } catch (error) {
-          const cause = error instanceof Error && error.message ? error.message : "unknown processing failure";
-          fail(`Gemini Live message could not be processed [${cause}]`, "response-process");
-        }
-      };
-      socket.onerror = () => fail("Could not connect to the Gemini Live server", "socket");
-      socket.onclose = () => { if (state !== "stopping" && state !== "closed") fail("The Gemini Live connection closed", "socket"); };
+      openSocket(options.url, options.setup);
     } catch (error) {
       failStartup(error);
     }
   }
   function stop() {
     if (state === "stopping" || state === "closed") return;
+    userStopped = true;
+    clearTimeout(reconnectTimer); clearTimeout(goAwayTimer);
     state = "stopping";
     emit({ type: "app.stopping" });
     send({ realtimeInput: { audioStreamEnd: true } });

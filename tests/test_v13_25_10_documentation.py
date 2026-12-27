@@ -6,7 +6,7 @@ the next audit starts by distrusting everything. These pins keep the
 load-bearing claims honest:
 
 - one version everywhere (package.json == STATUS header == runtime);
-- test counts match the last full gate run (pytest 1012 + vitest 267);
+- test counts match the last full gate run (pytest 1018 + vitest 272);
 - the permission scope described in prose matches the generated contract;
 - Windows integration is documented as PENDING, never as passed.
 """
@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "13.25.12"
+VERSION = "13.25.13"
 
 
 def test_single_version_everywhere():
@@ -30,10 +30,10 @@ def test_single_version_everywhere():
 def test_counts_in_docs_match_last_full_gate():
     readme = (ROOT / "README.md").read_text()
     status = (ROOT / "STATUS.md").read_text()
-    assert "1012 passing + 20" in readme
-    assert "1012 pytest passed, 20 skipped" in status
-    assert "267 vitest tests / 34 files" in status
-    assert "pytest 1012 passed / 20 skipped, vitest 267 passed" in readme
+    assert "1018 passing + 20" in readme
+    assert "1018 pytest passed, 20 skipped" in status
+    assert "272 vitest tests / 35 files" in status
+    assert "pytest 1018 passed / 20 skipped, vitest 272 passed" in readme
 
 
 def test_permission_scope_prose_matches_contract():
@@ -52,7 +52,7 @@ def test_windows_integration_documented_as_pending_not_passed():
     readme = (ROOT / "README.md").read_text()
     assert "test_window_activation_win11.py" in readme
     assert "pending" in readme.lower()
-    assert "No result from" in readme and "is claimed for v13.25.12" in readme
+    assert "No result from" in readme and "is claimed for v13.25.13" in readme
 
 
 def test_no_hardcoded_fake_tool_count_remains():

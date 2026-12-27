@@ -93,6 +93,10 @@ export function describeVoiceEvent(event: LiveEvent): {
     return { patch: { running: true, muted: false, detail: 'Listening.', state: 'listening' } };
   } else if (event.type === 'app.stopping') {
     return { patch: { detail: 'Stopping…', state: 'connecting' } };
+  } else if (event.type === 'app.reconnecting') {
+    return { patch: { detail: 'Connection lost — reconnecting automatically…', state: 'connecting' } };
+  } else if (event.type === 'app.reconnected') {
+    return { patch: { detail: 'Reconnected — listening.', state: 'listening' } };
   } else if (event.type === 'app.closed') {
     return { patch: { running: false, muted: false, detail: 'Voice is off.', state: 'off' } };
   } else if (event.type === 'app.error') {
@@ -154,10 +158,51 @@ export async function awaitVoiceApproval(result: unknown): Promise<unknown> {
 }
 
 export function VoiceEngine() {
+  // v13.25.2 — per-turn instruction bookkeeping (base = setup text minus the
+  // guidance block; lastSent = last full instruction actually pushed).
+  // (Declared before the hook so its remint closure can refresh them.)
+  const baseInstructionRef = useRef('');
+  const lastInstructionRef = useRef('');
+  const busyRef = useRef(false);
+  // v13.25.7 — voice-start phase marks (requested → prep → mint); the engine
+  // adds mic/socket/setup marks. Shown once in the connected detail so the
+  // SAT-LINK feed carries a truthful start-time breakdown.
+  const startMarksRef = useRef<{ requestedAt: number; prepMs: number; mintMs: number } | null>(null);
+  // v13.25.13 — the exact mint args of the live session, for reconnects.
+  const mintArgsRef = useRef<{ voice: string | null; model: string | null; vadSensitivity: 'low' | 'medium' | 'high' | null } | null>(null);
   const voice = useLiveVoice({
     invokeTool: async (verb, args) => {
       const result = await invoke('ipc_call', { op: 'ToolInvoke', payload: { verb, args } });
       return await awaitVoiceApproval(result);
+    },
+    // v13.25.13 — reconnect mint: a NEW one-use token (tokens are
+    // single-use); the resumption handle rides inside the locked setup so
+    // Google restores the conversation with context intact instead of a
+    // fresh greeting. Soul/guidance ride along for the fresh-session
+    // fallback; a resumed session keeps its server-side instruction.
+    remint: async (handle) => {
+      const mintArgs = mintArgsRef.current ?? { voice: null, model: null, vadSensitivity: null };
+      const [soulPrompt, emotionPrompt] = await Promise.all([
+        soulPromptForVoice().catch(() => ''),
+        emotionPromptForVoice().catch(() => ''),
+      ]);
+      const guidanceBlock = emotionPrompt.trim()
+        ? `${GUIDANCE_OPEN}\n${emotionPrompt.trim()}\n${GUIDANCE_CLOSE}` : '';
+      const fullSoul = [soulPrompt, guidanceBlock]
+        .filter((x) => typeof x === 'string' && x.trim().length > 0).join('\n\n');
+      const mint = (soul: string | null) => invoke<NativeVoiceToken>('create_gemini_live_token',
+        { ...mintArgs, soul, resumeHandle: handle });
+      let session: NativeVoiceToken;
+      try { session = await mint(fullSoul || null); } catch { session = await mint(null); }
+      const setupText = ((session.setup?.systemInstruction as { parts?: Array<{ text?: unknown }> } | undefined)
+        ?.parts?.[0]?.text);
+      if (typeof setupText === 'string') {
+        baseInstructionRef.current = stripGuidanceBlock(setupText);
+        lastInstructionRef.current = setupText;
+      }
+      const endpoint = new URL(session.websocketUrl);
+      endpoint.searchParams.set('access_token', session.token);
+      return { url: endpoint.href, setup: session.setup };
     },
     onEvent(event: LiveEvent) {
       // v13.25.2 — REAL measured levels only: forward the engine's measured
@@ -223,16 +268,6 @@ export function VoiceEngine() {
   // start/stop/setMuted are stable callbacks and audioRef is stable, so one
   // subscription serves every render without re-binding.
   const { start, stop, setMuted, interrupt, updateEmotionInstruction, audioRef } = voice;
-  // v13.25.2 — per-turn instruction bookkeeping (base = setup text minus the
-  // guidance block; lastSent = last full instruction actually pushed).
-  const baseInstructionRef = useRef('');
-  const lastInstructionRef = useRef('');
-  const busyRef = useRef(false);
-  // v13.25.7 — voice-start phase marks (requested → prep → mint); the engine
-  // adds mic/socket/setup marks. Shown once in the connected detail so the
-  // SAT-LINK feed carries a truthful start-time breakdown.
-  const startMarksRef = useRef<{ requestedAt: number; prepMs: number; mintMs: number } | null>(null);
-
   useEffect(() => {
     const offCmd = subscribe('voice:cmd', (frame) => {
       let cmd: { action?: string; muted?: boolean; held?: boolean } = {};
@@ -284,15 +319,16 @@ export function VoiceEngine() {
               voice: voiceName ?? null, model: liveModel ?? null,
               vadSensitivity: liveSettings.vadSensitivity,
             };
+            mintArgsRef.current = mintArgs;
             const mintStartedAt = performance.now();
             try {
               session = await invoke<NativeVoiceToken>('create_gemini_live_token',
-                { ...mintArgs, soul: fullSoul || null });
+                { ...mintArgs, soul: fullSoul || null, resumeHandle: null });
             } catch (e) {
               if (!fullSoul) throw e;
               soulDropped = true;
               session = await invoke<NativeVoiceToken>('create_gemini_live_token',
-                { ...mintArgs, soul: null });
+                { ...mintArgs, soul: null, resumeHandle: null });
             }
             startMarksRef.current = { requestedAt, prepMs, mintMs: Math.round(performance.now() - mintStartedAt) };
             // v13.25.2 — capture the instruction exactly as minted (Rust

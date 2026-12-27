@@ -1,17 +1,17 @@
 # AURA — build status
 
-Last updated: 2026-12-26 · v13.25.12 · every number below is reproducible with the
+Last updated: 2026-12-26 · v13.25.13 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
 
 - **Installed product:** the GitHub `windows-msi-latest` release carries the v13.25.12
   EXE/MSI (built 2026-12-26 on explicit user order; CI-verified: frozen-runtime
-  self-test, silent install + uninstall, version-rollback e2e). Source is at v13.25.12;
+  self-test, silent install + uninstall, version-rollback e2e). Source is at v13.25.13;
   a new installer is produced only on explicit user request — never by default.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
-  Logs & Diagnostics. 267 vitest tests / 34 files, `tsc --noEmit` clean.
+  Logs & Diagnostics. 272 vitest tests / 35 files, `tsc --noEmit` clean.
 - **Runtime:** 83 verbs — 73 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), schema v7, generated
   from `agent/aura_model.json`; 14 IPC ops; deny-by-default policy engine (HMAC-bound
   approval tokens, 120 s, single-use); offline local intents (Bangla + English);
@@ -19,7 +19,7 @@ commands in `README.md`.
   (schema v7, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1012 pytest passed, 20 skipped
+  1018 pytest passed, 20 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -66,6 +66,60 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.25.13 — Field fixes: voice session resumption, verified foreground, tab/window control (2026-12-26)
+
+User field report on the v13.25.12 install: windows never come forward;
+tab close/minimize/maximize don't work; speech is misheard and replies
+flip to a wrong language mid-Bangla; voice stops mid-conversation and
+must be restarted by hand; responsiveness decays over a session.
+
+- **Voice stops (session limits) — supervisor + resumption.** Gemini Live
+  connections last ~10 minutes (goAway ~60s ahead); AURA handled neither
+  goAway nor sessionResumption, so the socket died and release() tore the
+  mic down until manual restart. Now: `sessionResumption` enabled in the
+  locked setup (Rust), latest handle kept client-side, goAway and
+  unexpected drops reconnect automatically with bounded backoff
+  (1s→16s, 5 attempts) via fresh one-use tokens carrying the handle; mic
+  stream + AudioContext survive reconnects; the greeting is NOT resent
+  and transcripts are NOT reset on resume; exhausted attempts fail with
+  an honest message. Idle-socket kills (120s inactivity class) recover
+  the same way. The perceived over-session decay has this as its main
+  client-side cause (deaths + stale connections); model-internal drift
+  inside very long single sessions remains a Live property — a fresh
+  START resets it.
+- **Wrong-language flips + mishearing.** Input transcription was unpinned
+  (per-utterance auto-detect; Bangla latching to the wrong language and
+  replies following). The locked setup now pins
+  `inputAudioTranscription.languageCodes = [bn-BD, en-IN, en-US]`, and the
+  system prompt explicitly forbids any language but Bangla/English.
+  Capture side: AudioContext now runs at 16 kHz (browser-grade resampling
+  instead of box-average aliasing) and autoGainControl is explicit.
+  Residual STT errors (noise, accent) remain possible — captions show
+  what was actually heard.
+- **Foreground.** Two compounding causes: activation budget was 1.5–3s
+  (cold Chrome on the field HP outlasts it) — 8s now at every launch path,
+  poll still breaks the moment the window foregrounds; and Windows'
+  foreground lock refuses the plain SwitchToThisWindow/SetForegroundWindow
+  sequence from this long-lived background sidecar — WindowManager now
+  makes ONE bounded AttachThreadInput-assisted attempt after the plain
+  sequence (spec §6 amended with this field evidence), detach guaranteed
+  in `finally`, verdict still from GetForegroundWindow only.
+- **Tab close / keys to the wrong window.** windows_input focus was a bare
+  SetForegroundWindow (refused silently → Ctrl+W landed in AURA's own
+  window while evidence claimed success). Focus now goes through the
+  verified WindowManager sequence and REFUSES loudly when the target
+  can't be foregrounded. close_browser_tab reports before/after UIA tab
+  counts, and its verifier shape finally matches the real handler
+  evidence (the stale ("closed","tab_id") shape never matched, so every
+  tab close verified "uncertain"). set_window_state gained a
+  browser-class fallback for wordings like "Chrome browser" that appear
+  in no title.
+- Gates: pytest 1018 passed / 20 skipped · vitest 272 passed · tsc clean ·
+  audit 93/0/1 · pyflakes clean. Windows hardware NOT verified for this
+  round — these fixes exist precisely for the field machine to confirm.
+  Installer NOT rebuilt (explicit-order rule): v13.25.12 remains the
+  installed release until ordered.
 
 ## v13.25.12 — Senior re-audit fixes: calculator DoS, verifier coverage, public-logs hygiene (2026-12-26)
 

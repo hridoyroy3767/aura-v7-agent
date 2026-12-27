@@ -563,19 +563,29 @@ def _close_browser_tab(ex: Executor, a: dict) -> dict:
                 "the screen-control engine is not available to select that tab")
         ex.cue.click(tab, window)      # raises ToolFailed when not found — honest
         selected = tab
-    ex.inputs.focus(window)
+    def _tab_count() -> int | None:
+        try:
+            listed = ex.uia.list_tabs(window)
+            return sum(len(t_) for t_ in (listed.values() if isinstance(listed, dict) else []))
+        except Exception:  # noqa: BLE001 — UIA read-back is best-effort evidence
+            return None
+
+    before_count = _tab_count()
+    ex.inputs.focus(window)   # v13.25.13: verified foreground — loud if blocked
     ex.inputs.type_keys(window, "^{w}")
     still = None
-    try:
-        listed = ex.uia.list_tabs(window)
-        flat = [t for titles in (listed.values() if isinstance(listed, dict) else [])
-                for t in titles]
-        if selected is not None:
+    after_count = _tab_count()
+    if selected is not None and after_count is not None:
+        try:
+            listed = ex.uia.list_tabs(window)
+            flat = [t for titles in (listed.values() if isinstance(listed, dict) else [])
+                    for t in titles]
             still = any(selected.lower() in (t or "").lower() for t in flat)
-    except Exception:  # noqa: BLE001 — read-back is best-effort evidence, not a gate
-        still = None
+        except Exception:  # noqa: BLE001 — read-back is best-effort evidence, not a gate
+            still = None
     return {"window": window, "tab": tab, "keys_sent": "^{w}",
             "selected_first": selected is not None, "tab_still_listed": still,
+            "tabs_before": before_count, "tabs_after": after_count,
             "note": "Ctrl+W sent to your Chrome (system browser)"}
 
 
@@ -739,6 +749,16 @@ def _set_window_state(ex: Executor, a: dict) -> dict:
     except ToolFailed as exc:
         raise ToolFailed("the window backend is not available on this "
                          "machine (needs Windows)") from exc
+    if not win and any(k in str(a["window"]).casefold()
+                       for k in ("chrome", "browser", "edge", "firefox")):
+        # v13.25.13: a browser tab's title need not contain the browser's
+        # name ("YouTube", "Gmail", still loading...) — the window CLASS is
+        # the strong identity then, the same fallback start_uri uses.
+        try:
+            win = mgr.find_window(token=None, prefer_classes=(
+                "Chrome_WidgetWin_1", "MozillaWindowClass"))
+        except TypeError:      # a test double with the older signature
+            win = None
     if not win:
         raise ToolFailed(f"no open window matches {a['window']!r}")
     hwnd = int(win.get("hwnd") or 0)

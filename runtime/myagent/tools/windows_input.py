@@ -81,13 +81,25 @@ class WindowsInputBackend:
             raise ToolFailed(f"{len(wins)} windows match {title!r} — refusing to guess")
         return wins[0]
 
-    def _activate(self, w) -> None:
-        try:
-            if getattr(w, "isMinimized", False):
-                w.restore()
-            w.activate()
-        except Exception as exc:  # pragma: no cover - Windows foreground rules
-            raise ToolFailed(f"could not focus {w.title!r}: {exc}") from exc
+    def _activate(self, w) -> None:  # pragma: no cover - Windows only
+        # v13.25.13: pygetwindow's activate() is a bare SetForegroundWindow,
+        # which Windows' foreground lock refuses for this background sidecar
+        # — keys/clicks then land in AURA's own window while the evidence
+        # claims success (the field "tab close / keys do nothing" symptom).
+        # Route through the central WindowManager instead (verified
+        # foreground, one assisted attempt when the lock refuses) and FAIL
+        # LOUDLY when the target could not be foregrounded: input sent to
+        # the wrong window is worse than an honest refusal.
+        from .window_manager import WindowManager
+        pid = getattr(w, "processID", None)
+        res = WindowManager().activate(pid=pid, token=w.title, timeout=4.0)
+        if not res.get("success"):
+            raise ToolFailed(
+                f"could not bring {w.title!r} to the foreground "
+                f"({res.get('note') or 'activation unverified'}) — refusing to send input to the wrong window")
+        if pid and int(res.get("target_pid") or 0) != int(pid):
+            raise ToolFailed(
+                f"foreground activation landed on a different window than {w.title!r} — refusing to send input")
 
     # ── verbs ────────────────────────────────────────────────────────────────
     def focus(self, window: str) -> dict:  # pragma: no cover - Windows only
