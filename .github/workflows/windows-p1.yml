@@ -109,7 +109,16 @@ jobs:
           fi
 
       - name: Check Rust formatting
-        run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
+        shell: bash
+        run: |
+          set +e
+          cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check 2>&1 | tee fmt-output.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep "^Diff in " fmt-output.log | sort -u | while IFS= read -r line; do echo "::error::rustfmt would reformat: $line"; done
+            head -250 fmt-output.log | sed -e 's/\r//' -e 's/%/%25/g' -e 's/^/::error::rustfmt|/' | head -250
+            exit "$status"
+          fi
 
       - name: Build frozen Python runtime resource
         shell: pwsh
