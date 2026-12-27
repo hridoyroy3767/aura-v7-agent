@@ -5,9 +5,9 @@ commands in `README.md`.
 
 ## Current state
 
-- **Installed product:** the GitHub `windows-msi-latest` release carries the v13.25.12
-  EXE/MSI (built 2026-12-26 on explicit user order; CI-verified: frozen-runtime
-  self-test, silent install + uninstall, version-rollback e2e). Source is at v13.25.13;
+- **Installed product:** the GitHub `windows-msi-latest` release carries the v13.25.13
+  EXE/MSI (built 2026-12-27 on explicit user order, workflow run 52049142942; CI-verified:
+  frozen-runtime self-test, silent install + uninstall, version-rollback e2e). Source is at v13.25.13;
   a new installer is produced only on explicit user request — never by default.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
@@ -118,8 +118,9 @@ must be restarted by hand; responsiveness decays over a session.
 - Gates: pytest 1018 passed / 20 skipped · vitest 272 passed · tsc clean ·
   audit 93/0/1 · pyflakes clean. Windows hardware NOT verified for this
   round — these fixes exist precisely for the field machine to confirm.
-  Installer NOT rebuilt (explicit-order rule): v13.25.12 remains the
-  installed release until ordered.
+  Installer rebuilt on explicit user order (workflow run 52049142942,
+  success; self-test + install/uninstall e2e green) and published to
+  `windows-msi-latest` as v13.25.13.
 
 ## v13.25.12 — Senior re-audit fixes: calculator DoS, verifier coverage, public-logs hygiene (2026-12-26)
 
