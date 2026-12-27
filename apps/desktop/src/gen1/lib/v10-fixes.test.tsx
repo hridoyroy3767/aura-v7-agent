@@ -44,7 +44,7 @@ describe('v10.0 — AURA-faithful Providers page', () => {
     const r = await api('GET', '/v1/settings');
     gen1store.set({ settings: r.data.settings, secrets: {} });
     render(<SettingsPage />);
-    expect(screen.getByText('Nemotron — reasoning brain')).toBeTruthy();
+    expect(screen.getByText('Gemini — reasoning brain')).toBeTruthy();
     expect(screen.getByText('Groq — fast reasoning')).toBeTruthy();
     expect(screen.getByText('OpenRouter — free & many models')).toBeTruthy();
     expect(screen.getByText('Gemini Live — voice')).toBeTruthy();

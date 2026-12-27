@@ -112,7 +112,7 @@ describe('Gen-1 dashboard', () => {
     // v11.0 — Tavily's card (Search depth / Include domains) was replaced by
     // the OpenRouter research card (the user's call); Max results is the knob now.
     expect(screen.getAllByText(/Max results/).length).toBeGreaterThan(0);
-    expect(screen.getByText('Nemotron — reasoning brain')).toBeTruthy();
+    expect(screen.getByText('Gemini — reasoning brain')).toBeTruthy();
     expect(screen.getByText('Groq — fast reasoning')).toBeTruthy();
     expect(screen.getByText('OpenRouter — free & many models')).toBeTruthy();
     expect(screen.getByText('Gemini Live — voice')).toBeTruthy();

@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "13.25.14"
+VERSION = "13.25.15"
 
 
 def test_single_version_everywhere():
@@ -52,7 +52,7 @@ def test_windows_integration_documented_as_pending_not_passed():
     readme = (ROOT / "README.md").read_text()
     assert "test_window_activation_win11.py" in readme
     assert "pending" in readme.lower()
-    assert "No result from" in readme and "is claimed for v13.25.14" in readme
+    assert "No result from" in readme and "is claimed for v13.25.15" in readme
 
 
 def test_no_hardcoded_fake_tool_count_remains():

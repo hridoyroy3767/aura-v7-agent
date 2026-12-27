@@ -48,7 +48,7 @@ commands and answers in the language you speak.
   research, memory, perception, diagnostics. Frozen into the installer by PyInstaller.
 - `contracts/` — generated JSON contracts (IPC ops, tool verbs, voice tools) — the single
   source of truth; regenerate with `python agent/gen_contracts.py`, never hand-edit.
-- `tests/` — the Python suite (1018 passing + 20 Windows-only skips, v13.25.14).
+- `tests/` — the Python suite (1018 passing + 20 Windows-only skips, v13.25.15).
 - `docs/adr/` — architecture decision records; `PRIVACY.md`, `THIRD_PARTY_NOTICES.md`,
   `RELEASE.md`, `STATUS.md`.
 
@@ -71,7 +71,7 @@ PYTHONPATH=runtime python -m pytest -q
 Windows compilation of the Tauri host and the installer build run on the GitHub Actions
 Windows runner (`.github/workflows/windows-installer.yml`).
 
-## Verification status (v13.25.14)
+## Verification status (v13.25.15)
 
 Evidence is reported in tiers — a lower tier never upgrades a claim to a higher one:
 
@@ -87,7 +87,7 @@ Evidence is reported in tiers — a lower tier never upgrades a claim to a highe
 - **Windows-integration tested**: the gated suites `tests/test_window_activation_win11.py`
   (real Chrome / YouTube / Settings / foreground) and `tests/test_windows_half.py` exist and
   are **pending** — they skip unless run on real Windows with `AURA_WIN_IT=1`. No result from
-  them is claimed for v13.25.14.
+  them is claimed for v13.25.15.
 - **Not yet verified on hardware for this release**: microphone measurement, device
   selection/fallback, voice interruption/reconnect, window foregrounding, volume/brightness
   honesty on real devices. Each must be exercised on the target machine before it is
