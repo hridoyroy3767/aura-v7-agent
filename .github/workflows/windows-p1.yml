@@ -111,17 +111,25 @@ jobs:
       - name: Check Rust formatting
         shell: bash
         run: |
-          # Format in place, then emit each file's patch as ONE annotation
-          # (same escaping pattern as the cargo-check tail below) so the
-          # exact rustfmt result can be applied locally with git apply.
+          # Format in place, then emit each file's patch in 60-line chunks,
+          # one annotation per chunk (GitHub truncates very long annotation
+          # messages), so the exact rustfmt result can be reassembled and
+          # applied locally with git apply.
           cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml
           files=$(git diff --name-only)
           if [ -n "$files" ]; then
             echo "$files" | while IFS= read -r f; do
               [ -z "$f" ] && continue
-              printf '::error title=rustfmt %s::' "$f"
-              git diff -- "$f" | sed -e 's/%/%25/g' -e 's/$/%0A/' | tr -d '\n' | head -c 60000
-              printf '\n'
+              git diff -- "$f" > /tmp/one-file.patch
+              split -l 60 /tmp/one-file.patch /tmp/rustfmt-chunk-
+              i=0
+              for c in /tmp/rustfmt-chunk-*; do
+                i=$((i + 1))
+                printf '::error title=rustfmt %s chunk %s::' "$f" "$i"
+                sed -e 's/%/%25/g' -e 's/$/%0A/' "$c" | tr -d '\n' | head -c 60000
+                printf '\n'
+              done
+              rm -f /tmp/rustfmt-chunk-*
             done
             exit 1
           fi
