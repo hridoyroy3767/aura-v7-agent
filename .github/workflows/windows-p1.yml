@@ -109,30 +109,46 @@ jobs:
           fi
 
       - name: Check Rust formatting
+        id: fmt
         shell: bash
         run: |
-          # Format in place, then emit each file's patch in 60-line chunks,
-          # one annotation per chunk (GitHub truncates very long annotation
-          # messages), so the exact rustfmt result can be reassembled and
-          # applied locally with git apply.
+          # Format in place; on any diff, save the full patch to rustfmt.patch
+          # (posted as a PR comment by the next step — annotations cap out at
+          # ~10 short messages, a comment holds the whole patch) and fail.
           cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml
-          files=$(git diff --name-only)
-          if [ -n "$files" ]; then
-            echo "$files" | while IFS= read -r f; do
-              [ -z "$f" ] && continue
-              git diff -- "$f" > /tmp/one-file.patch
-              split -l 60 /tmp/one-file.patch /tmp/rustfmt-chunk-
-              i=0
-              for c in /tmp/rustfmt-chunk-*; do
-                i=$((i + 1))
-                printf '::error title=rustfmt %s chunk %s::' "$f" "$i"
-                sed -e 's/%/%25/g' -e 's/$/%0A/' "$c" | tr -d '\n' | head -c 60000
-                printf '\n'
-              done
-              rm -f /tmp/rustfmt-chunk-*
-            done
+          if [ -n "$(git diff --name-only)" ]; then
+            git diff > rustfmt.patch
+            git diff --stat | while IFS= read -r line; do echo "::error::rustfmt would reformat: $line"; done
             exit 1
           fi
+
+      - name: Post the rustfmt patch where it can be read
+        if: failure() && steps.fmt.outcome == 'failure'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs')
+            let patch = ''
+            try { patch = fs.readFileSync('rustfmt.patch', 'utf8') } catch (e) { patch = '' }
+            if (!patch) { core.warning('rustfmt.patch not found; skipping'); return }
+            patch = patch.replace(/```/g, '``\u200b`')
+            let issue_number = context.payload.pull_request?.number ?? context.issue?.number ?? null
+            if (!issue_number) {
+              try {
+                const prs = await github.rest.pulls.list({ owner: context.repo.owner, repo: context.repo.repo, state: 'open', head: context.repo.owner + ':' + context.ref.replace('refs/heads/', '') })
+                issue_number = prs.data[0]?.number ?? null
+              } catch (e) { core.warning('rustfmt patch: PR lookup failed: ' + e.message) }
+            }
+            if (!issue_number) { core.warning('rustfmt patch: no PR number resolved; skipping comment'); return }
+            const lines = patch.split('\n')
+            const parts = []
+            for (let i = 0; i < lines.length; i += 600) parts.push(lines.slice(i, i + 600).join('\n'))
+            for (let i = 0; i < parts.length; i++) {
+              const body = '### rustfmt patch (' + (i + 1) + '/' + parts.length + ')\nApply with: save the fenced block to a file and run `git apply <file>` (concatenate parts in order).\n\n```diff\n' + parts[i] + '\n```'
+              try {
+                await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number, body })
+              } catch (e) { core.warning('rustfmt patch comment failed: ' + e.message) }
+            }
 
       - name: Build frozen Python runtime resource
         shell: pwsh
