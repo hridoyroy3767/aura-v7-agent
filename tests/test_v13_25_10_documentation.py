@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "13.26.2"
+VERSION = "13.26.3"
 
 
 def test_single_version_everywhere():

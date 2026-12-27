@@ -96,7 +96,23 @@ function normalizeSettings(input: unknown): typeof DEFAULT_SETTINGS {
 
 /** v10.0 — the Gemini Live voice picked in Settings actually drives the live
  * session now ("Applies the next time you press START AI"). */
-export function gen1VoiceName(): string {
+export const deviceLocalTime = (): string => {
+  // v13.26.3 — device-timezone stamp for the voice mint (Asia/Dhaka on the
+  // user's PC), so spoken date/time answers use local time, not UTC.
+  const d = new Date();
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "local timezone";
+  const off = -d.getTimezoneOffset();
+  const sign = off >= 0 ? "+" : "-";
+  const abs = Math.abs(off);
+  const hh = String(Math.floor(abs / 60)).padStart(2, "0");
+  const mm = String(abs % 60).padStart(2, "0");
+  const when = new Intl.DateTimeFormat("en-GB", {
+    weekday: "long", day: "numeric", month: "long", year: "numeric",
+    hour: "numeric", minute: "2-digit",
+  }).format(d);
+  return `${when} (${tz}, UTC${sign}${hh}:${mm})`;
+};
+function gen1VoiceName(): string {
   try {
     const s = normalizeSettings(load('settings', DEFAULT_SETTINGS));
     const voice = String((s.providers.geminiLive as Rec).voice ?? '').trim();
@@ -802,7 +818,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             const sr = await bridgeCall('GET', '/soul');
             soulPrompt = String((sr.data as Rec)?.prompt ?? '');
           } catch { /* built-in instruction only */ }
-          const tok = (await invoke('create_gemini_live_token', { voice: gen1VoiceName(), model: chosen, soul: soulPrompt || null, vadSensitivity: null, resumeHandle: null })) as Rec;
+          const tok = (await invoke('create_gemini_live_token', { voice: gen1VoiceName(), model: chosen, soul: soulPrompt || null, vadSensitivity: null, resumeHandle: null, localTime: deviceLocalTime() })) as Rec;
           const token = String(tok?.token ?? '');
           // v10.1 field fix: the Rust VoiceToken is serialized camelCase
           // (websocketUrl — see #[serde(rename_all = "camelCase")] in
@@ -970,7 +986,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             reason: vectorReason,
           },
         },
-        app: { version: '13.26.2', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
+        app: { version: '13.26.3', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
         secret_protection: 'provider keys: OS keyring \u00b7 memory vault: local encrypted',
       },
     };
@@ -1408,7 +1424,7 @@ export function installGen1Bridge(): void {
     },
     info: async () => ({
       service: 'ready',
-      version: '13.26.2', platform: navigator.platform || 'windows',
+      version: '13.26.3', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       shell: 'Tauri 2 (WebView2)',
     }),
