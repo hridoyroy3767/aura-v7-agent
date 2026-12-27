@@ -176,7 +176,6 @@ function SkillLibrary() {
           <div className="sk-hero-sub">Discover and use powerful skills to get more done with AURA.</div>
         </div>
       </div>
-      <div className="sk-orb" aria-hidden="true" />
       <div className="sk-stats">
         <div className="sk-stat violet"><span className="ic"><Package size={17} /></span><span><b>{skills.length}</b><small>Total Skills</small></span></div>
         <div className="sk-stat green"><span className="ic"><CheckCircle2 size={17} /></span><span><b>{enabledCount}</b><small>Enabled</small></span></div>
@@ -197,8 +196,6 @@ function SkillLibrary() {
     </div>
     {!!shownSkills.length && <div style={{ marginBottom: 14 }}>
       {shownSkills.map((s, i) => { const Icon = skillIcon(s); const theme = SK_THEMES[i % SK_THEMES.length]; return <div key={s.id} className={`sk-card theme-${theme}`}>
-        <svg className="sk-wave" viewBox="0 0 600 70" preserveAspectRatio="none" aria-hidden="true"><path d="M0,45 C140,15 280,65 420,35 C500,18 560,30 600,22 L600,70 L0,70 Z" /></svg>
-        <span className="sk-medal"><Icon size={46} strokeWidth={1.3} /></span>
         <div className="sk-icon"><Icon size={27} /></div>
         <div className="sk-main">
           <div className="sk-name-row"><b>{s.name}</b>{skillBadge(s)}<span className="sk-typechip">{s.type}</span></div>
@@ -334,7 +331,7 @@ export function SkillsPage() {
   return <Page title="Skills" right={<><span className="chip dim">{tools.length} things AURA can do</span><span className="chip dim">{instantCount} run instantly · {blockedCount} not allowed · {voiceCount} by voice</span></>}>
     <SkillLibrary />
     <div className="sk-tools-head">
-      <span className="sk-icon sm" style={{ background: "linear-gradient(145deg,#06b6d4,#0e7490)" }}><Wrench size={24} /></span>
+      <span className="sk-icon sm"><Wrench size={24} /></span>
       <div>
         <h4 style={{ margin: 0, color: "#f2f7fb", fontSize: 17 }}>Built-in tools</h4>
         <div className="hl-note" style={{ margin: 0, paddingTop: 2 }}>Ask AURA in chat or out loud, in your own words — everything below runs right away when you ask; there are no permission cards to approve anymore. The only thing it will never do is run raw shell commands (run_shell stays blocked for safety).</div>

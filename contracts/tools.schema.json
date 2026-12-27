@@ -826,9 +826,7 @@
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "window"
-        ],
+        "required": [],
         "properties": {
           "window": {
             "type": "string",
@@ -952,9 +950,7 @@
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "window"
-        ],
+        "required": [],
         "properties": {
           "window": {
             "type": "string",
@@ -1607,12 +1603,11 @@
       "idempotent": false,
       "scope": "local-modify",
       "returns": "window + state_before + state_after (read back from Windows itself)",
-      "argsSpec": "window: title substring; state: minimized | maximized | restored",
+      "argsSpec": "window?: title substring — omit it (or say 'this window') for the window currently in front; state: minimized | maximized | restored",
       "argsSchema": {
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "window",
           "state"
         ],
         "properties": {

@@ -75,9 +75,9 @@ EXTRA_VERBS = [
      "returns": "text (local OCR) + elements + numbered `marks` overlay on the screenshot + checks",
      "why": "step 2: read the screen's text and UI structure locally — pixels never leave the machine"},
     {"verb": "set_window_state", "cls": "R2",
-     "args": "window: title substring; state: minimized | maximized | restored",
+     "args": "window?: title substring — omit it (or say 'this window') for the window currently in front; state: minimized | maximized | restored",
      "returns": "window + state_before + state_after (read back from Windows itself)",
-     "why": "put a window exactly where the user said — minimize/maximize/restore by name, verified"},
+     "why": "put a window exactly where the user said — minimize/maximize/restore by name or the current window, verified"},
     {"verb": "find_ui_element", "cls": "R1",
      "args": "name: exact accessible element name (1..120); window?: title substring; control_type?",
      "returns": "found + the UIA rectangle/label, or found=false with the honest reason",
@@ -455,7 +455,7 @@ ARGS = {
     # Phase 3 — window management + keyboard/mouse (ADR-011: injected backend, fail loudly).
     # Coordinates: click/scroll are pixels from the window's outer top-left; move is screen space
     # (a monitor left of the primary has negative x). Nothing here ever guesses a window.
-    'focus_window': dict(required=['window'], properties={'window': WIN}),
+    'focus_window': dict(required=[], properties={'window': WIN}),
     'move_window': dict(required=['window', 'x', 'y', 'width', 'height'], properties={
         'window': WIN,
         'x': {'type': 'integer', 'minimum': -32768, 'maximum': 32767, 'description': 'screen pixels'},
@@ -468,8 +468,8 @@ ARGS = {
         'y': {'type': 'integer', 'minimum': 0, 'maximum': 32767},
         'amount': {'type': 'integer', 'minimum': -20, 'maximum': 20, 'not': {'const': 0},
                    'description': 'scroll lines; negative = down'}}),
-    'close_window': dict(required=['window'], properties={'window': WIN}),
-    'set_window_state': dict(required=['window', 'state'], properties={
+    'close_window': dict(required=[], properties={'window': WIN}),
+    'set_window_state': dict(required=['state'], properties={
         'window': WIN, 'state': {'type': 'string', 'enum': ['minimized', 'maximized', 'restored']}}),
     'type_keys': dict(required=['window', 'keys'], properties={
         'window': WIN,
@@ -859,9 +859,9 @@ VOICE_TOOLS = [
          parameters=dict(type="object", properties=dict(
              form_id=dict(type="string", description="the filled form to submit")), required=["form_id"])),
     dict(name="focus_window",
-         description=("Bring a named window to the front. Use when the user asks to focus or switch to a window. Report whether it actually came to the front."),
+         description=("Bring a window to the front. Omit window to focus the one currently in front. Use when the user asks to focus or switch to a window. Report whether it actually came to the front."),
          parameters=dict(type="object", properties=dict(
-             window=dict(type="string", description="window title substring")), required=["window"])),
+             window=dict(type="string", description="window title substring (optional — omit for the foreground window)")), required=[])),
     dict(name="move_window",
          description=("Move/resize a named window to exact pixel x, y, width, height. Use when the user asks to place a window somewhere. Report the new geometry."),
          parameters=dict(type="object", properties=dict(
@@ -883,14 +883,14 @@ VOICE_TOOLS = [
              name=dict(type="string", description="the element's accessible name"),
              control_type=dict(type="string", description="button, edit, checkbox, link, tab… (optional)")), required=["window", "name"])),
     dict(name="set_window_state",
-         description=("Minimize, maximize or restore a window by title. Use when the user asks to minimize/maximize a window. Report the resulting state."),
+         description=("Minimize, maximize or restore a window. Omit window (or say 'this window') to act on the window currently in front. Use when the user asks to minimize/maximize/restore. Report the resulting state."),
          parameters=dict(type="object", properties=dict(
-             window=dict(type="string", description="window title substring"),
-             state=dict(type="string", description="minimized, maximized or restored")), required=["window", "state"])),
+             window=dict(type="string", description="window title substring (optional — omit for the foreground window)"),
+             state=dict(type="string", description="minimized, maximized or restored")), required=["state"])),
     dict(name="close_window",
-         description=("Close a named window. Use when the user asks to close an app window. Report honestly whether it closed."),
+         description=("Close a window. Omit window to close the one currently in front. Use when the user asks to close an app window. Report honestly whether it closed."),
          parameters=dict(type="object", properties=dict(
-             window=dict(type="string", description="window title substring")), required=["window"])),
+             window=dict(type="string", description="window title substring (optional — omit for the foreground window)")), required=[])),
     dict(name="set_value",
          description=("Set the text/value of a named field inside a named window. Use when the user asks to type something into a specific field. Report what was set."),
          parameters=dict(type="object", properties=dict(

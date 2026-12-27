@@ -311,7 +311,17 @@ def test_explain_without_provider_names_the_settings_page(tmp_path, monkeypatch)
         def grab(self):
             return b"\xff\xff\xff" * 4, 2, 2
 
-    ex = Executor(screen=ScreenCapture(backend=FakeFrames(), home=tmp_path))
+    class _EmptyOcr:
+        def read(self, png):
+            return ""
+
+    # v13.26.8: no provider now falls back to local OCR; the honest,
+    # Settings-naming failure is for "vision dead AND OCR empty" — pinned
+    # hermetically (empty stub OCR + no foreground title to borrow).
+    ex = Executor(screen=ScreenCapture(backend=FakeFrames(), home=tmp_path),
+                  ocr=_EmptyOcr())
+    monkeypatch.setattr("myagent.perception.events.windows_foreground",
+                        lambda: None)
     from myagent.errors import ToolFailed
     with pytest.raises(ToolFailed) as exc:
         TOOLS["explain_screenshot"](ex, {})
