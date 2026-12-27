@@ -11,13 +11,14 @@ The fix pins three delivery paths, all in the DEVICE timezone
   covered by the voice.rs unit test on the Windows runner).
 """
 import re
-from datetime import datetime
-from zoneinfo import ZoneInfo
+from datetime import datetime, timedelta, timezone
 
 from myagent.providers.router import _local_time_block, build_messages
 from myagent.tools.status import _local_time_fields
 
-DHAKA = ZoneInfo("Asia/Dhaka")
+# Fixed +06:00 named like the zone: no tzdata needed (the Windows CI
+# runner has none); production code uses the OS local zone via astimezone().
+DHAKA = timezone(timedelta(hours=6), name="Asia/Dhaka (BST)")
 FIXED = datetime(2026, 12, 27, 16, 45, 30, tzinfo=DHAKA)
 
 
