@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import datetime
 import os
 import pathlib
 import time
@@ -690,6 +691,22 @@ Hard rules:
   Every field is optional except that an empty answer still needs the text in "question"."""
 
 
+def _local_time_block(now: datetime | None = None) -> str:
+    """v13.26.3 — the device's own local time, injected into every system
+    prompt. Before this, no clock ever reached the model, so "what time is
+    it" was guessed (often UTC). Uses the machine timezone — Asia/Dhaka on
+    the user's PC — and says so explicitly."""
+    n = now or datetime.now().astimezone()
+    if n.tzinfo is None:
+        n = n.astimezone()
+    off = n.strftime("%z")
+    off_fmt = f"UTC{off[:3]}:{off[3:]}" if len(off) == 5 else (n.tzname() or "local time")
+    return (f"Current local time on the user's device: {n.strftime('%A, %d %B %Y, %I:%M %p')} "
+            f"({n.tzname() or 'local time'}, {off_fmt}). Answer date/time questions "
+            f"(today, yesterday, tomorrow, what time is it) from THIS local time — "
+            f"never guess, and never convert to UTC unless the user asks for UTC.")
+
+
 def build_messages(user_text: str, *, tools: list[dict], context: list[Message] | None = None,
                    untrusted_blocks: list[str] | None = None, lang: str = "bn",
                    persona_id: str | None = None,
@@ -721,7 +738,8 @@ def build_messages(user_text: str, *, tools: list[dict], context: list[Message] 
     # after the Soul/emotion hints, still under SECURITY_PREAMBLE (rules win).
     # Progressive disclosure: only the winning skill's capped body lands here.
     skill_block = f"\n\n{skill_context}" if skill_context else ""
-    sys = SECURITY_PREAMBLE + "\n\n" + persona_prompt(lang, persona_id) + soul_block + emotion_block + skill_block + f"\n\nAvailable tools (the complete list):\n{tool_lines}\n\n" \
+    time_block = f"\n\n{_local_time_block()}"
+    sys = SECURITY_PREAMBLE + "\n\n" + persona_prompt(lang, persona_id) + soul_block + emotion_block + skill_block + time_block + f"\n\nAvailable tools (the complete list):\n{tool_lines}\n\n" \
           f"Answer in {'Bangla' if lang == 'bn' else 'English'} for any user-facing text."
     msgs = [Message("system", sys)]
     if context:

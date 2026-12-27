@@ -277,6 +277,23 @@ fn mint_snippet(text: &str) -> String {
     collapsed.chars().take(900).collect()
 }
 
+/// v13.26.3 — append the device-local-time note to the first instruction
+/// part. The base prompt and Soul are untouched; the note rides at the end
+/// so the shrinking-Soul retry ladder still works exactly as before.
+fn append_local_time_note(setup: &mut Value, local_time: Option<&str>) {
+    let Some(text) = local_time else { return };
+    if let Some(part) = setup["systemInstruction"]["parts"]
+        .as_array_mut()
+        .and_then(|parts| parts.first_mut())
+    {
+        if let Some(body) = part["text"].as_str() {
+            part["text"] = Value::String(format!(
+                "{body}\n\nThe user's device local time when this conversation started: {text}.                  For any date or time question, answer in that device timezone — never UTC                  unless the user asks. If asked long after the start, honestly note the                  time has moved on instead of guessing."
+            ));
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn create_gemini_live_token(
     voice: Option<String>,
@@ -284,12 +301,20 @@ pub async fn create_gemini_live_token(
     soul: Option<String>,
     vad_sensitivity: Option<String>,
     resume_handle: Option<String>,
+    local_time: Option<String>,
 ) -> Result<VoiceToken, String> {
     // v13.25.13 — resumption handle from the client, sanitized like the
     // model id: trimmed, sane length, no control chars; anything else is
     // dropped and the session simply starts fresh (never a mint failure).
     let resume_handle = resume_handle.map(|h| h.trim().to_string()).filter(|h| {
         !h.is_empty() && h.chars().count() <= 4096 && h.chars().all(|c| !c.is_control())
+    });
+    // v13.26.3 — the client's device-local time string (formatted in the
+    // device timezone by the frontend), sanitized like the model id. It is
+    // appended to the locked instruction so voice answers date/time in the
+    // user's own timezone instead of guessing UTC. Absent/garbage = dropped.
+    let local_time = local_time.map(|h| h.trim().to_string()).filter(|h| {
+        !h.is_empty() && h.chars().count() <= 200 && h.chars().all(|c| !c.is_control())
     });
     let api_key = tauri::async_runtime::spawn_blocking(read_key)
         .await
@@ -315,7 +340,7 @@ pub async fn create_gemini_live_token(
             Some(_) if soul_cap == 0 => None,
             Some(text) => Some(text.chars().take(soul_cap).collect()),
         };
-        let setup = live_setup_full_capped(
+        let mut setup = live_setup_full_capped(
             voice.as_deref(),
             model.as_deref(),
             soul_variant.as_deref(),
@@ -327,6 +352,7 @@ pub async fn create_gemini_live_token(
             soul_cap,
             resume_handle.as_deref(),
         );
+        append_local_time_note(&mut setup, local_time.as_deref());
         let body = live_token_request(setup.clone());
         let response = client
             .post(AUTH_TOKEN_ENDPOINT)
@@ -606,6 +632,33 @@ mod tests {
         ];
         assert!(!names.contains(&"run_shell"));
         assert_eq!(names, expected);
+    }
+
+    #[test]
+    fn local_time_note_appends_once_and_none_is_noop() {
+        // v13.26.3: device-local time rides at the end of the instruction.
+        let mut setup = live_setup();
+        let base = setup["systemInstruction"]["parts"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        append_local_time_note(&mut setup, None);
+        assert_eq!(
+            setup["systemInstruction"]["parts"][0]["text"]
+                .as_str()
+                .unwrap(),
+            base
+        );
+        append_local_time_note(
+            &mut setup,
+            Some("Saturday, 27 December 2026, 4:45 PM (Asia/Dhaka, UTC+06:00)"),
+        );
+        let noted = setup["systemInstruction"]["parts"][0]["text"]
+            .as_str()
+            .unwrap();
+        assert!(noted.starts_with(&base));
+        assert!(noted.contains("Asia/Dhaka, UTC+06:00"));
+        assert!(noted.contains("never UTC"));
     }
 
     #[test]

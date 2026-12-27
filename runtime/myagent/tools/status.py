@@ -135,7 +135,23 @@ class WindowsStatusBackend:
         return {"battery_percent": battery, "on_ac": on_ac,
                 "disk_free_bytes": int(du.free), "disk_total_bytes": int(du.total),
                 "ram_percent": ram_percent, "cpu_percent": cpu_percent,
-                "network_connected": network_connected, "checked_at": time.time()}
+                "network_connected": network_connected, **_local_time_fields(),
+                "checked_at": time.time()}
+
+
+def _local_time_fields(now=None) -> dict:
+    """v13.26.3 — device-local clock for get_system_status: the same local
+    time the planner prompt carries, so a tool answer and a chat answer can
+    never disagree (and neither is UTC on a Bangladesh-configured PC)."""
+    from datetime import datetime
+
+    n = now or datetime.now().astimezone()
+    if n.tzinfo is None:
+        n = n.astimezone()
+    off = n.strftime("%z")
+    off_fmt = f"UTC{off[:3]}:{off[3:]}" if len(off) == 5 else (n.tzname() or "local time")
+    return {"local_time": n.strftime("%Y-%m-%d %H:%M:%S"),
+            "timezone": f"{n.tzname() or 'local time'} ({off_fmt})"}
 
 
 def settings_uri(section: str | None) -> str:

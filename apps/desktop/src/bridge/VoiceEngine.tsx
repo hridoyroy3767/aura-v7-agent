@@ -13,6 +13,23 @@
 import { useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useLiveVoice, type LiveEvent } from '../features/voice/use-live-voice';
+
+const deviceLocalTime = (): string => {
+  // v13.26.3 — device-timezone stamp for the voice mint (Asia/Dhaka on the
+  // user's PC), so spoken date/time answers use local time, not UTC.
+  const d = new Date();
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "local timezone";
+  const off = -d.getTimezoneOffset();
+  const sign = off >= 0 ? "+" : "-";
+  const abs = Math.abs(off);
+  const hh = String(Math.floor(abs / 60)).padStart(2, "0");
+  const mm = String(abs % 60).padStart(2, "0");
+  const when = new Intl.DateTimeFormat("en-GB", {
+    weekday: "long", day: "numeric", month: "long", year: "numeric",
+    hour: "numeric", minute: "2-digit",
+  }).format(d);
+  return `${when} (${tz}, UTC${sign}${hh}:${mm})`;
+};
 import { emit, emitVoiceAudioStats, emitVoiceLevel, subscribe } from './events';
 import { emotionPromptForVoice, reportVoiceState, soulPromptForVoice } from './backend';
 import { readLiveVoiceSettings } from './voiceSettings';
@@ -322,6 +339,7 @@ export function VoiceEngine() {
             const mintArgs = {
               voice: voiceName ?? null, model: liveModel ?? null,
               vadSensitivity: liveSettings.vadSensitivity,
+              localTime: deviceLocalTime(),
             };
             mintArgsRef.current = mintArgs;
             const mintStartedAt = performance.now();
