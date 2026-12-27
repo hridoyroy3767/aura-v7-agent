@@ -406,6 +406,9 @@ def test_app_and_uri_hint_mapping():
 def test_start_uri_passes_identity_hints_and_snapshot(monkeypatch):
     import myagent.tools.apps as apps
     monkeypatch.setattr("os.startfile", lambda uri: None, raising=False)
+    def _no_chrome(spec):
+        raise apps.ToolFailed("chrome not installed (test)")
+    monkeypatch.setattr(apps, "installed_path", _no_chrome)
     seen = {}
 
     def fake_activate(self, pid, token, timeout=1.5, *, hints=None,

@@ -96,6 +96,9 @@ def test_start_uri_activates_the_window_it_opened(monkeypatch):
     opened: dict[str, str] = {}
     monkeypatch.setattr(os, "startfile", lambda uri: opened.update(uri=str(uri)),
                         raising=False)
+    def _no_chrome(spec):
+        raise apps.ToolFailed("chrome not installed (test)")
+    monkeypatch.setattr(apps, "installed_path", _no_chrome)
     calls: list[tuple] = []
 
     def fake_activate(self, pid, token, timeout: float = 1.5, **kw) -> dict:

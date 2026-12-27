@@ -29,6 +29,7 @@ by themselves. Root causes found and pinned here:
 
 import ctypes
 import json
+import os
 import sys
 import time
 import types
@@ -97,6 +98,7 @@ def test_user32_signatures_pin_zoomed_and_postmessage():
     assert u32.PostMessageW.restype is wintypes.BOOL
 
 
+@pytest.mark.skipif(os.name == "nt", reason="off-Windows only — on Windows ensure_dpi_awareness sets PerMonitorV2 and returns True")
 def test_ensure_dpi_awareness_never_raises_off_windows():
     # On this Linux sandbox there is no windll: a clean False, no exception.
     # (On real Windows it sets PerMonitorV2 at server start — untestable here.)
@@ -401,15 +403,15 @@ def test_analyze_marks_failure_never_breaks_the_result(tmp_path):
 # ── 6. contract surface ────────────────────────────────────────────────────
 def test_set_window_state_is_wired_everywhere():
     assert "set_window_state" in ex_mod.TOOLS
-    schema = json.loads((REPO / "contracts" / "tools.schema.json").read_text())
+    schema = json.loads((REPO / "contracts" / "tools.schema.json").read_text(encoding="utf-8"))
     props = schema["$defs"]["set_window_state"] if "$defs" in schema else None
     if props is None:                                    # tolerate either layout
-        text = (REPO / "contracts" / "tools.schema.json").read_text()
+        text = (REPO / "contracts" / "tools.schema.json").read_text(encoding="utf-8")
         assert '"set_window_state"' in text
     else:
         assert set(props["required"]) == {"window", "state"}
-    assert '"set_window_state"' in (REPO / "contracts" / "voice_tools.json").read_text()
-    registry = (REPO / "contracts" / "tool_registry.json").read_text()
+    assert '"set_window_state"' in (REPO / "contracts" / "voice_tools.json").read_text(encoding="utf-8")
+    registry = (REPO / "contracts" / "tool_registry.json").read_text(encoding="utf-8")
     assert '"verb": "set_window_state"' in registry
 
 

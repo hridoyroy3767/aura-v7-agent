@@ -9,6 +9,7 @@ sits behind the injected fake — real-Windows runs live in
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import sys
 from types import SimpleNamespace
@@ -272,6 +273,7 @@ def test_diagnose_pre_flight_without_acting():
     assert api.set_fg_calls == []                   # diagnose never acts
 
 
+@pytest.mark.skipif(os.name == "nt", reason="off-Windows behaviour only — on Windows the real Win32Api answers")
 def test_off_windows_activation_is_an_honest_unavailable_result():
     # no injected api, no user32 here: named failure, never a fake foreground
     r = WindowManager(api=None).activate(token="chrome", timeout=0.05)

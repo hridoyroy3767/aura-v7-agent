@@ -74,7 +74,7 @@ def test_registry_growth_and_smart_approval_scope():
 
 
 def test_voice_list_covers_every_allow_verb():
-    raw = json.load(open(ROOT / "apps/desktop/src/lib/voice-tools.json"))
+    raw = json.load(open(ROOT / "apps/desktop/src/lib/voice-tools.json", encoding="utf-8"))
     names = raw if isinstance(raw, list) else raw["tools"]
     names = [t["name"] if isinstance(t, dict) else t for t in names]
     assert len(names) == 82 and len(set(names)) == 82   # v13.16: all ALLOW verbs; +1/+2/+3/+2 by v13.20
@@ -89,7 +89,7 @@ def test_voice_list_covers_every_allow_verb():
 
 
 def test_desktop_registry_72_no_other_category():
-    desk = json.load(open(ROOT / "apps/desktop/src/lib/tool-registry.json"))
+    desk = json.load(open(ROOT / "apps/desktop/src/lib/tool-registry.json", encoding="utf-8"))
     assert len(desk) == 83
     cats = {t["category"] for t in desk}
     assert "Other" not in cats
@@ -431,7 +431,7 @@ def test_recycle_and_shutdown_fail_loudly_off_windows(tmp_path):
 def test_recycle_shutdown_now_ride_voice_by_user_directive(tmp_path):
     # v13.15.1 kept these chat-only; v13.16 the user overruled that himself
     # ("আমিই তো বলব — আমার ভয়েসই যাবে"): his spoken instruction is the consent.
-    raw = json.load(open(ROOT / "apps/desktop/src/lib/voice-tools.json"))
+    raw = json.load(open(ROOT / "apps/desktop/src/lib/voice-tools.json", encoding="utf-8"))
     names = raw if isinstance(raw, list) else raw["tools"]
     names = [t["name"] if isinstance(t, dict) else t for t in names]
     for v in ("empty_recycle_bin", "shutdown_pc", "cancel_shutdown"):
