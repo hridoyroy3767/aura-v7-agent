@@ -644,7 +644,9 @@ mod tests {
             .to_string();
         append_local_time_note(&mut setup, None);
         assert_eq!(
-            setup["systemInstruction"]["parts"][0]["text"].as_str().unwrap(),
+            setup["systemInstruction"]["parts"][0]["text"]
+                .as_str()
+                .unwrap(),
             base
         );
         append_local_time_note(
