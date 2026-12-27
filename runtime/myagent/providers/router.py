@@ -739,7 +739,14 @@ def build_messages(user_text: str, *, tools: list[dict], context: list[Message] 
     # Progressive disclosure: only the winning skill's capped body lands here.
     skill_block = f"\n\n{skill_context}" if skill_context else ""
     time_block = f"\n\n{_local_time_block()}"
-    sys = SECURITY_PREAMBLE + "\n\n" + persona_prompt(lang, persona_id) + soul_block + emotion_block + skill_block + time_block + f"\n\nAvailable tools (the complete list):\n{tool_lines}\n\n" \
+    # v13.26.5: without this line the model answers current-fact questions
+    # from memory and search never runs. Point it at the tools, keep the
+    # citation discipline (the summarizer seam enforces it for search verbs;
+    # this covers questions answered inline).
+    research_block = ("\n\nResearch guidance: for facts that may have changed, are time-sensitive, "
+                      "or you are unsure of, call search_web (or get_latest_news for headlines) "
+                      "and answer from its results with citations like [3]. Never invent sources or URLs.")
+    sys = SECURITY_PREAMBLE + "\n\n" + persona_prompt(lang, persona_id) + soul_block + emotion_block + skill_block + time_block + research_block + f"\n\nAvailable tools (the complete list):\n{tool_lines}\n\n" \
           f"Answer in {'Bangla' if lang == 'bn' else 'English'} for any user-facing text."
     msgs = [Message("system", sys)]
     if context:

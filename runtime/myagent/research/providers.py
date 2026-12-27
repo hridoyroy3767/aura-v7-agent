@@ -128,6 +128,8 @@ def _clean_url(raw: str, base: str = "https://duckduckgo.com/") -> str | None:
     raw = html_mod.unescape(raw.strip())
     if raw.startswith("//"):
         raw = "https:" + raw
+    elif raw.startswith("/"):
+        raw = urlparse.urljoin(base, raw)
     if "duckduckgo.com/l/" in raw:
         qs = urlparse.urlparse(raw).query
         target = urlparse.parse_qs(qs).get("uddg", [""])[0]
@@ -138,6 +140,20 @@ def _clean_url(raw: str, base: str = "https://duckduckgo.com/") -> str | None:
     if parts.scheme not in ("http", "https") or not parts.netloc:
         return None
     return raw
+
+
+_BLOCKED_MARKERS = ("anomaly", "captcha", "unusual traffic", "are you a robot",
+                    "verify you are human", "bots use duckduckgo", "detected unusual")
+
+
+def _looks_blocked(page: bytes) -> bool:
+    """v13.26.5 — search endpoints increasingly answer bots with a 200
+    challenge page that parses to zero rows. Zero rows then looked like
+    "the index has nothing", and the user heard "search is broken". A
+    challenge page is a provider FAILURE: say so, and let the next source
+    (or the race) answer instead."""
+    head = page[:6000].decode("utf-8", errors="replace").lower()
+    return any(m in head for m in _BLOCKED_MARKERS)
 
 
 def _strip_tags(fragment: str) -> str:
@@ -210,6 +226,7 @@ class DuckDuckGoProvider:
         q = urlparse.urlencode({"q": query})
         errors: list[str] = []
         fetched_any = False
+        blocked = False
         for endpoint, parse in (
             ("https://html.duckduckgo.com/html/?", parse_duckduckgo_html),
             ("https://lite.duckduckgo.com/lite/?", parse_duckduckgo_lite),
@@ -220,12 +237,63 @@ class DuckDuckGoProvider:
                 errors.append(str(exc))
                 continue
             fetched_any = True
+            if _looks_blocked(page):  # v13.26.5: challenge page != no results
+                blocked = True
+                errors.append("bot-challenge page (no results)")
+                continue
             results = parse(page)
             if results:
                 return results[:max_results]
-        if fetched_any:  # the index answered; it genuinely had nothing parsable
+        if fetched_any and not blocked:  # the index answered; genuinely nothing
             return []
+        if blocked:
+            raise SearchError("search engines are blocking automated requests "
+                              "right now (bot challenge): " + "; ".join(errors))
         raise SearchError("all search endpoints failed: " + "; ".join(errors))
+
+
+# ── Bing web HTML (web) ─────────────────────────────────────────────────────
+# v13.26.5: DDG alone was a single point of failure — one operator, one
+# bot wall. Bing's HTML results page is an independent index with no key;
+# the keyless default now RACES DuckDuckGo against Bing (see _Default).
+_BING_ITEM = re.compile(r'<li class="b_algo"[^>]*>(.*?)</li>', re.S)
+_BING_TITLE = re.compile(r'<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', re.S)
+_BING_SNIP = re.compile(r"<p[^>]*>(.*?)</p>", re.S)
+
+
+def parse_bing_html(page: bytes) -> list[SearchResult]:
+    text = page.decode("utf-8", errors="replace")
+    out: list[SearchResult] = []
+    for block in _BING_ITEM.findall(text):
+        m = _BING_TITLE.search(block)
+        if not m:
+            continue
+        url = _clean_url(m.group(1), base="https://www.bing.com/")
+        title = _strip_tags(m.group(2))
+        if url is None or not title:
+            continue
+        sn = _BING_SNIP.search(block)
+        out.append(SearchResult(
+            url=url, title=title,
+            snippet=_strip_tags(sn.group(1))[:500] if sn else "",
+            published=None))
+    return out
+
+
+class BingWebProvider:
+    """Keyless Bing web search — the independent second keyless index."""
+
+    name = "bing-html"
+
+    def search(self, query: str, *, news: bool, max_results: int) -> list[SearchResult]:
+        if news:
+            raise SearchError("BingWebProvider does not serve news; use the RSS provider")
+        url = "https://www.bing.com/search?" + urlparse.urlencode(
+            {"q": query, "count": max_results})
+        page = _fetch_resilient(url)
+        if _looks_blocked(page):
+            raise SearchError("bing served a bot-challenge page (no results)")
+        return parse_bing_html(page)[:max_results]
 
 
 # ── Bing news RSS (news) ─────────────────────────────────────────────────────
@@ -330,7 +398,7 @@ class OpenRouterProvider:
         # than what is left of the shared search budget (an honest SearchError
         # names the spent budget instead of hanging).
         try:
-            per_request = _remaining(min(self.timeout, 25.0))
+            per_request = _remaining(min(self.timeout, 15.0))
         except SearchError:
             raise
         try:
@@ -401,6 +469,18 @@ class OpenRouterProvider:
         raise SearchError("OpenRouter web search produced no usable answer")
 
 
+def _openrouter_phase_seconds() -> float:
+    """v13.26.5 — how long OpenRouter may burn before the keyless fallback
+    must still get its honest chance inside the shared budget. The ladder
+    is 2 models x 2 shapes; uncapped it could eat the whole 60s and leave
+    the fallback nothing — the user just heard a long hang. Reserve >=12s
+    for the fallback; under 8s of phase, skip OpenRouter entirely."""
+    if _deadline is None:
+        return 35.0
+    phase = min(35.0, (_deadline - time.monotonic()) - 12.0)
+    return phase if phase >= 8.0 else 0.0
+
+
 class _OpenRouterThenDefault:
     """OpenRouter first (the user's explicit choice, v11.0), the keyless DDG/Bing
     pair as the honest safety net — a bad key or a network blip must never take
@@ -417,7 +497,8 @@ class _OpenRouterThenDefault:
     def search(self, query: str, *, news: bool, max_results: int) -> list[SearchResult]:
         self.last_summary = None
         try:
-            rows = self.primary.search(query, news=news, max_results=max_results)
+            with search_budget(max(2.0, _openrouter_phase_seconds())):
+                rows = self.primary.search(query, news=news, max_results=max_results)
             self.last_summary = self.primary.last_summary
             if rows:
                 self.name = "openrouter"
@@ -471,16 +552,88 @@ def provider_from_env() -> SearchProvider:
     return _Default()
 
 
-class _Default:
-    """Web from DDG, news from Bing RSS — the keyless default pair."""
+class GoogleNewsProvider:
+    """Second news wire: Google News RSS (same generic RSS shape)."""
 
-    name = "ddg+bing-rss"
-    _web = DuckDuckGoProvider()
-    _news = BingNewsProvider()
+    name = "google-news-rss"
 
     def search(self, query: str, *, news: bool, max_results: int) -> list[SearchResult]:
-        return (self._news if news else self._web).search(
-            query, news=news, max_results=max_results)
+        if not news:
+            raise SearchError("GoogleNewsProvider serves news only; use a web provider")
+        url = "https://news.google.com/rss/search?" + urlparse.urlencode(
+            {"q": query, "hl": "en-US", "gl": "US", "ceid": "US:en"})
+        return parse_bing_news_rss(_fetch_resilient(url))[:max_results]
+
+
+def _race_search(sources, *, max_results: int, wait_s: float):
+    """v13.26.5 — run independent providers in parallel; the first one with
+    real rows wins. Sequential try-everything was the field complaint
+    ("search takes forever"): one slow/blocked index no longer triples the
+    wait. Returns (rows, winner_name_or_None, errors). Threads are not
+    awaited past the win — socket timeouts bound them in the background."""
+    import concurrent.futures as _cf
+
+    errors: list[str] = []
+    pool = _cf.ThreadPoolExecutor(max_workers=max(1, len(sources)),
+                                  thread_name_prefix="aura-search")
+    futs = {pool.submit(fn): name for name, fn in sources}
+    try:
+        for fut in _cf.as_completed(futs, timeout=max(1.0, wait_s)):
+            name = futs[fut]
+            try:
+                rows = fut.result() or []
+            except SearchError as exc:
+                errors.append(f"{name}: {exc}")
+                continue
+            except Exception as exc:  # noqa: BLE001 — named, never swallowed
+                errors.append(f"{name}: {exc}")
+                continue
+            if rows:
+                pool.shutdown(wait=False, cancel_futures=True)
+                return list(rows)[:max_results], name, errors
+        pool.shutdown(wait=False, cancel_futures=True)
+        return [], None, errors
+    except TimeoutError:
+        pool.shutdown(wait=False, cancel_futures=True)
+        raise SearchError("search timed out before any provider answered")
+
+
+class _Default:
+    """Keyless defaults, raced (v13.26.5): web = DuckDuckGo vs Bing HTML,
+    news = Bing RSS vs Google News RSS. First real rows win; the instance
+    ``name`` always says who actually answered."""
+
+    name = "ddg+bing-rss"
+    _web_ddg = DuckDuckGoProvider()
+    _web_bing = BingWebProvider()
+    _news_bing = BingNewsProvider()
+    _news_google = GoogleNewsProvider()
+
+    def search(self, query: str, *, news: bool, max_results: int) -> list[SearchResult]:
+        if news:
+            sources = [
+                ("bing-news-rss", lambda: self._news_bing.search(
+                    query, news=True, max_results=max_results)),
+                ("google-news-rss", lambda: self._news_google.search(
+                    query, news=True, max_results=max_results)),
+            ]
+        else:
+            sources = [
+                ("duckduckgo", lambda: self._web_ddg.search(
+                    query, news=False, max_results=max_results)),
+                ("bing", lambda: self._web_bing.search(
+                    query, news=False, max_results=max_results)),
+            ]
+        rows, winner, errors = _race_search(
+            sources, max_results=max_results, wait_s=_remaining(22.0))
+        if rows:
+            self.name = winner or "ddg+bing (race)"
+            return rows
+        if errors and len(errors) >= len(sources):
+            self.name = "ddg+bing (race)"
+            raise SearchError("all search providers failed: " + "; ".join(errors))
+        self.name = "ddg+bing (race)"
+        return []  # every provider answered honestly with no rows
 
 
 class _FixedUrlProvider:
