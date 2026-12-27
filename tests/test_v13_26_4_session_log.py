@@ -39,7 +39,10 @@ def test_records_during_session_land_in_the_one_file(tmp_path):
     path = session_log.start_session_log(home=tmp_path, now=T0)
     logging.getLogger("aura.test").info("hello session")
     session_log.stop_session_log(now=T1)
-    text = path.read_text(encoding="utf-8")
+    # v13.26.9: a clean stop renames the file to carry BOTH ends of the session
+    final = path.with_name("session-2026-12-27_164530_to-165205.log")
+    assert final.exists() and not path.exists()
+    text = final.read_text(encoding="utf-8")
     assert "hello session" in text
     assert "=== AURA session end 2026-12-27 16:52:05" in text
 

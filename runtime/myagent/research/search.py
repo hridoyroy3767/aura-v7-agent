@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from urllib import parse as urlparse
 
 from ..errors import ToolFailed
-from .providers import SearchError, SearchProvider, SearchResult, provider_from_env, search_budget
+from .providers import SearchError, SearchProvider, SearchResult, _remaining, provider_from_env, search_budget
 
 log = logging.getLogger("aura.search")
 
@@ -48,11 +48,36 @@ def _check_query(query: str) -> str:
 @dataclass
 class WebResearcher:
     provider: SearchProvider | None = None      # None → chosen lazily from env
+    page_reader: object = None                  # callable(url)->{"text": …} (browser.read_page) — v13.26.9 enrichment
 
     def _prov(self) -> SearchProvider:
         if self.provider is None:
             self.provider = provider_from_env()
         return self.provider
+
+    def _enrich_rows(self, rows: list[dict], prov) -> None:
+        """v13.26.9 — snippets alone kept failing precise questions (field
+        session 2026-12-27: exchange rate / share index / Bangla date all
+        returned 10 rows yet the agent answered "couldn't find it"). Fetch
+        the top two result pages through the browser backend read_page and
+        attach a short text excerpt per row — inside the same search
+        budget, one dead page never kills the search, fixtures never fetch."""
+        if self.page_reader is None or not rows or prov.name == "fixture":
+            return
+        for row in rows[:2]:
+            try:
+                _remaining(6.0)
+            except SearchError:
+                break                    # budget spent — snippets must do
+            try:
+                data = self.page_reader(row["url"])  # type: ignore[operator]
+            except Exception as exc:  # noqa: BLE001 — excerpt is an aid, never a gate
+                log.warning("page excerpt failed url=%s error=%s",
+                            row["url"][:80], exc)
+                continue
+            text = " ".join(str((data or {}).get("text") or "").split())
+            if text:
+                row["excerpt"] = text[:3000]
 
     def _run(self, query: str, *, news: bool, max_results: int) -> dict:
         q = _check_query(query)
@@ -66,6 +91,8 @@ class WebResearcher:
         try:
             with search_budget(45.0 if news else 60.0):
                 raw = prov.search(q, news=news, max_results=limit)
+                rows = _shape(raw)
+                self._enrich_rows(rows, prov)
         except SearchError as exc:
             # v13.26.7: the field logs used to show only "tool search_web
             # ok ms=…" — a search could fail for a week with nothing saying
@@ -73,9 +100,10 @@ class WebResearcher:
             log.warning("search failed news=%s provider=%s query=%r error=%s",
                         news, prov.name, q[:80], exc)
             raise ToolFailed(f"live search unavailable: {exc}") from exc
-        rows = _shape(raw)
-        log.info("search news=%s provider=%s rows=%d live=%s query=%r",
-                 news, prov.name, len(rows), prov.name != "fixture", q[:80])
+        log.info("search news=%s provider=%s rows=%d excerpts=%d live=%s query=%r",
+                 news, prov.name, len(rows),
+                 sum(1 for r in rows if r.get("excerpt")),
+                 prov.name != "fixture", q[:80])
         result = {"query": q, "provider": prov.name, "checked_at": time.time(),
                   "live": prov.name != "fixture", "results": rows}
         if not rows and prov.name != "fixture":

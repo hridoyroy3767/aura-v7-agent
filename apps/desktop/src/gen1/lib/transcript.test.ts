@@ -133,3 +133,31 @@ describe('Transcript Manager (v13.12)', () => {
     expect(urls.every((u) => u === '/v1/transcript')).toBe(true);
   });
 });
+
+describe('duplicate reply rendering (v13.26.9)', () => {
+  it('finalizeVoice drops the chat-rendered copy of the same turn', async () => {
+    const { store, finalizeVoice } = await import('./store');
+    store.set({ messages: [
+      { id: 'u1', role: 'user', content: 'আজকে বাংলায় কত তারিখ?' },
+      { id: 'm1', role: 'assistant', content: 'আজ ১৩ পৌষ ১৪৩৩ বঙ্গাব্দ।' },
+    ], conversationId: 'c-test', voiceStreaming: false, sending: false });
+    finalizeVoice('আজ ১৩ পৌষ ১৪৩৩ বঙ্গাব্দ।', false);
+    const msgs = store.get().messages;
+    expect(msgs).toHaveLength(2);
+    expect(msgs[1]?.voice).toBe(true);
+    expect(msgs[1]?.content).toBe('আজ ১৩ পৌষ ১৪৩৩ বঙ্গাব্দ।');
+  });
+
+  it('finalizeVoice keeps an identical reply from an EARLIER turn', async () => {
+    const { store, finalizeVoice } = await import('./store');
+    store.set({ messages: [
+      { id: 'u1', role: 'user', content: 'q1' },
+      { id: 'm1', role: 'assistant', content: 'একই উত্তর' },
+      { id: 'u2', role: 'user', content: 'q2' },
+      { id: 'm2', role: 'assistant', content: 'একই উত্তর' },
+    ], conversationId: 'c-test', voiceStreaming: false, sending: false });
+    finalizeVoice('একই উত্তর', false);
+    const msgs = store.get().messages;
+    expect(msgs.map((m) => m.id)).toEqual(['u1', 'm1', 'u2', expect.stringMatching(/^a/)]);
+  });
+});
