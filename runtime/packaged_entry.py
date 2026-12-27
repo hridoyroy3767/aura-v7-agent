@@ -23,8 +23,18 @@ def main() -> None:
     # user's runtime.log interleaved lines from several builds with no way to
     # tell which was which ("is this line from today or three versions ago?").
     from myagent import __version__
+    from myagent.session_log import start_session_log, stop_session_log
+    # v13.26.4: one log file per session (start -> stop), in AURA_HOME/logs.
+    start_session_log()
     logging.info("AURA runtime v%s starting (pid %d, Python %s)",
                  __version__, os.getpid(), sys.version.split()[0])
+    try:
+        _run_packaged()
+    finally:
+        stop_session_log()
+
+
+def _run_packaged() -> None:
     runtime, report = build_runtime()
     print(f"wiring: {report.summary()}", flush=True)
     bridge = runtime.wire(bridge_for_host())

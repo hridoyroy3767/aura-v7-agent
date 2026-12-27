@@ -386,6 +386,8 @@ if __name__ == "__main__":                                  # pragma: no cover -
     from ..storage.db import Store
 
     logging.basicConfig(level=logging.INFO)
+    from ..session_log import start_session_log, stop_session_log
+    start_session_log()  # v13.26.4: one log file for this run, AURA_HOME/logs
     from ..tools.window_manager import ensure_dpi_awareness
     ensure_dpi_awareness()   # v13.17: screenshot/UIA/SendInput share physical pixels
     eng = PolicyEngine()
@@ -398,4 +400,7 @@ if __name__ == "__main__":                                  # pragma: no cover -
         async with srv:
             await srv.serve_forever()
 
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    finally:
+        stop_session_log()
