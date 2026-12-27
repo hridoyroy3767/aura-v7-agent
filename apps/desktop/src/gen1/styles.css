@@ -276,3 +276,41 @@ select.smallin{appearance:none;background-image:none}.tog{width:42px;height:24px
 .sk-actions{display:flex;gap:7px;margin-top:11px;flex-wrap:wrap}
 .sk-actions .mini{display:inline-flex;align-items:center;gap:6px}
 .sk-watermark{position:absolute;right:14px;top:50%;transform:translateY(-50%) rotate(-6deg);color:#fff;opacity:.10;pointer-events:none}
+/* ── Skills full-page redesign (v13.26.5): orb, medallions, waves, tools ── */
+.sk-orb{position:absolute;right:336px;top:50%;transform:translateY(-50%);width:104px;height:104px;border-radius:50%;background:radial-gradient(circle at 32% 28%,#ddd6fe,#7c3aed 48%,#1e1b4b 80%);box-shadow:0 0 46px rgba(139,92,246,.55);opacity:.85;z-index:0}
+.sk-orb:before{content:"";position:absolute;left:-28px;right:-28px;top:50%;height:28px;border:2px solid rgba(196,181,253,.7);border-radius:50%;transform:rotate(-14deg)}
+.sk-medal{position:absolute;right:28px;top:50%;transform:translateY(-50%) rotate(-5deg);width:98px;height:98px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.92);background:radial-gradient(circle at 32% 28%,rgba(255,255,255,.18),rgba(255,255,255,.03) 62%);border:1.5px solid rgba(255,255,255,.22);box-shadow:0 10px 30px rgba(0,0,0,.35),inset 0 0 24px rgba(255,255,255,.06);pointer-events:none;z-index:0}
+.sk-wave{position:absolute;right:0;bottom:0;width:64%;height:66px;pointer-events:none;z-index:0}
+.sk-card{transition:transform .18s ease,border-color .18s ease}
+.sk-card:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.18)}
+.sk-card.theme-blue .sk-wave path{fill:rgba(59,130,246,.20)}
+.sk-card.theme-emerald .sk-wave path{fill:rgba(16,185,129,.18)}
+.sk-card.theme-amber .sk-wave path{fill:rgba(245,158,11,.20)}
+.sk-card.theme-rose .sk-wave path{fill:rgba(244,63,94,.18)}
+.sk-card.theme-violet .sk-wave path{fill:rgba(139,92,246,.20)}
+.sk-card.theme-cyan .sk-wave path{fill:rgba(6,182,212,.18)}
+.sk-icon.sm{width:45px;height:45px;border-radius:13px}
+.sk-sect{position:relative;overflow:hidden}
+.sk-sect:before{content:"";position:absolute;top:0;left:0;right:0;height:3px}
+.sk-sect.a:before{background:linear-gradient(90deg,#f59e0b,#f43f5e)}
+.sk-sect.b:before{background:linear-gradient(90deg,#8b5cf6,#2563eb)}
+.sk-sect.c:before{background:linear-gradient(90deg,#06b6d4,#3b82f6)}
+.sk-sect.d:before{background:linear-gradient(90deg,#10b981,#06b6d4)}
+.sk-sect.e:before{background:linear-gradient(90deg,#f43f5e,#f59e0b)}
+.sk-tools-head{display:flex;gap:14px;align-items:center;padding:16px 19px;border-radius:18px;border:1px solid rgba(34,211,238,.25);background:linear-gradient(120deg,#06202a,#0a1219 62%);margin:20px 0 12px}
+.tl-cat{margin-bottom:14px}
+.tl-cat-head{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.tl-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tl-card{display:flex;gap:12px;padding:13px 15px;border-radius:15px;border:1px solid rgba(255,255,255,.07);background:linear-gradient(160deg,rgba(255,255,255,.03),rgba(255,255,255,.008));transition:border-color .18s ease,transform .18s ease}
+.tl-card:hover{border-color:rgba(255,255,255,.18);transform:translateY(-1px)}
+.tl-icon{width:42px;height:42px;flex:none;border-radius:12px;display:flex;align-items:center;justify-content:center;color:#fff;box-shadow:0 4px 12px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.25)}
+.theme-blue .tl-icon{background:linear-gradient(145deg,#3b82f6,#1d4ed8)}
+.theme-emerald .tl-icon{background:linear-gradient(145deg,#10b981,#047857)}
+.theme-amber .tl-icon{background:linear-gradient(145deg,#f59e0b,#b45309)}
+.theme-rose .tl-icon{background:linear-gradient(145deg,#f43f5e,#be123c)}
+.theme-violet .tl-icon{background:linear-gradient(145deg,#8b5cf6,#6d28d9)}
+.theme-cyan .tl-icon{background:linear-gradient(145deg,#06b6d4,#0e7490)}
+.tl-name{color:#eef4f8;font:600 13.5px var(--sans)}
+.tl-verb{color:#5f6d75;font:500 11px var(--mono);margin-left:6px}
+.tl-desc{color:#8fa0a8;font:500 12px/1.5 var(--sans);margin-top:3px}
+.tl-args{color:#67747c;font:500 11px var(--mono);margin-top:3px}
