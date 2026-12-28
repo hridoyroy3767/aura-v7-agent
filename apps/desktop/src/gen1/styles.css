@@ -217,9 +217,9 @@ select.smallin{appearance:none;background-image:none}.tog{width:42px;height:24px
 [data-theme="light"] .testwarn{color:#8a6420}
 
 /* ── Skills Library redesign (v13.26.2, colorful cards like the reference) ── */
-/* ── Skills page — clean professional pass (v13.26.11): flat panels, one
+/* ── Skills page — clean professional pass (v13.26.12): flat panels, one
    accent, no decoration. Layout only; every rule is used by live markup. ── */
-/* v13.26.11 — Premium Skills Center (owner's reference design): deep navy
+/* v13.26.12 — Premium Skills Center (owner's reference design): deep navy
    panels, violet/cyan page accents scoped to .sk-page on the existing app
    tokens. Lower panels (drafts/import/executable/marketplace/sync) and the
    Built-in tools section below keep their styles (.sk-sect/.sk-tools-head/.tl-*). */
@@ -312,6 +312,12 @@ select.smallin{appearance:none;background-image:none}.tog{width:42px;height:24px
 .sk-menu button.danger{color:#fca5a5}
 .sk-menu-meta{padding:7px 11px 4px;color:#77808f;font:500 11px var(--sans);border-top:1px solid rgba(148,163,255,.12);margin-top:4px}
 .sk-detailrow td{background:rgba(139,92,246,.04);border-bottom:1px solid var(--sk-line);padding:16px 20px}
+.sk-notice{display:flex;align-items:center;gap:11px;padding:13px 16px;margin-bottom:14px;border-radius:14px;border:1px solid rgba(139,92,246,.4);background:linear-gradient(120deg,rgba(124,58,237,.16),rgba(34,211,238,.07));color:#cbd5f5;font:500 12.5px/1.5 var(--sans)}
+.sk-notice svg{flex:none;color:#c4b5fd}
+.sk-notice b{color:#fff}
+.sk-notice .mini{flex:none;white-space:nowrap}
+.sk-notice-x{flex:none;width:26px;height:26px;border-radius:8px;border:0;background:none;color:#9aa3b8;font-size:16px;cursor:pointer}
+.sk-notice-x:hover{background:rgba(139,92,246,.18);color:#fff}
 .sk-icon{width:48px;height:48px;flex:none;border-radius:12px;display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.08)}
 .sk-icon.sm{width:42px;height:42px;border-radius:11px;background:rgba(45,212,191,.12);color:#2dd4bf}
 .theme-blue .sk-icon{background:rgba(59,130,246,.13);color:#60a5fa}

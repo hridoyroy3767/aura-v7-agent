@@ -29,7 +29,7 @@ const stub: Transport = {
         mk({ id: 'pdf-analyzer', name: 'PDF Processor', description: 'Extract and organize PDF content securely.', type: 'knowledge', source: 'builtin', status: 'enabled', trust_level: 'builtin', version: '1.0.0', usage_count: 24, success_count: 20, failure_count: 1, last_used: 1700000000, manifest: { category: 'Documents' } }),
         mk({ id: 'web-research', name: 'Web Research Assistant', description: 'Search and gather latest information.', type: 'knowledge', source: 'builtin', status: 'enabled', trust_level: 'builtin', version: '1.0.0', usage_count: 18, success_count: 15, failure_count: 0, last_used: 1700000100, manifest: { category: 'Research' } }),
         mk({ id: 'file-organizer', name: 'File Organizer', description: 'Organize files automatically.', type: 'learned', source: 'learned', status: 'enabled', trust_level: 'approved', version: '1.0.0', usage_count: 32, success_count: 30, failure_count: 2, last_used: 1700000200, manifest: { category: 'Productivity' } }),
-        mk({ id: 'power-plan', name: 'Power Plan Optimizer', description: 'Optimize power settings.', type: 'learned', source: 'learned', status: 'disabled', trust_level: 'approved', version: '1.0.0', usage_count: 8, success_count: 8, failure_count: 0, last_used: 1700000300, manifest: { category: 'System' } }),
+        mk({ id: 'power-plan', name: 'Power Plan Optimizer', description: 'Optimize power settings.', type: 'learned', source: 'learned', status: 'disabled', trust_level: 'approved', version: '1.0.0', usage_count: 8, success_count: 8, failure_count: 0, last_used: 1700000300, manifest: { category: 'System', initial_status: 'disabled' } }),
       ], stats: {} } } as never;
     }
     return { v: 7, id: 'x', op, ok: true, result: { ok: true, configured: false, data: {} } } as never;
@@ -246,5 +246,15 @@ describe('Skills Library — premium table (v13.26.11)', () => {
       const rows = screen.getAllByRole('row');
       expect(rows[1]?.textContent).toContain('Power Plan Optimizer');
     });
+  });
+});
+
+describe('Skills Library notice (v13.26.12)', () => {
+  it('explains where the OFF library skills are and browses to them', async () => {
+    render(<SkillsPage />);
+    expect(await screen.findByText(/library skills are installed but OFF/)).toBeTruthy();
+    fireEvent.click(screen.getByText('Browse library skills'));
+    expect(screen.getByText('PDF Processor')).toBeTruthy(); // library tab = builtin/imported sources
+    expect(screen.queryByText('File Organizer')).toBeNull(); // learned-source rows leave the view
   });
 });
