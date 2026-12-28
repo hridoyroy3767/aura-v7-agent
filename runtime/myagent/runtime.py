@@ -31,7 +31,8 @@ from .orchestration.session import SessionManager
 from .orchestration.verifier import Verifier
 from .memory.embeddings import make_embedder
 from .emotion.emotion_engine import EmotionEngine
-from .memory.manager import MemoryManager, load_memory_prefs, save_memory_prefs
+from .memory.manager import (MemoryManager, load_memory_prefs, prune_on_boot,
+                             save_memory_prefs)
 from .perception.capture import Frame
 from .perception.ocr import ContextExtractor
 from .policy.policy import PolicyEngine, Verdict, load_registry
@@ -134,6 +135,7 @@ class Runtime:
         # v13.24: the manager gets the Gemini embedder (same key/env the chat
         # providers use). No key -> configured() False -> keyword-only search.
         self.memory_manager = self.memory_manager or MemoryManager(self.store, embedder=make_embedder())
+        prune_on_boot(self.store)  # v13.26.14: retention enforced at startup too, not only on save
         self._extraction_tasks: set = set()  # fire-and-forget automatic-memory passes
         self.emotion = EmotionEngine()       # v13.25: in-memory emotion state (never persisted)
         self.executor.memory = self.memory_manager   # v7.9: verbs reach user-owned memories
