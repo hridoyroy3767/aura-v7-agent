@@ -639,7 +639,7 @@ function realDataRoot(): Promise<string> {
         const v = p ? await p : null;
         if (typeof v === 'string' && v) return v;
       } catch { /* preview / no host: generic label below */ }
-      return 'AURA data folder (per-user)';
+      return 'AURA data folder — exact path in the desktop app';
     })();
   }
   return dataRootCache;
@@ -1192,7 +1192,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             reason: vectorReason,
           },
         },
-        app: { version: '13.26.20', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
+        app: { version: '13.26.21', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
         secret_protection: (await probeSecretProtection()) === 'windows-credential-manager' ? 'provider keys: Windows Credential Manager \u00b7 memory vault: local encrypted' : 'provider keys: NOT saved (credential store unavailable) \u00b7 memory vault: local encrypted',
       },
     };
@@ -1663,7 +1663,7 @@ export function installGen1Bridge(): void {
       const inDesktop = Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__);
       return {
         service: 'ready',
-        version: '13.26.20', platform: navigator.platform || 'windows',
+        version: '13.26.21', platform: navigator.platform || 'windows',
         packaged: inDesktop,
         shell: inDesktop ? 'Tauri 2 (WebView2)' : 'Web preview (browser — no desktop host)',
       };
