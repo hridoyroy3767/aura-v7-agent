@@ -30,11 +30,7 @@ pub struct EmergencyState {
 /// or Space). Electron spellings ("CommandOrControl") normalize to Ctrl —
 /// this shell is Tauri, whatever the old hint text claimed.
 fn canonicalize_shortcut(raw: &str) -> Result<String, String> {
-    let parts: Vec<&str> = raw
-        .split('+')
-        .map(|p| p.trim())
-        .filter(|p| !p.is_empty())
-        .collect();
+    let parts: Vec<&str> = raw.split('+').map(|p| p.trim()).filter(|p| !p.is_empty()).collect();
     if parts.len() < 3 {
         return Err("E_SCHEMA_INVALID".to_string());
     }
@@ -132,9 +128,9 @@ pub fn pc_overlay_show(app: AppHandle, monitor_index: Option<u32>) -> Result<(),
     }
     if let Ok(all) = app.available_monitors() {
         for m in all {
-            let dup = ordered.iter().any(|o| {
-                o.position().x == m.position().x && o.position().y == m.position().y
-            });
+            let dup = ordered
+                .iter()
+                .any(|o| o.position().x == m.position().x && o.position().y == m.position().y);
             if !dup {
                 ordered.push(m);
             }
@@ -150,10 +146,7 @@ pub fn pc_overlay_show(app: AppHandle, monitor_index: Option<u32>) -> Result<(),
 
     if let Some(win) = app.get_webview_window("pc-overlay") {
         let _ = win.set_position(PhysicalPosition { x: pos.x, y: pos.y });
-        let _ = win.set_size(PhysicalSize {
-            width: size.width,
-            height: size.height,
-        });
+        let _ = win.set_size(PhysicalSize { width: size.width, height: size.height });
         let _ = win.set_ignore_cursor_events(true);
         win.show().map_err(|_| "E_TOOL_FAILED".to_string())?;
         return Ok(());
@@ -174,10 +167,7 @@ pub fn pc_overlay_show(app: AppHandle, monitor_index: Option<u32>) -> Result<(),
     .build()
     .map_err(|e| e.to_string())?;
     let _ = win.set_position(PhysicalPosition { x: pos.x, y: pos.y });
-    let _ = win.set_size(PhysicalSize {
-        width: size.width,
-        height: size.height,
-    });
+    let _ = win.set_size(PhysicalSize { width: size.width, height: size.height });
     let _ = win.set_ignore_cursor_events(true);
     Ok(())
 }
@@ -197,22 +187,13 @@ mod tests {
 
     #[test]
     fn canonicalizes_common_spellings() {
-        assert_eq!(
-            canonicalize_shortcut("Ctrl+Alt+Shift+S").as_deref(),
-            Ok("Ctrl+Alt+Shift+S")
-        );
+        assert_eq!(canonicalize_shortcut("Ctrl+Alt+Shift+S").as_deref(), Ok("Ctrl+Alt+Shift+S"));
         assert_eq!(
             canonicalize_shortcut("CommandOrControl+Alt+Shift+S").as_deref(),
             Ok("Ctrl+Alt+Shift+S")
         );
-        assert_eq!(
-            canonicalize_shortcut("ctrl+shift+f9").as_deref(),
-            Ok("Ctrl+Shift+F9")
-        );
-        assert_eq!(
-            canonicalize_shortcut("Alt+Shift+Space").as_deref(),
-            Ok("Alt+Shift+Space")
-        );
+        assert_eq!(canonicalize_shortcut("ctrl+shift+f9").as_deref(), Ok("Ctrl+Shift+F9"));
+        assert_eq!(canonicalize_shortcut("Alt+Shift+Space").as_deref(), Ok("Alt+Shift+Space"));
     }
 
     #[test]
