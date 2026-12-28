@@ -30,7 +30,11 @@ pub struct EmergencyState {
 /// or Space). Electron spellings ("CommandOrControl") normalize to Ctrl —
 /// this shell is Tauri, whatever the old hint text claimed.
 fn canonicalize_shortcut(raw: &str) -> Result<String, String> {
-    let parts: Vec<&str> = raw.split('+').map(|p| p.trim()).filter(|p| !p.is_empty()).collect();
+    let parts: Vec<&str> = raw
+        .split('+')
+        .map(|p| p.trim())
+        .filter(|p| !p.is_empty())
+        .collect();
     if parts.len() < 3 {
         return Err("E_SCHEMA_INVALID".to_string());
     }
