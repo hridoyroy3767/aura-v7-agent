@@ -694,6 +694,37 @@ async function syncAgentPrefs(): Promise<void> {
   } catch { /* a settings mirror must never break the settings save itself */ }
 }
 
+/* v13.26.17 — Settings → Startup, made real both ways:
+ * launchAtLogin mirrors into the Windows Run key via the Rust host
+ * (set_launch_at_login returns the ACTUAL state; a mismatch reverts the
+ * toggle and toasts — the page never claims what Windows refused), and
+ * startAgentOnLaunch is honored once at boot through the normal agent
+ * start route (which itself requires voice to be enabled). */
+async function syncLaunchAtLogin(): Promise<void> {
+  try {
+    const s = load('settings', DEFAULT_SETTINGS) as typeof DEFAULT_SETTINGS;
+    const want = s.startup?.launchAtLogin === true;
+    const p = tauriCall('set_launch_at_login', { enabled: want });
+    if (!p) return; // web preview: no host, the pref stays a local note
+    let actual: unknown = null;
+    try { actual = await p; } catch { actual = null; }
+    if (actual !== want) {
+      const fixed = load('settings', DEFAULT_SETTINGS) as typeof DEFAULT_SETTINGS;
+      save('settings', { ...fixed, startup: { ...(fixed.startup ?? {}), launchAtLogin: actual === true } });
+      toast('Launch at Windows login could not be updated just now — the toggle was set back to match Windows.', true);
+    }
+  } catch { /* a settings sync must never break the settings save itself */ }
+}
+
+async function maybeAutoStartAgent(): Promise<void> {
+  try {
+    const s = load('settings', DEFAULT_SETTINGS) as typeof DEFAULT_SETTINGS;
+    if (s.startup?.startAgentOnLaunch !== true) return;
+    logLine('INFO', 'startup', 'Auto-start on launch is on — starting the agent.');
+    await api('POST', '/v1/agent/start', {});
+  } catch { /* the agent state machine reports voice readiness itself */ }
+}
+
 /** The Gen-1 "Enable voice" toggle is the cloud-voice consent surface. */
 async function syncVoiceConsent(): Promise<void> {
   const s = load('settings', DEFAULT_SETTINGS) as typeof DEFAULT_SETTINGS;
@@ -818,6 +849,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     void syncMemoryPrefs();
     void syncPcPrefs();
     void syncAgentPrefs();
+    void syncLaunchAtLogin();
     void syncEmergencyShortcut();
     void syncPcOverlay();
     // v9.8/v10.0 — the provider options must reach the runtime, not just this
@@ -1098,7 +1130,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             reason: vectorReason,
           },
         },
-        app: { version: '13.26.16', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
+        app: { version: '13.26.17', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
         secret_protection: 'provider keys: OS keyring \u00b7 memory vault: local encrypted',
       },
     };
@@ -1536,7 +1568,7 @@ export function installGen1Bridge(): void {
     },
     info: async () => ({
       service: 'ready',
-      version: '13.26.16', platform: navigator.platform || 'windows',
+      version: '13.26.17', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       shell: 'Tauri 2 (WebView2)',
     }),
@@ -1570,7 +1602,8 @@ export function installGen1Bridge(): void {
   void syncMemoryPrefs();
   void syncPcPrefs();
   void syncAgentPrefs();
-  void syncEmergencyShortcut();
+  void syncLaunchAtLogin();
+  setTimeout(() => { void maybeAutoStartAgent(); }, 900);
   void syncPcOverlay();
   logLine('INFO', 'service', 'AURA bridge ready');
   serviceCh.emit({ state: 'ready', detail: null });

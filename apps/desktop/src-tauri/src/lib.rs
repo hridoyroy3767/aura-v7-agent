@@ -1,4 +1,5 @@
 // The Tauri library entrypoint is used by desktop/mobile targets; keep host setup here.
+mod autostart;
 mod bridge;
 mod pc_control;
 mod preferences;
@@ -78,6 +79,7 @@ pub fn run() {
             provider_credentials::remove_provider_api_key,
             preferences::get_default_location,
             preferences::set_default_location,
+            autostart::set_launch_at_login,
             pc_control::configure_emergency_shortcut,
             pc_control::pc_overlay_show,
             pc_control::pc_overlay_hide,
