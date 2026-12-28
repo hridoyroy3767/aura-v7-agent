@@ -1,9 +1,9 @@
 // The Tauri library entrypoint is used by desktop/mobile targets; keep host setup here.
 mod bridge;
+mod pc_control;
 mod preferences;
 mod provider_credentials;
 mod provider_test;
-mod pc_control;
 mod ptt;
 mod sidecar;
 mod transport;
