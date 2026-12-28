@@ -177,7 +177,7 @@ async function buildStatus(): Promise<Status> {
     if (mr.ok && typeof mr.result?.stats?.total === 'number') memoryTotal = mr.result.stats.total;
   } catch { /* honest null — partial failure must not blank other diagnostics */ }
   return {
-    version: '13.26.15', health,
+    version: '13.26.16', health,
     activity,
     metrics,
     checks,
@@ -689,6 +689,17 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
     if (typeof (body as { monitor_index?: unknown }).monitor_index === 'number') payload.monitor_index = (body as { monitor_index: number }).monitor_index;
     const reply = await (await pipe()).call<{ prefs?: unknown }>('MemoryManage', payload);
     if (!reply.ok) return fail(reply.error?.code === 'E_RUNTIME_DOWN' ? 503 : 422, reply.error?.message || 'PC control preferences could not be saved.');
+    return { status: 200, body: reply.result?.prefs ?? {} };
+  }
+  // v13.26.16 — Settings → Agent limits mirror (Bridge limiter + replan
+  // budget read these per call; clamped again in the runtime sanitizer).
+  if (path === '/records/agent/prefs' && m === 'POST') {
+    const payload: Record<string, unknown> = { action: 'agent_prefs' };
+    for (const k of ['max_concurrent_tasks', 'max_concurrent_subagents', 'max_replans']) {
+      if (typeof (body as Record<string, unknown>)[k] === 'number') payload[k] = (body as Record<string, number>)[k];
+    }
+    const reply = await (await pipe()).call<{ prefs?: unknown }>('MemoryManage', payload);
+    if (!reply.ok) return fail(reply.error?.code === 'E_RUNTIME_DOWN' ? 503 : 422, reply.error?.message || 'Agent limit preferences could not be saved.');
     return { status: 200, body: reply.result?.prefs ?? {} };
   }
   if (path === '/records/memory/extract' && m === 'POST') {

@@ -675,6 +675,25 @@ function wireEmergencyStop(): void {
   } catch { /* no host: the shortcut simply does not exist here */ }
 }
 
+/* v13.26.16 — Settings → Agent limits mirror into the runtime store: the
+ * Bridge concurrency limiter and the per-task replan budget read exactly
+ * what this page shows, per call. Called on every settings save + at boot. */
+function agentLimit(v: unknown, lo: number, hi: number, dflt: number): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.trunc(n))) : dflt;
+}
+async function syncAgentPrefs(): Promise<void> {
+  try {
+    const s = load('settings', DEFAULT_SETTINGS) as typeof DEFAULT_SETTINGS;
+    const l = (s.limits ?? {}) as { maxConcurrentTasks?: number; maxConcurrentSubagents?: number; maxReplans?: number };
+    await bridgeCall('POST', '/records/agent/prefs', {
+      max_concurrent_tasks: agentLimit(l.maxConcurrentTasks, 1, 8, 3),
+      max_concurrent_subagents: agentLimit(l.maxConcurrentSubagents, 1, 8, 2),
+      max_replans: agentLimit(l.maxReplans, 0, 6, 2),
+    });
+  } catch { /* a settings mirror must never break the settings save itself */ }
+}
+
 /** The Gen-1 "Enable voice" toggle is the cloud-voice consent surface. */
 async function syncVoiceConsent(): Promise<void> {
   const s = load('settings', DEFAULT_SETTINGS) as typeof DEFAULT_SETTINGS;
@@ -798,6 +817,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     save('settings', merged);
     void syncMemoryPrefs();
     void syncPcPrefs();
+    void syncAgentPrefs();
     void syncEmergencyShortcut();
     void syncPcOverlay();
     // v9.8/v10.0 — the provider options must reach the runtime, not just this
@@ -1078,7 +1098,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             reason: vectorReason,
           },
         },
-        app: { version: '13.26.15', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
+        app: { version: '13.26.16', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
         secret_protection: 'provider keys: OS keyring \u00b7 memory vault: local encrypted',
       },
     };
@@ -1516,7 +1536,7 @@ export function installGen1Bridge(): void {
     },
     info: async () => ({
       service: 'ready',
-      version: '13.26.15', platform: navigator.platform || 'windows',
+      version: '13.26.16', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       shell: 'Tauri 2 (WebView2)',
     }),
@@ -1549,6 +1569,7 @@ export function installGen1Bridge(): void {
   void syncVoiceConsent();
   void syncMemoryPrefs();
   void syncPcPrefs();
+  void syncAgentPrefs();
   void syncEmergencyShortcut();
   void syncPcOverlay();
   logLine('INFO', 'service', 'AURA bridge ready');

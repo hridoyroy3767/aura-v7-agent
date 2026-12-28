@@ -75,6 +75,9 @@ class Task:
     approval_id: str | None = None
     approval_deadline: float | None = None
     history: list[tuple[str, str, float]] = field(default_factory=list)
+    #: v13.26.16 — retries of failed steps spent on THIS task (the
+    #: Settings → Agent limits "Max replans per task" budget).
+    replans_used: int = 0
 
     def __post_init__(self):
         self.history.append((State.RECEIVED.value, State.RECEIVED.value, self.created_at))

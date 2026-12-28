@@ -14,6 +14,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "runtime"))
 
 from myagent.errors import AuraError, Code, ToolFailed
+from myagent.orchestration.agent_prefs import save_agent_prefs
 from myagent.orchestration.recovery import Recovery
 from myagent.policy.policy import PolicyEngine
 from myagent.providers.router import FixtureProvider, Router
@@ -104,6 +105,9 @@ def test_retry_exhaustion_fails_honestly_after_one_retry(tmp_path):
     ex = FlakyExecutor(failures=99)
     rt = build(tmp_path, {"steps": [{"verb": "read_file",
                                      "args": {"path": str(docs / "a.txt")}}]}, ex)
+    # v13.26.16: the retry bound is the Settings → Agent limits pref now;
+    # pin it to 1 retry so this test keeps asserting the same contract.
+    save_agent_prefs(rt.store, {"max_replans": 1})
     out = run(rt.handle_command("ফাইলটা পড়ো"))
     assert out["state"] == "failed"
     assert out["error"]["code"] == "E_TIMEOUT"

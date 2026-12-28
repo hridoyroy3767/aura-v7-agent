@@ -23,6 +23,7 @@ from .api.ipc import Bridge
 from .errors import AuraError, Code, StepBudgetExceeded, UpgradeRefused
 from .diagnostics.audit import AuditLog
 from .diagnostics.health import health_report
+from .orchestration.agent_prefs import load_agent_prefs, save_agent_prefs
 from .orchestration.input_router import AgentRequest, Router as InputRouter
 from .orchestration.planner import PlanResult, Planner
 from .orchestration.persona import get_persona
@@ -166,6 +167,9 @@ class Runtime:
     def wire(self, bridge: Bridge) -> Bridge:
         """Register the contract's ops. Any op that is not in the contract cannot be wired."""
         self.bridge = bridge
+        # v13.26.16: Settings → Agent limits read per call by the Bridge
+        # limiter (max_concurrent_tasks), so the page is the runtime's truth.
+        bridge.prefs_loader = lambda: load_agent_prefs(self.store)
 
         @bridge.op("UserCommand")
         async def user_command(payload: dict) -> dict:
@@ -884,10 +888,13 @@ class Runtime:
         """Run one step under the recovery policy.
 
         Returns ``(evidence, None)`` on success or ``(None, error_dict)`` when the
-        step must stop. A retryable failure is attempted at most once more, and only
-        when the contract says repeating the verb is safe; a failed attempt that is
-        not retried lands in the audit ledger with its error code.
+        step must stop. A retryable failure may repeat when the contract says
+        repeating the verb is safe — bounded per step by Recovery and, since
+        v13.26.16, per TASK by the Settings → Agent limits budget
+        (``max_replans`` retries across the whole task; 0 = never); a failed
+        attempt that is not retried lands in the audit ledger with its code.
         """
+        max_replans = load_agent_prefs(self.store)["max_replans"]
         attempt = 1
         while True:
             try:
@@ -907,11 +914,15 @@ class Runtime:
                 return ev, None
             except AuraError as exc:
                 spec = self.engine.registry.get(verb)
-                if self.recovery.allow_retry(exc, spec, attempt):
+                if self.recovery.allow_retry(exc, spec, attempt,
+                                             max_replans=max_replans) \
+                        and task.replans_used < max_replans:
                     attempt += 1
+                    task.replans_used += 1
                     self.store.trace(task.id, 4, "retry",
                                      {"verb": verb, "code": exc.code.value,
-                                      "attempt": attempt})
+                                      "attempt": attempt,
+                                      "replans_used": task.replans_used})
                     continue
                 self.audit.record_failure(task_id=task.id, verb=verb, args=args,
                                           risk_class=risk_class, error=exc.to_dict())
@@ -1342,6 +1353,16 @@ class Runtime:
                 merged = {**load_pc_prefs(self.store), **given}
                 return {"prefs": save_pc_prefs(self.store, merged)}
             return {"prefs": load_pc_prefs(self.store)}
+        # v13.26.16 — Agent limits prefs ride this op too (no new IPC op):
+        # the Bridge limiter + the per-task replan budget read them per call.
+        if action == "agent_prefs":
+            given = {k: payload[k] for k in ("max_concurrent_tasks",
+                                             "max_concurrent_subagents",
+                                             "max_replans") if k in payload}
+            if given:
+                merged = {**load_agent_prefs(self.store), **given}
+                return {"prefs": save_agent_prefs(self.store, merged)}
+            return {"prefs": load_agent_prefs(self.store)}
         # v13.25 — Emotion & Empathy surface. Prefs/state/voice ride this op
         # (no 15th IPC op); the Settings toggle gates every analysis.
         if action == "emotion_prefs":

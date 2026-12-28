@@ -22,7 +22,7 @@ import secrets
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Awaitable, Callable
+from typing import Any, Awaitable, Callable
 
 from ..errors import Code, AuraError
 
@@ -166,13 +166,66 @@ class SessionToken:
 Handler = Callable[[dict], Awaitable[dict] | dict]
 
 
+class _DynamicLimiter:
+    """An asyncio limit that can be resized while calls are in flight
+    (v13.26.16). The Bridge used a fixed ``asyncio.Semaphore``; the
+    Settings → Agent limits value must apply per call without dropping
+    in-flight work — lowering the cap waits for drains, raising it wakes
+    waiters through the release path."""
+
+    def __init__(self, maximum: int) -> None:
+        self.maximum = max(1, int(maximum))
+        self._in_use = 0
+        self._cond = asyncio.Condition()
+
+    async def acquire(self) -> None:
+        async with self._cond:
+            while self._in_use >= self.maximum:
+                await self._cond.wait()
+            self._in_use += 1
+
+    async def release(self) -> None:
+        async with self._cond:
+            self._in_use = max(0, self._in_use - 1)
+            self._cond.notify_all()
+
+    async def set_maximum(self, maximum: int) -> None:
+        async with self._cond:
+            self.maximum = max(1, int(maximum))
+            self._cond.notify_all()
+
+    async def __aenter__(self) -> "_DynamicLimiter":
+        await self.acquire()
+        return self
+
+    async def __aexit__(self, *_exc) -> bool:
+        await self.release()
+        return False
+
+
 @dataclass
 class Bridge:
     """Router + auth + deadline. The runtime side of the pipe."""
     token: SessionToken = field(default_factory=SessionToken)
     handlers: dict[str, Handler] = field(default_factory=dict)
     max_concurrent: int = 4
-    _sem: asyncio.Semaphore | None = None
+    #: v13.26.16: optional () -> prefs dict; when set (Runtime.wire does),
+    #: its ``max_concurrent_tasks`` becomes the live limit, read per call.
+    prefs_loader: Any = None
+    _limiter: _DynamicLimiter | None = None
+
+    def _current_limit(self) -> int:
+        """The live concurrency cap: the user's pref when a loader is
+        wired, else the legacy field default (4). Clamped 1..8 either way —
+        a corrupt pref can never wedge or flood the pipe."""
+        if self.prefs_loader is not None:
+            try:
+                value = int(self.prefs_loader().get(
+                    "max_concurrent_tasks", self.max_concurrent))
+            except Exception:  # noqa: BLE001 — a broken pref keeps the old cap
+                return max(1, min(8, int(self.max_concurrent)))
+            return max(1, min(8, value))
+        return max(1, min(8, int(self.max_concurrent)))
 
     def op(self, name: str):
         """Register a handler. The name must already exist in the contract."""
@@ -193,10 +246,12 @@ class Bridge:
         handler = self.handlers.get(env.op)
         if handler is None:
             raise IpcError(Code.E_RUNTIME_DOWN, f"op {env.op} has no handler")
-        if self._sem is None:
-            self._sem = asyncio.Semaphore(self.max_concurrent)
+        if self._limiter is None:
+            self._limiter = _DynamicLimiter(self._current_limit())
+        elif self._current_limit() != self._limiter.maximum:
+            await self._limiter.set_maximum(self._current_limit())
         timeout = max(1, env.deadline_ms) / 1000
-        async with self._sem:
+        async with self._limiter:
             try:
                 result = await asyncio.wait_for(_maybe_await(handler(env.payload)), timeout=timeout)
                 reply = {"v": 7, "id": env.id, "op": env.op, "ok": True, "result": result,
