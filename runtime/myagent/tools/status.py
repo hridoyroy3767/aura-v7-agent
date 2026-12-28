@@ -61,6 +61,16 @@ class StatusProbe:
                 psutil.Process().memory_info().rss / 1_000_000, 1)
         except Exception:  # noqa: BLE001
             data["process_rss_mb"] = None
+        # v13.26.19: cumulative adapter counters for the System Status
+        # network card — totals since boot, never a fake live throughput.
+        try:
+            import psutil
+            io = psutil.net_io_counters()
+            data["net_sent_bytes"] = int(io.bytes_sent) if io else None
+            data["net_recv_bytes"] = int(io.bytes_recv) if io else None
+        except Exception:  # noqa: BLE001
+            data["net_sent_bytes"] = None
+            data["net_recv_bytes"] = None
         return data
 
 
@@ -132,9 +142,22 @@ class WindowsStatusBackend:
         except (AttributeError, OSError):
             network_connected = None
 
+        # v13.26.19: the extra fields the System Status page actually
+        # reads (memory GB, disk %, uptime) — measured here, never derived
+        # from a missing key downstream. None when the OS read failed.
+        mem_total = int(stat.ullTotalPhys) if ram_percent is not None else None
+        mem_used = int(stat.ullTotalPhys - stat.ullAvailPhys) if ram_percent is not None else None
+        disk_percent = int(round((du.total - du.free) * 100 / du.total)) if du.total else None
+        try:
+            uptime_seconds = int(ctypes.windll.kernel32.GetTickCount64() // 1000)
+        except Exception:  # noqa: BLE001
+            uptime_seconds = None
         return {"battery_percent": battery, "on_ac": on_ac,
                 "disk_free_bytes": int(du.free), "disk_total_bytes": int(du.total),
+                "disk_percent": disk_percent,
                 "ram_percent": ram_percent, "cpu_percent": cpu_percent,
+                "memory_total_bytes": mem_total, "memory_used_bytes": mem_used,
+                "uptime_seconds": uptime_seconds,
                 "network_connected": network_connected, **_local_time_fields(),
                 "checked_at": time.time()}
 

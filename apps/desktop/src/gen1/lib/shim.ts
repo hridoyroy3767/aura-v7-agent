@@ -1093,7 +1093,6 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     const vectorReason = vst.enabled === true ? ''
       : statsR.status < 300 ? 'No embedding key is configured, so search matches keywords only.'
       : 'Vector status unavailable \u2014 the memory service did not answer.';
-    const degraded = s?.health !== 'ready';
     const secrets = load<Rec>('secrets', {});
     const providers: Rec = {};
     const lastTests = load<Rec>('providerTests', {});
@@ -1104,20 +1103,30 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
       providers[id] = {
         configured,
         status: configured ? (last ? (last.ok ? 'healthy' : 'failing') : 'untested') : 'unconfigured',
-        latency_ms: last ? last.latency_ms : null,
-        error: last ? last.error : null,
-        last_checked_at: last ? last.at : null,
+        // v13.26.19: latency/error belong to a configured provider's last
+        // test — showing a stale result beside "not configured" read as a
+        // contradiction on the System Status page.
+        latency_ms: configured && last ? last.latency_ms : null,
+        error: configured && last ? last.error : null,
+        last_checked_at: configured && last ? last.at : null,
         reason: configured ? '' : 'No API key saved yet.',
       };
     }
+    // v13.26.19: workers counted from the runtime's own task records via
+    // the bridge (the old local-cache read stayed at 0 forever); the local
+    // cache is only a fallback when the bridge cannot answer.
+    const tasksR = await bridgeCall('GET', '/records/tasks', { limit: 200 });
+    const rawTasks = (tasksR.status < 300 ? ((tasksR.data ?? {}) as Rec) : {}) as Rec;
+    const taskList: Rec[] = Array.isArray(rawTasks.tasks) ? (rawTasks.tasks as Rec[]) : load<Rec[]>('tasks', []);
     return {
       status: 200,
       data: {
-        // v13.25.10 — unavailable readings are null, never a fake 0: when the
-        // bridge reports degraded health, cpu/memory have no measurement.
-        cpu: { percent: degraded ? null : Number(metrics.cpu_percent ?? 0), cores: navigator.hardwareConcurrency ?? null },
-        memory: { percent: degraded ? null : Number(metrics.memory_percent ?? 0), used_gb: degraded ? null : Number(metrics.memory_used_gb ?? 0), total_gb: degraded ? null : Number(metrics.memory_total_gb ?? 0) },
-        network: { down_kbps: null, up_kbps: null },
+        // v13.26.19 — each reading passes through on its own: a field the
+        // runtime did not measure is null (page shows "—"), never a fake 0
+        // and never blanked just because overall health is degraded.
+        cpu: { percent: metrics.cpu_percent ?? null, cores: navigator.hardwareConcurrency ?? null },
+        memory: { percent: metrics.memory_percent ?? null, used_gb: metrics.memory_used_gb ?? null, total_gb: metrics.memory_total_gb ?? null },
+        network: { down_kbps: null, up_kbps: null, sent_mb: metrics.net_sent_mb ?? null, recv_mb: metrics.net_recv_mb ?? null },
         disk: { free_gb: metrics.disk_free_gb ?? null, total_gb: metrics.disk_total_gb ?? null, data_root: await realDataRoot() },
         providers,
         agent: { state: agentState, reason: agentReason },
@@ -1167,8 +1176,8 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
           };
         })(),
         workers: {
-          active_tasks: load<any[]>('tasks', []).filter((t) => t.status === 'RUNNING').length,
-          queued: load<any[]>('tasks', []).filter((t) => t.status === 'QUEUED').length,
+          active_tasks: taskList.filter((t) => t.status === 'RUNNING').length,
+          queued: taskList.filter((t) => t.status === 'QUEUED').length,
           subagents: 0,
         },
         tools: { ...TOOL_COUNTS },
@@ -1183,7 +1192,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             reason: vectorReason,
           },
         },
-        app: { version: '13.26.18', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
+        app: { version: '13.26.19', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
         secret_protection: (await probeSecretProtection()) === 'windows-credential-manager' ? 'provider keys: Windows Credential Manager \u00b7 memory vault: local encrypted' : 'provider keys: NOT saved (credential store unavailable) \u00b7 memory vault: local encrypted',
       },
     };
@@ -1639,7 +1648,7 @@ export function installGen1Bridge(): void {
     },
     info: async () => ({
       service: 'ready',
-      version: '13.26.18', platform: navigator.platform || 'windows',
+      version: '13.26.19', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       shell: 'Tauri 2 (WebView2)',
     }),

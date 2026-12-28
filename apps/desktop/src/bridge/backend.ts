@@ -116,13 +116,14 @@ const startTime = Date.now();
 async function buildStatus(): Promise<Status> {
   await refreshProviderState();
   const metrics: Metrics = {
-    cpu_percent: 0, memory_percent: 0, memory_used_gb: 0, memory_total_gb: 0,
-    disk_percent: 0, uptime_seconds: Math.floor((Date.now() - startTime) / 1000),
+    // v13.26.19: null until the runtime actually measures — a fabricated
+    // 0% once rendered as a real reading on the System Status page.
+    cpu_percent: null, memory_percent: null, memory_used_gb: null, memory_total_gb: null,
+    disk_percent: null, uptime_seconds: Math.floor((Date.now() - startTime) / 1000),
     platform: navigator.platform || 'windows', cpu_count: navigator.hardwareConcurrency || 4,
     battery_percent: null,
-    // v13.25.10: real when the runtime answers, honest null otherwise —
-    // never a fabricated 0 dressed up as a measurement.
     agent_rss_mb: null, python_version: null, disk_free_gb: null, disk_total_gb: null,
+    net_sent_mb: null, net_recv_mb: null,
   };
   let checks: HealthCheck[] = [];
   let health = 'ready';
@@ -133,11 +134,23 @@ async function buildStatus(): Promise<Status> {
     if (reply.ok && reply.result?.data) {
       const d = reply.result.data;
       const num = (k: string, fallback = 0) => Number(d[k] ?? fallback);
-      metrics.cpu_percent = num('cpu_percent');
-      metrics.memory_percent = num('memory_percent');
-      metrics.memory_used_gb = num('memory_used_gb');
-      metrics.memory_total_gb = num('memory_total_gb');
-      metrics.disk_percent = num('disk_percent');
+      const numOrNull = (k: string): number | null =>
+        (typeof d[k] === 'number' && Number.isFinite(d[k] as number) ? (d[k] as number) : null);
+      // v13.26.19: the Windows backend reports ram_percent + byte counts —
+      // read those keys (the old code read absent keys and showed fake 0s).
+      metrics.cpu_percent = numOrNull('cpu_percent');
+      metrics.memory_percent = numOrNull('memory_percent') ?? numOrNull('ram_percent');
+      const memUsedBytes = numOrNull('memory_used_bytes');
+      const memTotalBytes = numOrNull('memory_total_bytes');
+      metrics.memory_used_gb = numOrNull('memory_used_gb')
+        ?? (memUsedBytes != null ? Math.round((memUsedBytes / 1e9) * 10) / 10 : null);
+      metrics.memory_total_gb = numOrNull('memory_total_gb')
+        ?? (memTotalBytes != null ? Math.round((memTotalBytes / 1e9) * 10) / 10 : null);
+      metrics.disk_percent = numOrNull('disk_percent');
+      const sentBytes = numOrNull('net_sent_bytes');
+      const recvBytes = numOrNull('net_recv_bytes');
+      metrics.net_sent_mb = sentBytes != null ? Math.round((sentBytes / 1e6) * 10) / 10 : null;
+      metrics.net_recv_mb = recvBytes != null ? Math.round((recvBytes / 1e6) * 10) / 10 : null;
       if (d.uptime_seconds !== undefined) metrics.uptime_seconds = num('uptime_seconds');
       if (d.battery_percent !== undefined && d.battery_percent !== null) metrics.battery_percent = num('battery_percent');
       if (typeof d.process_rss_mb === 'number') metrics.agent_rss_mb = d.process_rss_mb;
@@ -177,7 +190,7 @@ async function buildStatus(): Promise<Status> {
     if (mr.ok && typeof mr.result?.stats?.total === 'number') memoryTotal = mr.result.stats.total;
   } catch { /* honest null — partial failure must not blank other diagnostics */ }
   return {
-    version: '13.26.18', health,
+    version: '13.26.19', health,
     activity,
     metrics,
     checks,
@@ -345,11 +358,13 @@ const cancelled = new Set<string>();
  *  here — one yes runs exactly the payload that was shown. */
 const pendingApprovals = new Map<string, { session: string; question: string; detail?: string | null }>();
 
+const pctOrUnavail = (v: number | null): string => (v == null ? 'unavailable' : `${v}%`);
+
 async function chat(content: string, session: string): Promise<ApiResponse> {
   if (content.trim() === '/status') {
     const status = await buildStatus();
     const lines = [
-      `CPU ${status.metrics.cpu_percent}% · Memory ${status.metrics.memory_percent}% · Disk ${status.metrics.disk_percent}% used`,
+      `CPU ${pctOrUnavail(status.metrics.cpu_percent)} · Memory ${pctOrUnavail(status.metrics.memory_percent)} · Disk ${pctOrUnavail(status.metrics.disk_percent)} used`,
       `Provider: ${status.checks[0]?.detail ?? ''}`,
       `Notes ${status.counts.notes} · Tasks ${status.counts.tasks}`,
     ];
@@ -781,7 +796,8 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
 
   // v13.0 — the Tasks page reads the runtime's OWN task records, not local notes.
   if (path === '/records/tasks' && m === 'GET') {
-    const reply = await (await pipe()).call<{ tasks?: unknown[] }>('TaskList', { limit: 20 });
+    const lim = typeof (body as { limit?: unknown })?.limit === 'number' ? (body as { limit: number }).limit : 20;
+    const reply = await (await pipe()).call<{ tasks?: unknown[] }>('TaskList', { limit: lim });
     if (!reply.ok || !reply.result) {
       return { status: 200, body: { tasks: [], error: reply.error?.message || reply.error?.code || 'The task list could not be read.' } };
     }
