@@ -117,7 +117,7 @@ jobs:
           cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check > fmt-output.log 2>&1
           status=$?
           if [ "$status" -ne 0 ]; then
-            head -120 fmt-output.log | while IFS= read -r line; do echo "::error::$line"; done
+            head -400 fmt-output.log | while IFS= read -r line; do echo "::error::$line"; done
             exit "$status"
           fi
 
