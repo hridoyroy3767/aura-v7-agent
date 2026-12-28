@@ -217,9 +217,9 @@ select.smallin{appearance:none;background-image:none}.tog{width:42px;height:24px
 [data-theme="light"] .testwarn{color:#8a6420}
 
 /* ── Skills Library redesign (v13.26.2, colorful cards like the reference) ── */
-/* ── Skills page — clean professional pass (v13.26.12): flat panels, one
+/* ── Skills page — clean professional pass (v13.26.13): flat panels, one
    accent, no decoration. Layout only; every rule is used by live markup. ── */
-/* v13.26.12 — Premium Skills Center (owner's reference design): deep navy
+/* v13.26.13 — Premium Skills Center (owner's reference design): deep navy
    panels, violet/cyan page accents scoped to .sk-page on the existing app
    tokens. Lower panels (drafts/import/executable/marketplace/sync) and the
    Built-in tools section below keep their styles (.sk-sect/.sk-tools-head/.tl-*). */

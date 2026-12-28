@@ -1,6 +1,6 @@
 # AURA — build status
 
-Last updated: 2026-12-27 · v13.26.12 · every number below is reproducible with the
+Last updated: 2026-12-27 · v13.26.13 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state

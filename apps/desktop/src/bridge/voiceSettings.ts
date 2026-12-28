@@ -15,6 +15,10 @@
 // Google's default applies), and interruption defaults ON.
 
 export interface LiveVoiceSettings {
+  // v13.26.13 — Settings → Voice "Enable voice" gate. Explicit false blocks
+  // the manual START path in VoiceEngine; anything else (true, missing,
+  // garbage) allows, so older configs keep working exactly as before.
+  enabled: boolean;
   voiceName?: string;
   modelId?: string;
   inputDeviceId: string | null;
@@ -34,6 +38,7 @@ function cleanString(value: unknown): string | undefined {
 
 export function readLiveVoiceSettings(raw: string | null): LiveVoiceSettings {
   const fallback: LiveVoiceSettings = {
+    enabled: true,
     inputDeviceId: null, outputDeviceId: null, vadSensitivity: null, allowInterruption: true,
   };
   let parsed: unknown;
@@ -44,10 +49,12 @@ export function readLiveVoiceSettings(raw: string | null): LiveVoiceSettings {
   }
   const settings = (parsed as { settings?: Record<string, unknown> } | null)?.settings;
   const live = (settings?.providers as { geminiLive?: Record<string, unknown> } | undefined)?.geminiLive;
-  if (!live || typeof live !== 'object') return fallback;
+  const enabled = ((settings?.voice ?? null) as { enabled?: unknown } | null)?.enabled !== false;
+  if (!live || typeof live !== 'object') return { ...fallback, enabled };
   const sensitivity = typeof live.vadSensitivity === 'string'
     ? live.vadSensitivity.trim().toLowerCase() : '';
   return {
+    enabled,
     voiceName: cleanString(live.voice),
     modelId: cleanString(live.modelId),
     inputDeviceId: cleanString(live.inputDeviceId) ?? null,
