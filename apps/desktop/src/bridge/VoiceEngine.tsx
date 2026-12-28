@@ -305,6 +305,18 @@ export function VoiceEngine() {
             // name + model were read and the rest of the Voice section was
             // display-only.
             const liveSettings = readLiveVoiceSettings(localStorage.getItem('aura.gen1.v1'));
+            // v13.26.13 FIELD FIX (voice audit): the Enable-voice toggle was
+            // saved but this manual START path never read it — the mic opened
+            // anyway (only auto-connect-on-send checked). Explicit OFF now
+            // stops here with a plain reason; absent = allowed (old configs).
+            if (!liveSettings.enabled) {
+              reportVoiceState({
+                running: false,
+                state: 'off',
+                detail: 'Voice is turned off (Settings → Voice → Enable voice). Turn it on there, then press START AI again. Typing and chat still work.',
+              });
+              return;
+            }
             const voiceName = liveSettings.voiceName;
             const liveModel = liveSettings.modelId;
             // v13.21 — the Soul joins the Live instruction (rendered by

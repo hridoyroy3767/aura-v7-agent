@@ -58,3 +58,19 @@ describe('readLiveVoiceSettings', () => {
     expect(readLiveVoiceSettings(wrap({ allowInterruption: 'no' })).allowInterruption).toBe(true);
   });
 });
+
+describe('voice enable gate (v13.26.13)', () => {
+  const wrapVoice = (voice: unknown) => JSON.stringify({ settings: { voice } });
+
+  it('explicit false blocks; true, missing, or garbage allow', () => {
+    expect(readLiveVoiceSettings(wrapVoice({ enabled: false })).enabled).toBe(false);
+    expect(readLiveVoiceSettings(wrapVoice({ enabled: true })).enabled).toBe(true);
+    expect(readLiveVoiceSettings(wrapVoice({})).enabled).toBe(true);
+    expect(readLiveVoiceSettings('{}').enabled).toBe(true);
+    expect(readLiveVoiceSettings('not json').enabled).toBe(true);
+  });
+
+  it('enabled=false is honored even without a geminiLive section', () => {
+    expect(readLiveVoiceSettings(wrapVoice({ enabled: false })).enabled).toBe(false);
+  });
+});
