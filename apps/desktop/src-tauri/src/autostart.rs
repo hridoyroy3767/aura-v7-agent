@@ -55,8 +55,7 @@ pub fn set_launch_at_login(enabled: bool) -> Result<bool, String> {
 #[cfg(windows)]
 fn apply(enabled: bool) -> Result<bool, String> {
     if enabled {
-        let exe = std::env::current_exe()
-            .map_err(|e| format!("E_TOOL_FAILED: {e}"))?;
+        let exe = std::env::current_exe().map_err(|e| format!("E_TOOL_FAILED: {e}"))?;
         let data = quote_path(&exe);
         let mut args = vec!["add", RUN_KEY, "/v", VALUE_NAME, "/t", "REG_SZ", "/d"];
         args.push(&data);
