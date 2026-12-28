@@ -110,7 +110,16 @@ jobs:
 
       - name: Check Rust formatting
         shell: bash
-        run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check
+        run: |
+          # Same annotation channel as the pytest step above: the fmt diff
+          # lands in the annotations API, diagnosable without the raw log.
+          set +e
+          cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check > fmt-output.log 2>&1
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            head -400 fmt-output.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit "$status"
+          fi
 
       - name: Build frozen Python runtime resource
         shell: pwsh

@@ -1,5 +1,6 @@
 // The Tauri library entrypoint is used by desktop/mobile targets; keep host setup here.
 mod bridge;
+mod pc_control;
 mod preferences;
 mod provider_credentials;
 mod provider_test;
@@ -36,6 +37,7 @@ pub fn run() {
             token,
         })
         .manage(ptt::PttState::default())
+        .manage(pc_control::EmergencyState::default())
         .setup(move |app| {
             let handle = app.handle().clone();
             sidecar::spawn_and_supervise(handle.clone())?;
@@ -76,6 +78,9 @@ pub fn run() {
             provider_credentials::remove_provider_api_key,
             preferences::get_default_location,
             preferences::set_default_location,
+            pc_control::configure_emergency_shortcut,
+            pc_control::pc_overlay_show,
+            pc_control::pc_overlay_hide,
             ptt::configure_ptt_shortcut,
             ptt::ptt_shortcut_status,
             ptt::set_companion_overlay,

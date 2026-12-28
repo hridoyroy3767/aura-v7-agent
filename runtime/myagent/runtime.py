@@ -139,6 +139,7 @@ class Runtime:
         self._extraction_tasks: set = set()  # fire-and-forget automatic-memory passes
         self.emotion = EmotionEngine()       # v13.25: in-memory emotion state (never persisted)
         self.executor.memory = self.memory_manager   # v7.9: verbs reach user-owned memories
+        self.executor.store = self.store   # v13.26.15: PC-control gate reads prefs per call
         from .storage.db import RecipeStore, ReminderStore        # v13.15: set_reminder backs onto the store
         if getattr(self.executor, "reminders", None) is None:
             self.executor.reminders = ReminderStore(self.store)
@@ -1332,6 +1333,15 @@ class Runtime:
             self._schedule_memory_extraction(text)
             return {"scheduled": True}
 
+        # v13.26.15 — PC control prefs ride this op too (no new IPC op): the
+        # executor gate reads them per call; overlay toggles stay frontend-side.
+        if action == "pc_prefs":
+            from .tools.pc_prefs import load_pc_prefs, save_pc_prefs
+            given = {k: payload[k] for k in ("enabled", "screen_observation", "monitor_index") if k in payload}
+            if given:
+                merged = {**load_pc_prefs(self.store), **given}
+                return {"prefs": save_pc_prefs(self.store, merged)}
+            return {"prefs": load_pc_prefs(self.store)}
         # v13.25 — Emotion & Empathy surface. Prefs/state/voice ride this op
         # (no 15th IPC op); the Settings toggle gates every analysis.
         if action == "emotion_prefs":

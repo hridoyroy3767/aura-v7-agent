@@ -28,6 +28,7 @@ from ..policy.policy import (Approval, DestructiveBurst, PolicyEngine, Verdict, 
 from ..perception.capture import Broker
 from .browser import Browser
 from .messaging import Outbox
+from .pc_prefs import load_pc_prefs  # v13.26.15: Settings → PC control gate
 from .windows_input import WindowsInput
 from .windows_uia import Uia
 
@@ -53,6 +54,19 @@ class ToolError(ToolFailed):
 #: P0.1 FIX 1 — the verbs whose success has TWO facts (launch vs foreground).
 _WINDOW_VERBS = frozenset({"open_app", "open_url", "open_windows_settings",
                            "play_youtube", "open_folder"})
+
+#: v13.26.15 — Settings → PC control gates. "Enable PC control" covers every
+#: verb that clicks, types or launches something as the Windows user;
+#: "Screen observation" covers every verb that looks at the screen. Internal
+#: engine calls (the click path's own analyze step) are NOT verbs and stay
+#: ungated — the gate judges the top-level request only.
+_PC_CONTROL_VERBS = _WINDOW_VERBS | frozenset({
+    "screen_click", "screen_type", "click_ui_element",
+    "click_element", "set_value", "browser_key"})
+_OBSERVATION_VERBS = frozenset({
+    "take_screenshot", "record_screen", "capture_screen", "capture_window",
+    "analyze_screen", "explain_screenshot", "find_ui_element",
+    "verify_action"})
 
 
 def _launch_fact(verb: str, data: dict) -> bool:
@@ -131,6 +145,10 @@ class Executor:
     # v7.7: the memory store (only the runtime attaches it) — remember/forget
     # fail loudly without it; secrets are refused inside MemoryManager.
     memory: Any = None
+    # v13.26.15: the settings store (only the runtime attaches it) — the
+    # PC-control gate reads fresh prefs from it on every verb call. None
+    # means the safe defaults (PC control on), so tests are unaffected.
+    store: Any = None
     reminders: Any = None    # v13.15 ReminderStore (set_reminder) — None fails loudly
     tool_results: Any = None  # v13.25.10: actions-ledger store for known-written-paths
     # v7.1 backends — None means "not installed here" and every verb below fails
@@ -155,6 +173,29 @@ class Executor:
         # Slots the runtime owns are filled here and nowhere else. A caller cannot smuggle a
         # session token into a capture: whatever it passed for that slot is replaced by ours.
         spec = self.engine.registry.get(verb)
+        # v13.26.15 — the user's own Settings → PC control switches are read
+        # fresh here (one tiny SELECT) and judged BEFORE policy: turning PC
+        # control off must refuse even an otherwise-approvable click, and
+        # the refusal says exactly what to tell the user. The monitor index
+        # rides along onto the capture backend for this call.
+        _pc = load_pc_prefs(self.store)
+        if verb in _PC_CONTROL_VERBS and not _pc["enabled"]:
+            raise AuraError(
+                "PC control is turned off (Settings → PC control → Enable PC control). "
+                "Tell the user AURA cannot click, type or launch apps until "
+                "they turn it on, and describe the step for them to do by hand.",
+                code=Code.E_POLICY_DENY)
+        if verb in _OBSERVATION_VERBS and not _pc["screen_observation"]:
+            raise AuraError(
+                "Screen observation is turned off (Settings → PC control → Screen observation). "
+                "Tell the user AURA cannot look at the screen until they turn it on.",
+                code=Code.E_POLICY_DENY)
+        _backend = getattr(getattr(self, "screen", None), "backend", None)
+        if _backend is not None:
+            try:
+                _backend.monitor_index = _pc["monitor_index"]
+            except Exception:  # noqa: BLE001 — a fake backend may be read-only
+                pass
         args = fill_slots(verb, args, spec,
                           approval_token=approval.token if approval else "",
                           session_token=self.broker.token)
