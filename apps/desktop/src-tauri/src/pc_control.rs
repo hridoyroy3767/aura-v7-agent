@@ -150,7 +150,10 @@ pub fn pc_overlay_show(app: AppHandle, monitor_index: Option<u32>) -> Result<(),
 
     if let Some(win) = app.get_webview_window("pc-overlay") {
         let _ = win.set_position(PhysicalPosition { x: pos.x, y: pos.y });
-        let _ = win.set_size(PhysicalSize { width: size.width, height: size.height });
+        let _ = win.set_size(PhysicalSize {
+            width: size.width,
+            height: size.height,
+        });
         let _ = win.set_ignore_cursor_events(true);
         win.show().map_err(|_| "E_TOOL_FAILED".to_string())?;
         return Ok(());
@@ -171,7 +174,10 @@ pub fn pc_overlay_show(app: AppHandle, monitor_index: Option<u32>) -> Result<(),
     .build()
     .map_err(|e| e.to_string())?;
     let _ = win.set_position(PhysicalPosition { x: pos.x, y: pos.y });
-    let _ = win.set_size(PhysicalSize { width: size.width, height: size.height });
+    let _ = win.set_size(PhysicalSize {
+        width: size.width,
+        height: size.height,
+    });
     let _ = win.set_ignore_cursor_events(true);
     Ok(())
 }
