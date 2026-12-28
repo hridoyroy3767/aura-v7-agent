@@ -64,8 +64,8 @@
     ],
     "resources": {
       "runtime/aura-runtime.exe": "runtime/aura-runtime.exe",
-      "../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
-      "../../PRIVACY.md": "PRIVACY.md"
+      "../../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+      "../../../PRIVACY.md": "PRIVACY.md"
     }
   }
 }

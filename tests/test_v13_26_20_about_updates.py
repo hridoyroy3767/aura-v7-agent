@@ -86,8 +86,8 @@ def test_db_source_takes_backup_before_applying_migrations():
 
 def test_installer_bundles_both_documents():
     conf = (ROOT / "apps/desktop/src-tauri/tauri.conf.json").read_text(encoding="utf-8")
-    assert '"../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"' in conf
-    assert '"../../PRIVACY.md": "PRIVACY.md"' in conf
+    assert '"../../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"' in conf
+    assert '"../../../PRIVACY.md": "PRIVACY.md"' in conf
     assert (ROOT / "THIRD_PARTY_NOTICES.md").exists()
     assert (ROOT / "PRIVACY.md").exists()
 
