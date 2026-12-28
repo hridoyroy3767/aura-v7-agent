@@ -15,7 +15,13 @@
 use std::sync::Mutex;
 
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl,
+    AppHandle,
+    Emitter,
+    Manager,
+    PhysicalPosition,
+    PhysicalSize,
+    State,
+    WebviewUrl,
     WebviewWindowBuilder,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
