@@ -197,13 +197,22 @@ mod tests {
 
     #[test]
     fn canonicalizes_common_spellings() {
-        assert_eq!(canonicalize_shortcut("Ctrl+Alt+Shift+S").as_deref(), Ok("Ctrl+Alt+Shift+S"));
+        assert_eq!(
+            canonicalize_shortcut("Ctrl+Alt+Shift+S").as_deref(),
+            Ok("Ctrl+Alt+Shift+S")
+        );
         assert_eq!(
             canonicalize_shortcut("CommandOrControl+Alt+Shift+S").as_deref(),
             Ok("Ctrl+Alt+Shift+S")
         );
-        assert_eq!(canonicalize_shortcut("ctrl+shift+f9").as_deref(), Ok("Ctrl+Shift+F9"));
-        assert_eq!(canonicalize_shortcut("Alt+Shift+Space").as_deref(), Ok("Alt+Shift+Space"));
+        assert_eq!(
+            canonicalize_shortcut("ctrl+shift+f9").as_deref(),
+            Ok("Ctrl+Shift+F9")
+        );
+        assert_eq!(
+            canonicalize_shortcut("Alt+Shift+Space").as_deref(),
+            Ok("Alt+Shift+Space")
+        );
     }
 
     #[test]
