@@ -54,6 +54,23 @@ def png_bytes(rgb: bytes, w: int, h: int) -> bytes:
             + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
 
 
+def pick_monitor(monitors: Any, index: int | None) -> Any:
+    """Choose one mss monitor dict. The mss list is [0]=the whole virtual
+    screen (union of every monitor), [1]=the primary, [2..]=the rest in OS
+    order. The Settings UI numbers monitors 0=primary, 1=second, … so UI
+    index N maps to ``monitors[N+1]``; ``None`` keeps the legacy union grab.
+    An out-of-range index falls back to the primary — never crashes, never
+    grabs the wrong screen silently into a click."""
+    if not monitors:
+        return None
+    if index is None:
+        return monitors[0]
+    i = int(index)
+    if 0 <= i + 1 < len(monitors):
+        return monitors[i + 1]
+    return monitors[1] if len(monitors) > 1 else monitors[0]
+
+
 class FrameBackend(Protocol):
     def grab(self) -> tuple[bytes, int, int]: ...   # rgb24 rows, width, height
 
@@ -67,6 +84,9 @@ class MssBackend:
     without it lands one monitor away — the classic coordinate-drift bug."""
 
     origin: tuple[int, int] = (0, 0)
+    #: v13.26.15 — Settings → PC control → Monitor index (executor sets it
+    #: per call from the prefs store). None = legacy virtual-screen union.
+    monitor_index: int | None = None
 
     def grab(self) -> tuple[bytes, int, int]:       # pragma: no cover - Windows only
         try:
@@ -74,7 +94,7 @@ class MssBackend:
         except ImportError as exc:
             raise ToolFailed(f"screen capture unavailable: {exc}") from exc
         with mss.mss() as sct:
-            mon = sct.monitors[0]
+            mon = pick_monitor(sct.monitors, self.monitor_index)
             shot = sct.grab(mon)
             self.origin = (int(mon.get("left", 0)), int(mon.get("top", 0)))
             return bytes(shot.rgb), int(shot.width), int(shot.height)

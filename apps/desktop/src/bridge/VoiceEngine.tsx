@@ -31,7 +31,7 @@ const deviceLocalTime = (): string => {
   return `${when} (${tz}, UTC${sign}${hh}:${mm})`;
 };
 import { emit, emitVoiceAudioStats, emitVoiceLevel, subscribe } from './events';
-import { emotionPromptForVoice, reportVoiceState, soulPromptForVoice } from './backend';
+import { emitPcAction, emotionPromptForVoice, reportVoiceState, soulPromptForVoice } from './backend';
 import { readLiveVoiceSettings } from './voiceSettings';
 import { registerVoiceApproval } from './voice-approvals';
 import { feedVoiceTranscript, finalizeVoiceTranscripts, resetVoiceTranscripts } from './transcripts';
@@ -190,6 +190,8 @@ export function VoiceEngine() {
   const voice = useLiveVoice({
     invokeTool: async (verb, args) => {
       const result = await invoke('ipc_call', { op: 'ToolInvoke', payload: { verb, args } });
+      // v13.26.15 — the PC overlay watches voice-driven actions too.
+      emitPcAction(verb, (result as { data?: unknown } | null)?.data ?? result);
       return await awaitVoiceApproval(result);
     },
     // v13.25.13 — reconnect mint: a NEW one-use token (tokens are

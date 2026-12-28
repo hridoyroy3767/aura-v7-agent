@@ -177,7 +177,7 @@ async function buildStatus(): Promise<Status> {
     if (mr.ok && typeof mr.result?.stats?.total === 'number') memoryTotal = mr.result.stats.total;
   } catch { /* honest null — partial failure must not blank other diagnostics */ }
   return {
-    version: '13.26.14', health,
+    version: '13.26.15', health,
     activity,
     metrics,
     checks,
@@ -203,6 +203,34 @@ function log(subsystem: string, level: string, message: string): void {
   const entry: LogEvent = { id: store.uid(), time: nowIso(), subsystem, level, message };
   rememberLog(entry);
   emitLog(entry);
+}
+
+/** v13.26.15 — what the PC-control overlay shows for one executed verb: a
+ * plain label ("Clicking: OK") plus the click point when the verb reports
+ * one. Coordinates ride along only when the runtime measured them. */
+const PC_ACTION_LABELS: Record<string, string> = {
+  screen_click: 'Clicking', click_ui_element: 'Clicking', click_element: 'Clicking',
+  screen_type: 'Typing', set_value: 'Typing', browser_key: 'Pressing keys',
+  open_app: 'Opening', open_url: 'Opening', open_folder: 'Opening folder',
+  open_windows_settings: 'Opening Settings', play_youtube: 'Opening YouTube',
+  take_screenshot: 'Looking at the screen', capture_screen: 'Looking at the screen',
+  capture_window: 'Looking at the window', analyze_screen: 'Reading the screen',
+  explain_screenshot: 'Looking at the screen', find_ui_element: 'Finding on screen',
+  verify_action: 'Verifying',
+};
+
+export function pcActionPayload(verb: string, data: unknown): { verb: string; label: string; x: number | null; y: number | null } {
+  const d = (data ?? {}) as Record<string, unknown>;
+  const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const named = typeof d.label === 'string' && d.label ? d.label : typeof d.target === 'string' ? d.target : '';
+  const label = (PC_ACTION_LABELS[verb] ?? verb.replace(/_/g, ' ')) + (named ? `: ${named.slice(0, 60)}` : '');
+  return { verb, label, x: num(d.x), y: num(d.y) };
+}
+
+/** Fan one executed verb out to the shim → transparent PC overlay window.
+ * Purely visual (activity pill + click marker); never throws into a turn. */
+export function emitPcAction(verb: string, data: unknown): void {
+  try { emit('events', { type: 'pc.action', payload: pcActionPayload(verb, data) }); } catch { /* visuals never break a turn */ }
 }
 
 /** The same shape HomeChat composes: message + code block + 💡 hint. */
@@ -373,6 +401,9 @@ async function chat(content: string, session: string): Promise<ApiResponse> {
   // The policy engine parked this turn on explicit approvals. Surface each one
   // through the confirmation banner — with the exact arguments, never hidden —
   // so a real Allow/Deny decision can reach ConfirmResult.
+  // v13.26.15 — PC-control overlay feed: each executed verb becomes a
+  // pc.action (pill text + click marker in the overlay window).
+  for (const row of reply.result.results ?? []) { if (row.ok) emitPcAction(row.verb, row.data); }
   for (const ap of reply.result.approvals ?? []) {
     const argsText = JSON.stringify(ap.args ?? {});
     const question = `AURA wants to run ${ap.verb} with ${argsText} (risk ${ap.risk_class}). Allow or deny?`;
@@ -646,6 +677,18 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
     if (typeof (body as { retention_days?: unknown }).retention_days === 'number') payload.retention_days = (body as { retention_days: number }).retention_days;
     const reply = await (await pipe()).call<{ prefs?: unknown }>('MemoryManage', payload);
     if (!reply.ok) return fail(reply.error?.code === 'E_RUNTIME_DOWN' ? 503 : 422, reply.error?.message || 'Memory preferences could not be saved.');
+    return { status: 200, body: reply.result?.prefs ?? {} };
+  }
+  // v13.26.15 — Settings → PC control mirror. Rides MemoryManage like the
+  // memory/emotion prefs (no new IPC op); the executor gate reads these
+  // per call, so the page's toggles are the runtime's truth within a save.
+  if (path === '/records/pc/prefs' && m === 'POST') {
+    const payload: Record<string, unknown> = { action: 'pc_prefs' };
+    if (typeof (body as { enabled?: unknown }).enabled === 'boolean') payload.enabled = (body as { enabled: boolean }).enabled;
+    if (typeof (body as { screen_observation?: unknown }).screen_observation === 'boolean') payload.screen_observation = (body as { screen_observation: boolean }).screen_observation;
+    if (typeof (body as { monitor_index?: unknown }).monitor_index === 'number') payload.monitor_index = (body as { monitor_index: number }).monitor_index;
+    const reply = await (await pipe()).call<{ prefs?: unknown }>('MemoryManage', payload);
+    if (!reply.ok) return fail(reply.error?.code === 'E_RUNTIME_DOWN' ? 503 : 422, reply.error?.message || 'PC control preferences could not be saved.');
     return { status: 200, body: reply.result?.prefs ?? {} };
   }
   if (path === '/records/memory/extract' && m === 'POST') {

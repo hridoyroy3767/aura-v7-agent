@@ -143,7 +143,7 @@ export const DEFAULT_SETTINGS = {
   computerUse: {
     enabled: true, screenObservation: true, overlaysEnabled: true, screenOutlineEnabled: true,
     activityPillEnabled: true, customCursorEnabled: true,  // v13.22.2: confirmHighRisk removed (no approval step exists)
-    monitorIndex: 0, emergencyStopShortcut: 'CommandOrControl+Alt+Shift+S',
+    monitorIndex: 0, emergencyStopShortcut: 'Ctrl+Alt+Shift+S',
   },
   limits: { maxConcurrentTasks: 3, maxConcurrentSubagents: 2, maxReplans: 2 },
   startup: { launchAtLogin: false, startAgentOnLaunch: false },
@@ -490,6 +490,10 @@ function wireEvents(): void {
       if (taskId) pendingApprovalIds.add(taskId);
       eventCh.emit({ type: 'task.confirmation', timestamp: nowIso(), task_id: taskId, payload });
       logLine('WARN', 'policy', String(payload.question ?? 'Approval required'));
+    } else if (kind === 'pc.action') {
+      // v13.26.15 — one executed verb → overlay pill/marker via Tauri event.
+      tauriEmit('aura-pc-action', payload);
+      void syncPcOverlay();
     } else if (kind === 'task.completed' || kind === 'task.failed' || kind === 'task.cancelled') {
       const taskId = String(payload.task_id ?? '');
       if (taskId) pendingApprovalIds.delete(taskId);
@@ -584,6 +588,91 @@ async function syncMemoryPrefs(): Promise<void> {
       retention_days: typeof mem.retentionDays === 'number' ? mem.retentionDays : 0,
     });
   } catch { /* a settings mirror must never break the settings save itself */ }
+}
+
+/* v13.26.15 — Settings → PC control, made real end to end.
+ * Guarded Tauri access: in the web preview / tests there is no host, every
+ * helper quietly no-ops (the runtime-side gate still applies via prefs). */
+function tauriCall(name: string, args?: Record<string, unknown>): Promise<unknown> | null {
+  try {
+    const t = (globalThis as unknown as { __TAURI__?: { core?: { invoke?: Function }; invoke?: Function } }).__TAURI__;
+    const fn = t?.core?.invoke ?? t?.invoke;
+    return fn ? (fn(name, args ?? {}) as Promise<unknown>) : null;
+  } catch { return null; }
+}
+function tauriEmit(event: string, payload: unknown): void {
+  try {
+    const t = (globalThis as unknown as { __TAURI__?: { event?: { emit?: Function } } }).__TAURI__;
+    t?.event?.emit?.(event, payload);
+  } catch { /* no host — visuals only */ }
+}
+function pcSettings(): { enabled?: boolean; screenObservation?: boolean; overlaysEnabled?: boolean; screenOutlineEnabled?: boolean; activityPillEnabled?: boolean; customCursorEnabled?: boolean; monitorIndex?: number; emergencyStopShortcut?: string } {
+  const s = load('settings', DEFAULT_SETTINGS) as typeof DEFAULT_SETTINGS;
+  return (s.computerUse ?? {}) as typeof DEFAULT_SETTINGS.computerUse;
+}
+function pcMonitorIndex(c: { monitorIndex?: number }): number {
+  const n = Number(c.monitorIndex);
+  return Number.isFinite(n) ? Math.max(0, Math.min(7, Math.trunc(n))) : 0;
+}
+
+/** The master switches mirror into the runtime store: the executor gate
+ * reads them per verb call, so OFF really refuses clicks/screenshots. */
+async function syncPcPrefs(): Promise<void> {
+  try {
+    const c = pcSettings();
+    await bridgeCall('POST', '/records/pc/prefs', {
+      enabled: c.enabled !== false,
+      screen_observation: c.screenObservation !== false,
+      monitor_index: pcMonitorIndex(c),
+    });
+  } catch { /* a settings mirror must never break the settings save itself */ }
+}
+
+/** Register (or re-register) the global emergency-stop shortcut in the Rust
+ * host and report the outcome on the shortcut channel the Settings page
+ * already renders ("Registered: …" / "Could not register …"). */
+async function syncEmergencyShortcut(): Promise<void> {
+  const requested = String(pcSettings().emergencyStopShortcut ?? 'Ctrl+Alt+Shift+S');
+  try {
+    const p = tauriCall('configure_emergency_shortcut', { shortcut: requested });
+    const accel = p ? await p : null;
+    shortcutCh.emit({ accelerator: typeof accel === 'string' && accel ? accel : null, requested });
+  } catch {
+    shortcutCh.emit({ accelerator: null, requested });
+  }
+}
+
+/** Show/hide the transparent PC overlay window and push its layer config
+ * (outline / activity pill / click marker) to it. */
+async function syncPcOverlay(): Promise<void> {
+  try {
+    const c = pcSettings();
+    const want = c.overlaysEnabled !== false && c.enabled !== false;
+    const call = tauriCall(want ? 'pc_overlay_show' : 'pc_overlay_hide', want ? { monitorIndex: pcMonitorIndex(c) } : undefined);
+    if (call) await call.catch(() => undefined);
+    tauriEmit('aura-pc-config', {
+      outline: c.screenOutlineEnabled !== false,
+      pill: c.activityPillEnabled !== false,
+      marker: c.customCursorEnabled !== false,
+    });
+  } catch { /* visuals only — never break a settings save */ }
+}
+
+/** The emergency stop itself: stop the voice session NOW (the always-
+ * listening risk) and toast, via the same channels the UI already owns. */
+async function handleEmergencyStop(): Promise<void> {
+  emergencyCh.emit();
+  try {
+    emitAgent('STOPPING');
+    await bridgeCall('POST', '/voice/stop', {});
+    emitAgent('STOPPED');
+  } catch { /* the toast already told the user; state catches up next tick */ }
+}
+function wireEmergencyStop(): void {
+  try {
+    const t = (globalThis as unknown as { __TAURI__?: { event?: { listen?: Function } } }).__TAURI__;
+    t?.event?.listen?.('aura-emergency-stop', () => { void handleEmergencyStop(); });
+  } catch { /* no host: the shortcut simply does not exist here */ }
 }
 
 /** The Gen-1 "Enable voice" toggle is the cloud-voice consent surface. */
@@ -708,6 +797,9 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     const merged = normalizeSettings(deepMerge(normalizeSettings(load('settings', DEFAULT_SETTINGS)), body));
     save('settings', merged);
     void syncMemoryPrefs();
+    void syncPcPrefs();
+    void syncEmergencyShortcut();
+    void syncPcOverlay();
     // v9.8/v10.0 — the provider options must reach the runtime, not just this
     // local store: endpoint/model/timeout are written to AURA_HOME/provider_config.json
     // (save_provider_config) and the runtime reads them at call time. v10.0 adds
@@ -986,7 +1078,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             reason: vectorReason,
           },
         },
-        app: { version: '13.26.14', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
+        app: { version: '13.26.15', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
         secret_protection: 'provider keys: OS keyring \u00b7 memory vault: local encrypted',
       },
     };
@@ -1424,7 +1516,7 @@ export function installGen1Bridge(): void {
     },
     info: async () => ({
       service: 'ready',
-      version: '13.26.14', platform: navigator.platform || 'windows',
+      version: '13.26.15', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       shell: 'Tauri 2 (WebView2)',
     }),
@@ -1453,8 +1545,12 @@ export function installGen1Bridge(): void {
   (window as unknown as { aura?: AuraBridge }).aura = b;
   wireVoice();
   wireEvents();
+  wireEmergencyStop();
   void syncVoiceConsent();
   void syncMemoryPrefs();
+  void syncPcPrefs();
+  void syncEmergencyShortcut();
+  void syncPcOverlay();
   logLine('INFO', 'service', 'AURA bridge ready');
   serviceCh.emit({ state: 'ready', detail: null });
   emitHello();
