@@ -58,6 +58,23 @@ pub(crate) fn stored_api_key(provider: &str) -> Option<Zeroizing<String>> {
         .filter(|value| !value.trim().is_empty())
 }
 
+/// v13.26.18 — probe for Settings → Storage & privacy (never returns a
+/// secret): "windows-credential-manager" when the OS store answers —
+/// entry present OR simply NoEntry — else "unavailable". The page shows
+/// this verbatim instead of a hardcoded claim.
+#[tauri::command]
+pub fn secret_protection_status() -> String {
+    let entry = match credential_entry("gemini") {
+        Ok(entry) => entry,
+        Err(_) => return "unavailable".to_string(),
+    };
+    match entry.get_password() {
+        Ok(_) => "windows-credential-manager".to_string(),
+        Err(keyring::Error::NoEntry) => "windows-credential-manager".to_string(),
+        Err(_) => "unavailable".to_string(),
+    }
+}
+
 #[tauri::command]
 pub async fn provider_key_status(provider: String) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || match read_api_key(&provider) {

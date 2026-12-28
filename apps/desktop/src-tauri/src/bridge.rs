@@ -193,7 +193,7 @@ pub fn stop_marker_path_in(home: &std::path::Path) -> std::path::PathBuf {
     home.join("recording.stop")
 }
 
-fn aura_home() -> Result<std::path::PathBuf, String> {
+pub(crate) fn aura_home() -> Result<std::path::PathBuf, String> {
     if let Ok(v) = std::env::var("AURA_HOME") {
         if !v.trim().is_empty() {
             return Ok(std::path::PathBuf::from(v));
@@ -202,6 +202,41 @@ fn aura_home() -> Result<std::path::PathBuf, String> {
     let key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     let profile = std::env::var(key).map_err(|_| format!("no {key} to locate AURA_HOME"))?;
     Ok(std::path::PathBuf::from(profile).join(".aura"))
+}
+
+/// v13.26.18 — Storage & privacy page: the REAL data folder path. The
+/// frontend used to show a hardcoded placeholder ("AURA data folder
+/// (per-user)") that named no real directory.
+#[tauri::command]
+pub fn data_folder_path() -> Result<String, String> {
+    Ok(aura_home()?.to_string_lossy().into_owned())
+}
+
+/// Open the data folder in the OS file manager (creating it first — a
+/// fresh install may not have touched it yet). Returns the path opened.
+#[tauri::command]
+pub fn open_data_folder() -> Result<String, String> {
+    let home = aura_home()?;
+    std::fs::create_dir_all(&home).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    let opener = "explorer.exe";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let opener = "xdg-open";
+    let mut cmd = std::process::Command::new(opener);
+    cmd.arg(&home);
+    cmd.stdin(std::process::Stdio::null());
+    cmd.stdout(std::process::Stdio::null());
+    cmd.stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd.spawn().map_err(|e| format!("E_TOOL_FAILED: {e}"))?;
+    Ok(home.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
