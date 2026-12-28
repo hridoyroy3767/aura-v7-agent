@@ -10,6 +10,7 @@ Rules taken from the contract's storage table:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import pathlib
 import re
@@ -17,6 +18,8 @@ import sqlite3
 import time
 import secrets
 from dataclasses import dataclass
+
+log = logging.getLogger(__name__)
 
 try:
     from cryptography.fernet import Fernet  # type: ignore
@@ -219,12 +222,40 @@ class Store:
 
     def migrate(self) -> int:
         cur = self.version()
+        if cur < SCHEMA_VERSION:
+            # v13.26.20: an existing database is backed up BEFORE any
+            # migration runs, so a bad upgrade can be rolled back by hand
+            # from <db>.pre-v<SCHEMA_VERSION>.bak beside the database.
+            self._backup_before_migrate()
         for i, script in enumerate(MIGRATIONS[cur:], start=cur + 1):
             with self.conn:                      # one transaction per migration
                 self.conn.executescript(script)
                 self.conn.execute("INSERT OR REPLACE INTO schema_meta(k, v) VALUES('version', ?)", (i,))
             cur = i
         return cur
+
+    def _backup_before_migrate(self) -> None:
+        """Online-backup copy of the current database, taken before the
+        first pending migration applies. A fresh database (no user tables
+        yet) has nothing to protect and is skipped. A failed backup is
+        logged loudly but never blocks startup — the user still gets the
+        app, and the log says exactly what did not happen."""
+        try:
+            tables = [r[0] for r in self.conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+                " AND name NOT LIKE 'sqlite_%' AND name != 'schema_meta'")]
+            if not tables:
+                return
+            dest_path = self.path.with_name(f"{self.path.name}.pre-v{SCHEMA_VERSION}.bak")
+            dest = sqlite3.connect(dest_path)
+            try:
+                self.conn.backup(dest)
+            finally:
+                dest.close()
+            log.info("pre-migration backup written: %s", dest_path)
+        except Exception as exc:  # noqa: BLE001 — startup must survive it
+            log.warning("pre-migration backup FAILED (%s: %s) — migrating anyway",
+                        type(exc).__name__, exc)
 
     # ── sessions & turns ───────────────────────────────────────────────────
     def create_session(self, title: str = "", mood: str | None = None) -> str:

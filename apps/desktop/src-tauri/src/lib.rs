@@ -62,6 +62,7 @@ pub fn run() {
             bridge::data_folder_path,
             bridge::mark_recording_stop,
             bridge::open_data_folder,
+            bridge::open_url,
             bridge::window_control,
             bridge::begin_window_drag,
             bridge::save_provider_config,

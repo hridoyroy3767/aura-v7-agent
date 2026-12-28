@@ -1192,7 +1192,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             reason: vectorReason,
           },
         },
-        app: { version: '13.26.19', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
+        app: { version: '13.26.20', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
         secret_protection: (await probeSecretProtection()) === 'windows-credential-manager' ? 'provider keys: Windows Credential Manager \u00b7 memory vault: local encrypted' : 'provider keys: NOT saved (credential store unavailable) \u00b7 memory vault: local encrypted',
       },
     };
@@ -1635,6 +1635,17 @@ export function installGen1Bridge(): void {
       return realDataRoot();
     },
     openExternal: async (u: string) => { try { window.open(u, '_blank', 'noopener'); return true; } catch { return false; } },
+    openReleases: async () => {
+      // v13.26.20 — About & updates: the real releases page, via the host
+      // opener in the installed app (WebView2 swallows window.open), with
+      // the browser-tab path as the honest fallback in a plain preview.
+      const url = 'https://github.com/hridoyroy3767/aura-v7-agent/releases';
+      try {
+        const p = tauriCall('open_url', { url });
+        if (p) { await p; return true; }
+      } catch { /* host refused — fall through to the tab path */ }
+      try { window.open(url, '_blank', 'noopener'); return true; } catch { return false; }
+    },
     saveJson: async (name: string, d: unknown) => {
       try {
         const blob = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' });
@@ -1646,12 +1657,17 @@ export function installGen1Bridge(): void {
         return name;
       } catch { return null; }
     },
-    info: async () => ({
-      service: 'ready',
-      version: '13.26.19', platform: navigator.platform || 'windows',
-      packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
-      shell: 'Tauri 2 (WebView2)',
-    }),
+    info: async () => {
+      // v13.26.20: probed, not hardcoded — the installed app and a browser
+      // preview genuinely differ, and the About card must say which it is.
+      const inDesktop = Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__);
+      return {
+        service: 'ready',
+        version: '13.26.20', platform: navigator.platform || 'windows',
+        packaged: inDesktop,
+        shell: inDesktop ? 'Tauri 2 (WebView2)' : 'Web preview (browser — no desktop host)',
+      };
+    },
     restartService: async () => {
       // v9.8 — single-flight: the field log showed two runtimes starting
       // back-to-back (double spawn) and fighting over the pipe. Overlapping

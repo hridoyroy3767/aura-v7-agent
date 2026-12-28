@@ -240,6 +240,34 @@ pub fn open_data_folder() -> Result<String, String> {
 }
 
 #[tauri::command]
+pub fn open_url(url: String) -> Result<(), String> {
+    // v13.26.20 — About & updates: open the project releases page in the
+    // default browser. github.com https only — never a general opener.
+    if !url.starts_with("https://github.com/") {
+        return Err("E_TOOL_FAILED: only https://github.com URLs can be opened".to_string());
+    }
+    #[cfg(windows)]
+    let opener = "explorer.exe";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let opener = "xdg-open";
+    let mut cmd = std::process::Command::new(opener);
+    cmd.arg(&url);
+    cmd.stdin(std::process::Stdio::null());
+    cmd.stdout(std::process::Stdio::null());
+    cmd.stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd.spawn().map_err(|e| format!("E_TOOL_FAILED: {e}"))?;
+    Ok(())
+}
+
+#[tauri::command]
 pub fn mark_recording_stop() -> Result<serde_json::Value, String> {
     let path = stop_marker_path_in(&aura_home()?);
     if let Some(parent) = path.parent() {
