@@ -50,6 +50,11 @@ _SECRET_PATTERNS = (
     re.compile(r"(?i)\bsk-[A-Za-z0-9_\-]{12,}\b"),
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-]{8,}"),
     re.compile(r"\b[a-f0-9]{48,}\b"),
+    # v13.26.14 audit: the Settings hint promises card numbers are never
+    # stored, but no pattern matched them. Card-length digit runs (13-19;
+    # an 11-digit phone number stays allowed) and spaced 4-groups refused.
+    re.compile(r"(?a)\b(?:\d{4}[- ]){3}\d{4}\b"),
+    re.compile(r"(?a)\b\d{13,19}\b"),
 )
 
 
@@ -119,6 +124,17 @@ def save_memory_prefs(store: Any, raw: Any) -> dict:
         except Exception:  # noqa: BLE001 — retention must never break settings save
             pass
     return prefs
+
+
+def prune_on_boot(store: Any) -> int:
+    """Startup retention pass (v13.26.14): pruning only at prefs-save left
+    rows that aged past the limit sitting until the next save. One cheap
+    SELECT at boot enforces the same rule continuously; never raises."""
+    try:
+        days = load_memory_prefs(store).get("retention_days", 0)
+        return store.prune_memories(int(days)) if days else 0
+    except Exception:  # noqa: BLE001 — retention must never break boot
+        return 0
 
 
 @dataclass
@@ -248,6 +264,9 @@ class MemoryManager:
         if current is None:
             return False
         body, category = self._validate(text, kind or current["kind"] or "fact")
+        if looks_like_secret(body):  # v13.26.14: edit must not smuggle secrets past the guard
+            raise AuraError("this looks like a password/key/token — secrets are never stored in memory",
+                            code=Code.E_SCHEMA_INVALID)
         ok = self.store.update_memory(memory_id, body, category,
                                       provenance="user_explicit", consent_at=consent_at)
         if ok:
