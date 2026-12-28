@@ -133,6 +133,7 @@ function SkillLibrary() {
   const [libFilter, setLibFilter] = useState("all"); const [libQuery, setLibQuery] = useState("");
   const [sortKey, setSortKey] = useState(""); const [sortDir, setSortDir] = useState(1);
   const [menuId, setMenuId] = useState("");
+  const [libNoticeHidden, setLibNoticeHidden] = useState(() => { try { return localStorage.getItem("aura-lib-notice") === "1"; } catch { return false; } });
   const load = async () => {
     try { const r = await get("/v1/skills"); setSkills(r.skills ?? []); setStats(r.stats ?? null); setErr(""); }
     catch (e) { setErr("Skill engine is not answering right now — the tool list below still works."); }
@@ -167,6 +168,10 @@ function SkillLibrary() {
   const disabledCount = skills.filter((x) => x.status === "disabled").length;
   const learnedCount = skills.filter((x) => x.type === "learned").length;
   const usedCount = skills.filter((x) => (x.usage_count ?? 0) > 0).length;
+  // v13.26.12: library skills that shipped disabled-by-default and are still
+  // off — the owner kept asking where the 3,000+ skills went. Say it plainly
+  // on the page itself (see the .sk-notice bar under the stats).
+  const offLibraryCount = skills.filter((x) => x.manifest?.initial_status === "disabled" && x.status === "disabled").length;
   const SKILL_RENDER_CAP = 120;  // the library is 3,000+ skills — render a page, search narrows
   const shownSkills = skills.filter((x) => {
     if (libFilter === "library" && x.source !== "builtin" && x.source !== "imported") return false;
@@ -236,6 +241,12 @@ function SkillLibrary() {
       <div className="sk-stat6"><span className="ic amber"><Clock size={16} /></span><span><b>{drafts.length}</b><small>Pending</small></span></div>
       <div className="sk-stat6"><span className="ic cyan"><Activity size={16} /></span><span><b>{usedCount}</b><small>Recent Usage</small></span></div>
     </div>
+    {offLibraryCount > 0 && !libNoticeHidden && <div className="sk-notice">
+      <Sparkles size={16} />
+      <span><b>{offLibraryCount.toLocaleString()} library skills are installed but OFF.</b> This is by design — AURA only loads a skill you switch on, so it never follows the wrong instructions by accident. Flip any row's switch to activate that skill (the choice is remembered), then simply ask AURA in chat or voice. Use Search to find skills fast — try “logo”, “youtube”, “pdf”.</span>
+      <button className="mini" onClick={() => { setLibFilter("library"); setLibQuery(""); }}>Browse library skills</button>
+      <button className="sk-notice-x" aria-label="Dismiss" onClick={() => { setLibNoticeHidden(true); try { localStorage.setItem("aura-lib-notice", "1"); } catch {} }}>×</button>
+    </div>}
     {!!shownSkills.length && <div className="sk-tablewrap">
       {shownSkills.length > SKILL_RENDER_CAP && <div className="hl-note" style={{ marginBottom: 10 }}>Showing {SKILL_RENDER_CAP} of {shownSkills.length} skills — refine with Search.</div>}
       <table className="sk-table">
