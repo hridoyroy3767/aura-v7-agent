@@ -166,6 +166,27 @@ export const DEFAULT_SOUL = {
 
 /* ── small log ring (Logs tabs) ────────────────────────────────────── */
 const logRing: Array<{ ts: string; level: string; component: string; msg: string }> = [];
+/* v13.26.18 — diagnostics exports are redacted FOR REAL (the Storage &
+ * privacy page promises it): tokens, keys, long hex blobs and emails are
+ * scrubbed from every log line before a bundle leaves this page. */
+function redactForExport(text: string): string {
+  return String(text)
+    .replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')
+    .replace(/\bsk-[A-Za-z0-9_\-]{8,}/g, '[redacted]')
+    .replace(/\b(api[_-]?key|password|passwd|token|secret)\s*[:=]\s*\S+/gi, '$1=[redacted]')
+    .replace(/\b[A-Fa-f0-9]{32,}\b/g, '[redacted]')
+    .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[redacted]');
+}
+function diagnosticsBundle(): Rec {
+  return {
+    app: 'AURA',
+    exported_at: nowIso(),
+    redacted: true,
+    agent: snap(),
+    logs: logRing.slice(-50).map((e) => ({ ts: e.ts, level: e.level, component: e.component, msg: redactForExport(e.msg) })),
+  };
+}
+
 function logLine(level: string, component: string, msg: string): void {
   logRing.push({ ts: nowIso(), level, component, msg });
   if (logRing.length > 400) logRing.shift();
@@ -606,6 +627,38 @@ function tauriEmit(event: string, payload: unknown): void {
     t?.event?.emit?.(event, payload);
   } catch { /* no host — visuals only */ }
 }
+/* v13.26.18 — Storage & privacy truth: the real data folder path and a
+ * probed (never hardcoded) credential-store status, both from the Rust
+ * host. Probes are cached: neither changes mid-run in practice. */
+let dataRootCache: Promise<string> | null = null;
+function realDataRoot(): Promise<string> {
+  if (!dataRootCache) {
+    dataRootCache = (async () => {
+      try {
+        const p = tauriCall('data_folder_path');
+        const v = p ? await p : null;
+        if (typeof v === 'string' && v) return v;
+      } catch { /* preview / no host: generic label below */ }
+      return 'AURA data folder (per-user)';
+    })();
+  }
+  return dataRootCache;
+}
+let secretCache: Promise<string> | null = null;
+function probeSecretProtection(): Promise<string> {
+  if (!secretCache) {
+    secretCache = (async () => {
+      try {
+        const p = tauriCall('secret_protection_status');
+        const v = p ? await p : null;
+        if (typeof v === 'string' && v) return v;
+      } catch { /* fall through to the honest unknown */ }
+      return 'unavailable'; // no host to vouch for key storage — say so
+    })();
+  }
+  return secretCache;
+}
+
 function pcSettings(): { enabled?: boolean; screenObservation?: boolean; overlaysEnabled?: boolean; screenOutlineEnabled?: boolean; activityPillEnabled?: boolean; customCursorEnabled?: boolean; monitorIndex?: number; emergencyStopShortcut?: string } {
   const s = load('settings', DEFAULT_SETTINGS) as typeof DEFAULT_SETTINGS;
   return (s.computerUse ?? {}) as typeof DEFAULT_SETTINGS.computerUse;
@@ -841,7 +894,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
   if (p === '/v1/settings' && m === 'GET') {
     const settings = normalizeSettings(load('settings', DEFAULT_SETTINGS));
     const secrets = load('secrets', {}) as Rec;
-    return { status: 200, data: { settings, secrets, data_root: 'AURA data folder (per-user)', secret_protection: 'os-keyring' } };
+    return { status: 200, data: { settings, secrets, data_root: await realDataRoot(), secret_protection: await probeSecretProtection() } };
   }
   if (p === '/v1/settings' && m === 'PUT') {
     const merged = normalizeSettings(deepMerge(normalizeSettings(load('settings', DEFAULT_SETTINGS)), body));
@@ -1065,7 +1118,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
         cpu: { percent: degraded ? null : Number(metrics.cpu_percent ?? 0), cores: navigator.hardwareConcurrency ?? null },
         memory: { percent: degraded ? null : Number(metrics.memory_percent ?? 0), used_gb: degraded ? null : Number(metrics.memory_used_gb ?? 0), total_gb: degraded ? null : Number(metrics.memory_total_gb ?? 0) },
         network: { down_kbps: null, up_kbps: null },
-        disk: { free_gb: metrics.disk_free_gb ?? null, total_gb: metrics.disk_total_gb ?? null, data_root: 'AURA data folder (per-user)' },
+        disk: { free_gb: metrics.disk_free_gb ?? null, total_gb: metrics.disk_total_gb ?? null, data_root: await realDataRoot() },
         providers,
         agent: { state: agentState, reason: agentReason },
         audio: (() => {
@@ -1130,8 +1183,8 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             reason: vectorReason,
           },
         },
-        app: { version: '13.26.17', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
-        secret_protection: 'provider keys: OS keyring \u00b7 memory vault: local encrypted',
+        app: { version: '13.26.18', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
+        secret_protection: (await probeSecretProtection()) === 'windows-credential-manager' ? 'provider keys: Windows Credential Manager \u00b7 memory vault: local encrypted' : 'provider keys: NOT saved (credential store unavailable) \u00b7 memory vault: local encrypted',
       },
     };
   }
@@ -1415,10 +1468,22 @@ if (p === '/v1/memory/reindex' && m === 'POST') {
     return { status: 200, data: { logs: rows } };
   }
   if (p === '/v1/diagnostics/preview' && m === 'POST') {
-    return { status: 200, data: { note: 'Redacted diagnostics export is not available in this version.', agent: snap(), logs: logRing.slice(-50) } };
+    return { status: 200, data: { note: 'Redacted diagnostics — secrets, tokens and personal identifiers are scrubbed before anything leaves this page.', ...diagnosticsBundle() } };
   }
   if (p === '/v1/diagnostics/export' && m === 'POST') {
-    return { status: 200, data: { path: 'Diagnostics export is not available in this version.' } };
+    let saved = false;
+    try {
+      const blob = new Blob([JSON.stringify(diagnosticsBundle(), null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'aura-diagnostics.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      saved = true;
+    } catch { /* no download surface here — the note below says so plainly */ }
+    return { status: 200, data: saved
+      ? { path: 'Downloads/aura-diagnostics.json', note: 'Redacted diagnostics bundle downloaded (secrets and tokens scrubbed).' }
+      : { path: '', note: 'Download is not available in this environment — use Preview and copy the text.' } };
   }
 
   /* visual hub */
@@ -1553,7 +1618,13 @@ export function installGen1Bridge(): void {
     onEmergencyStop: (cb) => emergencyCh.on(() => cb()),
     onShortcut: (cb) => shortcutCh.on(cb),
     win,
-    openDataFolder: async () => 'AURA data folder (per-user)',
+    openDataFolder: async () => {
+      try {
+        const p = tauriCall('open_data_folder');
+        if (p) { const v = await p; if (typeof v === 'string' && v) return v; }
+      } catch { toast('Could not open the data folder just now.', true); }
+      return realDataRoot();
+    },
     openExternal: async (u: string) => { try { window.open(u, '_blank', 'noopener'); return true; } catch { return false; } },
     saveJson: async (name: string, d: unknown) => {
       try {
@@ -1568,7 +1639,7 @@ export function installGen1Bridge(): void {
     },
     info: async () => ({
       service: 'ready',
-      version: '13.26.17', platform: navigator.platform || 'windows',
+      version: '13.26.18', platform: navigator.platform || 'windows',
       packaged: Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__),
       shell: 'Tauri 2 (WebView2)',
     }),

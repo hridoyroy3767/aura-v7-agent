@@ -59,7 +59,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             bridge::ipc_call,
+            bridge::data_folder_path,
             bridge::mark_recording_stop,
+            bridge::open_data_folder,
             bridge::window_control,
             bridge::begin_window_drag,
             bridge::save_provider_config,
@@ -74,6 +76,7 @@ pub fn run() {
             voice::remove_gemini_api_key,
             voice::create_gemini_live_token,
             provider_credentials::provider_key_status,
+            provider_credentials::secret_protection_status,
             provider_test::provider_connection_test,
             provider_credentials::save_provider_api_key,
             provider_credentials::remove_provider_api_key,

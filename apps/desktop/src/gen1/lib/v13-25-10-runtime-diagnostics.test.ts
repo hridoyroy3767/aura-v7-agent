@@ -101,7 +101,9 @@ describe('v13.25.10 runtime diagnostics', () => {
     expect(d.network.up_kbps).toBeNull();
     expect(d.disk.free_gb).toBe(500);
     expect(d.disk.total_gb).toBe(1000);
-    expect(d.secret_protection).toContain('OS keyring');
+    // v13.26.18: probed, not hardcoded — jsdom has no host, so the honest
+    // state here is "NOT saved"; on desktop the probe names the real store.
+    expect(d.secret_protection).toMatch(/Windows Credential Manager|NOT saved/);
     expect(d.secret_protection).toContain('local encrypted');
   });
 
