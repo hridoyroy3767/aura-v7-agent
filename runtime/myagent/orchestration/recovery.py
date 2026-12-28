@@ -21,11 +21,21 @@ class Recovery:
     MAX_ATTEMPTS = 2
     SAFE_RISKS = frozenset({"R0", "R1"})
 
-    def allow_retry(self, exc: AuraError, spec: dict | None, attempt: int) -> bool:
-        """True only when repeating this exact step is safe and bounded."""
+    def allow_retry(self, exc: AuraError, spec: dict | None, attempt: int,
+                    max_replans: int | None = None) -> bool:
+        """True only when repeating this exact step is safe and bounded.
+
+        ``attempt`` counts tries so far (1 = first failure just happened).
+        Without ``max_replans`` the legacy bound applies (one retry:
+        ``MAX_ATTEMPTS`` counts the first try). With it (v13.26.16,
+        Settings → Agent limits), up to that many *retries* of this step
+        are allowed: 0 = never repeat, 2 = up to two more tries."""
         if not getattr(exc, "retryable", False):
             return False
-        if attempt >= self.MAX_ATTEMPTS:
+        if max_replans is None:
+            if attempt >= self.MAX_ATTEMPTS:
+                return False
+        elif attempt - 1 >= max(0, int(max_replans)):
             return False
         if not spec:
             return False
