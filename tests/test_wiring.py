@@ -52,7 +52,10 @@ def test_on_windows_the_real_backends_are_wired(monkeypatch):
     assert isinstance(ex.broker.backend, WindowCapture)
     assert isinstance(ex.broker.backend.wgc, WgcWindowCapture)
     assert isinstance(ex.broker.backend.fallback, WindowsCaptureBackend)
-    assert isinstance(ex.browser.backend, HttpFetchBackend)
+    # CDP Phase A: CDP-first backend over the HTTP fetch fallback
+    from myagent.tools.browser_cdp import CdpBackend
+    assert isinstance(ex.browser.backend, CdpBackend)
+    assert isinstance(ex.browser.backend.fallback, HttpFetchBackend)
     assert isinstance(ex.inputs.backend, WindowsInputBackend)
     assert report.uia and report.foreground and report.capture and report.browser
     assert report.inputs is True

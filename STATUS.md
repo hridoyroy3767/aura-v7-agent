@@ -15,11 +15,14 @@ commands in `README.md`.
 - **Runtime:** 85 verbs — 75 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), DB schema v8, generated
   from `agent/aura_model.json`; 32 IPC ops; deny-by-default policy engine (HMAC-bound
   approval tokens, 120 s, single-use); offline local intents (Bangla + English);
-  OpenRouter-first web research with a keyless four-index race (DuckDuckGo/Bing/Mojeek/Wikipedia) fallback; encrypted consented memory
+  OpenRouter-first web research with a keyless four-index race (DuckDuckGo/Bing/Mojeek/Wikipedia) fallback;
+  CDP browser layer Phase A (attach-only): rendered `read_page` + working
+  `fill_form`/`submit_form` when a loopback debugging Chromium answers,
+  HTTP/UIA behaviour unchanged otherwise — launch-with-consent is the next step; encrypted consented memory
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1265 pytest passed, 21 skipped
+  1288 pytest passed, 21 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local

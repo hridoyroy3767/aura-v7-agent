@@ -141,7 +141,12 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
         report.degraded.append(f"screen: {exc}")
     try:
         # v13.14 — plain HTTP fetch backend (no browser of AURA's own).
-        ex.browser = Browser(backend=HttpFetchBackend())
+        # Phase A (v13.26.30): CDP-first backend — probe-attaches to a
+        # debugging Chromium when one answers on loopback (rendered reads,
+        # real fill/submit), and is byte-identical to the HTTP backend
+        # when none does. Lazy: construction probes nothing.
+        from .tools.browser_cdp import CdpBackend
+        ex.browser = Browser(backend=CdpBackend(fallback=HttpFetchBackend()))
         report.browser = True
     except Exception as exc:  # noqa: BLE001
         report.degraded.append(f"browser: {exc}")
