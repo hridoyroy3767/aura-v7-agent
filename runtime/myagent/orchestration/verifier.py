@@ -88,6 +88,9 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "explain_screenshot": ("description", "path", "label"),
     # v13.0 — a vision click/type must carry where it acted and what it found.
     "screen_click": ("clicked", "target", "x", "y", "label"),
+    # v13.26.26 — the double-click carries the same evidence plus `double`.
+    "double_click": ("clicked", "double", "target", "x", "y", "label"),
+    "new_browser_tab": ("window", "keys_sent", "opened"),
     "screen_type": ("typed", "chars", "clicked_first"),
     # v13.12 — the Computer Use Engine (capture → verify).
     "capture_screen": ("captured", "path", "width", "height", "bytes"),
@@ -342,6 +345,8 @@ def _valid(result: Mapping, verb: str, data: Mapping) -> bool:
                 and data.get("sent") is True)
     if verb == "close_browser_tab":
         return data.get("keys_sent") == "^{w}"
+    if verb == "new_browser_tab":
+        return data.get("keys_sent") == "^{t}" and data.get("opened") is True
     if verb == "switch_browser_tab":
         return (data.get("direction") in {"next", "previous"}
                 and _nonempty_string(data, "keys") and data.get("switched") is True)

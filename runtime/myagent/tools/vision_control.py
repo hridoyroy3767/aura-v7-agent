@@ -177,6 +177,13 @@ class PointerBackend(Protocol):
     def click_abs(self, x: int, y: int) -> dict: ...
     def type_text(self, text: str) -> dict: ...
 
+    def double_click_abs(self, x: int, y: int) -> dict:
+        """Default: two click_abs presses back-to-back (one interval apart is
+        still inside the OS double-click window when issued immediately)."""
+        first = self.click_abs(x, y)
+        second = self.click_abs(x, y)
+        return {**first, "clicks": 2, "source": second.get("source", "pointer") + "+again"}
+
 
 @dataclass
 class WindowsPointerBackend:
@@ -191,6 +198,18 @@ class WindowsPointerBackend:
         u32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
         u32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
         return {"x": int(x), "y": int(y), "source": "user32.SetCursorPos+mouse_event"}
+
+    def double_click_abs(self, x: int, y: int) -> dict:  # pragma: no cover - Windows only
+        import ctypes
+
+        u32 = ctypes.windll.user32
+        u32.SetCursorPos(int(x), int(y))
+        MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 0x0002, 0x0004
+        for _ in range(2):
+            u32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+            u32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+        return {"x": int(x), "y": int(y), "clicks": 2,
+                "source": "user32.SetCursorPos+mouse_event x2 (double)"}
 
     def type_text(self, text: str) -> dict:  # pragma: no cover - Windows only
         from pywinauto.keyboard import send_keys
@@ -656,6 +675,34 @@ class VisionControl:
         screen_x, screen_y = int(found["x"]) + int(origin_x), int(found["y"]) + int(origin_y)
         click = pointer.click_abs(screen_x, screen_y)
         return {"clicked": True, "target": found["target"], "label": found["label"],
+                "x": found["x"], "y": found["y"],
+                "screen_x": screen_x, "screen_y": screen_y,
+                "method": found.get("method", "vision"),
+                "attempts": found.get("attempts", []),
+                "screen": {"width": found["width"], "height": found["height"],
+                           "origin": found.get("origin", [0, 0])},
+                "source": click.get("source", "pointer")}
+
+    def double_click_target(self, target: str) -> dict:
+        """Vision-locate `target`, then double-click its center (v13.26.26).
+        Two rapid presses at the same point — a real OS double-click, not two
+        single clicks seconds apart. Fails loudly if not found."""
+        found = self.locate(target)
+        if not found["found"]:
+            raise ToolFailed(
+                f"vision could not find {found['target']!r} on the screen — "
+                "nothing was double-clicked. Try describing it differently.")
+        pointer = self._require_pointer()
+        origin_x, origin_y = found.get("origin", [0, 0])
+        screen_x, screen_y = int(found["x"]) + int(origin_x), int(found["y"]) + int(origin_y)
+        press = getattr(pointer, "double_click_abs", None)
+        if callable(press):
+            click = press(screen_x, screen_y)
+        else:  # a minimal backend that only knows single clicks
+            pointer.click_abs(screen_x, screen_y)
+            click = pointer.click_abs(screen_x, screen_y)
+        return {"clicked": True, "double": True, "target": found["target"],
+                "label": found["label"],
                 "x": found["x"], "y": found["y"],
                 "screen_x": screen_x, "screen_y": screen_y,
                 "method": found.get("method", "vision"),

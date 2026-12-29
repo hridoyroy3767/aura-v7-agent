@@ -4,7 +4,10 @@
  * A fullscreen, click-through, always-on-top Tauri window the Rust host
  * positions on the chosen monitor. It renders exactly the three layers the
  * Settings → PC control toggles promise:
- *   - Screen outline — a border framing the monitor AURA is working on.
+ *   - Screen outline — a soft border framing the monitor AURA is working
+ *     on, shown ONLY while an action is running (v13.26.26: the permanent
+ *     border the user saw in every screenshot is gone — it fades in with
+ *     each action and out again when AURA goes quiet).
  *   - Activity pill  — a small pill naming the verb AURA just executed.
  *   - Click marker   — a fading ring at the measured click point.
  * The shim feeds it `aura-pc-config` (layer switches) and `aura-pc-action`
@@ -22,6 +25,8 @@ interface Marker { id: number; x: number; y: number }
 
 export function PcOverlay() {
   const [cfg, setCfg] = useState<PcConfig>({ outline: true, pill: true, marker: true });
+  const [active, setActive] = useState(false);
+  const activeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pill, setPill] = useState<{ text: string; t: number } | null>(null);
   const [markers, setMarkers] = useState<Marker[]>([]);
   const cfgRef = useRef(cfg);
@@ -54,6 +59,11 @@ export function PcOverlay() {
         unsubs.push(await listen<PcAction>('aura-pc-action', (e) => {
           if (!alive) return;
           const a = e.payload ?? {};
+          // v13.26.26 — the outline (and the whole visual presence) is
+          // transient now: visible while work happens, gone when quiet.
+          setActive(true);
+          if (activeTimer.current) clearTimeout(activeTimer.current);
+          activeTimer.current = setTimeout(() => { if (alive) setActive(false); }, 2500);
           if (cfgRef.current.pill) {
             setPill({ text: String(a.label || a.verb || 'Working…'), t: Date.now() });
           }
@@ -68,7 +78,11 @@ export function PcOverlay() {
       } catch { /* no host (tests/preview): overlay remains an idle shell */ }
       if (alive) readyAck();
     })();
-    return () => { alive = false; unsubs.forEach((u) => { try { u(); } catch { /* already gone */ } }); };
+    return () => {
+      alive = false;
+      if (activeTimer.current) clearTimeout(activeTimer.current);
+      unsubs.forEach((u) => { try { u(); } catch { /* already gone */ } });
+    };
   }, []);
 
   useEffect(() => {
@@ -79,7 +93,7 @@ export function PcOverlay() {
 
   return (
     <div className="pcov-root" aria-hidden="true">
-      {cfg.outline && <div className="pcov-outline" />}
+      {cfg.outline && <div className={`pcov-outline${active ? ' pcov-outline--on' : ''}`} />}
       {pill && cfg.pill && <div className="pcov-pill" role="status">{pill.text}</div>}
       {cfg.marker && markers.map((m) => (
         <div key={m.id} className="pcov-marker" style={{ left: m.x, top: m.y }}><span /></div>

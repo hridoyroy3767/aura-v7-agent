@@ -71,6 +71,8 @@ VALID_ARGS = {
     'recall_memory': {'query': 'মাম'},
     'system_doctor': {},
     'close_browser_tab': {'tab': 'current'},
+    'double_click': {'target': 'the Settings gear'},
+    'new_browser_tab': {},
     'switch_browser_tab': {'window': 'Chrome', 'direction': 'next'},
     'remember_memory': {'text': 'আমার নাম হৃদয়', 'kind': 'fact'},
     # v13.15 — the "add all 14" verbs, real shapes (paths under the test ROOT)

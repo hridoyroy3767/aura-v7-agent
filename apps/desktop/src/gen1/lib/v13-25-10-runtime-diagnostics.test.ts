@@ -1,6 +1,6 @@
 /**
  * v13.25.10 — System Status diagnostics are derived, never hardcoded:
- *  - tools counts come from the generated registry (83 / 82 / 9 / 1),
+ *  - tools counts come from the generated registry (85 / 84 / 9 / 1),  // v13.26.26: +2
  *    not the old fake "46/46";
  *  - vector state comes from the runtime stats probe (enabled / indexed /
  *    total / last_indexed_at), with an honest keyword-only explanation;
@@ -78,8 +78,8 @@ beforeEach(() => {
 describe('v13.25.10 runtime diagnostics', () => {
   it('tools counts are derived from the real registry, not hardcoded 46', async () => {
     const d = await status();
-    expect(d.tools.registered).toBe(83);
-    expect(d.tools.available).toBe(82);
+    expect(d.tools.registered).toBe(85);  // v13.26.26: +2 field verbs
+    expect(d.tools.available).toBe(84);  // v13.26.26: +2 voice verbs
     expect(d.tools.restricted).toBe(9);
     expect(d.tools.denied).toBe(1);
   });
@@ -119,7 +119,7 @@ describe('v13.25.10 runtime diagnostics', () => {
     expect(d.cpu.percent).toBeNull();
     expect(d.memory.used_gb).toBeNull();
     expect(d.memory_store.vectors.available).toBe(true);
-    expect(d.tools.registered).toBe(83);
+    expect(d.tools.registered).toBe(85);  // v13.26.26: +2 field verbs
   });
 
   it('dead stats probe: vectors degrade alone with an honest reason, tools unaffected', async () => {
@@ -128,6 +128,6 @@ describe('v13.25.10 runtime diagnostics', () => {
     expect(d.memory_store.vectors.available).toBe(false);
     expect(d.memory_store.vectors.reason).toContain('did not answer');
     expect(d.cpu.percent).toBe(12);
-    expect(d.tools.registered).toBe(83);
+    expect(d.tools.registered).toBe(85);  // v13.26.26: +2 field verbs
   });
 });

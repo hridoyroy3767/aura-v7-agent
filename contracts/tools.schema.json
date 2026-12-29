@@ -36,6 +36,7 @@
         "close_window",
         "connect_wifi",
         "copy_file",
+        "double_click",
         "draft_message",
         "edit_spreadsheet",
         "empty_recycle_bin",
@@ -58,6 +59,7 @@
         "media_control",
         "move_file",
         "move_window",
+        "new_browser_tab",
         "office_insert_text",
         "office_set_cell",
         "office_status",
@@ -1491,6 +1493,56 @@
             "minLength": 1,
             "maxLength": 200,
             "description": "what to click, in the user's own words"
+          }
+        }
+      }
+    },
+    "double_click": {
+      "verb": "double_click",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "double-clicked: x/y + the label the vision model found",
+      "argsSpec": "target: what to double-click, in the user's own words (1..200 chars)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target"
+        ],
+        "properties": {
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "what to double-click, in the user's own words"
+          }
+        }
+      }
+    },
+    "new_browser_tab": {
+      "verb": "new_browser_tab",
+      "riskClass": "R2",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 15000,
+      "idempotent": false,
+      "scope": "local-modify",
+      "returns": "window + keys_sent + tab counts before/after (opened verified when countable)",
+      "argsSpec": "window?: the browser window title (default Chrome)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "the browser window to open the tab in (default Chrome)"
           }
         }
       }

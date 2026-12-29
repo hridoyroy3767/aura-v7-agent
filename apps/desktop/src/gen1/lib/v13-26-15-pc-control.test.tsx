@@ -173,10 +173,13 @@ describe('Settings → PC control wiring', () => {
 });
 
 describe('PcOverlay rendering', () => {
-  it('renders outline by default, then pill + click marker from an action', async () => {
+  it('renders a dim (inactive) outline by default, then pill + click marker from an action', async () => {
     const { container } = render(<PcOverlay />);
     await vi.waitFor(() => expect(overlayHandlers.get('aura-pc-action')).toBeTypeOf('function'));
+    // v13.26.26: no permanent border — the outline exists but is dimmed
+    // (opacity 0) until an action turns it on.
     expect(container.querySelector('.pcov-outline')).not.toBeNull();
+    expect(container.querySelector('.pcov-outline--on')).toBeNull();
 
     await act(async () => {
       overlayHandlers.get('aura-pc-config')!({ payload: { outline: false, pill: true, marker: true } });
@@ -187,5 +190,15 @@ describe('PcOverlay rendering', () => {
     expect(screen.getByText('Clicking: OK')).toBeTruthy();
     expect(container.querySelector('.pcov-marker')).not.toBeNull();
     expect(container.querySelector('.pcov-outline')).toBeNull(); // layer toggled off live
+  });
+
+  it('v13.26.26: outline lights up only while an action runs', async () => {
+    const { container } = render(<PcOverlay />);
+    await vi.waitFor(() => expect(overlayHandlers.get('aura-pc-action')).toBeTypeOf('function'));
+    expect(container.querySelector('.pcov-outline--on')).toBeNull(); // quiet = invisible
+    await act(async () => {
+      overlayHandlers.get('aura-pc-action')!({ payload: { verb: 'screen_click', label: 'Clicking', x: 10, y: 10 } });
+    });
+    expect(container.querySelector('.pcov-outline--on')).not.toBeNull(); // acting = visible
   });
 });

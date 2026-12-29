@@ -354,7 +354,8 @@ select.smallin{appearance:none;background-image:none}.tog{width:42px;height:24px
    in the fullscreen overlay window covered the whole monitor (black in
    dark theme). #root was missed by the v13.26.23 fix. */
 html:has(.pcov-root),body:has(.pcov-root),#root:has(.pcov-root){background:transparent!important}
-.pcov-outline{position:absolute;inset:0;border:3px solid rgba(132,221,223,.55);box-shadow:inset 0 0 0 1px rgba(132,221,223,.25),inset 0 0 42px rgba(132,221,223,.10)}
+.pcov-outline{position:absolute;inset:0;border:2px solid rgba(132,221,223,.45);box-shadow:inset 0 0 0 1px rgba(132,221,223,.18),inset 0 0 42px rgba(132,221,223,.08);opacity:0;transition:opacity .6s ease;pointer-events:none}
+.pcov-outline--on{opacity:1;transition:opacity .25s ease}
 .pcov-pill{position:absolute;left:50%;bottom:30px;transform:translateX(-50%);max-width:min(72vw,560px);padding:8px 18px;border-radius:999px;background:rgba(10,22,27,.82);border:1px solid rgba(132,221,223,.45);color:#c9f4f6;font:600 13px/1.35 var(--sans);letter-spacing:.02em;box-shadow:0 6px 24px rgba(0,0,0,.38);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:pcov-pill-in .18s ease-out}
 @keyframes pcov-pill-in{from{opacity:0;transform:translateX(-50%) translateY(6px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
 .pcov-marker{position:absolute;width:26px;height:26px;transform:translate(-50%,-50%);border-radius:50%;border:2px solid rgba(132,221,223,.95);animation:pcov-mark .8s ease-out forwards}
