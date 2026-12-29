@@ -1152,7 +1152,9 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
     // v13.26.19: workers counted from the runtime's own task records via
     // the bridge (the old local-cache read stayed at 0 forever); the local
     // cache is only a fallback when the bridge cannot answer.
-    const tasksR = await bridgeCall('GET', '/records/tasks', { limit: 200 });
+    // v13.26.29: the contract caps TaskList limit at 50 — 200 failed every
+    // poll with E_SCHEMA_INVALID (field log spam every ~2 s).
+    const tasksR = await bridgeCall('GET', '/records/tasks', { limit: 50 });
     const rawTasks = (tasksR.status < 300 ? ((tasksR.data ?? {}) as Rec) : {}) as Rec;
     const taskList: Rec[] = Array.isArray(rawTasks.tasks) ? (rawTasks.tasks as Rec[]) : load<Rec[]>('tasks', []);
     return {
@@ -1229,7 +1231,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             reason: vectorReason,
           },
         },
-        app: { version: '13.26.28', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
+        app: { version: '13.26.29', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
         secret_protection: (await probeSecretProtection()) === 'windows-credential-manager' ? 'provider keys: Windows Credential Manager \u00b7 memory vault: local encrypted' : 'provider keys: NOT saved (credential store unavailable) \u00b7 memory vault: local encrypted',
       },
     };
@@ -1700,7 +1702,7 @@ export function installGen1Bridge(): void {
       const inDesktop = Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__);
       return {
         service: 'ready',
-        version: '13.26.28', platform: navigator.platform || 'windows',
+        version: '13.26.29', platform: navigator.platform || 'windows',
         packaged: inDesktop,
         shell: inDesktop ? 'Tauri 2 (WebView2)' : 'Web preview (browser — no desktop host)',
       };

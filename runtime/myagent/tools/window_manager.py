@@ -145,6 +145,12 @@ def _configure_user32(user32: Any, ct: Any = None) -> Any:
         user32.IsZoomed.restype = wt.BOOL
         user32.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
         user32.PostMessageW.restype = wt.BOOL
+        # v13.26.29: SendMessageTimeoutW is close_window's fallback when the
+        # queue post is refused (see Win32Api.close_window).
+        user32.SendMessageTimeoutW.argtypes = [
+            wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM, wt.UINT, wt.UINT,
+            ct.POINTER(ct.c_size_t)]
+        user32.SendMessageTimeoutW.restype = ct.c_size_t
     except AttributeError:
         pass
     user32.SetForegroundWindow.argtypes = [wt.HWND]
@@ -208,6 +214,7 @@ class Win32Api:
             raise ToolFailed("Windows APIs are not available on this machine")
         self._ctypes = ctypes
         self._user32 = _configure_user32(ctypes.windll.user32, ctypes)
+        self.last_close_error = 0     # v13.26.29: Win32 error of the last refused PostMessageW
         # the EnumWindows callback type is part of the signature fix: the
         # callback receives a full (64-bit) HWND + LPARAM, never truncation.
         self._enum_cb_type = _shared_enum_cb_type(ctypes)
@@ -284,10 +291,31 @@ class Win32Api:
     def close_window(self, hwnd: int) -> bool:
         """v13.17: ask the window to close (WM_CLOSE). Apps with unsaved
         work may answer with a dialog instead — the caller verifies with
-        is_window and fails honestly if the window survives."""
+        is_window and fails honestly if the window survives.
+
+        v13.26.29: PostMessageW can be refused outright (field log
+        2026-12-29: `current window` close failed in 80 ms — the HWND was
+        a transient/overlay handle the queue rejected). The Win32 error
+        is kept on `last_close_error` (5 = access denied/UIPI, 1400 =
+        invalid handle) so the caller can say WHY, and one
+        SendMessageTimeout attempt follows before giving up."""
+        self.last_close_error = 0
+        h = wintypes.HWND(int(hwnd))
         try:
-            return bool(self._user32.PostMessageW(
-                wintypes.HWND(int(hwnd)), 0x0010, None, None))
+            if self._user32.PostMessageW(h, 0x0010, None, None):
+                return True
+            try:
+                self.last_close_error = int(self._ctypes.get_last_error() or 0)
+            except Exception:  # noqa: BLE001
+                pass
+        except Exception:  # noqa: BLE001
+            return False
+        try:
+            result = self._ctypes.c_size_t(0)
+            # SMTO_ABORTIFHUNG (0x0002): never hang on an unresponsive app.
+            sent = self._user32.SendMessageTimeoutW(
+                h, 0x0010, None, None, 0x0002, 1500, self._ctypes.byref(result))
+            return bool(sent)
         except Exception:  # noqa: BLE001
             return False
 

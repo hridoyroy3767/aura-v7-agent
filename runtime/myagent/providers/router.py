@@ -264,7 +264,9 @@ class GeminiProvider:
         )
         try:
             from ..net import urlopen_ctx
-            with urlopen_ctx(req, config_timeout(60)) as response:
+            # v13.26.29: budget-aware (was the raw 60..180 s setting — one
+            # slow call could consume the entire 120 s tool deadline).
+            with urlopen_ctx(req, _complete_remaining(config_timeout(60))) as response:
                 raw = response.read(MAX_PROVIDER_RESPONSE_BYTES + 1)
             if len(raw) > MAX_PROVIDER_RESPONSE_BYTES:
                 raise ProviderUnavailable("gemini response exceeded the size limit")
@@ -364,6 +366,38 @@ def _complete_remaining(default: float) -> float:
     return min(default, left)
 
 
+# v13.26.29 — the same shared-budget idea for VISION, which never had one:
+# describe_image used the raw per-call timeout (config_timeout clamps to
+# 60..180 s), so one slow Gemini vision call could eat the whole 120 s
+# tool deadline, and screen locate (raw rung + grid rung, two calls) was
+# GUARANTEED to blow it on a slow network — field log 2026-12-29:
+# screen_click/double_click E_TIMEOUT at exactly 120000 ms, twice.
+_VISION_BUDGET_S = 75.0
+
+
+class vision_budget:
+    """Context manager: cap every model call inside at `seconds` total.
+
+    Tighten-only: an outer (tighter) deadline wins and is restored after.
+    Providers that honour `_complete_remaining` then fail fast and honest
+    instead of stacking past the host's tool deadline."""
+
+    def __init__(self, seconds: float):
+        self.seconds = seconds
+        self._prev: float | None = None
+
+    def __enter__(self) -> "vision_budget":
+        global _complete_deadline
+        self._prev = _complete_deadline
+        candidate = time.monotonic() + self.seconds
+        _complete_deadline = candidate if self._prev is None else min(self._prev, candidate)
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        global _complete_deadline
+        _complete_deadline = self._prev
+
+
 def config_timeout(default: float) -> float:
     """The user's Timeout (s) setting, clamped to 60..180.
 
@@ -456,7 +490,8 @@ class OpenAiCompatProvider:
         }
         headers = {"authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         try:
-            data = https_post_json(url, headers, body, min(self.timeout, 60.0))
+            data = https_post_json(url, headers, body,
+                                   _complete_remaining(min(self.timeout, 60.0)))
         except urllib.error.HTTPError as exc:
             code = int(getattr(exc, "code", 0) or 0)
             if code in (400, 404, 422):
@@ -621,6 +656,14 @@ class Router:
 
     # ── v7.4: vision, one shared gate for every provider ───────────────────
     def describe_image(self, png: bytes, prompt: str) -> str:
+        # v13.26.29: the whole provider walk shares ONE vision budget, the
+        # way complete() shares its budget across the text chain — providers
+        # fail fast inside it instead of stacking past the tool deadline.
+        # An outer budget (screen locate) tightens further, never loosens.
+        with vision_budget(_VISION_BUDGET_S):
+            return self._describe_image_chain(png, prompt)
+
+    def _describe_image_chain(self, png: bytes, prompt: str) -> str:
         """First configured provider that can see images answers; the same
         sanitised, non-echoing error contract as `complete`.
 
