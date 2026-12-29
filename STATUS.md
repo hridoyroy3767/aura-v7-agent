@@ -1,6 +1,6 @@
 # AURA — build status
 
-Last updated: 2026-12-29 · v13.26.31 · every number below is reproducible with the
+Last updated: 2026-12-29 · v13.26.32 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -71,6 +71,16 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.32 — Catalog: keyless DuckDuckGo replaces paid Brave (2026-12-29)
+
+User feedback from the HP machine: the catalog's Brave Search entry needs a
+paid API key. Replaced with **DuckDuckGo Search**
+(`npx -y duckduckgo-mcp-server`, npm-verified): web/news/image search with
+**no API key, signup or payment** — Node.js only, first run downloads via
+npx. (AURA's built-in search stays the zero-setup keyless path — Mojeek /
+Bing / Wikipedia race — MCP search servers are for users who want the
+MCP-shaped tool surface.) Catalog-only change; gates re-run.
 
 ## v13.26.31 — CDP Phase B launch + MCP resources & catalog (2026-12-29)
 

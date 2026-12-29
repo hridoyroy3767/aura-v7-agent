@@ -113,6 +113,9 @@ describe('MCP Manager page', () => {
     render(<McpPage />);
     await screen.findByText('Fake Search');
     expect(screen.getByText('Catalog — popular servers')).toBeTruthy();
+    // v13.26.32: the paid-key Brave entry became the keyless DuckDuckGo one
+    expect(screen.getByText(/DuckDuckGo Search/)).toBeTruthy();
+    expect(screen.queryByText(/Brave Search/)).toBeNull();
     const useButtons = screen.getAllByRole('button', { name: /Use this/ });
     expect(useButtons.length).toBe(4);
     fireEvent.click(useButtons[0]!);
