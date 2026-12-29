@@ -138,10 +138,17 @@ describe('Settings → PC control wiring', () => {
     expect(seen.some((s) => s.accelerator === null && s.requested === 'Ctrl+Alt+Q')).toBe(true);
   });
 
-  it('shows the overlay only while PC control + overlays are both on', async () => {
+  it('settings saves never create the overlay; pc.action creates it lazily', async () => {
     await aura().api('PUT', '/v1/settings', {
       computerUse: { enabled: true, overlaysEnabled: true, monitorIndex: 1 },
     });
+    await tick();
+    // v13.26.25 — a settings save alone must NOT conjure the fullscreen
+    // overlay window (it did, and blacked out the monitor); creation is
+    // owned by the pc.action path.
+    expect(hostCalls.some((c) => c.name === 'pc_overlay_show')).toBe(false);
+    emit('events', { type: 'pc.action', payload: { verb: 'screen_click', label: 'Clicking', x: 5, y: 6 } });
+    await tick();
     await tick();
     expect(hostCalls.some((c) => c.name === 'pc_overlay_show' && c.args.monitorIndex === 1)).toBe(true);
     await aura().api('PUT', '/v1/settings', { computerUse: { enabled: false } });

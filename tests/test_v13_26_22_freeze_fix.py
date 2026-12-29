@@ -57,7 +57,7 @@ def test_boot_sequence_never_creates_overlay_window():
 def test_pc_action_shows_before_it_emits():
     shim = _read("apps/desktop/src/gen1/lib/shim.ts")
     action_at = shim.index("kind === 'pc.action'")
-    show_at = shim.index("await syncPcOverlay()", action_at)
+    show_at = shim.index("await syncPcOverlay(true)", action_at)
     emit_at = shim.index("tauriEmit('aura-pc-action', payload)", action_at)
     assert show_at < emit_at
 
