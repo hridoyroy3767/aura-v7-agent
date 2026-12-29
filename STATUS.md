@@ -1,6 +1,6 @@
 # AURA — build status
 
-Last updated: 2026-12-29 · v13.26.27 · every number below is reproducible with the
+Last updated: 2026-12-29 · v13.26.28 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -15,11 +15,11 @@ commands in `README.md`.
 - **Runtime:** 85 verbs — 75 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), DB schema v8, generated
   from `agent/aura_model.json`; 32 IPC ops; deny-by-default policy engine (HMAC-bound
   approval tokens, 120 s, single-use); offline local intents (Bangla + English);
-  OpenRouter-first web research with DuckDuckGo/Bing fallback; encrypted consented memory
+  OpenRouter-first web research with a keyless four-index race (DuckDuckGo/Bing/Mojeek/Wikipedia) fallback; encrypted consented memory
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1225 pytest passed, 21 skipped
+  1249 pytest passed, 21 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -68,6 +68,43 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.28 — Web search that actually finds things + SendInput pointer (2026-12-29)
+
+Field report: asked about a just-released film the user could find on Google
+in seconds, the agent said it had no tools / no knowledge and found nothing
+online — "often", not once.
+
+Audit found three compounding weaknesses, no hard crash among them:
+
+- **Only two web indexes were raced** (DuckDuckGo + Bing HTML). Both
+  bot-wall home IPs often enough that the pair still collapsed to an
+  honest-but-useless empty on a bad afternoon. The race is now four-wide:
+  Mojeek (independent, bot-tolerant HTML index) + Wikipedia OpenSearch
+  (structured JSON — the reliable floor for factual questions: films,
+  people, places; Bengali-script queries ask bn.wikipedia first).
+- **Bangla-script queries starve on DDG/Bing** while Google
+  transliterates. The researcher now retries once inside the same budget
+  with the query's Latin-script tokens ("কিং মুভি King movie" → tries
+  "King movie") and confesses via a `searched_as` field. Spoken Banglish
+  almost always carries the English names, so this recovers the facts.
+- **The voice prompt never said "search first".** It listed search_web
+  among the tools but never told the live model to use it for world
+  questions, so it answered from absent memory ("I have no knowledge")
+  without ever searching. Chat already had the rule (v13.26.5
+  research_block); voice now carries the same instruction verbatim in
+  spirit: search FIRST, answer from results with dates, never claim
+  ignorance before searching.
+
+Pointer upgrade in the same release: screen clicks move from
+`SetCursorPos` + legacy `mouse_event` (unverifiable, two calls) to one
+atomic `SendInput` batch (absolute move + press(es) together, inserted
+count verified — a refused click now fails honestly instead of reporting
+success). No new verbs, no contract change.
+
+- Gates: pytest 1249 passed / 21 skipped, Vitest 327 passed / 44 files, tsc
+  clean. Pins: `tests/test_v13_26_28_search_field_fix.py` (17) +
+  `tests/test_v13_26_28_sendinput_pointer.py` (7).
 
 ## v13.26.27 — Double-voice fix: playback echo gate + single instance (2026-12-29)
 

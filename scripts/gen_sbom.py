@@ -92,7 +92,7 @@ def main() -> int:
         "version": 1,
         "metadata": {
             "timestamp": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-            "component": {"type": "application", "name": "AURA", "version": "13.26.27"},
+            "component": {"type": "application", "name": "AURA", "version": "13.26.28"},
             "tools": [{"vendor": "aura", "name": "scripts/gen_sbom.py"}],
         },
         "components": [

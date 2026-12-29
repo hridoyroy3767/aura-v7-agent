@@ -185,31 +185,101 @@ class PointerBackend(Protocol):
         return {**first, "clicks": 2, "source": second.get("source", "pointer") + "+again"}
 
 
+def _abs_mouse_coords(x: int, y: int, origin: tuple[int, int],
+                      size: tuple[int, int]) -> tuple[int, int]:
+    """Pixels → SendInput ABSOLUTE|VIRTUALDESK units (0..65535 spanned over
+    the whole virtual screen). Pure arithmetic so it is testable anywhere;
+    the Win32 struct batch that carries it lives in `_send_input_clicks`."""
+    ox, oy = origin
+    w, h = size
+    dx = round((x - ox) * 65535 / max(1, w - 1))
+    dy = round((y - oy) * 65535 / max(1, h - 1))
+    return min(65535, max(0, dx)), min(65535, max(0, dy))
+
+
+def _input_structs():
+    """The Win32 INPUT/MOUSEINPUT layout SendInput expects (x64: INPUT=40
+    bytes — pinned by test). Built lazily so importing this module never
+    touches ctypes, matching the backend's import discipline."""
+    import ctypes
+
+    class MOUSEINPUT(ctypes.Structure):
+        _fields_ = [("dx", ctypes.c_int32), ("dy", ctypes.c_int32),
+                    ("mouseData", ctypes.c_uint32), ("dwFlags", ctypes.c_uint32),
+                    ("time", ctypes.c_uint32), ("dwExtraInfo", ctypes.c_size_t)]
+
+    class KEYBDINPUT(ctypes.Structure):
+        _fields_ = [("wVk", ctypes.c_uint16), ("wScan", ctypes.c_uint16),
+                    ("dwFlags", ctypes.c_uint32), ("time", ctypes.c_uint32),
+                    ("dwExtraInfo", ctypes.c_size_t)]
+
+    class HARDWAREINPUT(ctypes.Structure):
+        _fields_ = [("uMsg", ctypes.c_uint32), ("wParamL", ctypes.c_uint16),
+                    ("wParamH", ctypes.c_uint16)]
+
+    class _INPUTUNION(ctypes.Union):
+        _fields_ = [("mi", MOUSEINPUT), ("ki", KEYBDINPUT), ("hi", HARDWAREINPUT)]
+
+    class INPUT(ctypes.Structure):
+        _fields_ = [("type", ctypes.c_uint32), ("u", _INPUTUNION)]
+
+    return INPUT
+
+
+def _send_input_clicks(x: int, y: int, clicks: int) -> None:  # pragma: no cover - Windows only
+    """One atomic SendInput batch: absolute move + N down/up pairs.
+
+    Replaces the separate cursor-position call plus the legacy
+    mouse-event API (v13.28): the move and the press are inserted
+    together, and SendInput's return count is verified — the old API
+    reported nothing, so a refused click
+    (UIPI/secure desktop) could pass as success. A partial insert raises
+    ToolFailed instead of claiming a click that never happened."""
+    import ctypes
+
+    INPUT = _input_structs()
+    u32 = ctypes.windll.user32
+    u32.SendInput.argtypes = [ctypes.c_uint, ctypes.POINTER(INPUT), ctypes.c_int]
+    u32.SendInput.restype = ctypes.c_uint
+    getm = u32.GetSystemMetrics
+    origin = (getm(76), getm(77))        # SM_XVIRTUALSCREEN / SM_YVIRTUALSCREEN
+    size = (getm(78), getm(79))          # SM_CXVIRTUALSCREEN / SM_CYVIRTUALSCREEN
+    dx, dy = _abs_mouse_coords(int(x), int(y), origin, size)
+    MOUSEEVENTF_MOVE = 0x0001
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 0x0002, 0x0004
+    MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_VIRTUALDESK = 0x8000, 0x4000
+
+    def _mouse(flags: int, mx: int = 0, my: int = 0) -> INPUT:
+        inp = INPUT()
+        inp.type = 0                      # INPUT_MOUSE
+        inp.u.mi.dx, inp.u.mi.dy = mx, my
+        inp.u.mi.dwFlags = flags
+        return inp
+
+    batch = [_mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_VIRTUALDESK | MOUSEEVENTF_ABSOLUTE, dx, dy)]
+    for _ in range(clicks):
+        batch.append(_mouse(MOUSEEVENTF_LEFTDOWN))
+        batch.append(_mouse(MOUSEEVENTF_LEFTUP))
+    arr = (INPUT * len(batch))(*batch)
+    sent = u32.SendInput(len(batch), arr, ctypes.sizeof(INPUT))
+    if sent != len(batch):
+        raise ToolFailed(
+            f"Windows refused the click at ({int(x)}, {int(y)}) — SendInput "
+            f"inserted {sent} of {len(batch)} inputs; the screen was not clicked")
+
+
 @dataclass
 class WindowsPointerBackend:
     """Real OS pointer. Windows only; every import happens inside the method."""
 
     def click_abs(self, x: int, y: int) -> dict:  # pragma: no cover - Windows only
-        import ctypes
-
-        u32 = ctypes.windll.user32
-        u32.SetCursorPos(int(x), int(y))
-        MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 0x0002, 0x0004
-        u32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-        u32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-        return {"x": int(x), "y": int(y), "source": "user32.SetCursorPos+mouse_event"}
+        _send_input_clicks(int(x), int(y), clicks=1)
+        return {"x": int(x), "y": int(y), "source": "user32.SendInput (atomic move+click)"}
 
     def double_click_abs(self, x: int, y: int) -> dict:  # pragma: no cover - Windows only
-        import ctypes
-
-        u32 = ctypes.windll.user32
-        u32.SetCursorPos(int(x), int(y))
-        MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP = 0x0002, 0x0004
-        for _ in range(2):
-            u32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-            u32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+        _send_input_clicks(int(x), int(y), clicks=2)
         return {"x": int(x), "y": int(y), "clicks": 2,
-                "source": "user32.SetCursorPos+mouse_event x2 (double)"}
+                "source": "user32.SendInput x2 in one batch (double)"}
 
     def type_text(self, text: str) -> dict:  # pragma: no cover - Windows only
         from pywinauto.keyboard import send_keys
