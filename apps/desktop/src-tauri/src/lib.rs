@@ -21,6 +21,88 @@ pub struct AppState {
     pub token: String,
 }
 
+// v13.26.27 — one AURA process at a time. Two instances meant two voice
+// sessions hearing the same room (the "double voice" field report: the
+// agent talked over itself). A named session mutex is the whole guard —
+// kernel32/user32 via raw FFI, no new crate, so Cargo.lock (and the
+// --locked CI build) stays untouched.
+#[cfg(windows)]
+mod single_instance {
+    use std::ffi::{c_int, c_uint, c_void};
+
+    const ERROR_ALREADY_EXISTS: u32 = 183;
+    const MB_OK: u32 = 0x0000_0000;
+    const MB_ICONINFORMATION: u32 = 0x0000_0040;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateMutexW(
+            mutex_attributes: *const c_void,
+            initial_owner: c_int,
+            name: *const u16,
+        ) -> *mut c_void;
+        fn GetLastError() -> c_uint;
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn MessageBoxW(
+            hwnd: *const c_void,
+            text: *const u16,
+            caption: *const u16,
+            utype: c_uint,
+        ) -> c_int;
+    }
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    /// True when THIS process owns the instance mutex (first launch).
+    pub fn acquire() -> bool {
+        let name = wide("Local\\AURA-Desktop-SingleInstance-v1");
+        let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+        if handle.is_null() || unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+            false
+        } else {
+            // Intentionally leaked: the handle must stay open for the
+            // process lifetime or the mutex dies with it.
+            std::mem::forget(handle);
+            true
+        }
+    }
+
+    pub fn show_already_running() {
+        let text = wide(
+            "AURA is already running. Use the existing window \u{2014} close it before starting another copy.",
+        );
+        let caption = wide("AURA");
+        unsafe {
+            MessageBoxW(
+                std::ptr::null(),
+                text.as_ptr(),
+                caption.as_ptr(),
+                MB_OK | MB_ICONINFORMATION,
+            );
+        }
+    }
+}
+
+#[cfg(windows)]
+fn ensure_single_instance() -> bool {
+    if single_instance::acquire() {
+        true
+    } else {
+        single_instance::show_already_running();
+        false
+    }
+}
+
+#[cfg(not(windows))]
+fn ensure_single_instance() -> bool {
+    true
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // v13.26.24 — WebView2 hardware acceleration drops alpha compositing
@@ -31,6 +113,11 @@ pub fn run() {
     // env var is read when the browser environment is first created, so
     // it must be set before the builder runs.
     std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-gpu");
+    // v13.26.27 — second launch: explain and exit before any sidecar,
+    // window or voice session can come up beside the first instance.
+    if !ensure_single_instance() {
+        return;
+    }
     let token = sidecar::new_session_token();
     let sup = sidecar::Supervisor::new(token.clone());
 

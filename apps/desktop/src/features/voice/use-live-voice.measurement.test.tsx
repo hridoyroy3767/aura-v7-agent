@@ -8,7 +8,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { measureFrame, normalizeLevel, useLiveVoice, type LiveEvent } from './use-live-voice';
+import { BARGE_IN_LEVEL, measureFrame, normalizeLevel, useLiveVoice, type LiveEvent } from './use-live-voice';
 
 class FakeWebSocket {
   static latest: FakeWebSocket | null = null;
@@ -420,5 +420,55 @@ describe('v13.25.7 voice-start overlap + timings', () => {
     expect(timings.connectMs).not.toBeNull();
     expect(timings.setupMs).toBeGreaterThanOrEqual(0);
     view.unmount();
+  });
+});
+
+describe('v13.26.27 echo gate (double-voice field fix)', () => {
+  const assistantAudio = async (socket: FakeWebSocket) => {
+    const loud = new Int16Array(2400).fill(16000);
+    const bytes = new Uint8Array(loud.buffer);
+    let bin = '';
+    bytes.forEach((b) => { bin += String.fromCharCode(b); });
+    act(() => {
+      socket.serverSend({
+        serverContent: { modelTurn: { parts: [{ inlineData: { data: btoa(bin), mimeType: 'audio/pcm;rate=24000' } }] } },
+      });
+    });
+    // decodeLiveEvent is async: wait until playback actually started
+    // (outputLevel is set before the node joins `playing`, so >0.3 means
+    // the chunk landed; the fake source never fires onended, so it stays
+    // "playing" for the gate assertions that follow).
+    await waitFor(() => expect(lastMeasured()?.outputLevel).toBeGreaterThan(0.3));
+  };
+  const audioSends = (socket: FakeWebSocket) =>
+    socket.sentJson().filter((m) => m.realtimeInput?.audio).length;
+
+  it('pins BARGE_IN_LEVEL between the speech floor and loud speech', () => {
+    expect(BARGE_IN_LEVEL).toBeGreaterThan(0.04);
+    expect(BARGE_IN_LEVEL).toBeLessThanOrEqual(0.2);
+  });
+
+  it('quiet mic frames during playback are gated — never sent, counted in diagnostics', async () => {
+    const { socket } = await connect();
+    const before = audioSends(socket);
+    await assistantAudio(socket);
+    driveMic(constSamples(0.005));   // level 0.02 — speaker leakage
+    driveMic(constSamples(0.005));
+    expect(audioSends(socket)).toBe(before);
+    expect(lastMeasured()?.diagnostics?.echoGatedFrames).toBeGreaterThanOrEqual(2);
+  });
+
+  it('loud barge-in during playback still reaches the server', async () => {
+    const { socket } = await connect();
+    await assistantAudio(socket);
+    driveMic(constSamples(0.2));     // level 0.8 — a real voice over the agent
+    expect(audioSends(socket)).toBeGreaterThan(0);
+  });
+
+  it('without playback the mic flows exactly as before', async () => {
+    const { socket } = await connect();
+    driveMic(constSamples(0.01));    // level 0.04 — at the speech floor, sent
+    expect(audioSends(socket)).toBeGreaterThan(0);
+    expect(lastMeasured()?.diagnostics?.echoGatedFrames).toBe(0);
   });
 });

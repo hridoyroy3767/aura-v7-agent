@@ -213,6 +213,14 @@ export const UTTERANCE_HANGOVER_MS = 1500;
 /** While the assistant plays, the start bar rises: speaker echo bleeding
  *  into the mic is not the user barging in (real barge-in speech clears it). */
 export const PLAYBACK_START_MULT = 1.6;
+/** v13.26.27 FIELD FIX — double voice ("দুজন কথা বলছে"): while assistant
+ *  audio plays, mic frames UNDER this level are speaker leakage (the
+ *  laptop mic hearing the agent's own voice — AEC alone does not always
+ *  stop it), not the user. They are measured but NEVER sent to Gemini:
+ *  sending them makes the model hear itself and talk over itself. A real
+ *  barge-in at conversational loudness clears this bar (level 0.1 ≈ RMS
+ *  0.025, ~2.5x the speech floor). With barge-in OFF the gate is hard. */
+export const BARGE_IN_LEVEL = 0.1;
 /** A server `interrupted` finalizes an utterance only once it has actually
  *  accumulated this many frames — an interrupt landing the instant speech
  *  starts must not split one natural utterance into a stub + remainder. */
@@ -331,6 +339,7 @@ function createLiveVoice(options: VoiceOptions) {
   // v13.25.2 — measurement state (session-scoped; the closure is recreated
   // per start(), so a new session always begins from zero).
   let micFrames = 0;
+  let echoGatedFrames = 0;   // v13.26.27 — playback-gated mic frames (diagnostics)
   let lastMicFrameTs = 0;
   let lastActiveTs = 0;
   let inputLevelSm = 0;
@@ -455,6 +464,7 @@ function createLiveVoice(options: VoiceOptions) {
         outputFellBack,
         outputUnsupported,
         playing: playing.size > 0,
+        echoGatedFrames,
         endpointing: "local-hangover",
         hangoverMs: UTTERANCE_HANGOVER_MS,
       },
@@ -598,6 +608,15 @@ function createLiveVoice(options: VoiceOptions) {
       lastRms = m.rms; lastPeak = m.peak;
       const level = normalizeLevel(m.rms);
       inputLevelSm = Math.max(level, inputLevelSm * 0.72);   // fast attack, gentle release
+      // v13.26.27 — echo gate (see BARGE_IN_LEVEL): while assistant audio
+      // is sounding, quiet frames are its own speaker leakage. Measured
+      // honestly (meter above) but never folded into an utterance and
+      // never sent — Gemini must not hear itself talk.
+      if (playing.size > 0 && (options.allowInterruption === false || level < BARGE_IN_LEVEL)) {
+        echoGatedFrames += 1;
+        emitMeasured();
+        return;
+      }
       if (level >= VOICE_ACTIVE_LEVEL) lastActiveTs = now;
       // v13.25.3 — utterance endpointing on REAL levels: pre-speech silence
       // never enters an aggregate; a pause under the hangover stays inside
