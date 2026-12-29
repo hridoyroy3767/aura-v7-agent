@@ -229,4 +229,4 @@ def test_researcher_pure_latin_query_makes_one_attempt():
 def test_voice_prompt_tells_model_to_search_first():
     src = open("apps/desktop/src-tauri/src/voice.rs", encoding="utf-8").read()
     assert "call search_web FIRST" in src
-    assert 'never say "I don\'t know"' in src
+    assert 'never say \\"I don\'t know\\"' in src
