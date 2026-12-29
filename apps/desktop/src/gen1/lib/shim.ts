@@ -719,6 +719,9 @@ async function syncPcOverlay(): Promise<void> {
  * listening risk) and toast, via the same channels the UI already owns. */
 async function handleEmergencyStop(): Promise<void> {
   emergencyCh.emit();
+  // v13.26.23 — emergency stop also hides the overlay window, always: one
+  // keystroke guarantees no fullscreen overlay stays over the desktop.
+  tauriCall('pc_overlay_hide')?.catch(() => undefined);
   try {
     emitAgent('STOPPING');
     await bridgeCall('POST', '/voice/stop', {});
@@ -1215,7 +1218,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             reason: vectorReason,
           },
         },
-        app: { version: '13.26.22', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
+        app: { version: '13.26.23', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
         secret_protection: (await probeSecretProtection()) === 'windows-credential-manager' ? 'provider keys: Windows Credential Manager \u00b7 memory vault: local encrypted' : 'provider keys: NOT saved (credential store unavailable) \u00b7 memory vault: local encrypted',
       },
     };
@@ -1686,7 +1689,7 @@ export function installGen1Bridge(): void {
       const inDesktop = Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__);
       return {
         service: 'ready',
-        version: '13.26.22', platform: navigator.platform || 'windows',
+        version: '13.26.23', platform: navigator.platform || 'windows',
         packaged: inDesktop,
         shell: inDesktop ? 'Tauri 2 (WebView2)' : 'Web preview (browser — no desktop host)',
       };

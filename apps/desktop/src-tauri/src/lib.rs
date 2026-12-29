@@ -87,6 +87,7 @@ pub fn run() {
             pc_control::configure_emergency_shortcut,
             pc_control::pc_overlay_show,
             pc_control::pc_overlay_hide,
+            pc_control::pc_overlay_ready,
             ptt::configure_ptt_shortcut,
             ptt::ptt_shortcut_status,
             ptt::set_companion_overlay,
