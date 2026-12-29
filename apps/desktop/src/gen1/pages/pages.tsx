@@ -465,7 +465,7 @@ const MCP_CATEGORIES: { id: string; label: string; sub: string; icon: any; permi
  * public npx/uvx launch lines. */
 const MCP_CATALOG: { name: string; category: string; transport: string; command: string; args: string; env: string; note: string }[] = [
   { name: "Filesystem", category: "files", transport: "stdio", command: "npx", args: "-y @modelcontextprotocol/server-filesystem C:\\Users\\you\\Documents", env: "", note: "বদলে নিজের যেকোনো folder-এর path বসান — AURA ঐ folder-এর মধ্যেই পড়তে/লিখতে পারবে।" },
-  { name: "Brave Search", category: "web_search", transport: "stdio", command: "npx", args: "-y @modelcontextprotocol/server-brave-search", env: '{"BRAVE_API_KEY": "$secret:BRAVE_API_KEY"}', note: "Free API key লাগবে (brave.com/search/api) — key-টা নিজের PC-র env-এ AURA_MCP_SECRET_BRAVE_API_KEY নামে রাখুন, config-এ লিখবেন না।" },
+  { name: "DuckDuckGo Search", category: "web_search", transport: "stdio", command: "npx", args: "-y duckduckgo-mcp-server", env: "", note: "সম্পূর্ণ FREE — কোনো API key, signup বা টাকা লাগবে না (Brave API-র মতো paid key এখানে লাগে না)। Node.js থাকলেই চলবে; প্রথমবার চালালে npx নিজে download করে নেবে (internet লাগবে)। DuckDuckGo মাঝে মাঝে একটু ধীর হতে পারে।" },
   { name: "Fetch (web page reader)", category: "web_search", transport: "stdio", command: "uvx", args: "mcp-server-fetch", env: "", note: "uvx লাগবে (একবার: pip install uv) — URL দিলে page-এর markdown এনে দেয়।" },
   { name: "SQLite database", category: "database", transport: "stdio", command: "uvx", args: "mcp-server-sqlite --db-path C:\\path\\to\\data.db", env: "", note: "--db-path বদলে নিজের .db file-এর path বসান। uvx লাগবে।" },
 ];

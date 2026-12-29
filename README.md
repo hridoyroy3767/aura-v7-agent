@@ -48,7 +48,7 @@ commands and answers in the language you speak.
   research, memory, perception, diagnostics. Frozen into the installer by PyInstaller.
 - `contracts/` — generated JSON contracts (IPC ops, tool verbs, voice tools) — the single
   source of truth; regenerate with `python agent/gen_contracts.py`, never hand-edit.
-- `tests/` — the Python suite (1322 passing + 21 Windows-only skips, v13.26.31).
+- `tests/` — the Python suite (1322 passing + 21 Windows-only skips, v13.26.32).
 - `docs/adr/` — architecture decision records; `PRIVACY.md`, `THIRD_PARTY_NOTICES.md`,
   `RELEASE.md`, `STATUS.md`.
 
