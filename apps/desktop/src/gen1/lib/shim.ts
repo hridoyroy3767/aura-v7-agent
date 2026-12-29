@@ -516,7 +516,7 @@ function wireEvents(): void {
       // v13.26.22 — show FIRST (lazily creates the window on first use;
       // boot no longer creates it), then emit the action.
       void (async () => {
-        await syncPcOverlay();
+        await syncPcOverlay(true);
         tauriEmit('aura-pc-action', payload);
       })();
     } else if (kind === 'task.completed' || kind === 'task.failed' || kind === 'task.cancelled') {
@@ -701,12 +701,23 @@ async function syncEmergencyShortcut(): Promise<void> {
 
 /** Show/hide the transparent PC overlay window and push its layer config
  * (outline / activity pill / click marker) to it. */
-async function syncPcOverlay(): Promise<void> {
+// v13.26.25 — the overlay window is created at most once per run, and
+// ONLY from the pc.action path (create=true). A plain settings save — a
+// theme toggle included — must never conjure the fullscreen window into
+// existence (before this gate every PUT created it: the black-screen
+// trigger). Saves only reposition an already-created window, or hide it.
+let pcOverlayCreated = false;
+async function syncPcOverlay(create = false): Promise<void> {
   try {
     const c = pcSettings();
     const want = c.overlaysEnabled !== false && c.enabled !== false;
-    const call = tauriCall(want ? 'pc_overlay_show' : 'pc_overlay_hide', want ? { monitorIndex: pcMonitorIndex(c) } : undefined);
-    if (call) await call.catch(() => undefined);
+    if (want && (create || pcOverlayCreated)) {
+      const call = tauriCall('pc_overlay_show', { monitorIndex: pcMonitorIndex(c) });
+      if (call) { await call.catch(() => undefined); pcOverlayCreated = true; }
+    } else if (!want) {
+      const call = tauriCall('pc_overlay_hide');
+      if (call) await call.catch(() => undefined);
+    }
     tauriEmit('aura-pc-config', {
       outline: c.screenOutlineEnabled !== false,
       pill: c.activityPillEnabled !== false,
@@ -1218,7 +1229,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             reason: vectorReason,
           },
         },
-        app: { version: '13.26.24', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
+        app: { version: '13.26.25', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
         secret_protection: (await probeSecretProtection()) === 'windows-credential-manager' ? 'provider keys: Windows Credential Manager \u00b7 memory vault: local encrypted' : 'provider keys: NOT saved (credential store unavailable) \u00b7 memory vault: local encrypted',
       },
     };
@@ -1689,7 +1700,7 @@ export function installGen1Bridge(): void {
       const inDesktop = Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__);
       return {
         service: 'ready',
-        version: '13.26.24', platform: navigator.platform || 'windows',
+        version: '13.26.25', platform: navigator.platform || 'windows',
         packaged: inDesktop,
         shell: inDesktop ? 'Tauri 2 (WebView2)' : 'Web preview (browser — no desktop host)',
       };

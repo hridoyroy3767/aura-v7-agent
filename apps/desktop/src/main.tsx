@@ -20,6 +20,10 @@ if (pcOverlayWindow) {
   // monitor black. The overlay document must be genuinely transparent.
   document.documentElement.style.background = 'transparent';
   document.body.style.background = 'transparent';
+  // v13.26.25 — #root carries the same opaque theme background and was
+  // missed by the first pass; clear it inline as well (cascade-proof).
+  const rootEl = document.getElementById('root');
+  if (rootEl) rootEl.style.background = 'transparent';
 }
 if (!pcOverlayWindow) installGen1Bridge();
 
