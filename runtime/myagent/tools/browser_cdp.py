@@ -93,6 +93,76 @@ def cdp_launch_args(profile_dir: str | None = None, port: int | None = None) -> 
             f"--user-data-dir={profile_dir or default_cdp_profile_dir()}"]
 
 
+def launch_cdp_chrome(chrome_exe: str, profile_dir: str | None = None,
+                      port: int | None = None, url: str | None = None, *,
+                      popen=None, probe=None, sleep=None,
+                      attempts: int = 24, interval_s: float = 0.5) -> dict:
+    """Phase B (v13.26.31): launch the user's OWN Chrome with loopback-only
+    debugging on a SEPARATE AURA profile — never a bundled browser, never
+    the user's default profile (Chrome 136+ silently ignores the debugging
+    switches there, and their windows/logins stay untouched either way).
+
+    Already answering on the port → nothing launched (`already_attached`).
+    Otherwise argv-only Popen (no shell), then poll the loopback probe a
+    bounded number of times; a Chrome that never answers is a loud
+    ToolFailed, never a guessed success. `popen`/`probe`/`sleep` are
+    injectable for tests.
+    """
+    import subprocess
+
+    if popen is None:
+        popen = subprocess.Popen
+    if probe is None:
+        probe = probe_cdp
+    if sleep is None:
+        sleep = time.sleep
+    resolved_port = port or cdp_port()
+    resolved_profile = profile_dir or default_cdp_profile_dir()
+    if url is not None:
+        url = url.strip()
+        if not url.lower().startswith(("http://", "https://")) or len(url) < 10:
+            raise ToolFailed(f"not an http(s) page to open: {url[:80]!r}")
+    try:
+        version = probe(resolved_port)
+    except Exception:  # noqa: BLE001 — probe must never break the launch path
+        version = None
+    if isinstance(version, dict) and version.get("webSocketDebuggerUrl"):
+        return {"launched": False, "already_attached": True,
+                "port": resolved_port, "profile_dir": resolved_profile,
+                "browser": str(version.get("Browser") or "")}
+    os.makedirs(resolved_profile, exist_ok=True)
+    argv = [chrome_exe] + cdp_launch_args(resolved_profile, resolved_port)
+    if url:
+        argv.append(url)
+    creationflags = 0
+    if os.name == "nt":
+        creationflags = (getattr(subprocess, "DETACHED_PROCESS", 0)
+                         | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+    try:
+        proc = popen(argv, shell=False, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, creationflags=creationflags,
+                     close_fds=True)
+    except OSError as exc:
+        raise ToolFailed(f"could not start Chrome ({chrome_exe}): {exc}") from exc
+    pid = getattr(proc, "pid", None)
+    for _ in range(max(1, attempts)):
+        sleep(interval_s)
+        try:
+            version = probe(resolved_port)
+        except Exception:  # noqa: BLE001
+            version = None
+        if isinstance(version, dict) and version.get("webSocketDebuggerUrl"):
+            return {"launched": True, "already_attached": False, "pid": pid,
+                    "port": resolved_port, "profile_dir": resolved_profile,
+                    "browser": str(version.get("Browser") or "")}
+    raise ToolFailed(
+        f"Chrome started (pid {pid}) but its loopback debugging port "
+        f"{resolved_port} did not answer within {attempts * interval_s:g}s — "
+        "it may have exited, or another Chrome is using the AURA profile. "
+        "Your own Chrome window was not touched; try again or close the "
+        "debugging Chrome first.")
+
+
 def _http_get_json(url: str, timeout: float = _HTTP_TIMEOUT_S):
     """GET + JSON-parse, or None on ANY failure (discovery must be quiet)."""
     try:
@@ -428,6 +498,13 @@ class CdpBackend:
 
     def attached(self) -> bool:
         return self._probe() is not None
+
+    def reset_probe(self) -> None:
+        """Forget failure/success cache — called after a Phase B launch so
+        the very next read probes the just-started endpoint instead of
+        serving the rest of the failure cooldown (20 s)."""
+        self._version = None
+        self._probe_failed_at = 0.0
 
     def _targets(self) -> list[dict]:
         return list_page_targets(port=self.port, http_get=self._http_get)

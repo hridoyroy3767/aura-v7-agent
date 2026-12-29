@@ -631,6 +631,8 @@ mod tests {
             "connect_wifi",
             "set_wifi_state",
             "set_bluetooth_state",
+            "open_cdp_chrome", // v13.26.31
+            "mcp_resource",    // v13.26.31
         ];
         assert!(!names.contains(&"run_shell"));
         assert_eq!(names, expected);

@@ -23,7 +23,7 @@ def _declarations():
 
 def test_every_voice_declaration_passes_the_google_strict_validator():
     tools = _declarations()
-    assert len(tools) == 84  # v13.26.26: +double_click +new_browser_tab
+    assert len(tools) == 86  # v13.26.26: +double_click +new_browser_tab
     for tool in tools:  # raises ValueError on the first Google-fatal flaw
         gc._validate_voice_params(tool.get("parameters") or {},
                                   f"voice tool {tool['name']!r}")
@@ -68,7 +68,7 @@ def test_validator_rejects_each_google_fatal_shape():
 
 def test_generator_entry_point_validates_and_returns_all_tools():
     tools = gc.voice_tools(gc.load())
-    assert len(tools) == 84  # v13.26.26: +double_click +new_browser_tab
+    assert len(tools) == 86  # v13.26.26: +double_click +new_browser_tab
     names = {t["name"] for t in tools}
     assert {"write_document", "edit_spreadsheet", "fill_form"} <= names
     assert "run_shell" not in names            # R5 DENY never rides voice

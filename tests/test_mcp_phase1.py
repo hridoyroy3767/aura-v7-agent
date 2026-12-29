@@ -73,7 +73,19 @@ class _Handler(BaseHTTPRequestHandler):
         elif method == "tools/list":
             result = {"tools": TOOLS}
         elif method == "resources/list":
-            result = {"resources": [{"uri": "fake://feed", "name": "Feed"}]}
+            result = {"resources": [{"uri": "fake://feed", "name": "Feed",
+                                     "description": "The demo feed",
+                                     "mimeType": "text/plain"}]}
+        elif method == "resources/read":
+            uri = (msg.get("params") or {}).get("uri")
+            if uri == "fake://feed":
+                result = {"contents": [{"uri": uri, "mimeType": "text/plain",
+                                        "text": "feed-body-123"}]}
+            else:
+                self._reply(200, {"jsonrpc": "2.0", "id": mid,
+                                  "error": {"code": -32002,
+                                            "message": f"resource not found: {uri}"}})
+                return
         elif method == "prompts/list":
             result = {"prompts": []}
         elif method == "tools/call":
@@ -448,3 +460,65 @@ def test_disable_disconnects_and_blocks_connect(fake_mcp, manager):
         manager.connect(sid)
     manager.configure(sid, enabled=True)
     assert manager.connect(sid)["state"] == "connected"
+
+
+# ── v13.26.31: resources list/read (manager + agent verb) ──────────────────
+
+def test_resource_list_and_read_via_manager(fake_mcp, manager):
+    view = manager.add_server({"name": "Fake Search", "category": "web_search",
+                               "transport": "http", "url": fake_mcp}, connect=True)
+    sid = view["id"]
+    # discovery payload now carries the URIs (capped, shaped)
+    assert view["resource_list"][0]["uri"] == "fake://feed"
+    assert view["resource_list"][0]["mimeType"] == "text/plain"
+    listed = manager.list_resources(sid)
+    assert listed["mode"] == "list" and listed["server"] == "Fake Search"
+    assert listed["resources"][0]["uri"] == "fake://feed"
+    read = manager.read_resource("Fake Search", "fake://feed")   # by NAME too
+    assert read["mode"] == "read" and read["truncated"] is False
+    assert read["contents"][0]["text"] == "feed-body-123"
+    kinds = {a["tool"] for a in manager.status_payload()["recent_activity"]}
+    assert {"resource:list", "resource:read"} <= kinds
+
+
+def test_resource_errors_are_honest(fake_mcp, manager):
+    from myagent.errors import ToolFailed as TF
+    view = manager.add_server({"name": "Fake Search", "category": "web_search",
+                               "transport": "http", "url": fake_mcp}, connect=True)
+    sid = view["id"]
+    with pytest.raises(TF, match="not found"):
+        manager.read_resource(sid, "fake://missing")
+    with pytest.raises(TF, match="no MCP server named"):
+        manager.list_resources("Ghost Server")
+    manager.disconnect(sid)
+    with pytest.raises(TF, match="not connected"):
+        manager.list_resources(sid)
+    with pytest.raises(TF, match="not connected"):
+        manager.read_resource(sid, "fake://feed")
+
+
+def test_mcp_resource_verb_end_to_end(fake_mcp, tmp_path):
+    from myagent.policy.policy import PolicyEngine, load_registry
+    from myagent.tools.executor import Executor
+
+    registry = load_registry()
+    assert registry["mcp_resource"]["verdict"] == "ALLOW"
+    engine = PolicyEngine()
+    engine.registry = registry
+    mgr = McpManager(home=tmp_path)
+    mgr.set_bridge(lambda cfg, tools, added: None)
+    mgr.add_server({"name": "Fake Search", "category": "web_search",
+                    "transport": "http", "url": fake_mcp}, connect=True)
+    ex = Executor(engine=engine)
+    ex.mcp = mgr
+
+    listed = ex.execute("mcp_resource", {"server": "Fake Search"})
+    assert listed.ok and listed.data["mode"] == "list"
+    assert listed.data["resources"][0]["uri"] == "fake://feed"
+
+    read = ex.execute("mcp_resource", {"server": "Fake Search", "uri": "fake://feed"})
+    assert read.ok and read.data["mode"] == "read"
+    assert read.data["contents"][0]["text"] == "feed-body-123"
+
+    with pytest.raises(Exception):
+        ex.execute("mcp_resource", {"server": "Ghost"})

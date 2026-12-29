@@ -1452,5 +1452,38 @@
         "enabled"
       ]
     }
+  },
+  {
+    "name": "open_cdp_chrome",
+    "description": "Open the user's own Chrome with loopback debugging on a separate AURA profile, so pages can be read as rendered and forms filled/submitted directly. Use when the user asks AURA to drive the browser itself — NOT for merely opening a link (open_url does that in their normal Chrome). Optional url opens after launch.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "optional http/https page to open after launch"
+        }
+      }
+    }
+  },
+  {
+    "name": "mcp_resource",
+    "description": "List or read resources of a connected MCP server (server = its name or id from MCP Manager). Without uri it lists resources[{uri,name}]; with uri it reads that resource. If the server is not connected, say so honestly and point to MCP Manager.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "server": {
+          "type": "string",
+          "description": "MCP server name or id"
+        },
+        "uri": {
+          "type": "string",
+          "description": "resource uri to read; omit to list"
+        }
+      },
+      "required": [
+        "server"
+      ]
+    }
   }
 ]

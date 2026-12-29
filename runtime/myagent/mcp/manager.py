@@ -365,6 +365,84 @@ class McpManager:
         with self._lock:
             self._audit.append(entry)
 
+    # -- resources -------------------------------------------------------------------------
+    def resolve_server(self, ref: str) -> ServerConfig:
+        """Name or id → config. Ambiguous names fail loudly (never a guess)."""
+        ref = str(ref or "").strip()
+        if not ref:
+            raise ToolFailed("no MCP server named — give a server name or id")
+        with self._lock:
+            if ref in self._servers:
+                return self._servers[ref]
+            matches = [c for c in self._servers.values()
+                       if c.name.casefold() == ref.casefold()]
+            if len(matches) == 1:
+                return matches[0]
+            if len(matches) > 1:
+                raise ToolFailed(
+                    f"several MCP servers are named {ref!r} — use the server id "
+                    "(shown in MCP Manager)")
+            raise ToolFailed(f"no MCP server named {ref!r} — add it in MCP Manager first")
+
+    def _connected_conn(self, cfg: ServerConfig) -> _Conn:
+        conn = self._conns.get(cfg.id)
+        if conn is None:
+            raise ToolFailed(
+                f"MCP server {cfg.name!r} is not connected — connect it in MCP Manager first")
+        return conn
+
+    @staticmethod
+    def _shape_resources(raw_resources) -> list:
+        out = []
+        for r in (raw_resources or [])[:50]:
+            if isinstance(r, dict) and r.get("uri"):
+                out.append({"uri": str(r.get("uri")), "name": str(r.get("name") or ""),
+                            "description": str(r.get("description") or "")[:200],
+                            "mimeType": str(r.get("mimeType") or "")})
+        return out
+
+    def list_resources(self, ref: str) -> dict:
+        cfg = self.resolve_server(ref)
+        conn = self._connected_conn(cfg)
+        started = time.monotonic()
+        try:
+            fresh = conn.client.list_resources()
+        except McpError as exc:
+            self._audit_append(cfg.id, "resource:list", ok=False,
+                               ms=int((time.monotonic() - started) * 1000), error=str(exc))
+            raise ToolFailed(str(exc)) from exc
+        conn.resources = fresh
+        self._audit_append(cfg.id, "resource:list", ok=True,
+                           ms=int((time.monotonic() - started) * 1000))
+        return {"server": cfg.name, "server_id": cfg.id, "mode": "list",
+                "resources": self._shape_resources(fresh)}
+
+    def read_resource(self, ref: str, uri: str) -> dict:
+        cfg = self.resolve_server(ref)
+        conn = self._connected_conn(cfg)
+        uri = str(uri or "").strip()
+        if not uri:
+            raise ToolFailed("no resource uri given — list the server's resources first")
+        started = time.monotonic()
+        try:
+            raw = conn.client.read_resource(uri)
+        except McpError as exc:
+            self._audit_append(cfg.id, "resource:read", ok=False,
+                               ms=int((time.monotonic() - started) * 1000), error=str(exc))
+            raise ToolFailed(str(exc)) from exc
+        contents = raw.get("contents") if isinstance(raw, dict) else None
+        if not isinstance(contents, list):
+            contents = []
+        blob = json.dumps(contents, ensure_ascii=False, default=str)
+        truncated = len(blob) > _RESULT_CAP
+        if truncated:
+            contents = [{"truncated": True, "preview": blob[:_RESULT_CAP]}]
+        self._audit_append(cfg.id, "resource:read", ok=True,
+                           ms=int((time.monotonic() - started) * 1000))
+        log.info("mcp resource server=%s uri=%s ok", cfg.name, uri[:120])
+        return {"server": cfg.name, "server_id": cfg.id, "mode": "read",
+                "uri": uri, "contents": contents, "truncated": truncated}
+
     # -- views ---------------------------------------------------------------------------
     def public_server(self, server_id: str) -> dict:
         cfg = self._servers[server_id]
@@ -376,6 +454,7 @@ class McpManager:
             "last_error": self._errors.get(server_id, ""),
             "tools": [t.public_dict() for t in conn.tools] if conn else [],
             "resources": len(conn.resources) if conn else 0,
+            "resource_list": self._shape_resources(conn.resources) if conn else [],
             "prompts": len(conn.prompts) if conn else 0,
             "server_info": conn.client.server_info if conn else {},
         })

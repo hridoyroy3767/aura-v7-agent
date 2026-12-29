@@ -42,15 +42,15 @@ beforeEach(() => {
 });
 
 describe('the real capability registry (Skills page source)', () => {
-  it('serves the generated contract: 85 verbs, categories, risk classes, voice flags', async () => {
+  it('serves the generated contract: 87 verbs, categories, risk classes, voice flags', async () => {
     const res = await handleApi('GET', '/registry');
     const body = res.body as { tools: Array<Record<string, unknown>>; voice: string[] };
-    expect(body.tools.length).toBe(85);  // + double_click + new_browser_tab (v13.26.26)
+    expect(body.tools.length).toBe(87);  // + double_click + new_browser_tab (v13.26.26)
     const click = body.tools.find((t) => t.verb === 'screen_click');
     expect(click?.risk_class).toBe('R2');
     expect(click?.requires_approval).toBe(false);   // v13.14.2: no approval card anywhere
     expect(click?.category).toBe('Screen & vision');
-    expect(body.voice.length).toBe(84);  // v13.26.26: +2 voice verbs  // v13.16: every ALLOW verb rides voice; v13.17: +1; v13.18: +2 Office
+    expect(body.voice.length).toBe(86);  // v13.26.26: +2 voice verbs  // v13.16: every ALLOW verb rides voice; v13.17: +1; v13.18: +2 Office
     // v13.11 -> v13.25.3: the R2 screen verbs ride the voice path. Approval
     // is back ONLY for the five high-impact verbs ("smart" scope): trash,
     // send_message, submit_form, empty_recycle_bin, shutdown_pc park for a
@@ -89,7 +89,7 @@ describe('the real capability registry (Skills page source)', () => {
     // v13.26: GET /skills now proxies the runtime SkillList op (the Dynamic
     // Skill Engine); the static catalogue survives as the exported fallback
     // other surfaces lean on, so its derivation stays pinned here.
-    expect(SKILLS.length).toBe(85);  // v13.26.26: +2 field verbs
+    expect(SKILLS.length).toBe(87);  // v13.26.26: +2 field verbs
     expect(SKILLS.find((s) => s.name === 'screen_click')?.permission_level).toBe(0);   // v13.14.2: runs instantly, no approval level
     expect(SKILLS.find((s) => s.name === 'set_volume')?.permission_level).toBe(1);     // reversible
     expect(SKILLS.find((s) => s.name === 'get_volume')?.permission_level).toBe(0);     // read-only

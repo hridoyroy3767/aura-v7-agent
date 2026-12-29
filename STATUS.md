@@ -1,6 +1,6 @@
 # AURA — build status
 
-Last updated: 2026-12-29 · v13.26.30 · every number below is reproducible with the
+Last updated: 2026-12-29 · v13.26.31 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -11,8 +11,8 @@ commands in `README.md`.
   a new installer is produced only on explicit user request — never by default.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
-  Logs & Diagnostics. 331 vitest tests / 45 files, `tsc --noEmit` clean.
-- **Runtime:** 85 verbs — 75 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), DB schema v8, generated
+  Logs & Diagnostics. 333 vitest tests / 45 files, `tsc --noEmit` clean.
+- **Runtime:** 87 verbs — 77 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), DB schema v8, generated
   from `agent/aura_model.json`; 37 IPC ops; deny-by-default policy engine (HMAC-bound
   approval tokens, 120 s, single-use); offline local intents (Bangla + English);
   OpenRouter-first web research with a keyless four-index race (DuckDuckGo/Bing/Mojeek/Wikipedia) fallback;
@@ -22,7 +22,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1311 pytest passed, 21 skipped
+  1322 pytest passed, 21 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -71,6 +71,43 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.31 — CDP Phase B launch + MCP resources & catalog (2026-12-29)
+
+Completes the two deferred pieces on top of v13.26.30 (user: "fix everything
+remaining, then build the exe"). Contract grows 85 → **87 verbs** (77 ALLOW /
+9 CONFIRM / 1 DENY), 84 → **86 voice tools**, 37 → **38 IPC ops**.
+
+- **CDP Phase B — launch-with-consent** (`open_cdp_chrome`, R1): launches
+  the user's OWN Chrome from the allow-list (never a bundled/managed
+  browser — v13.14 directive intact) with `--remote-debugging-port` +
+  `--remote-debugging-address=127.0.0.1` + a SEPARATE
+  `~/.aura/cdp-profile` (Chrome 136+ ignores debugging switches on the
+  default profile; the user's real windows/logins are untouched). An
+  already-answering endpoint is reported, not relaunched; a Chrome that
+  never answers is a loud refusal (bounded 12 s poll). On launch the
+  backend's probe cache resets, so the next `read_page`/form verb attaches
+  immediately. Optional `url` opens after launch (scheme re-validated).
+- **MCP resources through the agent** (`mcp_resource`, R0): omit `uri` to
+  list a connected server's resources (uri/name/mimeType, capped 50 —
+  discovery now also carries them in the manager payload), pass `uri` to
+  read one (`resources/read`, 20 000-char bound, audited as
+  `resource:list`/`resource:read`). Unknown/ambiguous/disconnected servers
+  fail loudly with the fix named. The MCP Manager page shows the resource
+  list with a **Read** button backed by the new `McpReadResource` op.
+- **Starter catalog** (page-level, honest): four popular servers
+  (Filesystem, Brave Search, Fetch, SQLite) whose public npx/uvx launch
+  lines prefill the add form — nothing downloads or runs until the user
+  reviews the command and presses Add; notes say where the folder path or
+  `$secret:` API-key reference goes.
+- **Tests:** 8 CDP launch tests (argv shape, already-attached, bounded
+  timeout, bad-scheme refusal, executor handler + probe reset) and 3 MCP
+  resource tests (real HTTP server incl. read-error honesty, verb
+  end-to-end through policy+executor) against injected launch doubles —
+  no real Chrome exists in CI, so the launch itself is verified by argv +
+  probe, and the HP check (user asks "Chrome debugging চালু করো") is the
+  remaining field verification. 2 new Vitest cases (catalog prefill,
+  resource Read op). Gates re-run in full before merge.
 
 ## v13.26.30 — Universal MCP Integration Phase 1 (2026-12-29)
 

@@ -53,6 +53,12 @@ _REQUIRED: dict[str, tuple[str, ...]] = {
     "submit_form": ("confirmation_id", "form_id", "fields", "snapshot"),
     # v7.1 — open_app really launches; this is the proof the launcher must hand back
     "open_app": ("exe_id", "path", "pid", "window_title", "launched"),
+    # v13.26.31 — CDP Phase B: launched is True only after the loopback
+    # endpoint answered a probe (already_attached = it already was answering);
+    # a launch that never answers raises in the handler instead of faking.
+    "open_cdp_chrome": ("launched", "already_attached", "port", "profile_dir"),
+    # v13.26.31 — MCP resources via manager (mode list|read).
+    "mcp_resource": ("server", "mode"),
     "open_url": ("url", "shell_accepted"),
     "get_volume": ("level", "muted"),
     "set_mute": ("muted", "requested", "changed"),

@@ -100,6 +100,16 @@
     "args": "none"
   },
   {
+    "verb": "mcp_resource",
+    "risk_class": "R0",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "read",
+    "category": "MCP",
+    "description": "server + mode (list|read) + resources[{uri,name,description,mimeType}] or contents — bounded, honest when disconnected",
+    "args": "server: MCP server name or id (must be connected); uri?: resource uri to read — omit to LIST the server's resources"
+  },
+  {
     "verb": "read_document",
     "risk_class": "R0",
     "requires_approval": false,
@@ -338,6 +348,16 @@
     "category": "Windows control",
     "description": "pid + window_title",
     "args": "exe_id (allow-list key); profile?: browser profile name as the user sees it (chrome/edge/firefox)"
+  },
+  {
+    "verb": "open_cdp_chrome",
+    "risk_class": "R1",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-reversible",
+    "category": "Browser & media",
+    "description": "launched/already_attached + port + profile_dir + pid when launched + browser version — the debugging Chrome uses a SEPARATE AURA profile (no user logins); your own Chrome is untouched",
+    "args": "url?: an http(s) page to open in the debugging Chrome after launch (1..2048)"
   },
   {
     "verb": "open_folder",
