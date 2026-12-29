@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from myagent.errors import ToolFailed
-from myagent.mcp.client import McpError
+from myagent.mcp.client import McpError, _resolve_argv
 from myagent.mcp.manager import McpManager
 from myagent.mcp.models import ServerConfig, classify_tool, mcp_verb
 
@@ -422,6 +422,43 @@ def test_stdio_missing_binary_is_named(tmp_path):
     with pytest.raises(McpError, match="definitely-not-a-real-binary-aura"):
         mgr.add_server({"name": "Ghost", "category": "files",
                         "command": "definitely-not-a-real-binary-aura"}, connect=True)
+
+
+# ── Windows batch-shim argv resolution (v13.26.33 field fix) ──────────────
+# Node installs `npx` as npx.cmd; CreateProcess/shell=False cannot run it
+# (WinError 2 in the field). The resolver wraps .cmd/.bat shims in
+# [COMSPEC, "/c", shim, *args] and leaves everything else untouched.
+# Tested with fake `which` results so it runs on Linux CI too.
+
+def test_resolve_argv_wraps_npx_cmd_shim():
+    fake_which = lambda cmd: r"C:\Program Files\nodejs\npx.cmd"  # noqa: E731
+    argv = _resolve_argv("npx", ["-y", "duckduckgo-mcp-server"],
+                         _which=fake_which,
+                         _comspec=r"C:\Windows\System32\cmd.exe")
+    assert argv == [r"C:\Windows\System32\cmd.exe", "/c",
+                    r"C:\Program Files\nodejs\npx.cmd",
+                    "-y", "duckduckgo-mcp-server"]
+
+
+def test_resolve_argv_wraps_bat_and_defaults_comspec():
+    fake_which = lambda cmd: r"D:\tools\server.bat"  # noqa: E731
+    argv = _resolve_argv("server", ["--port", "9"], _which=fake_which,
+                         _comspec="cmd.exe")
+    assert argv == ["cmd.exe", "/c", r"D:\tools\server.bat", "--port", "9"]
+
+
+def test_resolve_argv_passes_exe_through():
+    fake_which = lambda cmd: r"C:\Users\you\.local\bin\uvx.exe"  # noqa: E731
+    assert _resolve_argv("uvx", ["mcp-server-fetch"], _which=fake_which) == \
+        [r"C:\Users\you\.local\bin\uvx.exe", "mcp-server-fetch"]
+
+
+def test_resolve_argv_keeps_unresolved_name_honest():
+    # Missing binary: name preserved so Popen raises the named OSError
+    # (test_stdio_missing_binary_is_named depends on this shape).
+    assert _resolve_argv("definitely-not-a-real-binary-aura", [],
+                         _which=lambda cmd: None) == \
+        ["definitely-not-a-real-binary-aura"]
 
 
 # ── persistence / removal ─────────────────────────────────────────────────

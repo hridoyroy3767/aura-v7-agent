@@ -7,7 +7,10 @@ is unreliable).
 Security posture:
 - subprocess: argv only, shell=False, CREATE_NO_WINDOW off-console on
   Windows; environment is a scrubbed base + the server's configured vars
-  (AURA's own secrets are NOT inherited).
+  (AURA's own secrets are NOT inherited). One Windows exception, still
+  shell=False: Node's `npx`/`npm` are `.cmd` batch shims, which
+  CreateProcess cannot run directly (WinError 2) — those are wrapped as
+  `[COMSPEC, "/c", shim, *args]` via `_resolve_argv`.
 - HTTP: loopback is not required (remote servers are the point), but
   redirects are not followed blindly by urllib for POSTs, credentials
   travel only in configured headers, and every failure is named.
@@ -17,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import shutil
 import subprocess
 import threading
 import urllib.error
@@ -39,6 +43,28 @@ def _scrubbed_env(extra: dict[str, str]) -> dict[str, str]:
     env = {k: os.environ[k] for k in base_keys if k in os.environ}
     env.update(extra)
     return env
+
+
+def _resolve_argv(command: str, args: list[str], *,
+                  _which=shutil.which, _comspec: str | None = None) -> list[str]:
+    """Argv for the stdio server process, Windows-shim aware.
+
+    `npx`/`npm`/`yarn` on Windows are `.cmd` batch files: CreateProcess
+    (what Popen uses with shell=False) refuses them, surfacing as
+    `[WinError 2] The system cannot find the file specified` — the exact
+    failure a catalog `npx -y <package>` server hit in the field
+    (v13.26.33). Batch shims therefore run through the command
+    interpreter explicitly — `[COMSPEC, "/c", shim, *args]` — which is
+    still argv-only (no shell string is ever built by us; Popen quotes
+    each element). Real executables (node, uvx, python) and unresolved
+    names pass through unchanged, so a missing binary still fails with
+    the honest OSError from Popen.
+    """
+    resolved = _which(command) or command
+    if resolved.lower().endswith((".cmd", ".bat")):
+        shell = _comspec or os.environ.get("COMSPEC") or "cmd.exe"
+        return [shell, "/c", resolved, *args]
+    return [resolved, *args]
 
 
 class _Pending:
@@ -66,7 +92,7 @@ class StdioTransport:
         self._stderr_thread: threading.Thread | None = None
 
     def start(self) -> None:
-        cmd = [self._cfg.command] + list(self._cfg.args)
+        cmd = _resolve_argv(self._cfg.command, list(self._cfg.args))
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
             # Binary pipes + explicit UTF-8 (the MCP stdio encoding): text
