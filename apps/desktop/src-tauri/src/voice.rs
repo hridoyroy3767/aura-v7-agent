@@ -569,6 +569,7 @@ mod tests {
             "list_wifi_networks",
             "explain_screenshot",
             "screen_click",
+            "double_click", // v13.26.26
             "screen_type",
             "open_folder",
             "analyze_screen",
@@ -626,6 +627,7 @@ mod tests {
             "type_keys",
             "switch_browser_tab",
             "close_browser_tab",
+            "new_browser_tab", // v13.26.26
             "connect_wifi",
             "set_wifi_state",
             "set_bluetooth_state",
