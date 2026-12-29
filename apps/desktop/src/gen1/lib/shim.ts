@@ -513,8 +513,12 @@ function wireEvents(): void {
       logLine('WARN', 'policy', String(payload.question ?? 'Approval required'));
     } else if (kind === 'pc.action') {
       // v13.26.15 — one executed verb → overlay pill/marker via Tauri event.
-      tauriEmit('aura-pc-action', payload);
-      void syncPcOverlay();
+      // v13.26.22 — show FIRST (lazily creates the window on first use;
+      // boot no longer creates it), then emit the action.
+      void (async () => {
+        await syncPcOverlay();
+        tauriEmit('aura-pc-action', payload);
+      })();
     } else if (kind === 'task.completed' || kind === 'task.failed' || kind === 'task.cancelled') {
       const taskId = String(payload.task_id ?? '');
       if (taskId) pendingApprovalIds.delete(taskId);
@@ -873,8 +877,22 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
       return { status: 200, data: snap() };
     }
     emitAgent('STARTING');
-    await syncVoiceConsent();
-    const r = await bridgeCall('POST', '/voice/start', { session_id: 'gen1' });
+    // v13.26.22 — bounded wait: a wedged host/pipe must surface an honest
+    // ERROR, never strand the UI in STARTING forever (the field freeze).
+    const started = await Promise.race([
+      (async () => {
+        await syncVoiceConsent();
+        const r = await bridgeCall('POST', '/voice/start', { session_id: 'gen1' });
+        return { done: true as const, r };
+      })(),
+      new Promise<{ done: false; timedOut: boolean }>((res) =>
+        setTimeout(() => res({ done: false, timedOut: true }), 30000)),
+    ]);
+    if (!started.done) {
+      emitAgent('ERROR', 'The agent did not respond within 30 seconds. Restart AURA; if it repeats, check Logs → System Status.');
+      return { status: 200, data: snap() };
+    }
+    const r = started.r;
     const vs = (r.data ?? {}) as Rec;
     if (String(vs.state) === 'error') {
       const mapped = mapErr(String(vs.detail ?? 'Voice could not start'));
@@ -885,8 +903,13 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
   }
   if (p === '/v1/agent/stop' && m === 'POST') {
     emitAgent('STOPPING');
-    await bridgeCall('POST', '/voice/stop', {});
-    emitAgent('STOPPED');
+    // v13.26.22 — bounded wait (same freeze family as start): a wedged
+    // runtime must not strand the UI in STOPPING forever either.
+    const stopped = await Promise.race([
+      bridgeCall('POST', '/voice/stop', {}).then(() => true),
+      new Promise<boolean>((res) => setTimeout(() => res(false), 15000)),
+    ]);
+    emitAgent('STOPPED', stopped ? undefined : 'Stop timed out — the runtime did not answer. Restart AURA if audio continues.');
     return { status: 200, data: snap() };
   }
 
@@ -1192,7 +1215,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             reason: vectorReason,
           },
         },
-        app: { version: '13.26.21', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
+        app: { version: '13.26.22', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
         secret_protection: (await probeSecretProtection()) === 'windows-credential-manager' ? 'provider keys: Windows Credential Manager \u00b7 memory vault: local encrypted' : 'provider keys: NOT saved (credential store unavailable) \u00b7 memory vault: local encrypted',
       },
     };
@@ -1663,7 +1686,7 @@ export function installGen1Bridge(): void {
       const inDesktop = Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__);
       return {
         service: 'ready',
-        version: '13.26.21', platform: navigator.platform || 'windows',
+        version: '13.26.22', platform: navigator.platform || 'windows',
         packaged: inDesktop,
         shell: inDesktop ? 'Tauri 2 (WebView2)' : 'Web preview (browser — no desktop host)',
       };
@@ -1700,7 +1723,20 @@ export function installGen1Bridge(): void {
   void syncAgentPrefs();
   void syncLaunchAtLogin();
   setTimeout(() => { void maybeAutoStartAgent(); }, 900);
-  void syncPcOverlay();
+  // v13.26.22 — NEVER create the overlay window at boot: creating it here
+  // deadlocked the host main thread and froze the whole app (dead window
+  // buttons, agent stuck STARTING, "(Not Responding)" overlay). The
+  // window is created lazily on the first PC action or Settings toggle.
+  try {
+    const c = pcSettings();
+    const hide = tauriCall('pc_overlay_hide');
+    hide?.catch(() => undefined);
+    tauriEmit('aura-pc-config', {
+      outline: c.screenOutlineEnabled !== false,
+      pill: c.activityPillEnabled !== false,
+      marker: c.customCursorEnabled !== false,
+    });
+  } catch { /* no host — nothing to hide */ }
   logLine('INFO', 'service', 'AURA bridge ready');
   serviceCh.emit({ state: 'ready', detail: null });
   emitHello();

@@ -63,16 +63,20 @@ pub(crate) fn stored_api_key(provider: &str) -> Option<Zeroizing<String>> {
 /// entry present OR simply NoEntry — else "unavailable". The page shows
 /// this verbatim instead of a hardcoded claim.
 #[tauri::command]
-pub fn secret_protection_status() -> String {
-    let entry = match credential_entry("gemini") {
-        Ok(entry) => entry,
-        Err(_) => return "unavailable".to_string(),
-    };
-    match entry.get_password() {
-        Ok(_) => "windows-credential-manager".to_string(),
-        Err(keyring::Error::NoEntry) => "windows-credential-manager".to_string(),
-        Err(_) => "unavailable".to_string(),
-    }
+pub async fn secret_protection_status() -> String {
+    // v13.26.22 — get_password is a blocking credential-manager RPC; keep
+    // it off the main thread (spawn_blocking, like provider_key_status).
+    tauri::async_runtime::spawn_blocking(|| match credential_entry("gemini") {
+        Ok(entry) => match entry.get_password() {
+            Ok(_) => "windows-credential-manager",
+            Err(keyring::Error::NoEntry) => "windows-credential-manager",
+            Err(_) => "unavailable",
+        },
+        Err(_) => "unavailable",
+    })
+    .await
+    .unwrap_or("unavailable")
+    .to_string()
 }
 
 #[tauri::command]

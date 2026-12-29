@@ -84,7 +84,7 @@ fn canonical_key(raw: &str) -> Result<String, String> {
 /// Register the emergency-stop accelerator (`None` unregisters). Returns the
 /// canonical accelerator actually registered. In-memory only, like PTT.
 #[tauri::command]
-pub fn configure_emergency_shortcut(
+pub async fn configure_emergency_shortcut(
     app: AppHandle,
     state: State<'_, EmergencyState>,
     shortcut: Option<String>,
@@ -124,7 +124,14 @@ pub fn configure_emergency_shortcut(
 /// Show (creating if needed) the transparent overlay window on the chosen
 /// monitor: index 0 = primary, N = the Nth monitor after the primary.
 #[tauri::command]
-pub fn pc_overlay_show(app: AppHandle, monitor_index: Option<u32>) -> Result<(), String> {
+pub async fn pc_overlay_show(app: AppHandle, monitor_index: Option<u32>) -> Result<(), String> {
+    // v13.26.22 — async command, window CREATED on the main thread via
+    // run_on_main_thread. As a sync command this ran on the main thread
+    // itself, and WebviewWindowBuilder::build() waits for the
+    // window-created event on that same thread — a self-deadlock that
+    // froze the whole app at boot (overlay defaults on → created at
+    // startup): dead window buttons, agent stuck STARTING, "(Not
+    // Responding)" overlay. The frontend also creates it lazily now.
     let primary = app.primary_monitor().ok().flatten();
     let mut ordered: Vec<tauri::Monitor> = Vec::new();
     if let Some(p) = &primary {
@@ -158,33 +165,42 @@ pub fn pc_overlay_show(app: AppHandle, monitor_index: Option<u32>) -> Result<(),
         win.show().map_err(|_| "E_TOOL_FAILED".to_string())?;
         return Ok(());
     }
-    let win = WebviewWindowBuilder::new(
-        &app,
-        "pc-overlay",
-        WebviewUrl::App("index.html?overlay=pccontrol".into()),
-    )
-    .title("AURA PC control overlay")
-    .transparent(true)
-    .decorations(false)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .resizable(false)
-    .shadow(false)
-    .visible(true)
-    .build()
+    let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
+    let builder_app = app.clone();
+    app.run_on_main_thread(move || {
+        let built = (|| -> Result<(), String> {
+            let win = WebviewWindowBuilder::new(
+                &builder_app,
+                "pc-overlay",
+                WebviewUrl::App("index.html?overlay=pccontrol".into()),
+            )
+            .title("AURA PC control overlay")
+            .transparent(true)
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .shadow(false)
+            .visible(true)
+            .build()
+            .map_err(|e| e.to_string())?;
+            let _ = win.set_position(PhysicalPosition { x: pos.x, y: pos.y });
+            let _ = win.set_size(PhysicalSize {
+                width: size.width,
+                height: size.height,
+            });
+            let _ = win.set_ignore_cursor_events(true);
+            Ok(())
+        })();
+        let _ = tx.send(built);
+    })
     .map_err(|e| e.to_string())?;
-    let _ = win.set_position(PhysicalPosition { x: pos.x, y: pos.y });
-    let _ = win.set_size(PhysicalSize {
-        width: size.width,
-        height: size.height,
-    });
-    let _ = win.set_ignore_cursor_events(true);
-    Ok(())
+    rx.recv().map_err(|_| "E_TOOL_FAILED".to_string())?
 }
 
 /// Hide the overlay window (it stays created for a cheap re-show).
 #[tauri::command]
-pub fn pc_overlay_hide(app: AppHandle) -> Result<(), String> {
+pub async fn pc_overlay_hide(app: AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("pc-overlay") {
         win.hide().map_err(|_| "E_TOOL_FAILED".to_string())?;
     }
