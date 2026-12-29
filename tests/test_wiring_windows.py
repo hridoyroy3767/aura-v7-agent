@@ -49,7 +49,10 @@ def test_packaged_runtime_wires_the_real_backends_on_windows(tmp_path, monkeypat
     # v13.20 wiring: the broker's backend is the WGC-first WindowCapture
     # (mss fallback inside), not the older capture.WindowsCaptureBackend.
     assert isinstance(runtime.executor.broker.backend, (WindowCapture, WindowsCaptureBackend)), report.summary()
-    assert isinstance(runtime.executor.browser.backend, HttpFetchBackend), report.summary()
+    # CDP Phase A: CDP-first backend over the HTTP fetch fallback
+    from myagent.tools.browser_cdp import CdpBackend
+    assert isinstance(runtime.executor.browser.backend, CdpBackend), report.summary()
+    assert isinstance(runtime.executor.browser.backend.fallback, HttpFetchBackend)
     assert isinstance(runtime.executor.inputs.backend, WindowsInputBackend), report.summary()
     assert isinstance(runtime.extractor.ocr, WindowsOcrBackend), report.summary()
     assert runtime.executor.engine is runtime.engine, report.summary()
