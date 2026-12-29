@@ -1231,7 +1231,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             reason: vectorReason,
           },
         },
-        app: { version: '13.26.29', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
+        app: { version: '13.26.30', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
         secret_protection: (await probeSecretProtection()) === 'windows-credential-manager' ? 'provider keys: Windows Credential Manager \u00b7 memory vault: local encrypted' : 'provider keys: NOT saved (credential store unavailable) \u00b7 memory vault: local encrypted',
       },
     };
@@ -1418,6 +1418,18 @@ if (p === '/v1/memory/reindex' && m === 'POST') {
   const skillOne = p.match(/^\/v1\/skills\/([^/]+)$/);
   if (skillOne && m === 'GET') return bridgeCall('POST', '/skills/get', { id: decodeURIComponent(skillOne[1]!) });
   if (skillOne && m === 'DELETE') return bridgeCall('POST', '/skills/delete', { id: decodeURIComponent(skillOne[1]!) });
+
+  /* MCP Phase 1 — Universal MCP Manager: REST-shaped /v1 routes proxy to
+   * the flat bridge routes, exactly like skills above. */
+  if (p === '/v1/mcp' && m === 'GET') return bridgeCall('GET', '/mcp');
+  if (p === '/v1/mcp/servers' && m === 'POST') return bridgeCall('POST', '/mcp/add', body);
+  const mcpAction = p.match(/^\/v1\/mcp\/servers\/([^/]+)\/(connect|disconnect|enable|disable)$/);
+  if (mcpAction && m === 'POST') return bridgeCall('POST', '/mcp/action', { server_id: decodeURIComponent(mcpAction[1]!), action: mcpAction[2]! });
+  const mcpConfigure = p.match(/^\/v1\/mcp\/servers\/([^/]+)\/configure$/);
+  if (mcpConfigure && m === 'POST') return bridgeCall('POST', '/mcp/configure', { ...(body ?? {}), server_id: decodeURIComponent(mcpConfigure[1]!) });
+  const mcpOne = p.match(/^\/v1\/mcp\/servers\/([^/]+)$/);
+  if (mcpOne && m === 'DELETE') return bridgeCall('POST', '/mcp/remove', { server_id: decodeURIComponent(mcpOne[1]!) });
+  if (p.startsWith('/v1/mcp/')) return { status: 404, data: { error: { code: 'E_NOT_WIRED', message: 'MCP management is not available for this route.' } } };
 
   /* tools — the real AURA verb registry */
   if (p === '/v1/tools' && m === 'GET') {
@@ -1702,7 +1714,7 @@ export function installGen1Bridge(): void {
       const inDesktop = Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__);
       return {
         service: 'ready',
-        version: '13.26.29', platform: navigator.platform || 'windows',
+        version: '13.26.30', platform: navigator.platform || 'windows',
         packaged: inDesktop,
         shell: inDesktop ? 'Tauri 2 (WebView2)' : 'Web preview (browser — no desktop host)',
       };

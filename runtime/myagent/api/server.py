@@ -394,6 +394,8 @@ if __name__ == "__main__":                                  # pragma: no cover -
     data_dir = runtime_home()
     rt = Runtime(router=Router([GeminiProvider()]), store=Store(data_dir / "aura.db"), engine=eng)
     br = rt.wire(bridge_for_host())
+    if getattr(rt, "mcp", None) is not None:
+        rt.mcp.restore()        # MCP Phase 1: reconnect opted-in servers (best-effort)
 
     async def main() -> None:
         srv = await serve(br)

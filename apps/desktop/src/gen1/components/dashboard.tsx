@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, BookOpen, Bot, Brain, Camera, Cog, Ghost, History, Layers, Maximize2, Monitor, Plus, Radio, RefreshCw, VideoOff, Newspaper, Settings2, Link2, Trash2 } from "lucide-react";
+import { ArrowUp, BookOpen, Bot, Brain, Camera, Cog, Ghost, History, Layers, Maximize2, Monitor, Plus, Radio, RefreshCw, VideoOff, Newspaper, Settings2, Link2, Trash2, Plug } from "lucide-react";
 import { bridge, del, get, post, put, ApiError } from "../lib/api"; import { startOrb } from "../lib/orb";
 import { AgentState, errText, go, loadVisual, newChat, openConversation, openSettingsLink, refreshTasks, saveSettings, sendChat, startAgent, stopAgent, store, toast, useStore } from "../lib/store";
 
@@ -32,7 +32,7 @@ function Headlines() {
 export function LeftPanel() { return <div className="panel left"><MediaLink /><SatFeed /><Headlines /></div>; }
 
 /* ---------------- NODES + WIRES ---------------- */
-const NODES = [{ id: "memory", label: "Memory", icon: Brain, color: "#75b87d", tile: "#0c1f16", wire: "#63ab6c", y: 128 }, { id: "soul", label: "Soul", icon: Ghost, color: "#9398a1", tile: "#13181f", wire: "#b9bcc2", y: 208 }, { id: "skills", label: "Skills", icon: BookOpen, color: "#5e76b0", tile: "#0d1528", wire: "#6176c8", y: 288 }, { id: "settings", label: "Settings", icon: Cog, color: "#b04458", tile: "#1c0e15", wire: "#95444d", y: 368 }];
+const NODES = [{ id: "memory", label: "Memory", icon: Brain, color: "#75b87d", tile: "#0c1f16", wire: "#63ab6c", y: 128 }, { id: "soul", label: "Soul", icon: Ghost, color: "#9398a1", tile: "#13181f", wire: "#b9bcc2", y: 208 }, { id: "skills", label: "Skills", icon: BookOpen, color: "#5e76b0", tile: "#0d1528", wire: "#6176c8", y: 288 }, { id: "settings", label: "Settings", icon: Cog, color: "#b04458", tile: "#1c0e15", wire: "#95444d", y: 368 }, { id: "mcp", label: "MCP", icon: Plug, color: "#a678e8", tile: "#1d1229", wire: "#9a6ce0", y: 448 }];
 export function NodeGraph() {
   const active = useStore((s) => s.agent.state) !== "STOPPED";
   return <>

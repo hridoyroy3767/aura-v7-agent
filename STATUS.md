@@ -1,6 +1,6 @@
 # AURA — build status
 
-Last updated: 2026-12-29 · v13.26.29 · every number below is reproducible with the
+Last updated: 2026-12-29 · v13.26.30 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -11,9 +11,9 @@ commands in `README.md`.
   a new installer is produced only on explicit user request — never by default.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
-  Logs & Diagnostics. 327 vitest tests / 44 files, `tsc --noEmit` clean.
+  Logs & Diagnostics. 331 vitest tests / 45 files, `tsc --noEmit` clean.
 - **Runtime:** 85 verbs — 75 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), DB schema v8, generated
-  from `agent/aura_model.json`; 32 IPC ops; deny-by-default policy engine (HMAC-bound
+  from `agent/aura_model.json`; 37 IPC ops; deny-by-default policy engine (HMAC-bound
   approval tokens, 120 s, single-use); offline local intents (Bangla + English);
   OpenRouter-first web research with a keyless four-index race (DuckDuckGo/Bing/Mojeek/Wikipedia) fallback;
   CDP browser layer Phase A (attach-only): rendered `read_page` + working
@@ -22,7 +22,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1288 pytest passed, 21 skipped
+  1311 pytest passed, 21 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -71,6 +71,49 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.30 — Universal MCP Integration Phase 1 (2026-12-29)
+
+A dedicated **MCP Client Manager** (`runtime/myagent/mcp/`) joins AURA without
+touching the 85-verb contract: connect real MCP servers — local programs over
+**stdio** or remote endpoints over **Streamable HTTP** — and their tools are
+discovered and registered dynamically as `mcp__<server>__<tool>` verbs in the
+planner/policy registries (one shared registry dict; the executor dispatches
+through the manager, the verifier accepts the manager's evidence shape).
+
+- **Discovery, nothing hardcoded:** on connect the manager lists tools,
+  resources and prompts; names/descriptions/input schemas land in the
+  planner's tool list and the policy engine's registry. Disconnect (or
+  disable/remove) unregisters them again — the policy engine DENYs the verb
+  the moment it is gone.
+- **Permissions (user-approved table):** read-shaped tools
+  (`readOnlyHint`, or conservative read-name heuristic: get_/list_/search_/
+  read_/fetch_/query_/…) are R0/ALLOW; everything else — and anything marked
+  `destructiveHint` — is R2/CONFIRM (a human confirm card; untrusted content
+  can never trigger it). A per-server **read-only mode** blocks mutations at
+  the manager even when policy allowed the attempt. Server processes start
+  only on an explicit connect (or opt-in `auto_connect` at startup); stdio
+  runs argv directly (no shell) with a scrubbed environment.
+- **Categories:** Web & Search (highest priority), Email, Files, Database —
+  the same core serves all four; the category sets the dashboard card and
+  permission notes. Secrets are stored only as `$secret:NAME` references
+  (resolved from `AURA_MCP_SECRET_<NAME>` or a 0600 secret file); literal
+  secret-shaped values pasted into a config are stashed and replaced at add
+  time, and exports are always redacted.
+- **IPC + UI:** five ops (`McpServers`, `McpAddServer`, `McpRemoveServer`,
+  `McpServerAction`, `McpConfigure`; contract now 37 ops — the 18 Skill ops
+  moved from hand-edited JSON into `gen_contracts.py` so regeneration keeps
+  them), routed shim → backend → runtime like skills, and a new **MCP
+  Manager page** (dashboard node + route): counts, category cards, add form
+  (manual or JSON import), per-server connect/disconnect/enable/read-only/
+  startup/export/remove, discovered-tool list with verdicts, and the audit
+  trail of MCP calls. Every call is audit-logged (ok/failed, ms, error).
+- **Tested for real:** 23 Python tests run a live in-process HTTP MCP server
+  (JSON + SSE), a real stdio subprocess, auth failure (401 named), secret
+  stash/restart-reconnect, read-only blocking, policy ALLOW/CONFIRM/DENY and
+  executor refusal — no mocked manager. 4 Vitest tests cover the page + ops
+  wiring. Gates: pytest 1311 passed / 21 skipped · vitest 331/45 files ·
+  tsc clean. Rust unchanged (CI check still applies).
 
 ## v13.26.29 — Field-loop fixes: search brake, vision budget, close_window (2026-12-29)
 

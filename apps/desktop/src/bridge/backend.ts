@@ -190,7 +190,7 @@ async function buildStatus(): Promise<Status> {
     if (mr.ok && typeof mr.result?.stats?.total === 'number') memoryTotal = mr.result.stats.total;
   } catch { /* honest null — partial failure must not blank other diagnostics */ }
   return {
-    version: '13.26.29', health,
+    version: '13.26.30', health,
     activity,
     metrics,
     checks,
@@ -917,6 +917,21 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
   if (path === '/skills/sync-import' && m === 'POST') return skillOp('SkillSyncImport', (body ?? {}) as Record<string, unknown>);
   if (path === '/skills/executable-trust' && m === 'POST') return skillOp('SkillExecutableTrust', (body ?? {}) as Record<string, unknown>);
   if (path === '/skills/executable-set' && m === 'POST') return skillOp('SkillExecutableSet', (body ?? {}) as Record<string, unknown>);
+
+  // MCP Phase 1 — Universal MCP Manager, wired to the runtime ops the same
+  // way as skills: flat bridge routes, op call, honest 502 when down.
+  const mcpOp = async (op: Op, payload: Record<string, unknown>) => {
+    const reply = await (await pipe()).call<Record<string, unknown>>(op, payload);
+    if (!reply.ok || !reply.result) {
+      return { status: 502, body: { error: reply.error ?? { code: 'E_RUNTIME_DOWN', message: 'mcp manager unavailable' } } };
+    }
+    return { status: 200, body: reply.result };
+  };
+  if (path === '/mcp' && m === 'GET') return mcpOp('McpServers', {});
+  if (path === '/mcp/add' && m === 'POST') return mcpOp('McpAddServer', (body ?? {}) as Record<string, unknown>);
+  if (path === '/mcp/remove' && m === 'POST') return mcpOp('McpRemoveServer', (body ?? {}) as Record<string, unknown>);
+  if (path === '/mcp/action' && m === 'POST') return mcpOp('McpServerAction', (body ?? {}) as Record<string, unknown>);
+  if (path === '/mcp/configure' && m === 'POST') return mcpOp('McpConfigure', (body ?? {}) as Record<string, unknown>);
   if (path === '/registry' && m === 'GET') {
     return { status: 200, body: { tools: toolRegistry, voice: voiceToolNames } };
   }

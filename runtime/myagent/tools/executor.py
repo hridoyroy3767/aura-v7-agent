@@ -158,6 +158,7 @@ class Executor:
     radio: Any = None          # RadioControl (radio.py) — Wi-Fi / Bluetooth switches
     contacts: Any = None       # ContactBook (contacts.py) — None → AURA_HOME file
     research: Any = None       # WebResearcher (research/) — None → env-seamed provider
+    mcp: Any = None            # McpManager (mcp/) — dynamic MCP tools; None → verbs unknown
     weather: Any = None        # WeatherProbe (weather.py) — None → loud failure at use
     screen: Any = None         # ScreenCapture (screen.py) — None → loud failure at use
     ocr: Any = None            # OcrBackend.read(png)->str (perception/ocr) — scan text
@@ -220,6 +221,12 @@ class Executor:
             raise AuraError("three destructive actions inside 30 s — paused", code=Code.E_POLICY_DENY)
 
         fn = TOOLS.get(verb)
+        if fn is None and self.mcp is not None:
+            # MCP Phase 1: dynamically discovered tools (mcp__<server>__<tool>)
+            # resolve through the manager — the static TOOLS table (and the
+            # 85-verb contract) is never mutated. Policy above already ran
+            # against the bridge-registered spec for this verb.
+            fn = self.mcp.handler_for(verb)
         if fn is None:
             raise ToolError(f"contract verb {verb} has no implementation yet")
         t0 = time.perf_counter()

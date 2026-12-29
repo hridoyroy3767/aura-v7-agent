@@ -146,6 +146,12 @@ def _nonempty_string(data: Mapping, key: str) -> bool:
 
 
 def _valid(result: Mapping, verb: str, data: Mapping) -> bool:
+    if verb.startswith("mcp__"):
+        # MCP Phase 1: dynamic tools have no static shape; the manager's
+        # handler always returns server + tool + result (result may be any
+        # bounded payload, including an honest empty text).
+        return (_nonempty_string(data, "server") and _nonempty_string(data, "tool")
+                and "result" in data)
     required = _REQUIRED.get(verb)
     if required is None or any(k not in data for k in required):
         return False

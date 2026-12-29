@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from "react"; import { Page } from "./shell"; import { TasksView } from "../components/dashboard";
 import { del, get, post, put, patch as apiPatch, bridge } from "../lib/api";
-import { Sparkles, Package, CheckCircle2, Search, LayoutGrid, Ban, GraduationCap, Clock, FileText, Table, FolderOpen, Image, Video, Music, MessageSquare, BookOpen, Terminal, Brain, Settings, Globe, Download, Trophy, Pause, Play, Upload, Store, RefreshCw, Volume2, Sun, CloudSun, Newspaper, Wifi, Camera, Eye, AppWindow, Mic, Zap, Wrench, Activity, Layers, User, Plus, Shield, EllipsisVertical, RotateCcw, ChevronDown, ChevronUp } from "lucide-react"; import { errText, go, toast, useStore } from "../lib/store";
+import { Sparkles, Package, CheckCircle2, Search, LayoutGrid, Ban, GraduationCap, Clock, FileText, Table, FolderOpen, Image, Video, Music, MessageSquare, BookOpen, Terminal, Brain, Settings, Globe, Download, Trophy, Pause, Play, Upload, Store, RefreshCw, Volume2, Sun, CloudSun, Newspaper, Wifi, Camera, Eye, AppWindow, Mic, Zap, Wrench, Activity, Layers, User, Plus, Shield, EllipsisVertical, RotateCcw, ChevronDown, ChevronUp, Database, Mail, Plug } from "lucide-react"; import { errText, go, toast, useStore } from "../lib/store";
 
 /* ---------------- MEMORY ---------------- */
 export function MemoryPage() {
@@ -442,6 +442,166 @@ export function SkillsPage() {
     </div>; })}
     {!loaded && <div className="hl-note">Loading the list…</div>}
     {loaded && !shown.length && <div className="hl-note">Nothing matches — try different words.</div>}
+  </Page>;
+}
+
+/* ---------------- MCP MANAGER ---------------- */
+/* Universal MCP Integration (Phase 1): add MCP servers (local stdio programs
+ * or remote Streamable-HTTP endpoints), connect, and AURA discovers their
+ * tools automatically — they appear in chat/voice as mcp__<server>__<tool>
+ * verbs, gated by the same policy engine as built-in tools. Reading tools
+ * run instantly; anything that changes something asks you first. */
+const MCP_CATEGORIES: { id: string; label: string; sub: string; icon: any; permission: string }[] = [
+  { id: "web_search", label: "Web & Search", sub: "Live search, page reading, browser automation, deep research.", icon: Globe, permission: "Reading allowed instantly · anything else asks first" },
+  { id: "email", label: "Email", sub: "Read mail, search messages, draft — sending always asks first.", icon: Mail, permission: "Reading allowed instantly · sending asks first" },
+  { id: "files", label: "Files & computer", sub: "Documents and folders on this PC, under your instruction.", icon: FolderOpen, permission: "Reading allowed instantly · writing/moving asks first" },
+  { id: "database", label: "Database", sub: "Query your databases. Reading is instant; writes ask first.", icon: Database, permission: "Read-only by default · writes ask first" },
+];
+
+export function McpPage() {
+  const [servers, setServers] = useState<any[]>([]); const [activity, setActivity] = useState<any[]>([]);
+  const [loaded, setLoaded] = useState(false); const [busy, setBusy] = useState("");
+  const [name, setName] = useState(""); const [category, setCategory] = useState("web_search");
+  const [transport, setTransport] = useState("http"); const [url, setUrl] = useState("");
+  const [command, setCommand] = useState(""); const [argsText, setArgsText] = useState(""); const [cwd, setCwd] = useState("");
+  const [headersText, setHeadersText] = useState(""); const [envText, setEnvText] = useState("");
+  const [connectNow, setConnectNow] = useState(true); const [autoConnect, setAutoConnect] = useState(false); const [readOnly, setReadOnly] = useState(false);
+  const [importText, setImportText] = useState(""); const [exportText, setExportText] = useState("");
+  const load = async () => { try { const r = await get("/v1/mcp"); setServers(r.servers ?? []); setActivity(r.recent_activity ?? []); } catch (e) { toast(errText(e), true); } finally { setLoaded(true); } };
+  useEffect(() => { load(); }, []);
+  const parseObj = (text: string, label: string): Record<string, string> => {
+    if (!text.trim()) return {};
+    const v = JSON.parse(text);
+    if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error(`${label} must be a JSON object of name: value pairs.`);
+    const out: Record<string, string> = {};
+    for (const [k, val] of Object.entries(v)) out[k] = String(val);
+    return out;
+  };
+  const act = async (label: string, fn: () => Promise<any>, done?: string) => {
+    setBusy(label);
+    try { await fn(); if (done) toast(done); await load(); }
+    catch (e) { toast(errText(e), true); await load(); }
+    finally { setBusy(""); }
+  };
+  const addServer = async () => {
+    if (!name.trim()) { toast("Give the server a name first.", true); return; }
+    let config: any;
+    try {
+      config = transport === "http"
+        ? { name: name.trim(), category, transport, url: url.trim(), headers: parseObj(headersText, "Headers"), auto_connect: autoConnect, read_only: readOnly }
+        : { name: name.trim(), category, transport, command: command.trim(), args: argsText.trim() ? argsText.trim().split(/\s+/) : [], cwd: cwd.trim(), env: parseObj(envText, "Environment"), auto_connect: autoConnect, read_only: readOnly };
+    } catch (e: any) { toast(e?.message || "Those JSON fields are not valid.", true); return; }
+    await act("add", () => post("/v1/mcp/servers", { config, connect: connectNow }),
+      connectNow ? "Server added and connected — its tools are ready." : "Server added. Connect it whenever you're ready.");
+    setName(""); setUrl(""); setCommand(""); setArgsText("");
+  };
+  const importConfig = async () => {
+    let parsed: any;
+    try { parsed = JSON.parse(importText); } catch { toast("That is not valid JSON.", true); return; }
+    const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.servers) ? parsed.servers : [parsed];
+    for (const config of list) {
+      try { await post("/v1/mcp/servers", { config, connect: false }); }
+      catch (e) { toast(errText(e), true); return; }
+    }
+    toast(`Imported ${list.length} server${list.length === 1 ? "" : "s"}.`); setImportText(""); load();
+  };
+  const connected = servers.filter((s) => s.state === "connected");
+  const toolCount = servers.reduce((n, s) => n + (s.tools?.length ?? 0), 0);
+  const stateChip = (s: any) => s.state === "connected"
+    ? <span className="sk-badge green"><CheckCircle2 size={11} /> connected</span>
+    : s.state === "error" ? <span className="sk-badge amber"><Ban size={11} /> connection failed</span>
+    : <span className="sk-badge blue">disconnected</span>;
+  return <Page title="MCP Manager" right={<><span className="chip dim">{connected.length}/{servers.length} servers connected</span><span className="chip dim">{toolCount} tools available</span><button className="mini" onClick={load}><RefreshCw size={13} /> Refresh</button></>}>
+    <div className="hl-note" style={{ marginBottom: 14 }}>MCP servers are programs and services you connect yourself — AURA discovers their tools as soon as one connects, and you can ask for them in chat or by voice like any other skill. Reading tools run instantly; anything that sends, writes or changes asks you first. Nothing starts on its own unless you turn on “connect at startup” for that server. Web & Search servers supply the search — the server itself must reach a search service.</div>
+    <div className="tl-grid" style={{ marginBottom: 18 }}>
+      {MCP_CATEGORIES.map((c) => { const Icon = c.icon; const inCat = servers.filter((s) => s.category === c.id); const tools = inCat.reduce((n, s) => n + (s.tools?.length ?? 0), 0); return <div key={c.id} className="tl-card">
+        <span className="tl-icon"><Icon size={20} /></span>
+        <div style={{ minWidth: 0 }}>
+          <div className="tl-name">{c.label} <span className="sk-badge blue" style={{ marginLeft: 6 }}>{inCat.length} server{inCat.length === 1 ? "" : "s"} · {tools} tools</span></div>
+          <div className="tl-desc">{c.sub}</div>
+          <div className="tl-args">{c.permission}</div>
+        </div>
+      </div>; })}
+    </div>
+
+    <div className="card" style={{ marginBottom: 18 }}>
+      <h4 style={{ marginTop: 0, display: "flex", alignItems: "center", gap: 8 }}><Plug size={16} /> Add an MCP server</h4>
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
+        <input className="smallin" style={{ width: 220 }} placeholder="Server name (e.g. Brave Search)" value={name} onChange={(e) => setName(e.target.value)} />
+        <select className="smallin" style={{ width: 190 }} value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
+          {MCP_CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+        </select>
+        <select className="smallin" style={{ width: 200 }} value={transport} onChange={(e) => setTransport(e.target.value)} aria-label="Transport">
+          <option value="http">Remote (Streamable HTTP)</option>
+          <option value="stdio">On this PC (program)</option>
+        </select>
+      </div>
+      {transport === "http" ? <>
+        <input className="smallin" style={{ width: "100%", marginBottom: 8 }} placeholder="Server URL — https://… (the MCP endpoint)" value={url} onChange={(e) => setUrl(e.target.value)} />
+        <textarea className="smallin" style={{ width: "100%", marginBottom: 8 }} rows={2} placeholder='Headers as JSON (optional) — {"Authorization": "$secret:MY_KEY"}  ·  $secret:NAME reads the key from your environment/secret file, never stored in the config' value={headersText} onChange={(e) => setHeadersText(e.target.value)} />
+      </> : <>
+        <div style={{ display: "flex", gap: 10, marginBottom: 8 }}>
+          <input className="smallin" style={{ flex: 1 }} placeholder="Program to run (e.g. node, python, npx) — run directly, no shell" value={command} onChange={(e) => setCommand(e.target.value)} />
+          <input className="smallin" style={{ flex: 1 }} placeholder="Arguments, space-separated (e.g. -y @scope/server)" value={argsText} onChange={(e) => setArgsText(e.target.value)} />
+          <input className="smallin" style={{ width: 240 }} placeholder="Working folder (optional)" value={cwd} onChange={(e) => setCwd(e.target.value)} />
+        </div>
+        <textarea className="smallin" style={{ width: "100%", marginBottom: 8 }} rows={2} placeholder='Environment as JSON (optional) — {"SEARCH_API_KEY": "$secret:SEARCH_API_KEY"}' value={envText} onChange={(e) => setEnvText(e.target.value)} />
+      </>}
+      <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
+        <label style={{ fontSize: 13 }}><input type="checkbox" checked={connectNow} onChange={(e) => setConnectNow(e.target.checked)} /> Connect now and discover tools</label>
+        <label style={{ fontSize: 13 }}><input type="checkbox" checked={autoConnect} onChange={(e) => setAutoConnect(e.target.checked)} /> Connect at startup</label>
+        <label style={{ fontSize: 13 }}><input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} /> Read-only mode</label>
+        <span style={{ flex: 1 }} />
+        <button className="mini" disabled={busy === "add"} onClick={addServer}><Plus size={13} /> Add server</button>
+      </div>
+      <div style={{ marginTop: 14 }}>
+        <div className="tl-args" style={{ marginBottom: 6 }}>…or import a configuration JSON (one server object, a list, or {"{ \"servers\": [...] }"}). Secret values in an import should be $secret:NAME references.</div>
+        <textarea className="smallin" style={{ width: "100%", marginBottom: 8 }} rows={3} placeholder='{"name": "My Search", "category": "web_search", "transport": "http", "url": "https://…"}' value={importText} onChange={(e) => setImportText(e.target.value)} />
+        <button className="mini" disabled={busy === "import" || !importText.trim()} onClick={importConfig}><Upload size={13} /> Import configuration</button>
+      </div>
+    </div>
+
+    {servers.map((s) => <div key={s.id} className="card" style={{ marginBottom: 12 }}>
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <b style={{ color: "#eef4f8", fontSize: 15 }}>{s.name}</b>
+        <span className="sk-badge blue">{MCP_CATEGORIES.find((c) => c.id === s.category)?.label ?? s.category}</span>
+        <span className="chip dim">{s.transport === "http" ? s.url : [s.command, ...(s.args ?? [])].join(" ")}</span>
+        {stateChip(s)}
+        {s.read_only && <span className="sk-badge amber"><Shield size={11} /> read-only</span>}
+        {!s.enabled && <span className="sk-badge amber">disabled</span>}
+        <span style={{ flex: 1 }} />
+        {s.state === "connected"
+          ? <button className="mini" disabled={busy === s.id} onClick={() => act(s.id, () => post(`/v1/mcp/servers/${s.id}/disconnect`, {}), `${s.name} disconnected.`)}>Disconnect</button>
+          : <button className="mini" disabled={busy === s.id || !s.enabled} onClick={() => act(s.id, () => post(`/v1/mcp/servers/${s.id}/connect`, {}), `${s.name} connected — ${s.tools?.length ?? 0} tools discovered.`)}><Play size={13} /> Connect</button>}
+        <button className="mini" disabled={busy === s.id} onClick={() => act(s.id, () => post(`/v1/mcp/servers/${s.id}/${s.enabled ? "disable" : "enable"}`, {}))}>{s.enabled ? "Disable" : "Enable"}</button>
+        <button className="mini" disabled={busy === s.id} onClick={() => act(s.id, () => post(`/v1/mcp/servers/${s.id}/configure`, { read_only: !s.read_only }), s.read_only ? "Read-only mode off." : "Read-only mode on — this server can now only read.")}>{s.read_only ? "Allow changes" : "Read-only"}</button>
+        <button className="mini" disabled={busy === s.id} onClick={() => act(s.id, () => post(`/v1/mcp/servers/${s.id}/configure`, { auto_connect: !s.auto_connect }), s.auto_connect ? "Will no longer connect at startup." : "Will connect at startup.")}>{s.auto_connect ? "Startup: on" : "Startup: off"}</button>
+        <button className="mini" disabled={busy === s.id} onClick={() => setExportText(JSON.stringify({ name: s.name, category: s.category, transport: s.transport, command: s.command, args: s.args, cwd: s.cwd, url: s.url, headers: s.headers, env: s.env, enabled: s.enabled, read_only: s.read_only, auto_connect: s.auto_connect }, null, 2))}><Download size={13} /> Export</button>
+        <button className="mini danger" disabled={busy === s.id} onClick={() => { if (confirm(`Remove MCP server “${s.name}”? Its tools leave AURA immediately.`)) act(s.id, () => del(`/v1/mcp/servers/${s.id}`), "Server removed."); }}>Remove</button>
+      </div>
+      {s.state === "error" && <div className="tl-args" style={{ marginTop: 8, color: "#f0b429" }}>Last connection problem: {s.last_error}</div>}
+      {s.state === "connected" && <div className="meta" style={{ marginTop: 6 }}>
+        {s.server_info?.name ? <span>server: {s.server_info.name}{s.server_info.version ? ` v${s.server_info.version}` : ""}</span> : null}
+        <span>{s.resources ?? 0} resources</span><span>{s.prompts ?? 0} prompts</span>
+      </div>}
+      {s.tools?.length ? <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+        {s.tools.map((t: any) => <div key={t.verb} style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
+          <b style={{ fontSize: 13 }}>{t.name}</b><span className="tl-verb">{t.verb}</span>
+          {t.verdict === "ALLOW" ? <span className="sk-badge green"><Zap size={11} /> runs instantly</span> : <span className="sk-badge amber"><Shield size={11} /> asks first</span>}
+          {t.read_only && <span className="chip dim">read-only</span>}
+          {t.description && <span style={{ color: "#7d8b94", fontSize: 12 }}>{t.description}</span>}
+        </div>)}
+      </div> : s.state === "connected" ? <div className="tl-args" style={{ marginTop: 8 }}>Connected, but this server advertised no tools.</div> : null}
+    </div>)}
+    {!servers.length && loaded && <div className="hl-note">No MCP servers yet. Add one above — for example a web-search server — connect it, and its tools join AURA automatically. Until a server is connected, the list above is honestly empty: no tools are invented.</div>}
+    {exportText && <div className="card" style={{ marginTop: 12 }}><h4 style={{ marginTop: 0 }}>Exported configuration</h4><div className="tl-args" style={{ marginBottom: 6 }}>Secret values are shown only as $secret: references — real keys never leave your secret store.</div><textarea className="smallin" rows={8} readOnly style={{ width: "100%" }} value={exportText} /><button className="mini" style={{ marginTop: 8 }} onClick={() => setExportText("")}>Close</button></div>}
+
+    <div className="card" style={{ marginTop: 18 }}>
+      <h4 style={{ marginTop: 0, display: "flex", alignItems: "center", gap: 8 }}><Activity size={16} /> Execution history</h4>
+      {activity.length ? activity.slice().reverse().map((a: any, i: number) => <div key={i} className="row-item" style={{ padding: "6px 0" }}>
+        <div>{a.ok ? "✓" : "✗"} <b>{a.tool}</b> on {a.server} <span style={{ color: "#7d8b94" }}>· {a.ms} ms{a.error ? ` · ${a.error}` : ""}</span></div>
+      </div>) : <div className="hl-note">No MCP tool calls yet in this session. Calls you approve or run instantly when asking AURA in chat or voice will appear here.</div>}
+    </div>
   </Page>;
 }
 

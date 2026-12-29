@@ -162,6 +162,30 @@ class Runtime:
             log.warning("skill engine unavailable: %s", exc)
             _registry = load_registry()
         self.planner = Planner(self.router, self.engine, _registry)
+        # MCP Phase 1 — Universal MCP Manager: best-effort like skills; a
+        # broken mcp_servers.json must never stop the runtime. The SAME
+        # registry dict is shared with the policy engine, because the
+        # engine otherwise loads its own copy and would DENY every dynamic
+        # MCP verb as "not in contract". Discovered tools register into it
+        # on connect and unregister on disconnect.
+        self.mcp = None
+        try:
+            from .mcp.manager import McpManager
+            self.mcp = McpManager()
+            self.engine.registry = _registry
+
+            def _mcp_bridge(cfg, tools, added):
+                for tool in tools:
+                    if added:
+                        _registry[tool.verb] = tool.planner_entry()
+                    else:
+                        _registry.pop(tool.verb, None)
+
+            self.mcp.set_bridge(_mcp_bridge)
+            self.executor.mcp = self.mcp
+        except Exception as exc:  # noqa: BLE001
+            log.warning("mcp manager unavailable: %s", exc)
+            self.executor.mcp = None
 
     # ── plumbing ───────────────────────────────────────────────────────────
     def wire(self, bridge: Bridge) -> Bridge:
@@ -232,6 +256,30 @@ class Runtime:
         @bridge.op("SkillImport")
         async def skill_import(payload: dict) -> dict:
             return self.handle_skill_import(payload)
+
+        # ── MCP Phase 1: Universal MCP Manager ops ────────────────────────
+        @bridge.op("McpServers")
+        async def mcp_servers(payload: dict) -> dict:
+            return self.handle_mcp_servers()
+
+        @bridge.op("McpAddServer")
+        async def mcp_add_server(payload: dict) -> dict:
+            return await asyncio.to_thread(
+                self.handle_mcp_add_server, payload)
+
+        @bridge.op("McpRemoveServer")
+        async def mcp_remove_server(payload: dict) -> dict:
+            return await asyncio.to_thread(
+                self.handle_mcp_remove_server, payload)
+
+        @bridge.op("McpServerAction")
+        async def mcp_server_action(payload: dict) -> dict:
+            return await asyncio.to_thread(
+                self.handle_mcp_server_action, payload)
+
+        @bridge.op("McpConfigure")
+        async def mcp_configure(payload: dict) -> dict:
+            return self.handle_mcp_configure(payload)
 
         @bridge.op("SkillEnable")
         async def skill_enable(payload: dict) -> dict:
@@ -1222,6 +1270,46 @@ class Runtime:
     def handle_skill_import(self, payload: dict) -> dict:
         return self._skills_or_raise().import_package(
             str(payload.get("path") or ""), dry_run=bool(payload.get("dry_run")))
+
+    # ── MCP Phase 1 handlers ─────────────────────────────────────────────
+    def _mcp_or_raise(self):
+        if getattr(self, "mcp", None) is None:
+            raise AuraError("mcp manager unavailable (see runtime log)", code=Code.E_TOOL_FAILED)
+        return self.mcp
+
+    def handle_mcp_servers(self) -> dict:
+        return self._mcp_or_raise().status_payload()
+
+    def handle_mcp_add_server(self, payload: dict) -> dict:
+        return self._mcp_or_raise().add_server(
+            payload.get("config") or {}, connect=bool(payload.get("connect")))
+
+    def handle_mcp_remove_server(self, payload: dict) -> dict:
+        mgr = self._mcp_or_raise()
+        mgr.remove_server(str(payload.get("server_id") or ""))
+        return {"ok": True}
+
+    def handle_mcp_server_action(self, payload: dict) -> dict:
+        mgr = self._mcp_or_raise()
+        server_id = str(payload.get("server_id") or "")
+        action = str(payload.get("action") or "")
+        if action == "connect":
+            return mgr.connect(server_id)
+        if action == "disconnect":
+            mgr.disconnect(server_id)
+            return mgr.public_server(server_id)
+        if action == "enable":
+            return mgr.set_enabled(server_id, True)
+        if action == "disable":
+            return mgr.set_enabled(server_id, False)
+        raise AuraError(f"unknown mcp action {action!r}", code=Code.E_TOOL_FAILED)
+
+    def handle_mcp_configure(self, payload: dict) -> dict:
+        return self._mcp_or_raise().configure(
+            str(payload.get("server_id") or ""),
+            read_only=payload.get("read_only"),
+            enabled=payload.get("enabled"),
+            auto_connect=payload.get("auto_connect"))
 
     def handle_skill_enable(self, payload: dict) -> dict:
         return self._skills_or_raise().enable(str(payload.get("id") or ""))
