@@ -23,6 +23,14 @@ pub struct AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // v13.26.24 — WebView2 hardware acceleration drops alpha compositing
+    // on some laptop GPU drivers: the transparent overlay window rendered
+    // opaque BLACK over the whole monitor (outline painted, fill black)
+    // even with a fully transparent page. Software rendering takes the
+    // correct compositing path, and this UI does not need the GPU. The
+    // env var is read when the browser environment is first created, so
+    // it must be set before the builder runs.
+    std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-gpu");
     let token = sidecar::new_session_token();
     let sup = sidecar::Supervisor::new(token.clone());
 
