@@ -355,8 +355,12 @@ def test_verifier_mcp_branch():
 
 FAKE_STDIO = '''
 import json, sys
-for line in sys.stdin:
-    line = line.strip()
+out = sys.stdout.buffer
+def send(obj):
+    out.write((json.dumps(obj, ensure_ascii=False) + "\\n").encode("utf-8"))
+    out.flush()
+for raw in sys.stdin.buffer:
+    line = raw.decode("utf-8").strip()
     if not line:
         continue
     msg = json.loads(line)
@@ -378,12 +382,10 @@ for line in sys.stdin:
         args = (msg.get("params") or {}).get("arguments") or {}
         res = {"content": [{"type": "text", "text": "echo:" + str(args.get("q", ""))}]}
     else:
-        sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": mid,
-            "error": {"code": -32601, "message": "no such method"}}) + "\\n")
-        sys.stdout.flush()
+        send({"jsonrpc": "2.0", "id": mid,
+              "error": {"code": -32601, "message": "no such method"}})
         continue
-    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": mid, "result": res}) + "\\n")
-    sys.stdout.flush()
+    send({"jsonrpc": "2.0", "id": mid, "result": res})
 '''
 
 

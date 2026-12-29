@@ -69,9 +69,12 @@ class StdioTransport:
         cmd = [self._cfg.command] + list(self._cfg.args)
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
+            # Binary pipes + explicit UTF-8 (the MCP stdio encoding): text
+            # mode would use the locale codec — cp1252 on Windows — which
+            # cannot even ENCODE a Bengali query (CI-caught, v13.26.30).
             self._proc = subprocess.Popen(
                 cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, text=True, bufsize=1,
+                stderr=subprocess.PIPE, bufsize=0,
                 env=self._env, cwd=self._cfg.cwd or None,
                 creationflags=creationflags)
         except OSError as exc:
@@ -88,8 +91,8 @@ class StdioTransport:
         proc = self._proc
         assert proc is not None and proc.stdout is not None
         try:
-            for line in proc.stdout:
-                line = line.strip()
+            for raw_line in proc.stdout:
+                line = raw_line.decode("utf-8", "replace").strip()
                 if not line:
                     continue
                 try:
@@ -144,7 +147,7 @@ class StdioTransport:
         line = json.dumps(payload, ensure_ascii=False)
         with self._write_lock:
             try:
-                proc.stdin.write(line + "\n")
+                proc.stdin.write(line.encode("utf-8") + b"\n")
                 proc.stdin.flush()
             except (OSError, ValueError) as exc:
                 raise McpError(f"could not write to {self._cfg.name!r}: {exc}") from exc
