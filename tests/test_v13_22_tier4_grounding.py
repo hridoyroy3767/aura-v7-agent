@@ -68,7 +68,7 @@ def vision_replies(*replies):
 def test_tier4_added_no_verb_and_no_voice_tool():
     from myagent.policy.policy import PolicyEngine
 
-    assert len(PolicyEngine().registry) == 85   # unchanged by Tier 4 (v13.26.26 later added +2 field verbs)
+    assert len(PolicyEngine().registry) == 87   # unchanged by Tier 4 (v13.26.26 later added +2 field verbs)
 
 
 # ── 1. coordinate normalization ─────────────────────────────────────────────

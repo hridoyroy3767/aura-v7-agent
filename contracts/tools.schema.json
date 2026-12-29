@@ -56,6 +56,7 @@
         "list_wifi_networks",
         "list_windows",
         "lock_pc",
+        "mcp_resource",
         "media_control",
         "move_file",
         "move_window",
@@ -64,6 +65,7 @@
         "office_set_cell",
         "office_status",
         "open_app",
+        "open_cdp_chrome",
         "open_folder",
         "open_url",
         "open_windows_settings",
@@ -2534,6 +2536,62 @@
         "additionalProperties": false,
         "required": [],
         "properties": {}
+      }
+    },
+    "open_cdp_chrome": {
+      "verb": "open_cdp_chrome",
+      "riskClass": "R1",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 10000,
+      "idempotent": false,
+      "scope": "local-reversible",
+      "returns": "launched/already_attached + port + profile_dir + pid when launched + browser version — the debugging Chrome uses a SEPARATE AURA profile (no user logins); your own Chrome is untouched",
+      "argsSpec": "url?: an http(s) page to open in the debugging Chrome after launch (1..2048)",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 2048,
+            "description": "optional http/https page to open after launch"
+          }
+        }
+      }
+    },
+    "mcp_resource": {
+      "verb": "mcp_resource",
+      "riskClass": "R0",
+      "verdict": "ALLOW",
+      "requiresApproval": false,
+      "timeoutMs": 5000,
+      "idempotent": true,
+      "scope": "read",
+      "returns": "server + mode (list|read) + resources[{uri,name,description,mimeType}] or contents — bounded, honest when disconnected",
+      "argsSpec": "server: MCP server name or id (must be connected); uri?: resource uri to read — omit to LIST the server's resources",
+      "argsSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "server"
+        ],
+        "properties": {
+          "server": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "connected MCP server name or id (MCP Manager)"
+          },
+          "uri": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "description": "resource uri to read; omit to list resources"
+          }
+        }
       }
     }
   }

@@ -217,6 +217,23 @@ EXTRA_VERBS = [
      "args": "none",
      "returns": "cancelled: whether Windows accepted the abort",
      "why": "call off a scheduled shutdown"},
+    # v13.26.31 — CDP Phase B (launch-with-consent): the user's OWN Chrome,
+    # loopback debugging port, separate AURA profile (Chrome 136+ ignores
+    # the debugging switches on the default profile). Launch happens ONLY
+    # because the user asked for browser work AURA must drive directly
+    # (rendered reads, live forms) — it is not a bundled/managed browser and
+    # the user's real profile/windows are never touched.
+    {"verb": "open_cdp_chrome", "cls": "R1",
+     "args": "url?: an http(s) page to open in the debugging Chrome after launch (1..2048)",
+     "returns": "launched/already_attached + port + profile_dir + pid when launched + browser version — the debugging Chrome uses a SEPARATE AURA profile (no user logins); your own Chrome is untouched",
+     "why": "open Chrome with loopback debugging so AURA can read rendered pages and fill/submit forms directly"},
+    # v13.26.31 — MCP resources through the agent: list what a connected MCP
+    # server exposes, then read one. Dynamic mcp__<server>__<tool> verbs
+    # cover tools; this static R0 verb covers resources (no uri = list).
+    {"verb": "mcp_resource", "cls": "R0",
+     "args": "server: MCP server name or id (must be connected); uri?: resource uri to read — omit to LIST the server's resources",
+     "returns": "server + mode (list|read) + resources[{uri,name,description,mimeType}] or contents — bounded, honest when disconnected",
+     "why": "read an MCP server's exposed resources (mail folder, database table dump, document) the user connected in MCP Manager"},
 ]
 
 
@@ -274,6 +291,16 @@ ARGS = {
     # handler before anything launches. v13.14 (user directive 2026-12-25):
     # the managed/AURA-own-browser path is REMOVED — open_url always opens in
     # the SYSTEM browser (the user's own default Chrome). No `managed` arg.
+    # v13.26.31 — CDP Phase B: optional http(s) start page; the handler
+    # re-validates the scheme before anything launches.
+    'open_cdp_chrome': dict(required=[], properties={
+        'url': {'type': 'string', 'minLength': 10, 'maxLength': 2048,
+                'description': 'optional http/https page to open after launch'}}),
+    'mcp_resource': dict(required=['server'], properties={
+        'server': {'type': 'string', 'minLength': 1, 'maxLength': 80,
+                   'description': 'connected MCP server name or id (MCP Manager)'},
+        'uri': {'type': 'string', 'minLength': 1, 'maxLength': 2048,
+                'description': 'resource uri to read; omit to list resources'}}),
     'open_url': dict(required=['url'], properties={
         'url': {'type': 'string', 'minLength': 10, 'maxLength': 2048,
                 'description': 'http/https url, e.g. https://www.youtube.com'}}),
@@ -954,6 +981,17 @@ VOICE_TOOLS = [
          description=("Turn Bluetooth on or off. Use when the user asks to switch Bluetooth. Report the new state."),
          parameters=dict(type="object", properties=dict(
              enabled=dict(type="boolean", description="true = on, false = off")), required=["enabled"])),
+    # v13.26.31 — CDP Phase B + MCP resources ride the voice path too (both
+    # ALLOW: the spoken instruction is the consent, same rule as open_app).
+    dict(name="open_cdp_chrome",
+         description=("Open the user's own Chrome with loopback debugging on a separate AURA profile, so pages can be read as rendered and forms filled/submitted directly. Use when the user asks AURA to drive the browser itself — NOT for merely opening a link (open_url does that in their normal Chrome). Optional url opens after launch."),
+         parameters=dict(type="object", properties=dict(
+             url=dict(type="string", description="optional http/https page to open after launch")))),
+    dict(name="mcp_resource",
+         description=("List or read resources of a connected MCP server (server = its name or id from MCP Manager). Without uri it lists resources[{uri,name}]; with uri it reads that resource. If the server is not connected, say so honestly and point to MCP Manager."),
+         parameters=dict(type="object", properties=dict(
+             server=dict(type="string", description="MCP server name or id"),
+             uri=dict(type="string", description="resource uri to read; omit to list")), required=["server"])),
 ]
 
 
@@ -1394,6 +1432,12 @@ IPC_OPS = {
                 'read_only': {'type': 'boolean'},
                 'server_id': {'maxLength': 80, 'minLength': 1, 'type': 'string'}},
  'required': ['server_id']},
+    'McpReadResource': {'description': 'MCP Phase 1.1 — read one resource from a connected server (resources/read), bounded; used by the MCP Manager page Read button. The agent reaches the same through the mcp_resource verb.',
+ 'direction': 'ui→runtime',
+ 'kind': 'request',
+ 'properties': {'server_id': {'maxLength': 80, 'minLength': 1, 'type': 'string'},
+                'uri': {'maxLength': 2048, 'minLength': 1, 'type': 'string'}},
+ 'required': ['server_id', 'uri']},
     'McpRemoveServer': {'description': 'MCP Phase 1 — remove a configured server (disconnects it first; its tools '
                 'unregister).',
  'direction': 'ui→runtime',
@@ -1453,8 +1497,12 @@ def _category(verb: str, cls: str) -> str:
              "media_control"):
         return "Sound & display"
     if v in ("open_url", "read_page", "list_browser_tabs", "close_browser_tab", "new_browser_tab",
-             "switch_browser_tab", "play_youtube"):
+             "switch_browser_tab", "play_youtube", "open_cdp_chrome"):
         return "Browser & media"
+    # v13.26.31: MCP-surfaced capability (static verbs that serve MCP servers;
+    # the dynamic mcp__<server>__<tool> verbs it discovers get this too).
+    if v == "mcp_resource" or v.startswith("mcp__"):
+        return "MCP"
     if v in ("open_app", "open_windows_settings", "focus_window", "move_window",
              "close_window", "set_window_state", "click_at", "click_element", "set_value", "type_keys",
              "scroll"):

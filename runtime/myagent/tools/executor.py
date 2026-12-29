@@ -360,6 +360,42 @@ def _open_url(ex: Executor, a: dict) -> dict:
     return {"url": url, "managed": False, "backend": "system", **out}
 
 
+def _open_cdp_chrome(ex: Executor, a: dict) -> dict:
+    """CDP Phase B (v13.26.31): launch the user's OWN Chrome (allow-list
+    path, never a caller-supplied command) with loopback-only debugging on
+    the separate AURA profile, so the CdpBackend can drive rendered pages
+    and live forms. The user's real profile/windows are never touched; an
+    already-answering endpoint is reported, not relaunched. On a fresh
+    launch the browser backend's probe cache is reset so the next read
+    attaches immediately instead of waiting out the failure cooldown."""
+    from .apps import ALLOW, installed_path
+    from .browser_cdp import cdp_port, launch_cdp_chrome
+    url = a.get("url") or None
+    if url:
+        from .apps import validate_web_url
+        url = validate_web_url(url)
+    chrome_exe = installed_path(ALLOW["chrome"])   # loud refusal when absent
+    out = launch_cdp_chrome(chrome_exe, port=cdp_port(), url=url)
+    backend = getattr(getattr(ex, "browser", None), "backend", None)
+    reset = getattr(backend, "reset_probe", None)
+    if callable(reset):
+        reset()
+    return {"backend": "cdp", "own_profile": False, **out}
+
+
+def _mcp_resource(ex: Executor, a: dict) -> dict:
+    """MCP Phase 1.1 (v13.26.31): list (no uri) or read (uri) the resources
+    of a connected MCP server via the manager — the same code path the MCP
+    Manager page's Read button uses."""
+    if getattr(ex, "mcp", None) is None:
+        raise ToolFailed("MCP manager unavailable in this runtime (see log) — "
+                         "resources live in MCP Manager")
+    uri = str(a.get("uri") or "").strip()
+    if uri:
+        return ex.mcp.read_resource(a["server"], uri)
+    return ex.mcp.list_resources(a["server"])
+
+
 def _click_element(ex: Executor, a: dict) -> dict:
     return ex.uia.click(a["window"], a["name"], a.get("control_type"))
 
@@ -1848,6 +1884,9 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "shutdown_pc": _shutdown_pc,
     "cancel_shutdown": _cancel_shutdown,
     "open_app": _open_app,
+    # v13.26.31 — CDP Phase B launch + MCP resources (see handlers above).
+    "open_cdp_chrome": _open_cdp_chrome,
+    "mcp_resource": _mcp_resource,
     "open_folder": _open_folder,
     "open_url": _open_url,
     # P5 — Windows UIA, capture broker, messaging (ADR-007). Backends are injected; with none

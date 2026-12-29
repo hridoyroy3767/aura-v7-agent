@@ -61,7 +61,7 @@ def _verify(verb, data):
 def test_every_implemented_verb_has_a_verifier_shape():
     # run_shell is contract-DENY and intentionally has no executor either.
     assert set(TOOLS) <= set(_REQUIRED)
-    assert len(_REQUIRED) == len(TOOLS) == 84  # v13.26.26: +double_click +new_browser_tab
+    assert len(_REQUIRED) == len(TOOLS) == 86  # v13.26.26: +double_click +new_browser_tab
 
 
 @pytest.mark.parametrize("verb,data", [

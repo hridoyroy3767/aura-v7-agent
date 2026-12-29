@@ -29,6 +29,7 @@
         "IntakeFrame",
         "McpAddServer",
         "McpConfigure",
+        "McpReadResource",
         "McpRemoveServer",
         "McpServerAction",
         "McpServers",
@@ -766,6 +767,27 @@
       },
       "required": [
         "server_id"
+      ]
+    },
+    "McpReadResource": {
+      "description": "MCP Phase 1.1 — read one resource from a connected server (resources/read), bounded; used by the MCP Manager page Read button. The agent reaches the same through the mcp_resource verb.",
+      "direction": "ui→runtime",
+      "kind": "request",
+      "properties": {
+        "server_id": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "uri": {
+          "maxLength": 2048,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "server_id",
+        "uri"
       ]
     },
     "McpRemoveServer": {

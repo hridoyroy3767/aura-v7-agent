@@ -1231,7 +1231,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             reason: vectorReason,
           },
         },
-        app: { version: '13.26.30', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
+        app: { version: '13.26.31', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
         secret_protection: (await probeSecretProtection()) === 'windows-credential-manager' ? 'provider keys: Windows Credential Manager \u00b7 memory vault: local encrypted' : 'provider keys: NOT saved (credential store unavailable) \u00b7 memory vault: local encrypted',
       },
     };
@@ -1427,6 +1427,8 @@ if (p === '/v1/memory/reindex' && m === 'POST') {
   if (mcpAction && m === 'POST') return bridgeCall('POST', '/mcp/action', { server_id: decodeURIComponent(mcpAction[1]!), action: mcpAction[2]! });
   const mcpConfigure = p.match(/^\/v1\/mcp\/servers\/([^/]+)\/configure$/);
   if (mcpConfigure && m === 'POST') return bridgeCall('POST', '/mcp/configure', { ...(body ?? {}), server_id: decodeURIComponent(mcpConfigure[1]!) });
+  const mcpResource = p.match(/^\/v1\/mcp\/servers\/([^/]+)\/resource$/);
+  if (mcpResource && m === 'POST') return bridgeCall('POST', '/mcp/resource', { ...(body ?? {}), server_id: decodeURIComponent(mcpResource[1]!) });
   const mcpOne = p.match(/^\/v1\/mcp\/servers\/([^/]+)$/);
   if (mcpOne && m === 'DELETE') return bridgeCall('POST', '/mcp/remove', { server_id: decodeURIComponent(mcpOne[1]!) });
   if (p.startsWith('/v1/mcp/')) return { status: 404, data: { error: { code: 'E_NOT_WIRED', message: 'MCP management is not available for this route.' } } };
@@ -1714,7 +1716,7 @@ export function installGen1Bridge(): void {
       const inDesktop = Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__);
       return {
         service: 'ready',
-        version: '13.26.30', platform: navigator.platform || 'windows',
+        version: '13.26.31', platform: navigator.platform || 'windows',
         packaged: inDesktop,
         shell: inDesktop ? 'Tauri 2 (WebView2)' : 'Web preview (browser — no desktop host)',
       };

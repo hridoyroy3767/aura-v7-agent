@@ -21,6 +21,9 @@ VALID_ARGS = {
     'write_file': {'path': str(ROOT / 'notes.txt'), 'content': 'hello'},
     'trash': {'path': str(ROOT / 'old.txt')},
     'open_app': {'exe_id': 'notepad'},
+    # v13.26.31 — CDP Phase B launch + MCP resources
+    'open_cdp_chrome': {},
+    'mcp_resource': {'server': 'Fake Search'},
     'open_url': {'url': 'https://www.youtube.com'},
     'click_element': {'window': 'Notepad', 'name': 'Save'},
     'set_value': {'window': 'Notepad', 'name': 'Text Editor', 'text': 'hi'},

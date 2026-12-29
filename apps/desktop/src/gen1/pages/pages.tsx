@@ -34,6 +34,7 @@ const SKILL_GROUPS: Record<string, { label: string; sub: string }> = {
   "Files & shell": { label: "Files & folders", sub: "Create, read, move and tidy files." },
   "Memory": { label: "Memory", sub: "What AURA remembers for you." },
   "Messaging & forms": { label: "Messages & forms", sub: "Send messages and fill in forms." },
+  "MCP": { label: "MCP servers", sub: "Tools and resources from servers you connect in MCP Manager." },
   "Screen & vision": { label: "Screen & vision", sub: "See your screen, explain it, and click or type when you ask." },
   "Windows control": { label: "Apps & windows", sub: "Open apps and bring windows to the front." },
 };
@@ -42,7 +43,7 @@ const SKILL_GROUPS: Record<string, { label: string; sub: string }> = {
 const CATEGORY_ICONS: Record<string, any> = {
   "Internet & research": Globe, "System": Activity, "Sound & display": Volume2,
   "Browser & media": Play, "Network": Wifi, "Files & shell": FolderOpen,
-  "Memory": Brain, "Messaging & forms": MessageSquare,
+  "Memory": Brain, "Messaging & forms": MessageSquare, "MCP": Plug,
   "Screen & vision": Eye, "Windows control": AppWindow,
 };
 function toolIcon(t: any) {
@@ -458,6 +459,17 @@ const MCP_CATEGORIES: { id: string; label: string; sub: string; icon: any; permi
   { id: "database", label: "Database", sub: "Query your databases. Reading is instant; writes ask first.", icon: Database, permission: "Read-only by default · writes ask first" },
 ];
 
+/* v13.26.31 — starter catalog. “Use” only PREFILLS the add form (nothing is
+ * downloaded or run for you): review the command, add your folder path or
+ * API-key reference, then press Add server. Commands are the servers'
+ * public npx/uvx launch lines. */
+const MCP_CATALOG: { name: string; category: string; transport: string; command: string; args: string; env: string; note: string }[] = [
+  { name: "Filesystem", category: "files", transport: "stdio", command: "npx", args: "-y @modelcontextprotocol/server-filesystem C:\\Users\\you\\Documents", env: "", note: "বদলে নিজের যেকোনো folder-এর path বসান — AURA ঐ folder-এর মধ্যেই পড়তে/লিখতে পারবে।" },
+  { name: "Brave Search", category: "web_search", transport: "stdio", command: "npx", args: "-y @modelcontextprotocol/server-brave-search", env: '{"BRAVE_API_KEY": "$secret:BRAVE_API_KEY"}', note: "Free API key লাগবে (brave.com/search/api) — key-টা নিজের PC-র env-এ AURA_MCP_SECRET_BRAVE_API_KEY নামে রাখুন, config-এ লিখবেন না।" },
+  { name: "Fetch (web page reader)", category: "web_search", transport: "stdio", command: "uvx", args: "mcp-server-fetch", env: "", note: "uvx লাগবে (একবার: pip install uv) — URL দিলে page-এর markdown এনে দেয়।" },
+  { name: "SQLite database", category: "database", transport: "stdio", command: "uvx", args: "mcp-server-sqlite --db-path C:\\path\\to\\data.db", env: "", note: "--db-path বদলে নিজের .db file-এর path বসান। uvx লাগবে।" },
+];
+
 export function McpPage() {
   const [servers, setServers] = useState<any[]>([]); const [activity, setActivity] = useState<any[]>([]);
   const [loaded, setLoaded] = useState(false); const [busy, setBusy] = useState("");
@@ -467,6 +479,20 @@ export function McpPage() {
   const [headersText, setHeadersText] = useState(""); const [envText, setEnvText] = useState("");
   const [connectNow, setConnectNow] = useState(true); const [autoConnect, setAutoConnect] = useState(false); const [readOnly, setReadOnly] = useState(false);
   const [importText, setImportText] = useState(""); const [exportText, setExportText] = useState("");
+  const [readOut, setReadOut] = useState<{ server_id: string; title: string; text: string } | null>(null);
+  const useCatalog = (c: (typeof MCP_CATALOG)[number]) => {
+    setName(c.name); setCategory(c.category); setTransport(c.transport);
+    setCommand(c.command); setArgsText(c.args); setEnvText(c.env);
+    setHeadersText(""); setUrl(""); setCwd("");
+    toast(`“${c.name}” form-এ বসানো হয়েছে — দেখে নিন, তারপর Add server চাপুন।`);
+  };
+  const readResource = async (s: any, uri: string) => {
+    try {
+      const r = await post(`/v1/mcp/servers/${s.id}/resource`, { uri });
+      setReadOut({ server_id: s.id, title: `${s.name} · ${uri}`, text: JSON.stringify(r.contents ?? r, null, 2) });
+      load();
+    } catch (e) { toast(errText(e), true); }
+  };
   const load = async () => { try { const r = await get("/v1/mcp"); setServers(r.servers ?? []); setActivity(r.recent_activity ?? []); } catch (e) { toast(errText(e), true); } finally { setLoaded(true); } };
   useEffect(() => { load(); }, []);
   const parseObj = (text: string, label: string): Record<string, string> => {
@@ -522,6 +548,22 @@ export function McpPage() {
           <div className="tl-args">{c.permission}</div>
         </div>
       </div>; })}
+    </div>
+
+    <div className="card" style={{ marginBottom: 18 }}>
+      <h4 style={{ marginTop: 0, display: "flex", alignItems: "center", gap: 8 }}><Package size={16} /> Catalog — popular servers</h4>
+      <div className="tl-args" style={{ marginBottom: 10 }}>“Use” চাপলে form-টা ভরে যাবে মাত্র — কিছু download বা run হবে না। Command দেখে নিজের path/key-reference ঠিক করে তবেই Add server চাপুন।</div>
+      <div className="tl-grid">
+        {MCP_CATALOG.map((c) => <div key={c.name} className="tl-card">
+          <span className="tl-icon"><Plug size={20} /></span>
+          <div style={{ minWidth: 0 }}>
+            <div className="tl-name">{c.name} <span className="sk-badge blue" style={{ marginLeft: 6 }}>{MCP_CATEGORIES.find((x) => x.id === c.category)?.label ?? c.category}</span></div>
+            <div className="tl-desc">{c.command} {c.args}</div>
+            <div className="tl-args">{c.note}</div>
+            <button className="mini" style={{ marginTop: 6 }} onClick={() => useCatalog(c)}><Plus size={13} /> Use this</button>
+          </div>
+        </div>)}
+      </div>
     </div>
 
     <div className="card" style={{ marginBottom: 18 }}>
@@ -592,6 +634,21 @@ export function McpPage() {
           {t.description && <span style={{ color: "#7d8b94", fontSize: 12 }}>{t.description}</span>}
         </div>)}
       </div> : s.state === "connected" ? <div className="tl-args" style={{ marginTop: 8 }}>Connected, but this server advertised no tools.</div> : null}
+      {s.resource_list?.length ? <div style={{ marginTop: 10 }}>
+        <div className="tl-args" style={{ marginBottom: 6 }}>Resources এই server দেয় {readOut?.server_id === s.id && <button className="mini" style={{ marginLeft: 8 }} onClick={() => setReadOut(null)}>Read output লুকান</button>}</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {s.resource_list.map((r: any) => <div key={r.uri} style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
+            <span className="tl-verb">{r.uri}</span>
+            {r.name && <b style={{ fontSize: 13 }}>{r.name}</b>}
+            {r.description && <span style={{ color: "#7d8b94", fontSize: 12 }}>{r.description}</span>}
+            <button className="mini" onClick={() => readResource(s, r.uri)}>Read</button>
+          </div>)}
+        </div>
+        {readOut?.server_id === s.id && readOut && <div style={{ marginTop: 10 }}>
+          <div className="tl-args" style={{ marginBottom: 6 }}>{readOut.title}</div>
+          <textarea className="smallin" rows={8} readOnly style={{ width: "100%" }} value={readOut.text} />
+        </div>}
+      </div> : null}
     </div>)}
     {!servers.length && loaded && <div className="hl-note">No MCP servers yet. Add one above — for example a web-search server — connect it, and its tools join AURA automatically. Until a server is connected, the list above is honestly empty: no tools are invented.</div>}
     {exportText && <div className="card" style={{ marginTop: 12 }}><h4 style={{ marginTop: 0 }}>Exported configuration</h4><div className="tl-args" style={{ marginBottom: 6 }}>Secret values are shown only as $secret: references — real keys never leave your secret store.</div><textarea className="smallin" rows={8} readOnly style={{ width: "100%" }} value={exportText} /><button className="mini" style={{ marginTop: 8 }} onClick={() => setExportText("")}>Close</button></div>}

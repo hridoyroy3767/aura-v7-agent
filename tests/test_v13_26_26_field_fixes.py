@@ -229,7 +229,7 @@ def test_contract_has_both_new_verbs_as_allow():
     schema = json.loads((ROOT / "contracts" / "tools.schema.json").read_text(
         encoding="utf-8"))
     verbs = schema["x-verbs"]
-    assert len(verbs) == 85
+    assert len(verbs) == 87
     for name in ("double_click", "new_browser_tab"):
         assert verbs[name]["verdict"] == "ALLOW", name
         assert verbs[name]["riskClass"] == "R2", name

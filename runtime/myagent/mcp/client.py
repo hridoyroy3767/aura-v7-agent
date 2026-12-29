@@ -333,6 +333,9 @@ class McpClient:
     def list_prompts(self) -> list[dict]:
         return self._list("prompts/list")
 
+    def read_resource(self, uri: str, timeout: float = 15.0) -> dict:
+        return self.transport.request("resources/read", {"uri": uri}, timeout=timeout)
+
     def call_tool(self, name: str, arguments: dict, timeout: float = 30.0) -> dict:
         result = self.transport.request(
             "tools/call", {"name": name, "arguments": arguments}, timeout=timeout)

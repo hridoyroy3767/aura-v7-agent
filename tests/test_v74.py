@@ -238,7 +238,7 @@ def test_voice_tools_are_generated_r0r1_and_identical_everywhere():
     sys.path.insert(0, str(ROOT.parent / "agent"))
     from gen_contracts import VOICE_RISK_OK as screen_r2  # v13.16: renamed (was VOICE_R2_OK)
     names = [t["name"] for t in rust_side]
-    assert len(names) == 84 and len(set(names)) == 84   # v13.16: every ALLOW verb (was 42); v13.20: +2; v13.26.26: +2 (double_click, new_browser_tab)
+    assert len(names) == 86 and len(set(names)) == 86   # v13.16: every ALLOW verb (was 42); v13.20: +2; v13.26.26: +2 (double_click, new_browser_tab)
     for name in names:
         assert name in risk, f"{name} missing from the contract"
         assert risk[name] in ("R0", "R1") or name in screen_r2, \

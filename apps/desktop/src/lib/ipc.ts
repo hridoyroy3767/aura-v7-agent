@@ -20,7 +20,7 @@ export type Op =
   | 'SkillDraftApprove' | 'SkillDraftReject' | 'SkillExecute'
   | 'SkillMarketplace' | 'SkillMarketplaceInstall' | 'SkillSyncExport'
   | 'SkillSyncImport' | 'SkillExecutableTrust' | 'SkillExecutableSet'
-  | 'McpServers' | 'McpAddServer' | 'McpRemoveServer' | 'McpServerAction' | 'McpConfigure'
+  | 'McpServers' | 'McpAddServer' | 'McpRemoveServer' | 'McpServerAction' | 'McpConfigure' | 'McpReadResource'
 
 export interface Envelope<T = unknown> {
   v: 7
@@ -140,6 +140,7 @@ const OP_SCHEMA: Record<Op, { required: string[]; allowed: string[] }> = {
   McpRemoveServer: { required: ['server_id'], allowed: ['server_id'] },
   McpServerAction: { required: ['server_id', 'action'], allowed: ['server_id', 'action'] },
   McpConfigure: { required: ['server_id'], allowed: ['server_id', 'read_only', 'enabled', 'auto_connect'] },
+  McpReadResource: { required: ['server_id', 'uri'], allowed: ['server_id', 'uri'] },
 }
 
 /** Mirror of the runtime's envelope rule: reject, do not ignore. */

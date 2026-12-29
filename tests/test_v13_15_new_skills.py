@@ -63,7 +63,7 @@ NEW_VERBS = {
 
 def test_registry_growth_and_smart_approval_scope():
     reg = PolicyEngine().registry
-    assert len(reg) == 85  # v13.26.26: +2 field verbs
+    assert len(reg) == 87  # v13.26.26: +2 field verbs
     assert NEW_VERBS <= set(reg)
     # v13.25.10 supersedes the v13.25.3 five-verb "smart" scope: the five
     # high-impact verbs PLUS the four data-moving file verbs park.
@@ -77,7 +77,7 @@ def test_voice_list_covers_every_allow_verb():
     raw = json.load(open(ROOT / "apps/desktop/src/lib/voice-tools.json", encoding="utf-8"))
     names = raw if isinstance(raw, list) else raw["tools"]
     names = [t["name"] if isinstance(t, dict) else t for t in names]
-    assert len(names) == 84 and len(set(names)) == 84   # v13.16: all ALLOW verbs; +1/+2/+3/+2 by v13.20; v13.26.26: +2
+    assert len(names) == 86 and len(set(names)) == 86   # v13.16: all ALLOW verbs; +1/+2/+3/+2 by v13.20; v13.26.26: +2
     assert "run_shell" not in names                     # R5 DENY — never declared
     for joined in ("write_file", "read_file", "remember_memory", "forget_memory",
                    "search_files", "get_clipboard", "set_clipboard", "calculate",
@@ -90,7 +90,7 @@ def test_voice_list_covers_every_allow_verb():
 
 def test_desktop_registry_72_no_other_category():
     desk = json.load(open(ROOT / "apps/desktop/src/lib/tool-registry.json", encoding="utf-8"))
-    assert len(desk) == 85  # v13.26.26: +2 field verbs
+    assert len(desk) == 87  # v13.26.26: +2 field verbs
     cats = {t["category"] for t in desk}
     assert "Other" not in cats
     assert NEW_VERBS <= {t["verb"] for t in desk}

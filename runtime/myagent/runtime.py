@@ -281,6 +281,11 @@ class Runtime:
         async def mcp_configure(payload: dict) -> dict:
             return self.handle_mcp_configure(payload)
 
+        @bridge.op("McpReadResource")
+        async def mcp_read_resource(payload: dict) -> dict:
+            return await asyncio.to_thread(
+                self.handle_mcp_read_resource, payload)
+
         @bridge.op("SkillEnable")
         async def skill_enable(payload: dict) -> dict:
             return self.handle_skill_enable(payload)
@@ -1310,6 +1315,10 @@ class Runtime:
             read_only=payload.get("read_only"),
             enabled=payload.get("enabled"),
             auto_connect=payload.get("auto_connect"))
+
+    def handle_mcp_read_resource(self, payload: dict) -> dict:
+        return self._mcp_or_raise().read_resource(
+            str(payload.get("server_id") or ""), str(payload.get("uri") or ""))
 
     def handle_skill_enable(self, payload: dict) -> dict:
         return self._skills_or_raise().enable(str(payload.get("id") or ""))

@@ -190,7 +190,7 @@ async function buildStatus(): Promise<Status> {
     if (mr.ok && typeof mr.result?.stats?.total === 'number') memoryTotal = mr.result.stats.total;
   } catch { /* honest null — partial failure must not blank other diagnostics */ }
   return {
-    version: '13.26.30', health,
+    version: '13.26.31', health,
     activity,
     metrics,
     checks,
@@ -932,6 +932,7 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
   if (path === '/mcp/remove' && m === 'POST') return mcpOp('McpRemoveServer', (body ?? {}) as Record<string, unknown>);
   if (path === '/mcp/action' && m === 'POST') return mcpOp('McpServerAction', (body ?? {}) as Record<string, unknown>);
   if (path === '/mcp/configure' && m === 'POST') return mcpOp('McpConfigure', (body ?? {}) as Record<string, unknown>);
+  if (path === '/mcp/resource' && m === 'POST') return mcpOp('McpReadResource', (body ?? {}) as Record<string, unknown>);
   if (path === '/registry' && m === 'GET') {
     return { status: 200, body: { tools: toolRegistry, voice: voiceToolNames } };
   }

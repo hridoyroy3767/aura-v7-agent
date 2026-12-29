@@ -133,10 +133,10 @@ describe('Gen-1 dashboard', () => {
 });
 
 describe('Skills page (capability registry)', () => {
-  it('shows friendly counts: runs instantly + not allowed = 78, plus by voice (v13.15; v13.17: +set_window_state; v13.26.26: +2)', async () => {
+  it('shows friendly counts: runs instantly + not allowed = 87, plus by voice (v13.15; v13.17: +set_window_state; v13.26.26: +2; v13.26.31: +2)', async () => {
     render(<SkillsPage />);
-    expect(await screen.findByText('85 things AURA can do')).toBeTruthy();
-    expect(screen.getByText('84 run instantly · 1 not allowed · 84 by voice')).toBeTruthy();
+    expect(await screen.findByText('87 things AURA can do')).toBeTruthy();
+    expect(screen.getByText('86 run instantly · 1 not allowed · 86 by voice')).toBeTruthy();
     // human titles first, technical verb id small beside them
     expect(screen.getByText('Run shell')).toBeTruthy();
     expect(screen.getByText('not allowed')).toBeTruthy();
@@ -146,7 +146,7 @@ describe('Skills page (capability registry)', () => {
 
   it('filters: By voice hides silent verbs; Runs instantly hides run_shell; search narrows', async () => {
     render(<SkillsPage />);
-    await screen.findByText('85 things AURA can do');
+    await screen.findByText('87 things AURA can do');
     fireEvent.click(screen.getByText('By voice'));
     expect(screen.getByText('Get weather')).toBeTruthy();
     expect(screen.queryByText('Run shell')).toBeNull();
@@ -161,7 +161,7 @@ describe('Skills page (capability registry)', () => {
 
   it('groups render with plain subtitles and there is no leftover Other group', async () => {
     render(<SkillsPage />);
-    await screen.findByText('85 things AURA can do');
+    await screen.findByText('87 things AURA can do');
     expect(screen.getByText('Apps & windows')).toBeTruthy();
     expect(screen.getByText('Open apps and bring windows to the front.')).toBeTruthy();
     expect(screen.getByText('Files & folders')).toBeTruthy();
@@ -173,7 +173,7 @@ describe('Skills page (capability registry)', () => {
 
   it('shows the Needs line only when a verb takes arguments; voice chip is per-row', async () => {
     render(<SkillsPage />);
-    await screen.findByText('85 things AURA can do');
+    await screen.findByText('87 things AURA can do');
     const newsRow = screen.getByText('Get latest news').closest('.tl-card') as HTMLElement;
     expect(within(newsRow).getByText(/Needs: topic/)).toBeTruthy();
     const volRow = screen.getByText('Get volume').closest('.tl-card') as HTMLElement;
@@ -187,7 +187,7 @@ describe('Skills page (capability registry)', () => {
 
   it('search is case-insensitive, matches titles and categories, and empties honestly', async () => {
     render(<SkillsPage />);
-    await screen.findByText('85 things AURA can do');
+    await screen.findByText('87 things AURA can do');
     const box = screen.getByPlaceholderText('Search what AURA can do…');
     fireEvent.change(box, { target: { value: 'WEATHER' } });
     expect(await screen.findByText('Get weather')).toBeTruthy();
@@ -200,7 +200,7 @@ describe('Skills page (capability registry)', () => {
 
   it('hides the Needs line for verbs that take no arguments', async () => {
     render(<SkillsPage />);
-    await screen.findByText('85 things AURA can do');
+    await screen.findByText('87 things AURA can do');
     fireEvent.change(screen.getByPlaceholderText('Search what AURA can do…'), { target: { value: 'capture screen' } });
     const row = (await screen.findByText('Capture screen')).closest('.tl-card') as HTMLElement;
     expect(within(row).queryByText(/Needs:/)).toBeNull();

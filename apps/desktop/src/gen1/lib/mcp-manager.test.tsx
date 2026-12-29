@@ -22,6 +22,7 @@ const SERVERS = {
       url: 'https://m.example.test', command: '', args: [], cwd: '', headers: {}, env: {},
       enabled: true, read_only: false, auto_connect: false,
       state: 'connected', last_error: '', resources: 1, prompts: 0,
+      resource_list: [{ uri: 'fake://feed', name: 'Feed', description: 'The demo feed', mimeType: 'text/plain' }],
       server_info: { name: 'fake-search', version: '9' },
       tools: [
         { name: 'search_web', verb: 'mcp__fake_search__search_web', description: 'Search the live web', read_only: true, destructive: false, risk_class: 'R0', verdict: 'ALLOW', input_schema: {} },
@@ -49,6 +50,7 @@ const stub: Transport = {
     if (op === 'McpServerAction') return { v: 7, id: 'm', op, ok: true, result: { ok: true } } as never;
     if (op === 'McpConfigure') return { v: 7, id: 'm', op, ok: true, result: { ok: true } } as never;
     if (op === 'McpRemoveServer') return { v: 7, id: 'm', op, ok: true, result: { ok: true } } as never;
+    if (op === 'McpReadResource') return { v: 7, id: 'm', op, ok: true, result: { server: 'Fake Search', server_id: 's1', mode: 'read', uri: 'fake://feed', contents: [{ uri: 'fake://feed', mimeType: 'text/plain', text: 'feed-body-123' }], truncated: false } } as never;
     return { v: 7, id: 'x', op, ok: true, result: { ok: true } } as never;
   },
 };
@@ -105,6 +107,30 @@ describe('MCP Manager page', () => {
       expect(cfg.transport).toBe('http');
       expect(cfg.url).toBe('https://m2.example.test');
     });
+  });
+
+  it('catalog prefills the add form (Filesystem first)', async () => {
+    render(<McpPage />);
+    await screen.findByText('Fake Search');
+    expect(screen.getByText('Catalog — popular servers')).toBeTruthy();
+    const useButtons = screen.getAllByRole('button', { name: /Use this/ });
+    expect(useButtons.length).toBe(4);
+    fireEvent.click(useButtons[0]!);
+    const nameInput = screen.getByPlaceholderText(/Server name/) as HTMLInputElement;
+    expect(nameInput.value).toBe('Filesystem');
+    const argsInput = screen.getByPlaceholderText(/Arguments, space-separated/) as HTMLInputElement;
+    expect(argsInput.value).toContain('@modelcontextprotocol/server-filesystem');
+  });
+
+  it('resource Read button drives McpReadResource and shows the body', async () => {
+    render(<McpPage />);
+    await screen.findByText('Fake Search');
+    fireEvent.click(screen.getByRole('button', { name: 'Read' }));
+    await waitFor(() => {
+      const hit = calls.find((c) => c.op === 'McpReadResource');
+      expect(hit?.payload).toEqual({ server_id: 's1', uri: 'fake://feed' });
+    });
+    expect(await screen.findByDisplayValue(/feed-body-123/)).toBeTruthy();
   });
 
   it('dashboard shows the MCP node', async () => {

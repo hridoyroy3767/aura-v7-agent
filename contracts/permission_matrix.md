@@ -2,7 +2,7 @@
 
 Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.
 
-- verbs: **85**
+- verbs: **87**
 - approval-required: **9**
 - denied: **1**
 
@@ -18,6 +18,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `list_browser_tabs` | R0 | ALLOW | no | 5s | yes | read |
 | `list_wifi_networks` | R0 | ALLOW | no | 5s | yes | read |
 | `list_windows` | R0 | ALLOW | no | 5s | yes | read |
+| `mcp_resource` | R0 | ALLOW | no | 5s | yes | read |
 | `read_document` | R0 | ALLOW | no | 5s | yes | read |
 | `read_file` | R0 | ALLOW | no | 5s | yes | read |
 | `read_page` | R0 | ALLOW | no | 5s | yes | read |
@@ -42,6 +43,7 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `move_window` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `office_status` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `open_app` | R1 | ALLOW | no | 10s | no | local-reversible |
+| `open_cdp_chrome` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `open_folder` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `open_url` | R1 | ALLOW | no | 10s | no | local-reversible |
 | `open_windows_settings` | R1 | ALLOW | no | 10s | no | local-reversible |
