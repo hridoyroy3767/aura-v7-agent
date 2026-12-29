@@ -57,6 +57,19 @@ EXTRA_VERBS = [
      "args": "target: what to click, in the user's own words (1..200 chars)",
      "returns": "clicked: x/y + the label the vision model found",
      "why": "see the screen and click what is actually there — found=false fails loudly"},
+    # v13.26.26 — field report: "chrome double click korte pare na" — there was
+    # no double-click verb; two screen_clicks a second apart are two singles.
+    {"verb": "double_click", "cls": "R2",
+     "args": "target: what to double-click, in the user's own words (1..200 chars)",
+     "returns": "double-clicked: x/y + the label the vision model found",
+     "why": "one vision locate, two rapid clicks — a real OS double-click (open/rename)"},
+    # v13.26.26 — field report: "chrome e new tab khulte pare na" — no new-tab
+    # verb existed (browser_key had no new_tab action); Ctrl+T with the same
+    # focus + tab-count read-back _close_browser_tab already proved.
+    {"verb": "new_browser_tab", "cls": "R2",
+     "args": "window?: the browser window title (default Chrome)",
+     "returns": "window + keys_sent + tab counts before/after (opened verified when countable)",
+     "why": "Ctrl+T in the user's Chrome; honest read-back, never a guessed tab"},
     {"verb": "screen_type", "cls": "R2",
      "args": "text: what to type (1..500); target?: where to type (clicked first)",
      "returns": "typed: character count + whether the target was clicked first",
@@ -275,6 +288,11 @@ ARGS = {
     'screen_click': dict(required=['target'], properties={
         'target': {'type': 'string', 'minLength': 1, 'maxLength': 200,
                     'description': "what to click, in the user's own words"}}),
+    'double_click': dict(required=['target'], properties={
+        'target': {'type': 'string', 'minLength': 1, 'maxLength': 200,
+                    'description': "what to double-click, in the user's own words"}}),
+    'new_browser_tab': dict(required=[], properties={
+        'window': {**WIN, 'description': 'the browser window to open the tab in (default Chrome)'}}),
     'screen_type': dict(required=['text'], properties={
         'text': {'type': 'string', 'minLength': 1, 'maxLength': 500,
                   'description': 'the text to type'},
@@ -610,6 +628,15 @@ VOICE_TOOLS = [
          parameters=dict(type="object", properties=dict(
              target=dict(type="string", description="what to click, in the user's own words (1..200 chars)")),
              required=["target"])),
+    dict(name="double_click",
+         description=("Double-click an element on the user's screen by its visible text/shape "
+                      "(found by vision, clicked twice rapidly at its center — a real OS "
+                      "double-click for opening or renaming). Use when the user asks to "
+                      "double-click something. Report the label/position clicked, or that "
+                      "the element was not found — never guess."),
+         parameters=dict(type="object", properties=dict(
+             target=dict(type="string", description="what to double-click, in the user's own words (1..200 chars)")),
+             required=["target"])),
     dict(name="screen_type",
          description=("Type text into the control the user points at on their screen; optionally "
                       "click target first, then type. Use only when the user explicitly asks to "
@@ -911,6 +938,10 @@ VOICE_TOOLS = [
          description=("Close a browser tab by its title text. Use when the user asks to close a tab. Report honestly whether it closed."),
          parameters=dict(type="object", properties=dict(
              tab=dict(type="string", description="the tab's title text")), required=["tab"])),
+    dict(name="new_browser_tab",
+         description=("Open a new tab in the user's Chrome window (Ctrl+T). Use when the user asks for a new tab. Report honestly whether a tab opened (tab counts before/after when countable)."),
+         parameters=dict(type="object", properties=dict(
+             window=dict(type="string", description="the browser window to open the tab in (default Chrome)")))),
     dict(name="connect_wifi",
          description=("Connect to a saved Wi-Fi network by its name (ssid). Use when the user asks to join a known network. Report the result honestly."),
          parameters=dict(type="object", properties=dict(
@@ -936,11 +967,11 @@ VOICE_TOOLS = [
 # run_shell (R5, DENY) is the one verb never declared, on any path.
 VOICE_RISK_OK = frozenset({
     # the original screen verbs (v13.11) + v13.15's three
-    "screen_click", "screen_type", "explain_screenshot",
+    "screen_click", "double_click", "screen_type", "explain_screenshot",
     "write_file", "forget_memory", "read_image_file",
     # v13.16 — the rest of the risk verbs, by the user's explicit directive
     "copy_file", "empty_recycle_bin", "move_file", "rename_file",
-    "unzip_archive", "zip_folder", "trash", "close_browser_tab",
+    "unzip_archive", "zip_folder", "trash", "close_browser_tab", "new_browser_tab",
     "fill_form", "send_message", "submit_form", "shutdown_pc",
     "record_screen", "click_at", "click_element", "close_window", "set_window_state",
     "write_document", "edit_spreadsheet", "office_insert_text", "office_set_cell",
@@ -1272,7 +1303,7 @@ def ipc_schema(m):
 # grouped for humans. The UI never invents a capability this file does not list.
 def _category(verb: str, cls: str) -> str:
     v = verb
-    if v in ("screen_click", "screen_type", "explain_screenshot", "take_screenshot",
+    if v in ("screen_click", "double_click", "screen_type", "explain_screenshot", "take_screenshot",
              "record_screen", "capture_window",
              "capture_screen", "analyze_screen", "find_ui_element", "click_ui_element",
              "verify_action"):
@@ -1280,7 +1311,7 @@ def _category(verb: str, cls: str) -> str:
     if v in ("get_volume", "set_volume", "adjust_volume", "set_mute", "set_brightness",
              "media_control"):
         return "Sound & display"
-    if v in ("open_url", "read_page", "list_browser_tabs", "close_browser_tab",
+    if v in ("open_url", "read_page", "list_browser_tabs", "close_browser_tab", "new_browser_tab",
              "switch_browser_tab", "play_youtube"):
         return "Browser & media"
     if v in ("open_app", "open_windows_settings", "focus_window", "move_window",

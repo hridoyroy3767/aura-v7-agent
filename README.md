@@ -44,11 +44,11 @@ commands and answers in the language you speak.
 
 - `apps/desktop/` — the installed desktop app: React UI (`src/gen1`), Tauri 2 + Rust host
   (`src-tauri`), the Gen-1 bridge and the real Gemini Live voice engine (`src/bridge`).
-- `runtime/myagent/` — the Python agent runtime: policy engine, planner, tools (83 verbs),
+- `runtime/myagent/` — the Python agent runtime: policy engine, planner, tools (85 verbs),
   research, memory, perception, diagnostics. Frozen into the installer by PyInstaller.
 - `contracts/` — generated JSON contracts (IPC ops, tool verbs, voice tools) — the single
   source of truth; regenerate with `python agent/gen_contracts.py`, never hand-edit.
-- `tests/` — the Python suite (1207 passing + 20 Windows-only skips, v13.26.25).
+- `tests/` — the Python suite (1221 passing + 21 Windows-only skips, v13.26.26).
 - `docs/adr/` — architecture decision records; `PRIVACY.md`, `THIRD_PARTY_NOTICES.md`,
   `RELEASE.md`, `STATUS.md`.
 
@@ -82,7 +82,7 @@ Evidence is reported in tiers — a lower tier never upgrades a claim to a highe
   planner + policy path; executable skills run only behind an OFF-by-default engine toggle + per-digest trust).
   Voice/chat draft approval, marketplace index installs (digest-verified, land disabled) and
   folder-based library sync (Drive/Dropbox) included.
-  Counts: pytest 1207 passed / 20 skipped, vitest 322 passed, `tsc --noEmit` clean,
+  Counts: pytest 1221 passed / 21 skipped, vitest 323 passed, `tsc --noEmit` clean,
   `audit.sh` 93 passed / 0 failed / 1 skipped.
 - **Mock verified only**: provider HTTP shapes, Gemini Live token minting (error surfaces are
   real HTTP errors; a successful live session needs a real key + network), screen capture /

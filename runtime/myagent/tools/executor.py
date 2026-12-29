@@ -61,8 +61,8 @@ _WINDOW_VERBS = frozenset({"open_app", "open_url", "open_windows_settings",
 #: engine calls (the click path's own analyze step) are NOT verbs and stay
 #: ungated — the gate judges the top-level request only.
 _PC_CONTROL_VERBS = _WINDOW_VERBS | frozenset({
-    "screen_click", "screen_type", "click_ui_element",
-    "click_element", "set_value", "browser_key"})
+    "screen_click", "double_click", "screen_type", "click_ui_element",
+    "click_element", "set_value", "browser_key", "new_browser_tab"})
 _OBSERVATION_VERBS = frozenset({
     "take_screenshot", "record_screen", "capture_screen", "capture_window",
     "analyze_screen", "explain_screenshot", "find_ui_element",
@@ -640,6 +640,35 @@ def _close_browser_tab(ex: Executor, a: dict) -> dict:
             "note": "Ctrl+W sent to your Chrome (system browser)"}
 
 
+def _new_browser_tab(ex: Executor, a: dict) -> dict:
+    # v13.26.26 — field gap: "chrome e new tab khulte pare na". browser_key
+    # had no new-tab action, so Ctrl+T never reached the planner. Mirror
+    # _close_browser_tab: focus the user's Chrome (verified foreground),
+    # Ctrl+T, then read the tab list back through UIA — honest counts,
+    # never a guessed tab.
+    window = str(a.get("window") or "Chrome").strip()
+    wins = _windows_named(ex, window) or _windows_named(ex, "Chrome") \
+        or _windows_named(ex, "Edge") or _windows_named(ex, "Firefox")
+    if not wins:
+        raise ToolFailed(f"no browser window is open for '{window}' — there is nowhere to open a tab")
+    window = wins[0]
+
+    def _tab_count() -> int | None:
+        try:
+            listed = ex.uia.list_tabs(window)
+            return sum(len(t_) for t_ in (listed.values() if isinstance(listed, dict) else []))
+        except Exception:  # noqa: BLE001 — UIA read-back is best-effort evidence
+            return None
+
+    before_count = _tab_count()
+    ex.inputs.focus(window)   # verified foreground — loud if blocked
+    ex.inputs.type_keys(window, "^{t}")
+    after_count = _tab_count()
+    return {"window": window, "keys_sent": "^{t}", "opened": True,
+            "tabs_before": before_count, "tabs_after": after_count,
+            "note": "Ctrl+T sent to your browser (system browser)"}
+
+
 def _switch_browser_tab(ex: Executor, a: dict) -> dict:
     window = str(a.get("window", "")).strip()
     if not window:
@@ -776,15 +805,39 @@ def _resolve_target_window(mgr, raw) -> tuple[int, str] | None:
             fg = int(api.get_foreground() or 0)
             if not fg:
                 return None
+            # FIELD BUG (v13.26.26, HP log 14:14:57): while the user speaks,
+            # the FOREGROUND window is AURA's own (mic pill / overlay), so
+            # "current window" resolved to us and WM_CLOSE was posted to
+            # ourselves — refused in 71 ms. When the enumeration actually
+            # contains the foreground window and it is OURS, take the first
+            # non-own window in z-order instead. When the enumeration is
+            # stale/empty (foreground absent from it), trust the foreground
+            # API itself — the pre-v13.26.26 behaviour.
             title = token or "current window"
+            fallback = None
+            fg_seen_own = False
+            fg_seen = False
+            is_own = getattr(mgr, "_is_own", None)
             try:
                 for w in mgr.enumerate_windows():
+                    own = bool(is_own(w)) if callable(is_own) else False
                     if int(w.get("hwnd") or 0) == fg:
-                        title = str(w.get("title") or title)
-                        break
+                        fg_seen = True
+                        if own:
+                            fg_seen_own = True
+                            continue
+                        return fg, str(w.get("title") or title)
+                    if own:
+                        continue
+                    if fallback is None:
+                        fallback = (int(w.get("hwnd") or 0),
+                                    str(w.get("title") or title))
             except Exception:  # noqa: BLE001 — the title is a bonus, hwnd is the fact
                 pass
-            return fg, title
+            if fg_seen_own:
+                return fallback
+            if not fg_seen:
+                return fg, title
         win = mgr.find_window(token=token)
     except Exception:  # noqa: BLE001 — no backend / no match: caller decides
         return None
@@ -1038,6 +1091,14 @@ def _screen_click(ex: Executor, a: dict) -> dict:
     click its center. The pixels leave the machine only for this one vision call,
     for the click the user just asked for. Not found = a loud failure, never a guess."""
     return _require_vision_control(ex).click_target(a["target"])
+
+
+def _double_click(ex: Executor, a: dict) -> dict:
+    """R2 (v13.26.26): field gap — "chrome double click korte pare na". Two
+    screen_clicks a second apart are two singles; Chrome never sees the
+    second press inside the double-click interval. One vision locate, two
+    rapid presses at the SAME point via the pointer backend's double-click."""
+    return _require_vision_control(ex).double_click_target(a["target"])
 
 
 def _screen_type(ex: Executor, a: dict) -> dict:
@@ -1785,6 +1846,7 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "explain_screenshot": _explain_screenshot,
     # v13.0 — vision-based screen control: locate by looking, then act (R2).
     "screen_click": _screen_click,
+    "double_click": _double_click,
     "screen_type": _screen_type,
     # v13.12 — the Computer Use Engine (5 verbs; click is R1 — the user asked for it).
     "capture_screen": _capture_screen,
@@ -1794,6 +1856,7 @@ TOOLS: dict[str, Callable[[Executor, dict], dict]] = {
     "verify_action": _verify_action,
     "media_control": _media_control,
     "close_browser_tab": _close_browser_tab,
+    "new_browser_tab": _new_browser_tab,
     "switch_browser_tab": _switch_browser_tab,
     "recall_memory": _recall_memory,
     "remember_memory": _remember_memory,

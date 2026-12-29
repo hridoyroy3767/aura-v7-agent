@@ -346,6 +346,22 @@
     }
   },
   {
+    "name": "double_click",
+    "description": "Double-click an element on the user's screen by its visible text/shape (found by vision, clicked twice rapidly at its center — a real OS double-click for opening or renaming). Use when the user asks to double-click something. Report the label/position clicked, or that the element was not found — never guess.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string",
+          "description": "what to double-click, in the user's own words (1..200 chars)"
+        }
+      },
+      "required": [
+        "target"
+      ]
+    }
+  },
+  {
     "name": "screen_type",
     "description": "Type text into the control the user points at on their screen; optionally click target first, then type. Use only when the user explicitly asks to type/enter text on the screen. text = exactly what to type, nothing added; target = optional element to click before typing. It runs as soon as the user asks. Report what actually happened — where the text went or that the target was not found.",
     "parameters": {
@@ -1374,6 +1390,19 @@
       "required": [
         "tab"
       ]
+    }
+  },
+  {
+    "name": "new_browser_tab",
+    "description": "Open a new tab in the user's Chrome window (Ctrl+T). Use when the user asks for a new tab. Report honestly whether a tab opened (tab counts before/after when countable).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "window": {
+          "type": "string",
+          "description": "the browser window to open the tab in (default Chrome)"
+        }
+      }
     }
   },
   {

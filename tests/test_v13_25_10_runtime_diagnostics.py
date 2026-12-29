@@ -5,7 +5,7 @@ Pins:
   process facts merged after the OS backend; unavailable reads stay None.
 - embedding_stats(): enabled/model/indexed/total are real ledger reads;
   last_indexed_at comes from MAX(created_at) (None when nothing indexed).
-- The generated contract: 83 verbs = 73 ALLOW / 9 CONFIRM / 1 DENY
+- The generated contract: 85 verbs = 75 ALLOW / 9 CONFIRM / 1 DENY
   (the counts the System Status page now derives instead of hardcoding 46).
 - Verifier evidence shapes exist for the newly-confirming file verbs and
   their siblings (without them an approved action reported FAILED after
@@ -85,8 +85,8 @@ def test_contract_verdict_counts_match_status_page_derivation():
     verbs = json.loads((ROOT / "contracts" / "tools.schema.json").read_text())["x-verbs"]
     from collections import Counter
     counts = Counter(s["verdict"] for s in verbs.values())
-    assert len(verbs) == 83
-    assert counts == {"ALLOW": 73, "CONFIRM": 9, "DENY": 1}
+    assert len(verbs) == 85
+    assert counts == {"ALLOW": 75, "CONFIRM": 9, "DENY": 1}
 
 
 def test_verifier_shapes_exist_for_confirming_file_verbs():

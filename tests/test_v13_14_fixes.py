@@ -133,7 +133,7 @@ def test_only_the_nine_approval_verbs_need_approval():
     assert sorted(v for v, s in reg.items() if s["requiresApproval"]) == CONFIRM_NINE
     assert sorted(v for v, s in reg.items() if s["verdict"] == "CONFIRM") == CONFIRM_NINE
     assert [v for v, s in reg.items() if s["verdict"] == "DENY"] == ["run_shell"]
-    assert sum(1 for s in reg.values() if s["verdict"] == "ALLOW") == 73
+    assert sum(1 for s in reg.values() if s["verdict"] == "ALLOW") == 75  # v13.26.26: +2 field verbs
 
 
 def test_explain_screenshot_executes_without_any_approval(tmp_path, monkeypatch):

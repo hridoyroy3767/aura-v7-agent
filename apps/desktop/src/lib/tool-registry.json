@@ -560,6 +560,16 @@
     "args": "path: source file; dest: destination path or an existing folder"
   },
   {
+    "verb": "double_click",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Screen & vision",
+    "description": "double-clicked: x/y + the label the vision model found",
+    "args": "target: what to double-click, in the user's own words (1..200 chars)"
+  },
+  {
     "verb": "edit_spreadsheet",
     "risk_class": "R2",
     "requires_approval": false,
@@ -618,6 +628,16 @@
     "category": "Files & shell",
     "description": "from + to + bytes",
     "args": "path: source file or folder; dest: destination path or an existing folder"
+  },
+  {
+    "verb": "new_browser_tab",
+    "risk_class": "R2",
+    "requires_approval": false,
+    "verdict": "ALLOW",
+    "scope": "local-modify",
+    "category": "Browser & media",
+    "description": "window + keys_sent + tab counts before/after (opened verified when countable)",
+    "args": "window?: the browser window title (default Chrome)"
   },
   {
     "verb": "office_insert_text",

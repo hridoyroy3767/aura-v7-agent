@@ -1,6 +1,6 @@
 # AURA — build status
 
-Last updated: 2026-12-28 · v13.26.25 · every number below is reproducible with the
+Last updated: 2026-12-29 · v13.26.26 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -11,15 +11,15 @@ commands in `README.md`.
   a new installer is produced only on explicit user request — never by default.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
-  Logs & Diagnostics. 322 vitest tests / 44 files, `tsc --noEmit` clean.
-- **Runtime:** 83 verbs — 73 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), DB schema v8, generated
+  Logs & Diagnostics. 323 vitest tests / 44 files, `tsc --noEmit` clean.
+- **Runtime:** 85 verbs — 75 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), DB schema v8, generated
   from `agent/aura_model.json`; 32 IPC ops; deny-by-default policy engine (HMAC-bound
   approval tokens, 120 s, single-use); offline local intents (Bangla + English);
   OpenRouter-first web research with DuckDuckGo/Bing fallback; encrypted consented memory
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1207 pytest passed, 20 skipped
+  1221 pytest passed, 21 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -60,12 +60,38 @@ commands in `README.md`.
   the five CONFIRM verbs above), `verify_action` (re-read the screen;
   `checked:false` is never a pass).
   Window verbs: `set_window_state` (minimize/maximize/restore, HWND-verified),
-  `close_window` (WM_CLOSE + verified), `close_browser_tab` (select + Ctrl+W in the
-  user's Chrome).
+  `close_window` (WM_CLOSE + verified; "current window" skips AURA's own windows,
+  v13.26.26), `close_browser_tab` (select + Ctrl+W in the user's Chrome),
+  `new_browser_tab` (Ctrl+T with UIA tab-count read-back), `double_click` (one
+  vision locate, two rapid presses — a real OS double-click).
 - **Browser:** web links and YouTube always open in Chrome (user directive; the system
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.26 — Field fixes: transient overlay, real "close this window", double-click + new-tab verbs (2026-12-29)
+
+HP field report on v13.26.25 (black screen confirmed fixed; desktop screenshot +
+session log reviewed) raised three verb failures and one cosmetic issue:
+
+- **No permanent screen border.** The teal fullscreen outline is transient now:
+  opacity 0 while AURA is quiet, fading in only while an action runs (2.5 s tail
+  after the last action) — the pill and click marker were already transient.
+- **`close_window` on "current window" actually closes.** While the user speaks,
+  the foreground window is AURA's own (mic pill / overlay), so resolution returned
+  our own HWND and WM_CLOSE was posted to ourselves — refused in 71 ms
+  ("Windows would not send the close to 'current window'"). `_resolve_target_window`
+  now skips AURA's own windows (pid/title guard, like `find_window`) and takes the
+  first non-own window in z-order; a stale enumeration still trusts the foreground.
+- **`double_click` verb (new, R2 ALLOW).** One vision locate + two rapid presses at
+  the same point (`WindowsPointerBackend.double_click_abs`); two `screen_click`s
+  seconds apart never form a double-click in Chrome.
+- **`new_browser_tab` verb (new, R2 ALLOW).** Ctrl+T in the user's Chrome with
+  verified focus and UIA tab-count read-back before/after, mirroring
+  `close_browser_tab` (that gap is why "new tab kholo" could never work).
+- Contract regenerated: 85 verbs = 75 ALLOW / 9 CONFIRM / 1 DENY; 84 voice tools.
+  Gates: pytest 1221 passed / 21 skipped, Vitest 323 passed / 44 files, tsc clean.
+  Pins: `tests/test_v13_26_26_field_fixes.py` + overlay Vitest case.
 
 ## v13.26.1 — Skill Engine completed: voice draft approval, restricted executable execution, marketplace + sync (2026-12-27)
 

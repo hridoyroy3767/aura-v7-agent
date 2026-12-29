@@ -2,7 +2,7 @@
 
 Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by hand.
 
-- verbs: **83**
+- verbs: **85**
 - approval-required: **9**
 - denied: **1**
 
@@ -64,12 +64,14 @@ Generated from `AURA_v7_model.json` by `agent/gen_contracts.py`. Do not edit by 
 | `close_window` | R2 | ALLOW | no | 15s | no | local-modify |
 | `connect_wifi` | R2 | ALLOW | no | 15s | no | local-modify |
 | `copy_file` | R2 | CONFIRM | yes | 15s | no | local-modify |
+| `double_click` | R2 | ALLOW | no | 15s | no | local-modify |
 | `edit_spreadsheet` | R2 | ALLOW | no | 15s | no | local-modify |
 | `empty_recycle_bin` | R2 | CONFIRM | yes | 15s | no | local-modify |
 | `explain_screenshot` | R2 | ALLOW | no | 15s | no | local-modify |
 | `fill_form` | R2 | ALLOW | no | 15s | no | local-modify |
 | `forget_memory` | R2 | ALLOW | no | 15s | no | local-modify |
 | `move_file` | R2 | CONFIRM | yes | 15s | no | local-modify |
+| `new_browser_tab` | R2 | ALLOW | no | 15s | no | local-modify |
 | `office_insert_text` | R2 | ALLOW | no | 15s | no | local-modify |
 | `office_set_cell` | R2 | ALLOW | no | 15s | no | local-modify |
 | `read_image_file` | R2 | ALLOW | no | 15s | no | local-modify |
