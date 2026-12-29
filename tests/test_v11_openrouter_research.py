@@ -78,7 +78,7 @@ ANNOTATIONLESS = {
 def test_without_openrouter_key_the_keyless_default_is_untouched(monkeypatch):
     _clear_env(monkeypatch)
     p = provider_from_env()
-    assert p.name == "ddg+bing-rss"        # exactly the v9.x behaviour
+    assert p.name == "keyless-race-rss"        # exactly the v9.x behaviour
 
 
 def test_with_openrouter_key_the_chain_prefers_openrouter(monkeypatch):
@@ -87,7 +87,7 @@ def test_with_openrouter_key_the_chain_prefers_openrouter(monkeypatch):
     p = provider_from_env()
     assert p.name == "openrouter"
     assert isinstance(p.primary, OpenRouterProvider)
-    assert p.fallback.name == "ddg+bing-rss"
+    assert p.fallback.name == "keyless-race-rss"
 
 
 def test_fixture_still_wins_for_offline_tests(monkeypatch, tmp_path):
@@ -187,7 +187,7 @@ def test_openrouter_failure_falls_back_to_ddg_with_honest_name(monkeypatch):
     from myagent.research.providers import SearchResult
 
     class FakeDDG:
-        name = "ddg+bing-rss"
+        name = "keyless-race-rss"
         def search(self, query, *, news, max_results):
             return [SearchResult(url="https://ddg.example.com/x", title="DDG hit", snippet="s", published=None)]
     monkeypatch.setattr(prov_mod, "_Default", FakeDDG)   # seam swaps cleanly
@@ -207,7 +207,7 @@ def test_empty_citations_gives_ddg_a_chance(monkeypatch):
     from myagent.research.providers import SearchResult
 
     class FakeDDG:
-        name = "ddg+bing-rss"
+        name = "keyless-race-rss"
         def search(self, query, *, news, max_results):
             return [SearchResult(url="https://ddg.example.com/y", title="DDG hit", snippet="s", published=None)]
     monkeypatch.setattr(prov_mod, "_Default", FakeDDG)

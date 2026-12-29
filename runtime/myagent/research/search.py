@@ -10,6 +10,7 @@ dropped rather than repaired — a result without a real URL is not a result.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass
 from urllib import parse as urlparse
@@ -35,6 +36,20 @@ def _shape(results: list[SearchResult]) -> list[dict]:
                      "snippet": (r.snippet or "")[:MAX_SNIPPET_CHARS],
                      "published": r.published})
     return rows
+
+
+def _latin_variant(query: str) -> str | None:
+    """v13.28 field fix: a Bangla-script query ("কিং মুভি শাহরুখ খান") gets
+    near-empty results from DDG/Bing while Google transliterates and
+    finds plenty. When the first attempt comes back empty or blocked,
+    retry with just the Latin-script tokens ("King Shah Rukh Khan" —
+    spoken Banglish usually carries the English names). A pure
+    Bangla-script query has no Latin tokens and keeps its one attempt."""
+    toks = re.findall(r"[A-Za-z0-9][A-Za-z0-9'.\-]*", query)
+    variant = " ".join(toks).strip()
+    if variant and variant.casefold() != query.casefold():
+        return variant
+    return None
 
 
 def _check_query(query: str) -> str:
@@ -88,10 +103,32 @@ class WebResearcher:
         # results or with an honest, named reason — long before the host's own
         # deadline. A hanging search used to surface as a bare E_TIMEOUT that
         # the user read as "internet search is broken".
+        searched_as = q
         try:
             with search_budget(45.0 if news else 60.0):
-                raw = prov.search(q, news=news, max_results=limit)
-                rows = _shape(raw)
+                # v13.28 retry ladder: the original query first; on empty or
+                # blocked, the Latin-token variant (see _latin_variant) gets
+                # its own attempt inside the SAME budget before the search is
+                # allowed to fail honestly.
+                attempts = [q]
+                variant = _latin_variant(q)
+                if variant:
+                    attempts.append(variant)
+                rows = []
+                errors: list[str] = []
+                for attempt_q in attempts:
+                    try:
+                        raw = prov.search(attempt_q, news=news, max_results=limit)
+                    except SearchError as exc:
+                        errors.append(f"{attempt_q!r}: {exc}")
+                        continue
+                    got = _shape(raw)
+                    if got:
+                        rows = got
+                        searched_as = attempt_q
+                        break
+                if not rows and errors:
+                    raise SearchError("; ".join(errors))
                 self._enrich_rows(rows, prov)
         except SearchError as exc:
             # v13.26.7: the field logs used to show only "tool search_web
@@ -106,6 +143,8 @@ class WebResearcher:
                  prov.name != "fixture", q[:80])
         result = {"query": q, "provider": prov.name, "checked_at": time.time(),
                   "live": prov.name != "fixture", "results": rows}
+        if searched_as != q:
+            result["searched_as"] = searched_as
         if not rows and prov.name != "fixture":
             # an honestly-empty live search: say so in the result itself so
             # the planner stops re-searching the same question in a loop

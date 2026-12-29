@@ -158,6 +158,8 @@ def test_default_partial_failure_raises_instead_of_silent_empty():
     prov = P._Default()
     prov._web_ddg = _Err()
     prov._web_bing = _Empty()
+    prov._web_mojeek = _Empty()   # v13.28: the race has four web sources now
+    prov._web_wiki = _Empty()
     with pytest.raises(P.SearchError, match="all search providers failed") as ei:
         prov.search("anything", news=False, max_results=5)
     assert "returned no rows" in str(ei.value)
@@ -167,6 +169,8 @@ def test_default_both_honestly_empty_returns_empty():
     prov = P._Default()
     prov._web_ddg = _Empty()
     prov._web_bing = _Empty()
+    prov._web_mojeek = _Empty()
+    prov._web_wiki = _Empty()
     assert prov.search("obscure query", news=False, max_results=5) == []
 
 
@@ -174,6 +178,8 @@ def test_default_rows_win_even_when_other_source_errors():
     prov = P._Default()
     prov._web_ddg = _Err()
     prov._web_bing = _Rows("Winner")
+    prov._web_mojeek = _Err()
+    prov._web_wiki = _Err()
     rows = prov.search("anything", news=False, max_results=5)
     assert rows and rows[0].title == "Winner"
     assert prov.name == "bing"

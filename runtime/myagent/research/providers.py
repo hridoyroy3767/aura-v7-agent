@@ -336,6 +336,120 @@ class BingWebProvider:
         return rows[:max_results]
 
 
+# ── Mojeek web HTML (v13.28) ────────────────────────────────────────────────
+# DDG and Bing both bot-wall home IPs often enough that two indexes were
+# still one bad afternoon from "search found nothing" (field report
+# 2026-12-29: a just-released movie the user could find on Google in
+# seconds came back "no information"). Mojeek is a third, independent
+# index with a notably bot-tolerant HTML page. The parser is defensive
+# (anchor + following paragraph snippet required) — a markup change on
+# their side degrades to "no rows from Mojeek", never to garbage rows.
+_MOJEK_ANCHOR = re.compile(r'<a[^>]+href="(?P<url>https?://[^"]+)"[^>]*>(?P<title>.*?)</a>', re.S)
+_MOJEK_SNIP = re.compile(r"<p[^>]*>(.*?)</p>", re.S)
+
+
+def parse_mojeek_html(page: bytes) -> list[SearchResult]:
+    text = page.decode("utf-8", errors="replace")
+    out: list[SearchResult] = []
+    seen: set[str] = set()
+    for m in _MOJEK_ANCHOR.finditer(text):
+        url = _clean_url(m.group("url"), base="https://www.mojeek.com/")
+        title = _strip_tags(m.group("title"))
+        if url is None or len(title) < 3 or url in seen:
+            continue
+        if "mojeek.com" in urlparse.urlparse(url).netloc:
+            continue
+        sn = _MOJEK_SNIP.search(text, m.end(), m.end() + 800)
+        if not sn:
+            continue
+        snippet = _strip_tags(sn.group(1))
+        if len(snippet) < 12:
+            continue
+        seen.add(url)
+        out.append(SearchResult(url=url, title=title[:300],
+                                snippet=snippet[:500], published=None))
+    return out
+
+
+class MojeekProvider:
+    """Keyless Mojeek search — the third independent web index."""
+
+    name = "mojeek"
+
+    def search(self, query: str, *, news: bool, max_results: int) -> list[SearchResult]:
+        if news:
+            raise SearchError("MojeekProvider does not serve news; use the RSS provider")
+        url = "https://www.mojeek.com/search?" + urlparse.urlencode({"q": query})
+        page = _fetch_resilient(url)
+        if _looks_blocked(page):
+            raise SearchError("mojeek served a bot-challenge page (no results)")
+        rows = parse_mojeek_html(page)
+        if not rows:
+            low = page.decode("utf-8", errors="replace").lower()
+            if "no results" in low or "did not match" in low:
+                return []      # Mojeek honestly answering "nothing"
+            raise SearchError("mojeek returned no parseable results "
+                              "(possible bot wall or layout change)")
+        return rows[:max_results]
+
+
+# ── Wikipedia OpenSearch (v13.28) ───────────────────────────────────────────
+# Structured JSON, no markup to break, and exactly right for the factual
+# questions the field report failed on (a just-released film, a person, a
+# place). Bengali-script queries go to bn.wikipedia first, else en.
+def _has_bengali_script(text: str) -> bool:
+    return any("\u0980" <= ch <= "\u09ff" for ch in text)
+
+
+def parse_wikipedia_opensearch(page: bytes) -> list[SearchResult]:
+    import json as _json
+    try:
+        data = _json.loads(page.decode("utf-8", errors="replace"))
+    except Exception as exc:  # noqa: BLE001
+        raise SearchError(f"wikipedia answer is not JSON: {exc}") from exc
+    if not (isinstance(data, list) and len(data) == 4):
+        raise SearchError("wikipedia answer has an unexpected shape")
+    _term, titles, descs, urls = data
+    out: list[SearchResult] = []
+    for title, desc, url in zip(titles or [], descs or [], urls or []):
+        title = str(title or "").strip()
+        url = str(url or "").strip()
+        if not title or not url.startswith(("http://", "https://")):
+            continue
+        out.append(SearchResult(url=url, title=title[:300],
+                                snippet=str(desc or "").strip()[:500],
+                                published=None))
+    return out
+
+
+class WikipediaProvider:
+    """Keyless Wikipedia OpenSearch — factual questions' reliable floor."""
+
+    name = "wikipedia"
+
+    def search(self, query: str, *, news: bool, max_results: int) -> list[SearchResult]:
+        if news:
+            raise SearchError("WikipediaProvider does not serve news; use the RSS provider")
+        hosts = (("bn.wikipedia.org", "en.wikipedia.org") if _has_bengali_script(query)
+                 else ("en.wikipedia.org", "bn.wikipedia.org"))
+        errors: list[str] = []
+        for host in hosts:
+            url = f"https://{host}/w/api.php?" + urlparse.urlencode({
+                "action": "opensearch", "search": query,
+                "limit": max_results, "namespace": 0, "format": "json"})
+            try:
+                page = _fetch_resilient(url)
+            except SearchError as exc:
+                errors.append(f"{host}: {exc}")
+                continue
+            rows = parse_wikipedia_opensearch(page)
+            if rows:
+                return rows[:max_results]
+        if errors and len(errors) == len(hosts):
+            raise SearchError("wikipedia failed: " + "; ".join(errors))
+        return []
+
+
 # ── Bing news RSS (news) ─────────────────────────────────────────────────────
 def parse_bing_news_rss(page: bytes) -> list[SearchResult]:
     try:
@@ -639,13 +753,16 @@ def _race_search(sources, *, max_results: int, wait_s: float):
 
 
 class _Default:
-    """Keyless defaults, raced (v13.26.5): web = DuckDuckGo vs Bing HTML,
-    news = Bing RSS vs Google News RSS. First real rows win; the instance
-    ``name`` always says who actually answered."""
+    """Keyless defaults, raced (v13.26.5; widened v13.28): web =
+    DuckDuckGo vs Bing vs Mojeek vs Wikipedia, news = Bing RSS vs Google
+    News RSS. First real rows win; the instance ``name`` always says who
+    actually answered."""
 
-    name = "ddg+bing-rss"
+    name = "keyless-race-rss"
     _web_ddg = DuckDuckGoProvider()
     _web_bing = BingWebProvider()
+    _web_mojeek = MojeekProvider()
+    _web_wiki = WikipediaProvider()
     _news_bing = BingNewsProvider()
     _news_google = GoogleNewsProvider()
 
@@ -663,25 +780,29 @@ class _Default:
                     query, news=False, max_results=max_results)),
                 ("bing", lambda: self._web_bing.search(
                     query, news=False, max_results=max_results)),
+                ("mojeek", lambda: self._web_mojeek.search(
+                    query, news=False, max_results=max_results)),
+                ("wikipedia", lambda: self._web_wiki.search(
+                    query, news=False, max_results=max_results)),
             ]
         rows, winner, errors = _race_search(
             sources, max_results=max_results, wait_s=_remaining(22.0))
         if rows:
-            self.name = winner or "ddg+bing (race)"
+            self.name = winner or "keyless (race)"
             return rows
         if errors:
-            # v13.26.7: one source erroring while the other silently parsed
+            # v13.26.7: one source erroring while the others silently parsed
             # zero rows is NOT a trustworthy "no results" — zero rows from a
             # bot-walled page looks exactly the same, and that silent []
             # is what sent the planner into retry loops (13 searches in 3
             # minutes, 2025-12-25 field log). Fail honestly and name every
             # source; only an error-free all-empty race may return [].
-            self.name = "ddg+bing (race)"
+            self.name = "keyless (race)"
             detail = "; ".join(errors)
             if len(errors) < len(sources):
                 detail += "; the remaining source(s) returned no rows"
             raise SearchError("all search providers failed: " + detail)
-        self.name = "ddg+bing (race)"
+        self.name = "keyless (race)"
         return []  # every provider answered honestly with no rows
 
 
