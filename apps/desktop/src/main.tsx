@@ -14,6 +14,13 @@ installBridge();
 // the transparent overlay layer; it never boots the app shell or the voice
 // engine in its own webview.
 const pcOverlayWindow = new URLSearchParams(window.location.search).get('overlay') === 'pccontrol';
+if (pcOverlayWindow) {
+  // v13.26.23 — the global stylesheet paints html/body with the app's dark
+  // background; inside the fullscreen overlay window that turned the whole
+  // monitor black. The overlay document must be genuinely transparent.
+  document.documentElement.style.background = 'transparent';
+  document.body.style.background = 'transparent';
+}
 if (!pcOverlayWindow) installGen1Bridge();
 
 // Desktop behaviour: mouse wheel and shortcuts never zoom the workspace.

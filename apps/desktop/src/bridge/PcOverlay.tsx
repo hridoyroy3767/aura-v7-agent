@@ -12,6 +12,7 @@
  * (tests / web preview) → the component stays an inert transparent shell.
  */
 import { useEffect, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
@@ -39,9 +40,16 @@ export function PcOverlay() {
         const scale = await win.scaleFactor().catch(() => 1);
         if (alive) originRef.current = { x: pos.x, y: pos.y, scale: scale || 1 };
       } catch { /* no host — markers fall back to raw coordinates */ }
+      // v13.26.23 — the window is created hidden; IT shows itself once
+      // alive and listening (and again on every config receipt, which is
+      // how a settings re-enable brings it back). No ack, no visibility:
+      // a dead webview can never black out the monitor.
+      const readyAck = () => { invoke('pc_overlay_ready').catch(() => undefined); };
       try {
         unsubs.push(await listen<PcConfig>('aura-pc-config', (e) => {
-          if (alive) setCfg((c) => ({ ...c, ...(e.payload ?? {}) }));
+          if (!alive) return;
+          setCfg((c) => ({ ...c, ...(e.payload ?? {}) }));
+          readyAck();
         }));
         unsubs.push(await listen<PcAction>('aura-pc-action', (e) => {
           if (!alive) return;
@@ -58,6 +66,7 @@ export function PcOverlay() {
           }
         }));
       } catch { /* no host (tests/preview): overlay remains an idle shell */ }
+      if (alive) readyAck();
     })();
     return () => { alive = false; unsubs.forEach((u) => { try { u(); } catch { /* already gone */ } }); };
   }, []);
