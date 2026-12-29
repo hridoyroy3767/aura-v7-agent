@@ -1,6 +1,6 @@
 # AURA — build status
 
-Last updated: 2026-12-29 · v13.26.26 · every number below is reproducible with the
+Last updated: 2026-12-29 · v13.26.27 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -11,7 +11,7 @@ commands in `README.md`.
   a new installer is produced only on explicit user request — never by default.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
-  Logs & Diagnostics. 323 vitest tests / 44 files, `tsc --noEmit` clean.
+  Logs & Diagnostics. 327 vitest tests / 44 files, `tsc --noEmit` clean.
 - **Runtime:** 85 verbs — 75 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), DB schema v8, generated
   from `agent/aura_model.json`; 32 IPC ops; deny-by-default policy engine (HMAC-bound
   approval tokens, 120 s, single-use); offline local intents (Bangla + English);
@@ -19,7 +19,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1221 pytest passed, 21 skipped
+  1225 pytest passed, 21 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -68,6 +68,32 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.27 — Double-voice fix: playback echo gate + single instance (2026-12-29)
+
+Field report: while talking to the agent, a doubled voice came from the other
+side — "like two people talking". Three session logs showed the complaint
+surviving three app restarts, ruling out a one-off stray session.
+
+Root cause: the mic send was never gated during playback. On a laptop, the
+agent's own speaker output leaks into the mic (assistant echo cancellation
+alone does not always stop it); those frames reached Gemini, which heard
+itself as the user and talked over itself. The utterance endpointing already
+raised its start bar during playback ("echo ≠ barge-in") but only for local
+aggregates — the wire path stayed open.
+
+- **Echo gate (`use-live-voice.ts`):** while assistant audio plays, mic
+  frames below `BARGE_IN_LEVEL` (0.1 ≈ RMS 0.025) are measured honestly but
+  never folded or sent; with barge-in off the gate is hard during playback,
+  with it on, loud real speech still passes. Gated count surfaces in
+  diagnostics (`echoGatedFrames`) so the fix is verifiable on the HP.
+- **Single instance (Rust host):** a named session mutex via raw Win32 FFI
+  (no new crate — Cargo.lock untouched for the `--locked` build); a second
+  launch shows a message and exits before any window/sidecar/voice session
+  can come up beside the first.
+- Gates: pytest 1225 passed / 21 skipped, Vitest 327 passed / 44 files, tsc
+  clean. Pins: `tests/test_v13_26_27_double_voice_fix.py` + 4 gate cases in
+  `use-live-voice.measurement.test.tsx`.
 
 ## v13.26.26 — Field fixes: transient overlay, real "close this window", double-click + new-tab verbs (2026-12-29)
 
