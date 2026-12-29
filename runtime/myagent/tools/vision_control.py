@@ -709,26 +709,39 @@ class VisionControl:
             return _finish(local, "local-grounding")
         attempts.append(local)
 
-        # Rung 2 — vision, normalised thousandths of the (cropped) frame size.
-        prompt = (f"{_LOCATE_PROMPT.format(w=work_w, h=work_h)}"
-                  f"\nThe user described: {target}")
-        reply = self._require_vision()(png, prompt)
-        out = parse_locate_reply(reply, work_w, work_h)   # malformed → honest raise
-        if out["found"]:
-            return _finish(out, "vision")
-        attempts.append("vision:not-found")
-
-        # Rung 3 — the same (cropped) frame with a labelled grid; model names a cell.
-        grid_png = png_bytes(draw_grid(work_rgb, work_w, work_h), work_w, work_h)
-        grid_prompt = (f"{_GRID_PROMPT.format(cols=GRID_COLS, rows=GRID_ROWS, lastcol=chr(ord('A') + GRID_COLS - 1))}"
+        def _pixel_rungs() -> dict | None:
+            # Rung 2 — vision, normalised thousandths of the (cropped) frame size.
+            prompt = (f"{_LOCATE_PROMPT.format(w=work_w, h=work_h)}"
                       f"\nThe user described: {target}")
-        grid_reply = self._require_vision()(grid_png, grid_prompt)
-        cell = parse_cell_reply(grid_reply)              # malformed → honest raise
-        if cell["found"]:
-            cx, cy = cell_center(cell["cell"], work_w, work_h)
-            return _finish({"found": True, "x": cx, "y": cy, "label": target},
-                           "vision-grid", {"cell": cell["cell"].upper()}, tag="grid")
-        attempts.append("grid:not-found")
+            reply = self._require_vision()(png, prompt)
+            out = parse_locate_reply(reply, work_w, work_h)   # malformed → honest raise
+            if out["found"]:
+                return _finish(out, "vision")
+            attempts.append("vision:not-found")
+
+            # Rung 3 — the same (cropped) frame with a labelled grid; model names a cell.
+            grid_png = png_bytes(draw_grid(work_rgb, work_w, work_h), work_w, work_h)
+            grid_prompt = (f"{_GRID_PROMPT.format(cols=GRID_COLS, rows=GRID_ROWS, lastcol=chr(ord('A') + GRID_COLS - 1))}"
+                          f"\nThe user described: {target}")
+            grid_reply = self._require_vision()(grid_png, grid_prompt)
+            cell = parse_cell_reply(grid_reply)              # malformed → honest raise
+            if cell["found"]:
+                cx, cy = cell_center(cell["cell"], work_w, work_h)
+                return _finish({"found": True, "x": cx, "y": cy, "label": target},
+                               "vision-grid", {"cell": cell["cell"].upper()}, tag="grid")
+            attempts.append("grid:not-found")
+            return None
+
+        # v13.26.29: both cloud rungs SHARE one 90 s budget (was: each call
+        # took the raw 60..180 s provider setting — two calls guaranteed
+        # the host's 120 s E_TIMEOUT on a slow network; field log
+        # 2026-12-29, screen_click + double_click both died at 120000 ms).
+        # Tighten-only: an outer budget still wins over this one.
+        from ..providers.router import vision_budget
+        with vision_budget(90.0):
+            got = _pixel_rungs()
+        if got is not None:
+            return got
         return {"found": False, "x": 0, "y": 0, "label": "",
                 "method": "vision-grid", "target": target, "width": width,
                 "height": height, "origin": [origin_x, origin_y], "attempts": attempts}

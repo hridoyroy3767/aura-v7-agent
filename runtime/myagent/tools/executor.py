@@ -473,7 +473,12 @@ def _researcher(ex: Executor):
     (v13.26.9): snippets alone could not answer precise questions, so the
     top result pages ride along as excerpts via the read_page backend."""
     from ..research import WebResearcher
-    researcher = ex.research if ex.research is not None else WebResearcher()
+    if ex.research is None:
+        # v13.26.29: ONE researcher per executor — its recent-search memory
+        # (the v13.26.29 loop brake) must survive between tool calls, and
+        # the page_reader wiring below should happen once, not per call.
+        ex.research = WebResearcher()
+    researcher = ex.research
     if getattr(researcher, "page_reader", None) is None \
             and getattr(ex, "browser", None) is not None:
         researcher.page_reader = ex.browser.read_page
@@ -837,7 +842,14 @@ def _resolve_target_window(mgr, raw) -> tuple[int, str] | None:
             if fg_seen_own:
                 return fallback
             if not fg_seen:
-                return fg, title
+                # v13.26.29 field log (18:13:48): the foreground handle was
+                # absent from the enumeration — a transient/overlay window
+                # — and PostMessageW refused it 80 ms later ("Windows would
+                # not send the close to 'current window'"). A real
+                # enumerated window beats a phantom foreground handle;
+                # with an empty enumeration the foreground API is still
+                # trusted exactly as before.
+                return fallback or (fg, title)
         win = mgr.find_window(token=token)
     except Exception:  # noqa: BLE001 — no backend / no match: caller decides
         return None
@@ -877,7 +889,14 @@ def _close_window(ex: Executor, a: dict) -> dict:
                          "window, or say 'this window' for the one in front")
     hwnd, title = resolved
     if not api.close_window(hwnd):
-        raise ToolFailed(f"Windows would not send the close to {title!r}")
+        # v13.26.29: say WHY (the model relays this — "Windows problem" was
+        # the field paraphrase of a bare refusal).
+        code = int(getattr(api, "last_close_error", 0) or 0)
+        why = {5: "Windows refused it — access denied (that window runs at "
+                  "a higher privilege level than AURA)",
+               1400: "that window was already gone"}.get(
+                   code, f"Windows would not send the close (error {code})")
+        raise ToolFailed(f"could not close {title!r} — {why}")
     import time as _time
     for _ in range(10):
         if not api.is_window(hwnd):

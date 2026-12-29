@@ -1,6 +1,6 @@
 # AURA — build status
 
-Last updated: 2026-12-29 · v13.26.28 · every number below is reproducible with the
+Last updated: 2026-12-29 · v13.26.29 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -19,7 +19,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1249 pytest passed, 21 skipped
+  1265 pytest passed, 21 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -68,6 +68,41 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.29 — Field-loop fixes: search brake, vision budget, close_window (2026-12-29)
+
+Field log `session-2026-12-29_175821.log` (HP, v13.26.28) — search itself
+worked (bing, 8 rows + excerpts every time) but the session still *felt*
+broken. Four findings, four fixes:
+
+- **Search loop:** the model re-searched one question 5–8 times with
+  reworded queries and never answered. The researcher now owns a
+  recent-search memory: an exact duplicate is served from memory with a
+  firm "answer now" note (no network call); a near-duplicate (token
+  containment ≥ 0.6 within two minutes) still searches fresh but carries
+  an escalating SEARCH LOOP BRAKE note with the count. The voice prompt
+  gained chat's at-most-twice rule. (The executor also now keeps ONE
+  researcher — it used to rebuild per call, which would have orphaned
+  the memory.)
+- **Vision timeouts:** screen_click / double_click died at exactly
+  120 000 ms. Gemini vision used the raw provider timeout setting
+  (60–180 s) and locate makes two vision calls — the stack guaranteed
+  the host deadline. Vision now has `complete()`'s shared-budget
+  discipline: Router.describe_image walks inside a 75 s budget, both
+  providers honour `_complete_remaining`, and locate's raw+grid rungs
+  share one 90 s budget. Failures now surface fast and honest.
+- **close_window:** "current window" resolved to a phantom foreground
+  handle absent from the enumeration; PostMessageW was refused in
+  80 ms and the model paraphrased a bare refusal as a "Windows problem".
+  A real enumerated window now beats a phantom fg, a
+  SendMessageTimeout attempt follows a refused post, and the Win32
+  error is named (5 = access denied / higher integrity, 1400 = already
+  gone).
+- **TaskList spam:** the diagnostics/workers poller sent limit=200
+  against the contract cap of 50 — E_SCHEMA_INVALID every ~2 s. Now 50.
+
+- Gates: pytest 1265 passed / 21 skipped, Vitest 327 passed / 44 files, tsc
+  clean. Pins: `tests/test_v13_26_29_field_loop_fix.py` (16).
 
 ## v13.26.28 — Web search that actually finds things + SendInput pointer (2026-12-29)
 

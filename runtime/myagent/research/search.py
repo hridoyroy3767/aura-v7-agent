@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib import parse as urlparse
 
 from ..errors import ToolFailed
@@ -52,6 +53,14 @@ def _latin_variant(query: str) -> str | None:
     return None
 
 
+def _norm_query(query: str) -> str:
+    return " ".join(query.casefold().split())
+
+
+def _query_tokens(query: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", _norm_query(query)))
+
+
 def _check_query(query: str) -> str:
     if not isinstance(query, str) or not query.strip():
         raise ToolFailed("search query must be a non-empty string")
@@ -64,6 +73,54 @@ def _check_query(query: str) -> str:
 class WebResearcher:
     provider: SearchProvider | None = None      # None → chosen lazily from env
     page_reader: object = None                  # callable(url)->{"text": …} (browser.read_page) — v13.26.9 enrichment
+    # v13.26.29 — recent-search memory for the loop brake: field log
+    # 2026-12-29 showed the model re-searching one question 5–8 times
+    # (rows came back every time; it just never answered). Entries:
+    # {ts, norm, tokens, news, result}. In-memory only, pruned hard.
+    _recent: list = field(default_factory=list, repr=False, compare=False)
+    _recent_lock: object = field(default_factory=threading.Lock, repr=False, compare=False)
+
+    _RECENT_WINDOW_S = 240.0      # memory horizon for exact duplicates
+    _LOOP_WINDOW_S = 120.0        # horizon for the near-duplicate brake note
+    _LOOP_OVERLAP = 0.6           # token containment that counts as "same question"
+
+    def _recent_prune(self, now: float) -> None:
+        self._recent = [e for e in self._recent
+                        if now - e["ts"] <= self._RECENT_WINDOW_S][-20:]
+
+    def _recent_lookup(self, q: str, *, news: bool, now: float):
+        """(cached_result_or_None, similar_count) for the loop brake.
+
+        Exact normalized duplicate inside the window → the cached result
+        (served without a new network search). Otherwise the count of
+        similar recent searches feeds the escalating note attached to a
+        FRESH result — the model still gets this question's own rows,
+        plus a firm instruction to stop re-searching."""
+        norm = _norm_query(q)
+        toks = _query_tokens(q)
+        with self._recent_lock:
+            self._recent_prune(now)
+            similar = 0
+            for e in reversed(self._recent):
+                if e["news"] != news:
+                    continue
+                if e["norm"] == norm:
+                    return e["result"], similar
+                if (now - e["ts"] <= self._LOOP_WINDOW_S and toks and e["tokens"]
+                        and min(len(toks), len(e["tokens"])) >= 2):
+                    overlap = len(toks & e["tokens"]) / min(len(toks), len(e["tokens"]))
+                    if overlap >= self._LOOP_OVERLAP:
+                        similar += 1
+            return None, similar
+
+    def _recent_remember(self, q: str, *, news: bool, result: dict, now: float) -> None:
+        stored = dict(result)
+        stored["results"] = [dict(r) for r in result.get("results", [])]
+        with self._recent_lock:
+            self._recent.append({"ts": now, "norm": _norm_query(q),
+                                 "tokens": _query_tokens(q), "news": news,
+                                 "result": stored})
+            self._recent_prune(now)
 
     def _prov(self) -> SearchProvider:
         if self.provider is None:
@@ -98,6 +155,21 @@ class WebResearcher:
         q = _check_query(query)
         limit = max(1, min(int(max_results), 20))
         prov = self._prov()
+        # v13.26.29 loop brake, part 1: an exact-repeat search inside the
+        # window is served from memory — no new network call — with a firm
+        # note. (Fixtures never cache: tests must see fresh behaviour.)
+        similar = 0
+        if prov.name != "fixture":
+            cached, similar = self._recent_lookup(q, news=news, now=time.time())
+            if cached is not None:
+                served = dict(cached)
+                served["results"] = [dict(r) for r in cached.get("results", [])]
+                served["note"] = ("DUPLICATE SEARCH — you already searched exactly "
+                                  "this moments ago and got these results. Answer "
+                                  "from them now; do not search again.")
+                log.info("search duplicate-served news=%s provider=%s query=%r",
+                         news, prov.name, q[:80])
+                return served
         # v13.4 field fix (runtime.log 2026-12-24): the whole search runs inside
         # ONE shared budget (60 s web, 45 s news) so it always finishes — with
         # results or with an honest, named reason — long before the host's own
@@ -150,11 +222,25 @@ class WebResearcher:
             # the planner stops re-searching the same question in a loop
             result["note"] = ("live search found no results for this query "
                               "(every provider answered, none had rows)")
+        elif similar and rows:
+            # v13.26.29 loop brake, part 2: fresh rows, but the model is
+            # told the count and ordered to stop (field log: 5–8 reworded
+            # searches for one question before any answer).
+            result["note"] = (f"SEARCH LOOP BRAKE — you have already searched "
+                              f"similar questions {similar} time(s) in the last "
+                              f"two minutes. Stop searching and answer from the "
+                              f"results you have; search at most once more if one "
+                              f"specific fact is still missing.")
+            log.warning("search loop brake news=%s similar=%d query=%r",
+                        news, similar, q[:80])
         # v11.0 — the OpenRouter provider's own answer (bounded), when it gave one.
         # Additive only: the contract's pinned keys are all still present.
         summary = getattr(prov, "last_summary", None)
         if isinstance(summary, str) and summary.strip():
             result["summary"] = summary
+        if prov.name != "fixture":
+            # remembered LAST so a duplicate-served copy carries everything
+            self._recent_remember(q, news=news, result=result, now=time.time())
         return result
 
     def search_web(self, query: str, *, max_results: int = 8) -> dict:
