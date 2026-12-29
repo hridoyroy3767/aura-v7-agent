@@ -48,8 +48,14 @@ fn present() -> bool {
 /// Turn launch-at-login on/off for real; returns the ACTUAL state after
 /// the operation (the frontend reverts its toggle on any mismatch).
 #[tauri::command]
-pub fn set_launch_at_login(enabled: bool) -> Result<bool, String> {
-    apply(enabled)
+pub async fn set_launch_at_login(enabled: bool) -> Result<bool, String> {
+    // v13.26.22 — reg.exe waits (add + verify query) must never block the
+    // main thread: the sync form froze the window whenever Defender was
+    // slow to spawn reg.exe, and it runs at boot when the pref is on.
+    // Same spawn_blocking pattern as provider_key_status.
+    tauri::async_runtime::spawn_blocking(move || apply(enabled))
+        .await
+        .map_err(|e| format!("E_TOOL_FAILED: {e}"))?
 }
 
 #[cfg(windows)]

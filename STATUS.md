@@ -1,6 +1,6 @@
 # AURA — build status
 
-Last updated: 2026-12-28 · v13.26.21 · every number below is reproducible with the
+Last updated: 2026-12-28 · v13.26.22 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -11,7 +11,7 @@ commands in `README.md`.
   a new installer is produced only on explicit user request — never by default.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
-  Logs & Diagnostics. 315 vitest tests / 42 files, `tsc --noEmit` clean.
+  Logs & Diagnostics. 319 vitest tests / 43 files, `tsc --noEmit` clean.
 - **Runtime:** 83 verbs — 73 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), DB schema v8, generated
   from `agent/aura_model.json`; 32 IPC ops; deny-by-default policy engine (HMAC-bound
   approval tokens, 120 s, single-use); offline local intents (Bangla + English);
@@ -19,7 +19,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1193 pytest passed, 20 skipped
+  1199 pytest passed, 20 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
