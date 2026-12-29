@@ -1,6 +1,6 @@
 # AURA — build status
 
-Last updated: 2026-12-29 · v13.26.32 · every number below is reproducible with the
+Last updated: 2026-12-29 · v13.26.33 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -22,7 +22,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1322 pytest passed, 21 skipped
+  1326 pytest passed, 20 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -71,6 +71,21 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.33 — Windows npx/.cmd MCP launch fix (2026-12-29)
+
+Field report (HP): the DuckDuckGo catalog server failed to connect with
+`could not start 'DuckDuckGo Search' (npx): [WinError 2]`. Root cause:
+Node installs `npx` as `npx.cmd`, and `subprocess.Popen(shell=False)`
+(CreateProcess) cannot execute batch shims — the same failure would hit
+any `npx`-based server (incl. the Filesystem catalog entry). Fix in
+`mcp/client.py`: `_resolve_argv` resolves the command via
+`shutil.which` (PATHEXT-aware) and wraps `.cmd`/`.bat` shims as
+`[COMSPEC, "/c", shim, *args]` — still argv-only, shell=False kept.
+Real executables (node/uvx/python) pass through; an unresolved name
+still fails with the honest named OSError. 4 new resolver tests
+(fake-Windows paths, run on any OS); contract unchanged (87 verbs /
+86 voice / 38 IPC ops).
 
 ## v13.26.32 — Catalog: keyless DuckDuckGo replaces paid Brave (2026-12-29)
 
