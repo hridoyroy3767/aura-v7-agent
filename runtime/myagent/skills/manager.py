@@ -16,6 +16,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 from ..errors import AuraError, Code
@@ -37,6 +38,44 @@ EXECUTABLE_EXECUTION_NOTE = (
     "process with a scrubbed environment — that is NOT a sandbox: while it "
     "runs, skill code has your PC's privileges. Default: OFF.")
 EXECUTABLE_TIMEOUT_SECONDS = 30
+SKILL_OUTPUT_CAP_BYTES = 131072
+
+
+def _run_capped(cmd: list, body: bytes, *, timeout: float, env: dict,
+                cwd: str, cap: int = SKILL_OUTPUT_CAP_BYTES) -> bytes:
+    """Run `cmd` with `body` on stdin; return the last `cap` bytes of stdout.
+
+    v13.26.37 (production audit SK-01): stdout/stderr go to disk-backed temp
+    files, NOT memory pipes — a chatty skill can no longer grow AURA's RAM
+    without bound while it runs (the old capture_output=True buffered the
+    whole output and only sliced it afterwards). Raises
+    subprocess.TimeoutExpired exactly like subprocess.run did (child killed).
+    """
+    with tempfile.TemporaryFile() as out_f, tempfile.TemporaryFile() as err_f:
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=out_f,
+                                stderr=err_f, env=env, cwd=cwd)
+        try:
+            try:
+                proc.stdin.write(body)
+                proc.stdin.close()
+            except (BrokenPipeError, OSError):
+                pass  # child died before reading; wait() below surfaces it
+            try:
+                proc.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+                raise
+        finally:
+            if proc.stdin and not proc.stdin.closed:
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
+        out_f.seek(0, os.SEEK_END)
+        size = out_f.tell()
+        out_f.seek(max(0, size - cap))
+        return out_f.read()
 
 
 def _err(message: str, code: Code = Code.E_SCHEMA_INVALID) -> AuraError:
@@ -82,11 +121,65 @@ class SkillManager:
             (self.root / sub).mkdir(parents=True, exist_ok=True)
 
     # ── discovery / builtins ───────────────────────────────────────────────
+    _BUILTIN_FP_VERSION = "v1"
+
+    def _builtin_fingerprint(self) -> str | None:
+        """Cheap stat-only fingerprint of the builtin tree (v13.26.37).
+
+        Hashes directory names + each file's size/mtime — never file
+        contents — plus the tool-verb set and the cache version. Two boots
+        over an unchanged tree produce the same fingerprint, letting
+        ensure_builtins skip re-reading/re-hashing/re-upserting all ~3,300
+        shipped skills. Trade-off (accepted): a file edited while
+        preserving both size and mtime_ns would be missed until the cache
+        version bumps — the full scan still runs whenever anything real
+        changed.
+        """
+        if not self.builtin_root.is_dir():
+            return None
+        import hashlib
+        h = hashlib.sha256()
+        h.update(self._BUILTIN_FP_VERSION.encode())
+        h.update(b"\0")
+        h.update(str(self.builtin_root).encode())
+        h.update(b"\0")
+        h.update("\0".join(sorted(self.tool_verbs)).encode())
+        for child in sorted(p for p in self.builtin_root.iterdir() if p.is_dir()):
+            h.update(b"\0")
+            h.update(child.name.encode("utf-8", "replace"))
+            for path in sorted(child.rglob("*")):
+                try:
+                    if not path.is_file():
+                        continue
+                    st = path.stat()
+                except OSError:
+                    continue
+                rel = path.relative_to(child).as_posix()
+                h.update(f"|{rel}:{st.st_size}:{st.st_mtime_ns}".encode())
+        return h.hexdigest()
+
     def ensure_builtins(self) -> int:
         """Register shipped knowledge skills. User choices win: an existing
         row keeps its status/config/usage; only manifest+hash refresh."""
         if not self.builtin_root.is_dir():
             return 0
+        # v13.26.37 (PERF-01): unchanged tree + rows already present → the
+        # full scan would only re-upsert identical rows; skip it.
+        fingerprint = self._builtin_fingerprint()
+        if fingerprint is not None and \
+                self.store.get_meta("builtin_fingerprint") == fingerprint:
+            cached = 0
+            try:
+                row = self.store.conn.execute(
+                    "SELECT COUNT(*) FROM skills WHERE source=?",
+                    (SOURCE_BUILTIN,)).fetchone()
+                cached = int(row[0]) if row else 0
+            except Exception:  # noqa: BLE001 — fall through to the full scan
+                cached = 0
+            if cached:
+                log.info("skill engine: %d builtin skill(s) already "
+                         "registered (fingerprint cache hit)", cached)
+                return cached
         count = 0
         for child in sorted(p for p in self.builtin_root.iterdir() if p.is_dir()):
             md = child / "SKILL.md"
@@ -124,6 +217,11 @@ class SkillManager:
                 log.warning("builtin skill %s skipped: %s", child.name, exc)
         if count:
             log.info("skill engine: %d builtin skill(s) registered", count)
+        if fingerprint is not None and count:
+            try:
+                self.store.set_meta("builtin_fingerprint", fingerprint)
+            except Exception:  # noqa: BLE001 — cache is an optimization only
+                pass
         return count
 
     # ── listing / lookup ───────────────────────────────────────────────────
@@ -444,9 +542,8 @@ class SkillManager:
             cmd = [sys.executable, str(runner), pkg_dir, entrypoint, tool]
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         try:
-            proc = subprocess.run(cmd, input=body, capture_output=True,
-                                  timeout=timeout, env=env, cwd=pkg_dir)
-            lines = (proc.stdout or b"")[-131072:].decode("utf-8", errors="replace").strip().splitlines()
+            out_tail = _run_capped(cmd, body, timeout=timeout, env=env, cwd=pkg_dir)
+            lines = out_tail.decode("utf-8", errors="replace").strip().splitlines()
             reply = json.loads(lines[-1]) if lines else {}
         except subprocess.TimeoutExpired:
             self.finish_execution(hist, skill_id, False,

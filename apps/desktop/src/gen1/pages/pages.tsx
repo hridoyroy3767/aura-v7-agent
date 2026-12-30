@@ -178,7 +178,11 @@ function SkillLibrary() {
     if (libFilter === "library" && x.source !== "builtin" && x.source !== "imported") return false;
     if (libFilter === "installed" && x.status !== "enabled" && x.status !== "installed") return false;
     if (libFilter === "my" && x.source !== "user" && x.source !== "learned" && x.type !== "learned") return false;
-    if (libFilter === "pending" && x.type !== "learned") return false;
+    // v13.26.37: Pending = skills actually awaiting approval (status), NOT
+    // every already-created learned skill; History = skills actually used,
+    // not the whole library re-sorted by last_used.
+    if (libFilter === "pending" && x.status !== "pending_approval") return false;
+    if (libFilter === "history" && !x.last_used && !(x.usage_count ?? 0)) return false;
     if (libQuery.trim()) {
       const hay = `${x.name} ${x.id} ${x.description ?? ""}`.toLowerCase();
       if (!hay.includes(libQuery.trim().toLowerCase())) return false;

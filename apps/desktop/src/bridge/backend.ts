@@ -173,24 +173,33 @@ async function buildStatus(): Promise<Status> {
       ? 'A provider key is configured for this device.'
       : 'No provider key yet — add one in Configuration → AI & Providers.',
   };
-  const memoryCheck: HealthCheck = {
-    id: 'memory', name: 'Memory', status: 'ready',
-    detail: 'Vault-sealed local memory is available.',
-  };
-  const toolCheck: HealthCheck = {
-    id: 'tools', name: 'Computer tools', status: 'ready',
-    detail: 'Policy-gated tool runtime is connected.',
-  };
-  checks = [llm, memoryCheck, toolCheck];
-  // v13.25.10: the real memory count from the runtime (never a fake 0);
-  // a failed probe leaves null and the rest of the status untouched.
+  // v13.26.37: the Memory check now follows the REAL stats probe instead of
+  // a hardcoded 'ready' (the probe already ran below for the count, but its
+  // failure never reached the check). No answer → 'degraded', count null.
   let memoryTotal: number | null = null;
   try {
     const mr = await (await pipe()).call<{ stats?: { total?: number } }>('MemoryManage', { action: 'stats' });
     if (mr.ok && typeof mr.result?.stats?.total === 'number') memoryTotal = mr.result.stats.total;
   } catch { /* honest null — partial failure must not blank other diagnostics */ }
+  const memoryCheck: HealthCheck = {
+    id: 'memory', name: 'Memory',
+    status: memoryTotal != null ? 'ready' : 'degraded',
+    detail: memoryTotal != null
+      ? `Vault-sealed local memory is available (${memoryTotal} record${memoryTotal === 1 ? '' : 's'}).`
+      : 'Memory service did not answer — saved memories may be unavailable.',
+  };
+  // Same honesty for tools: ready only when the live get_system_status
+  // probe above actually answered (health var), never by assertion.
+  const toolCheck: HealthCheck = {
+    id: 'tools', name: 'Computer tools',
+    status: health === 'ready' ? 'ready' : 'degraded',
+    detail: health === 'ready'
+      ? 'Policy-gated tool runtime answered a live status probe.'
+      : 'Tool runtime status probe failed — computer tools may be unavailable.',
+  };
+  checks = [llm, memoryCheck, toolCheck];
   return {
-    version: '13.26.36', health,
+    version: '13.26.37', health,
     activity,
     metrics,
     checks,

@@ -20,9 +20,12 @@ exactly like a fact the user saved by hand.
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any, Awaitable, Callable
 
 from .manager import KIND_TO_UI_CATEGORY, MEMORY_KINDS, looks_like_secret
+
+log = logging.getLogger(__name__)
 
 MAX_PER_TURN = 3
 MIN_LINE_CHARS = 8
@@ -101,7 +104,10 @@ async def extract_and_store(manager: Any, complete: CompleteFn,
                 Message(role="user", content=line)]
     try:
         completion = await complete(messages)
-    except Exception:  # noqa: BLE001 — provider down: nothing saved, no harm
+    except Exception as exc:  # noqa: BLE001 — provider down: nothing saved, no harm
+        # v13.26.37: still fail-silent for the TURN, but leave a session-log
+        # breadcrumb — "no memory was saved" must be diagnosable, not mute.
+        log.warning("memory extraction skipped (provider failed: %s)", exc)
         return 0
     raw = getattr(completion, "text", completion if isinstance(completion, str) else "")
     enabled_categories = set(prefs.get("categories") or [])

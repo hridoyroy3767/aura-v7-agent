@@ -1,5 +1,9 @@
 # AURA v7.4 — Feature Completion Matrix (2026-12-19)
 
+> ⚠️ **Archived snapshot (v13.26.37, 2026-12-30):** this matrix describes the
+> v7.4 build of 2026-12-19 and does **not** describe the current build.
+> For current version, gate results and per-version changes see `STATUS.md`.
+
 Rule (master prompt §2): a feature is **PASS** only with test/CI evidence, never
 because a module exists. Evidence column names the actual test or artifact.
 Legend: **PASS** · **PARTIAL** · **FAIL** · **NOT TESTED** (needs the user's

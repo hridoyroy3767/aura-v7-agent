@@ -1,6 +1,6 @@
 # AURA — build status
 
-Last updated: 2026-12-30 · v13.26.36 · every number below is reproducible with the
+Last updated: 2026-12-30 · v13.26.37 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -22,7 +22,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1340 pytest passed, 20 skipped
+  1349 pytest passed, 20 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -71,6 +71,43 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.37 — Production-audit fixes: OCR bound, skill output cap, hybrid recall, skill cache, honest diagnostics (2026-12-30)
+
+A full A–Z production audit (independent report, then re-verified against
+source line by line) produced a bug register; every source-confirmed item
+is fixed here, pin-tested in `tests/test_v13_26_37_production_audit_fix.py`:
+
+- **OCR-01** — the 60 s OCR timeout now actually bounds the call:
+  `_await_bounded` uses `shutdown(wait=False)` instead of a `with` block
+  whose shutdown waited for the hung WinRT worker.
+- **SK-01** — executable-skill stdout/stderr drain to disk-backed temp
+  files (`_run_capped`); only the last 128 KB is read back, so a chatty
+  skill cannot grow RAM without bound while running.
+- **MEM-01** — `MemoryManager.recall()` searches the WHOLE store via the
+  hybrid `search()` (FTS + vector when configured) instead of only the
+  newest 100 rows by exact-word overlap; the old scan remains as a deduped
+  fallback fill. Consent/provenance gate unchanged.
+- **PERF-01** — `ensure_builtins()` skips the full re-scan of all ~3,300
+  shipped skills when a stat-only tree fingerprint (paths/sizes/mtimes +
+  tool verbs) matches the cached one; any real change re-scans.
+- **DIAG-01** — Status page Memory/Tools checks follow real probes
+  (stats reply / live status probe) instead of hardcoded `ready`.
+- **SK-02/SK-03** — Skills History tab shows only actually-used skills;
+  Pending shows only `pending_approval` skills (not every learned one).
+- **DOC-01/MEM-02** — Settings wording matches reality (hybrid search;
+  automatic memory captures what the user says, not agent task outcomes).
+- **SEC-01** — jsdom bumped 25→31 (dev-only); `npm audit` now reports
+  **0 vulnerabilities** (was 2 High via parse5).
+- **Docs drift** — FEATURE_COMPLETION_MATRIX.md carries an archived-
+  snapshot banner; the stale "five CONFIRM verbs" runtime comment now
+  describes the generic CONFIRM-park path. Memory-extraction provider
+  failures leave a WARNING breadcrumb in the session log.
+- Not bugs (verified, left as designed): EMO-01 (voice emotion is an
+  honest arousal proxy by design), SEC-02 (separate process + scrubbed
+  env + digest-trust gate; still not an OS sandbox — documented).
+  UIA-01 was NOT reproducible in the cited CI log (0 matches) — no code
+  changed for it. Contract unchanged (87 verbs / 86 voice / 38 IPC ops).
 
 ## v13.26.36 — Field-log screen fixes: window match, search-loop stop, CDP noise (2026-12-30)
 

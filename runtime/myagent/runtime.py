@@ -793,9 +793,10 @@ class Runtime:
         whole job: contract check, jsonschema on the args, then execute. Since
         v13.16 the user's spoken instruction is the consent for every ALLOW verb:
         a refusal that only comes from the untrusted-source guard re-decides as
-        trusted below and executes. v13.25.3: the five high-impact CONFIRM
-        verbs (trash / send_message / submit_form / empty_recycle_bin /
-        shutdown_pc) park as `pending_approval` instead of executing — the
+        trusted below and executes. v13.25.3: CONFIRM verdicts park as
+        `pending_approval` instead of executing (generic path — EVERY
+        CONFIRM verb parks, currently 9 in the contract; an earlier comment
+        listing only the five high-impact ones was stale) — the
         frontend shows the same Allow/Deny banner as typed chat, waits, and
         the real result (or an honest timeout-denial) comes back to the model.
         R5 (run_shell) still refuses — its contract verdict is DENY either way.
