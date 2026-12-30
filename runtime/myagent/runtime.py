@@ -895,6 +895,37 @@ class Runtime:
 
     SEARCH_VERBS = ("search_web", "get_latest_news")
 
+    @staticmethod
+    def _pick_search_evidence(results) -> tuple[list[dict], str, bool] | None:
+        """Which search step's rows the summary answers from: the LAST one.
+
+        v13.26.34 field fix (session log 2026-12-30): a price question's
+        plan ran `get_latest_news` first (served the previous question's
+        cached news rows — `duplicate-served`, 0 ms) and `search_web`
+        second with the right query. The summarizer took the FIRST step
+        with rows, so the user got the previous question's news answer
+        verbatim even though the Samsung search had succeeded. Rules:
+        prefer the last step with rows that is NOT a duplicate-served
+        copy (its `note` starts with "DUPLICATE SEARCH"); if every
+        candidate is a duplicate, fall back to the last one. A stray
+        early step (news habit, stale recipe hint) can no longer hijack
+        the answer; single-step plans behave exactly as before.
+        """
+        candidates = []
+        for r in results or []:
+            data = r.get("data") or {}
+            rows = data.get("results")
+            if isinstance(rows, list) and rows:
+                candidates.append((r, data, rows))
+        if not candidates:
+            return None
+        chosen = next(
+            (c for c in reversed(candidates)
+             if not str(c[1].get("note") or "").startswith("DUPLICATE SEARCH")),
+            candidates[-1])
+        r, data, rows = chosen
+        return rows, str(data.get("query") or ""), r.get("verb") == "get_latest_news"
+
     async def _summarize_search(self, plan: PlanResult, result: dict) -> dict | None:
         """The summarizer seam: rows in → short answer out, or answer=None kept raw.
 
@@ -905,18 +936,10 @@ class Runtime:
             return None
         if not any(s.verb in self.SEARCH_VERBS for s in plan.steps):
             return None
-        rows: list[dict] | None = None
-        query = ""
-        news = False
-        for r in result.get("results") or []:
-            data = r.get("data") or {}
-            if isinstance(data.get("results"), list) and data.get("results"):
-                rows = data["results"]
-                query = str(data.get("query") or "")
-                news = r.get("verb") == "get_latest_news"
-                break
-        if not rows:
+        picked = self._pick_search_evidence(result.get("results"))
+        if not picked:
             return None                    # an empty result is reported as-is
+        rows, query, news = picked
         from .research import compose, parse_answer
         system, user = compose(query, rows, news=news)
         try:

@@ -1,6 +1,6 @@
 # AURA — build status
 
-Last updated: 2026-12-29 · v13.26.33 · every number below is reproducible with the
+Last updated: 2026-12-30 · v13.26.34 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -22,7 +22,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1326 pytest passed, 20 skipped
+  1331 pytest passed, 20 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -71,6 +71,19 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.34 — Search summary picks the LAST search step (2026-12-30)
+
+Field log (HP, 2026-12-30_014123): a Samsung price question ran a
+2-step plan — `get_latest_news` first (duplicate-served the previous
+question's cached Bangladesh news rows, 0 ms) then `search_web` with
+the correct query (live rows returned). `_summarize_search` took the
+**first** step with rows, so the answer repeated the previous
+question's news verbatim. Fix: `_pick_search_evidence` selects the
+**last non-duplicate** search step (duplicate-served copies carry a
+`DUPLICATE SEARCH` note; all-duplicate falls back to the last).
+Single-step behavior unchanged. 5 new tests replay the exact field
+shape. Contract unchanged (87 verbs / 86 voice / 38 IPC ops).
 
 ## v13.26.33 — Windows npx/.cmd MCP launch fix (2026-12-29)
 

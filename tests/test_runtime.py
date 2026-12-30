@@ -362,3 +362,54 @@ def test_screen_consent_crosses_the_pipe_into_the_task(tmp_path):
         assert out["result"]["screen"]["untrusted"] is True
 
     run(flow())
+
+
+# ── v13.26.34: search-evidence pick (field log 2026-12-30) ────────────────
+# A price question's plan ran get_latest_news first (duplicate-served
+# cached rows from the PREVIOUS question) and search_web second with the
+# right query; the summarizer took the first step's rows and answered
+# with the previous question's news. The pick must be the last
+# non-duplicate search step.
+
+def _step(verb, query, note=None):
+    data = {"query": query, "results": [{"title": f"{verb}:{query}", "url": "https://x.test",
+                                          "snippet": "", "published": None}]}
+    if note:
+        data["note"] = note
+    return {"verb": verb, "data": data}
+
+
+def test_pick_search_evidence_last_fresh_step_wins():
+    results = [_step("get_latest_news", "Bangladesh",
+                     note="DUPLICATE SEARCH — served from memory"),
+               _step("search_web", "Samsung Galaxy A55 price in Bangladesh 2026")]
+    rows, query, news = Runtime._pick_search_evidence(results)
+    assert query == "Samsung Galaxy A55 price in Bangladesh 2026"
+    assert news is False
+    assert rows[0]["title"].startswith("search_web:")
+
+
+def test_pick_search_evidence_last_step_wins_even_if_fresh_news():
+    results = [_step("search_web", "first"), _step("get_latest_news", "second")]
+    rows, query, news = Runtime._pick_search_evidence(results)
+    assert (query, news) == ("second", True)
+
+
+def test_pick_search_evidence_skips_trailing_duplicate():
+    results = [_step("search_web", "fresh"),
+               _step("search_web", "again", note="DUPLICATE SEARCH — x")]
+    picked = Runtime._pick_search_evidence(results)
+    assert picked[1] == "fresh"
+
+
+def test_pick_search_evidence_falls_back_when_all_duplicate():
+    results = [_step("get_latest_news", "only", note="DUPLICATE SEARCH — x")]
+    picked = Runtime._pick_search_evidence(results)
+    assert picked[1] == "only" and picked[2] is True
+
+
+def test_pick_search_evidence_single_and_empty():
+    assert Runtime._pick_search_evidence([_step("search_web", "q")])[1] == "q"
+    assert Runtime._pick_search_evidence([]) is None
+    assert Runtime._pick_search_evidence(None) is None
+    assert Runtime._pick_search_evidence([{"verb": "search_web", "data": {"results": []}}]) is None
