@@ -131,12 +131,16 @@ class WebResearcher:
         """v13.26.9 — snippets alone kept failing precise questions (field
         session 2026-12-27: exchange rate / share index / Bangla date all
         returned 10 rows yet the agent answered "couldn't find it"). Fetch
-        the top two result pages through the browser backend read_page and
+        the top result pages through the browser backend read_page and
         attach a short text excerpt per row — inside the same search
-        budget, one dead page never kills the search, fixtures never fetch."""
+        budget, one dead page never kills the search, fixtures never fetch.
+        v13.26.35: top FOUR, not two — a price question (field
+        2026-12-30) put the figure on result pages 3-4 while only the
+        top two were read, and the honest summarizer answered "not in
+        the results"."""
         if self.page_reader is None or not rows or prov.name == "fixture":
             return
-        for row in rows[:2]:
+        for row in rows[:4]:
             try:
                 _remaining(6.0)
             except SearchError:
@@ -209,10 +213,14 @@ class WebResearcher:
             log.warning("search failed news=%s provider=%s query=%r error=%s",
                         news, prov.name, q[:80], exc)
             raise ToolFailed(f"live search unavailable: {exc}") from exc
-        log.info("search news=%s provider=%s rows=%d excerpts=%d live=%s query=%r",
+        # v13.26.35: titles join the log line (public web titles, bounded)
+        # — "rows=8" alone could not say WHICH pages came back when a
+        # precise answer was missing from them (field 2026-12-30).
+        log.info("search news=%s provider=%s rows=%d excerpts=%d live=%s query=%r titles=%r",
                  news, prov.name, len(rows),
                  sum(1 for r in rows if r.get("excerpt")),
-                 prov.name != "fixture", q[:80])
+                 prov.name != "fixture", q[:80],
+                 [r["title"][:60] for r in rows[:4]])
         result = {"query": q, "provider": prov.name, "checked_at": time.time(),
                   "live": prov.name != "fixture", "results": rows}
         if searched_as != q:

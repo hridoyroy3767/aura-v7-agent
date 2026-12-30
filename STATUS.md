@@ -1,6 +1,6 @@
 # AURA — build status
 
-Last updated: 2026-12-30 · v13.26.34 · every number below is reproducible with the
+Last updated: 2026-12-30 · v13.26.35 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -22,7 +22,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1331 pytest passed, 20 skipped
+  1332 pytest passed, 20 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -71,6 +71,19 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.35 — Search answers in the user's language + top-4 excerpts (2026-12-30)
+
+Follow-up to the v13.26.34 field test (HP screenshot): the Samsung
+price question now searches correctly, but (1) the answer came back
+in English — `compose()` followed the planner's English-rewritten
+query language instead of the user's Bangla; the caller's `lang` now
+threads into `_summarize_search` → `compose(lang=...)` and wins.
+(2) Only the top-2 result pages were excerpted; a price figure often
+sits on pages 3-4 — enrichment now reads the top **four** pages
+(budget-guarded as before). (3) The search success log line now
+carries the first four result titles (public, bounded) so a missing
+fact can be pinpointed from the field log alone. Contract unchanged.
 
 ## v13.26.34 — Search summary picks the LAST search step (2026-12-30)
 

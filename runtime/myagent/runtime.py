@@ -754,7 +754,7 @@ class Runtime:
             result["emotion"] = emotion_state
         # v7.1 research layer: after a search verb's rows are safely in `results`,
         # one bounded, citation-locked model call may restate them — never extend them.
-        research = await self._summarize_search(plan, result)
+        research = await self._summarize_search(plan, result, lang=lang)
         if research is not None:
             result["research"] = research
         due = self._collect_due_reminders()   # v13.15: surface anything now owed to the user
@@ -926,7 +926,8 @@ class Runtime:
         r, data, rows = chosen
         return rows, str(data.get("query") or ""), r.get("verb") == "get_latest_news"
 
-    async def _summarize_search(self, plan: PlanResult, result: dict) -> dict | None:
+    async def _summarize_search(self, plan: PlanResult, result: dict, *,
+                                lang: str | None = None) -> dict | None:
         """The summarizer seam: rows in → short answer out, or answer=None kept raw.
 
         No router, no rows, or a provider failure all land here as `answer: None`
@@ -941,7 +942,7 @@ class Runtime:
             return None                    # an empty result is reported as-is
         rows, query, news = picked
         from .research import compose, parse_answer
-        system, user = compose(query, rows, news=news)
+        system, user = compose(query, rows, news=news, lang=lang)
         try:
             completion = await self.router.complete(
                 [Message(role="system", content=system, untrusted=False),
