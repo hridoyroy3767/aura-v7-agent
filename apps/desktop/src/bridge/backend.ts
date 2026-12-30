@@ -173,7 +173,7 @@ async function buildStatus(): Promise<Status> {
       ? 'A provider key is configured for this device.'
       : 'No provider key yet — add one in Configuration → AI & Providers.',
   };
-  // v13.26.38: the Memory check now follows the REAL stats probe instead of
+  // v13.26.39: the Memory check now follows the REAL stats probe instead of
   // a hardcoded 'ready' (the probe already ran below for the count, but its
   // failure never reached the check). No answer → 'degraded', count null.
   let memoryTotal: number | null = null;
@@ -199,7 +199,7 @@ async function buildStatus(): Promise<Status> {
   };
   checks = [llm, memoryCheck, toolCheck];
   return {
-    version: '13.26.38', health,
+    version: '13.26.39', health,
     activity,
     metrics,
     checks,

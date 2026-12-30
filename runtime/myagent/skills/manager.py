@@ -48,6 +48,100 @@ class _SkillOutputLimit(Exception):
     """A skill's stdout/stderr crossed the hard byte limit; child killed."""
 
 
+# ── v13.26.39 (audit3 BUG-01): kill the whole process TREE, not just the
+# direct child. A skill can spawn grandchildren; proc.kill() alone leaves
+# them running (CPU/RAM after timeout, overflow, or AURA exit). Windows:
+# a Job Object with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE — terminating or
+# closing the job takes the whole tree, and the OS closes the handle when
+# AURA exits, so orphans cannot outlive us. POSIX: own session + killpg.
+_JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+_CREATE_SUSPENDED = 0x00000004
+
+
+def _make_kill_on_close_job():
+    """Windows Job Object handle (int) or None elsewhere/on failure."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _IoCounters(ctypes.Structure):
+            _fields_ = [(n, ctypes.c_uint64) for n in (
+                "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+                "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+        class _BasicLimit(ctypes.Structure):
+            _fields_ = [
+                ("PerProcessUserTime", ctypes.c_int64),
+                ("PerJobUserTime", ctypes.c_int64),
+                ("LimitFlags", ctypes.c_uint),
+                ("MinimumWorkingSetSize", ctypes.c_size_t),
+                ("MaximumWorkingSetSize", ctypes.c_size_t),
+                ("ActiveProcessLimit", ctypes.c_uint),
+                ("Affinity", ctypes.c_size_t),
+                ("PriorityClass", ctypes.c_uint),
+                ("SchedulingClass", ctypes.c_uint),
+            ]
+
+        class _ExtendedLimit(ctypes.Structure):
+            _fields_ = [
+                ("BasicLimitInformation", _BasicLimit),
+                ("IoInfo", _IoCounters),
+                ("ProcessMemoryLimit", ctypes.c_size_t),
+                ("JobMemoryLimit", ctypes.c_size_t),
+                ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                ("PeakJobMemoryUsed", ctypes.c_size_t),
+            ]
+
+        k32 = ctypes.windll.kernel32
+        k32.CreateJobObjectW.restype = wintypes.HANDLE
+        job = k32.CreateJobObjectW(None, None)
+        if not job:
+            return None
+        ext = _ExtendedLimit()
+        ext.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        ok = k32.SetInformationJobObject(
+            job, 9, ctypes.byref(ext), ctypes.sizeof(ext))  # JobObjectExtendedLimitInformation
+        if not ok:
+            k32.CloseHandle(job)
+            return None
+        return job
+    except Exception:  # noqa: BLE001 — fall back to plain kill, never block the run
+        return None
+
+
+def _close_job(job) -> None:
+    if not job:
+        return
+    try:
+        import ctypes
+        ctypes.windll.kernel32.CloseHandle(job)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _kill_process_tree(proc, job) -> None:
+    """Terminate `proc` AND everything it spawned (best-effort)."""
+    if job:
+        try:
+            import ctypes
+            ctypes.windll.kernel32.TerminateJobObject(job, 1)
+            return
+        except Exception:  # noqa: BLE001 — fall through to proc.kill()
+            pass
+    if os.name == "posix":
+        try:
+            os.killpg(proc.pid, 9)  # SIGKILL the whole group (child is leader)
+            return
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+    try:
+        proc.kill()
+    except Exception:  # noqa: BLE001 — already dead is fine
+        pass
+
+
 def _run_capped(cmd: list, body: bytes, *, timeout: float, env: dict,
                 cwd: str, cap: int = SKILL_OUTPUT_CAP_BYTES,
                 hard_limit: int = SKILL_OUTPUT_HARD_LIMIT_BYTES) -> bytes:
@@ -62,8 +156,29 @@ def _run_capped(cmd: list, body: bytes, *, timeout: float, env: dict,
     own thread so a large payload can never deadlock against output.
     Raises subprocess.TimeoutExpired exactly like subprocess.run did.
     """
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, env=env, cwd=cwd)
+    job = _make_kill_on_close_job()
+    proc = subprocess.Popen(
+        cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, env=env, cwd=cwd,
+        start_new_session=(os.name == "posix"),
+        creationflags=(_CREATE_SUSPENDED if job else 0))
+    if job:
+        # Assign BEFORE the child runs (it is suspended), then resume — no
+        # window for grandchildren to escape the job.
+        try:
+            import ctypes
+            if not ctypes.windll.kernel32.AssignProcessToJobObject(job, proc._handle):
+                _close_job(job)
+                job = None
+        except Exception:  # noqa: BLE001
+            _close_job(job)
+            job = None
+        finally:
+            try:
+                import ctypes
+                ctypes.windll.kernel32.ResumeThread(ctypes.c_void_p(proc._handle))
+            except Exception:  # noqa: BLE001
+                pass
     overflow = threading.Event()
     out_buf = bytearray()
     lock = threading.Lock()
@@ -79,7 +194,7 @@ def _run_capped(cmd: list, body: bytes, *, timeout: float, env: dict,
                 if total > hard_limit:
                     overflow.set()
                     if proc.poll() is None:
-                        proc.kill()
+                        _kill_process_tree(proc, job)
                     return
                 if keep:
                     with lock:
@@ -110,10 +225,13 @@ def _run_capped(cmd: list, body: bytes, *, timeout: float, env: dict,
         try:
             proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
-            proc.kill()
+            _kill_process_tree(proc, job)
             proc.wait()
             raise
     finally:
+        # Closing the job (KILL_ON_JOB_CLOSE) also reaps anything the child
+        # spawned that outlived it — on every exit path.
+        _close_job(job)
         for t in pumps:
             t.join(timeout=2)
         try:

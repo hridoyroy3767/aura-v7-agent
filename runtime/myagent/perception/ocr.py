@@ -166,7 +166,6 @@ class WindowsOcrBackend:
         except ImportError as exc:
             raise RuntimeError(f"Windows OCR unavailable: {exc}") from exc
 
-        coro = self._recognize(png)
         # v13.26.38 (audit2 BUG-03): EVERY path goes through the bounded
         # worker now — the old no-loop branch ran asyncio.run inline with
         # NO timeout at all, so a hung WinRT call froze the caller forever
@@ -180,10 +179,13 @@ class WindowsOcrBackend:
         # OCR silently returned "" — on EVERY packaged run, forever. The same
         # thread-pool pattern radio.py already uses for its async work: run the
         # coroutine on a private thread with its own loop, bounded by a timeout.
-        return self._await_bounded(coro)
+        # Factory, not a coro object: the coroutine is created INSIDE the
+        # worker, so a queued call cancelled before it starts has nothing
+        # to leak (v13.26.39 BUG-02 — no more "never awaited" warnings).
+        return self._await_bounded(lambda: self._recognize(png))
 
     @staticmethod
-    def _await_bounded(coro, timeout: float = 60.0) -> str:
+    def _await_bounded(coro_or_factory, timeout: float = 60.0) -> str:
         """Run `coro` on a private thread, giving up after `timeout` seconds.
 
         v13.26.37 (production audit OCR-01): the old `with ThreadPoolExecutor`
@@ -196,11 +198,21 @@ class WindowsOcrBackend:
         its TimeoutError on time either way.
         """
         import asyncio
-        fut = _OCR_POOL.submit(asyncio.run, coro)
+
+        def _runner():
+            coro = coro_or_factory() if callable(coro_or_factory) else coro_or_factory
+            return asyncio.run(coro)
+
+        fut = _OCR_POOL.submit(_runner)
         try:
             return fut.result(timeout=timeout)
         except _futures.TimeoutError:
-            fut.cancel()  # drops the call if still queued; running = abandoned
+            # v13.26.39: if the call never started, cancel() succeeds and a
+            # passed-in coroutine object must be closed explicitly —
+            # otherwise GC emits "coroutine was never awaited" (seen in CI).
+            # Factory callers have nothing to close: no coro exists yet.
+            if fut.cancel() and not callable(coro_or_factory):
+                coro_or_factory.close()
             raise
 
     @staticmethod

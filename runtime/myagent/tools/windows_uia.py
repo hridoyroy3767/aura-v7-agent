@@ -80,6 +80,44 @@ def _call_uia_retry(fn, attempts: int = 3, delay: float = 0.15):
             time.sleep(delay)
 
 
+def _pick_hwnd(pattern: str, pairs: list) -> int | None:
+    """First HWND whose title regex-matches `pattern` (pure; unit-tested)."""
+    rx = re.compile(pattern)
+    for hwnd, title in pairs:
+        if title and rx.search(title):
+            return int(hwnd)
+    return None
+
+
+def _find_hwnd(pattern: str):  # pragma: no cover - Windows only
+    """HWND-first window lookup via plain Win32 (v13.26.39, audit3 BUG-03).
+
+    Desktop(backend="uia").windows() pushes EVERY top-level window through
+    UIA COM; one busy app rejecting its call (0x8001010D) poisons the whole
+    enumeration — the CI fatal-exception stack traces land exactly there.
+    EnumWindows/GetWindowText have no COM surface, so find the HWND in
+    Win32 first and wrap only that one window in UIA.
+    """
+    try:
+        import win32gui  # type: ignore
+    except Exception:  # noqa: BLE001
+        return None
+    pairs: list = []
+
+    def _cb(hwnd, _extra):
+        try:
+            if win32gui.IsWindowVisible(hwnd):
+                pairs.append((hwnd, win32gui.GetWindowText(hwnd)))
+        except Exception:  # noqa: BLE001 — a dying HWND must not break the scan
+            pass
+
+    try:
+        win32gui.EnumWindows(_cb, None)
+    except Exception:  # noqa: BLE001
+        return None
+    return _pick_hwnd(pattern, pairs)
+
+
 @dataclass
 class Snapshot:
     """What the evidence carries: enough for a human to check *which* thing was clicked."""
@@ -258,8 +296,13 @@ class WindowsUiaBackend:
         except ImportError as exc:
             raise ToolFailed(f"UIA backend unavailable: {exc}") from exc
         _ensure_com()
+        pattern = f".*{re.escape(window_title)}.*"
+        hwnd = _find_hwnd(pattern)
+        if hwnd is not None:
+            return _call_uia_retry(
+                lambda: Desktop(backend="uia").window(handle=hwnd))
         wins = _call_uia_retry(
-            lambda: Desktop(backend="uia").windows(title_re=f".*{re.escape(window_title)}.*"))
+            lambda: Desktop(backend="uia").windows(title_re=pattern))
         if not wins:
             raise ToolFailed(f"no window matches {window_title!r}")
         return wins[0]
@@ -392,7 +435,7 @@ class WindowsUiaBackend:
         out: list[tuple[str, list[str]]] = []
         for win in wins:
             try:
-                els = win.descendants(control_type="TabItem")
+                els = _call_uia_retry(lambda: win.descendants(control_type="TabItem"))
                 tabs = [t for t in (el.window_text() for el in els) if t]
             except Exception as exc:
                 raise ToolFailed(f"tab lookup failed: {exc}") from exc

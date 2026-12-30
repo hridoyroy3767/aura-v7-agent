@@ -19,7 +19,7 @@ function MediaLink() {
 function SatFeed() {
   const feed = useStore((s) => s.feed); const ref = useRef<HTMLDivElement>(null); useEffect(() => { ref.current?.scrollTo(0, 99999); }, [feed]);
   return <><div className="sec-label" style={{ top: 222 }}>SAT-LINK FEED</div>
-    <div className="feed"><div className="fh"><span className="dotc" />GLOBAL DATA STREAM<span style={{ flex: 1 }} /><span style={{ color: "#3b6f4e" }}>{feed.length ? "LIVE" : "IDLE"}</span></div>
+    <div className="feed"><div className="fh"><span className="dotc" />GLOBAL DATA STREAM<span style={{ flex: 1 }} /><span style={{ color: "#96793f" }}>{feed.length ? "LIVE" : "IDLE"}</span></div>
       <div className="fb" ref={ref}>{feed.length === 0 ? <div style={{ opacity: .5 }}>awaiting events…</div> : feed.slice(-14).map((f, i) => <div key={i}><b>{f.t}</b> {f.text}</div>)}</div></div></>;
 }
 function Headlines() {
@@ -32,16 +32,16 @@ function Headlines() {
 export function LeftPanel() { return <div className="panel left"><MediaLink /><SatFeed /><Headlines /></div>; }
 
 /* ---------------- NODES + WIRES ---------------- */
-const NODES = [{ id: "memory", label: "Memory", icon: Brain, color: "#75b87d", tile: "#0c1f16", wire: "#63ab6c", y: 128 }, { id: "soul", label: "Soul", icon: Ghost, color: "#9398a1", tile: "#13181f", wire: "#b9bcc2", y: 208 }, { id: "skills", label: "Skills", icon: BookOpen, color: "#5e76b0", tile: "#0d1528", wire: "#6176c8", y: 288 }, { id: "settings", label: "Settings", icon: Cog, color: "#b04458", tile: "#1c0e15", wire: "#95444d", y: 368 }, { id: "mcp", label: "MCP", icon: Plug, color: "#a678e8", tile: "#1d1229", wire: "#9a6ce0", y: 448 }];
+const NODES = [{ id: "memory", label: "Memory", icon: Brain, color: "#75b87d", tile: "#0c1f16", wire: "#63ab6c", y: 128 }, { id: "soul", label: "Soul", icon: Ghost, color: "#9398a1", tile: "#13181f", wire: "#b9bcc2", y: 208 }, { id: "skills", label: "Skills", icon: BookOpen, color: "#c97b43", tile: "#0d1528", wire: "#d97742", y: 288 }, { id: "settings", label: "Settings", icon: Cog, color: "#b04458", tile: "#1c0e15", wire: "#95444d", y: 368 }, { id: "mcp", label: "MCP", icon: Plug, color: "#cf8a4a", tile: "#1d1229", wire: "#b4662a", y: 448 }];
 export function NodeGraph() {
   const active = useStore((s) => s.agent.state) !== "STOPPED";
   return <>
     <svg className="wires" viewBox="0 0 1920 1024" aria-hidden>
       <defs><filter id="gl"><feGaussianBlur stdDeviation="1.2" /></filter></defs>
       {NODES.map((n) => <path key={n.id} d={`M614 ${n.y} C 700 ${n.y}, 690 248, 762 248`} stroke={n.wire} strokeWidth="1.7" fill="none" opacity=".95" />)}
-      <line x1="762" y1="248" x2="975" y2="248" stroke="#6176c8" strokeWidth="1.7" /><circle cx="762" cy="248" r="4.5" fill="#7d9ad8" filter="url(#gl)" /><circle cx="762" cy="248" r="2.6" fill="#a9c1f0" />
+      <line x1="762" y1="248" x2="975" y2="248" stroke="#d97742" strokeWidth="1.7" /><circle cx="762" cy="248" r="4.5" fill="#e8a558" filter="url(#gl)" /><circle cx="762" cy="248" r="2.6" fill="#a9c1f0" />
       {[0, 1, 2].map((i) => <circle key={i} r="2" fill="#c9d6f4" cx={830 + i * 95} cy="248">{active && <animate attributeName="cx" values={`${790 + i * 60};${975}`} dur="2.4s" begin={`${i * 0.8}s`} repeatCount="indefinite" />}</circle>)}
-      <circle cx="996" cy="248" r="2.6" fill="#7d9ad8" />
+      <circle cx="996" cy="248" r="2.6" fill="#e8a558" />
     </svg>
     {NODES.map((n) => { const I = n.icon; return <button key={n.id} className="node" style={{ top: n.y - 30 }} onClick={() => go(n.id)} aria-label={`Open ${n.label}`}><span className="tile" style={{ background: n.tile, color: n.color }}><I size={17} strokeWidth={SW} /></span><span className="lbl">{n.label}</span><span className="cv" /></button>; })}</>;
 }
