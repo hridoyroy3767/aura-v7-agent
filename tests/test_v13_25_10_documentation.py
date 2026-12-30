@@ -30,10 +30,10 @@ def test_single_version_everywhere():
 def test_counts_in_docs_match_last_full_gate():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     status = (ROOT / "STATUS.md").read_text(encoding="utf-8")
-    assert "1362 passing + 20" in readme
-    assert "1362 pytest passed, 20 skipped" in status
+    assert "1363 passing + 20" in readme
+    assert "1363 pytest passed, 20 skipped" in status
     assert "335 vitest tests / 45 files" in status
-    assert "pytest 1362 passed / 20 skipped, vitest 335 passed" in readme
+    assert "pytest 1363 passed / 20 skipped, vitest 335 passed" in readme
 
 
 def test_permission_scope_prose_matches_contract():
