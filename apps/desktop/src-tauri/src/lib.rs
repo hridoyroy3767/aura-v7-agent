@@ -113,9 +113,8 @@ mod single_instance {
 
     fn current_exe_lower() -> Option<Vec<u16>> {
         let mut buf = vec![0u16; 1024];
-        let len = unsafe {
-            GetModuleFileNameW(ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32)
-        };
+        let len =
+            unsafe { GetModuleFileNameW(ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32) };
         if len == 0 {
             return None;
         }
