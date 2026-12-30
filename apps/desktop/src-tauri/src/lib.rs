@@ -356,13 +356,14 @@ pub fn run() {
             if window.label() == "main" {
                 if let tauri::WindowEvent::Destroyed = event {
                     let app = window.app_handle();
-                    let overlay_visible = ["pc-overlay", "companion-overlay"]
-                        .iter()
-                        .any(|label| {
-                            app.get_webview_window(label)
-                                .map(|w| w.is_visible().unwrap_or(false))
-                                .unwrap_or(false)
-                        });
+                    let mut overlay_visible = false;
+                    for label in ["pc-overlay", "companion-overlay"] {
+                        if let Some(win) = app.get_webview_window(label) {
+                            if win.is_visible().unwrap_or(false) {
+                                overlay_visible = true;
+                            }
+                        }
+                    }
                     if !overlay_visible {
                         app.exit(0);
                     }
