@@ -53,6 +53,14 @@ export function CoreCard() {
   useEffect(() => cv.current ? startOrb(cv.current, () => stRef.current, () => redRef.current) : undefined, []);
   const st = agent.state; const busy = st === "STARTING" || st === "STOPPING"; const running = !["STOPPED", "ERROR", "STOPPING", "STARTING"].includes(st); const down = svc !== "ready";
   const click = () => { if (busy || down) return; running ? stopAgent() : startAgent(); };
+  // v13.26.40 UI-01 — visible Mute/Unmute. Mute stops MIC INPUT only (the
+  // Gemini session stays connected and can still speak); STOP AI remains
+  // the full-session teardown. The backend route already existed
+  // (/voice/mute → VoiceEngine setMuted) but no production button reached
+  // it. Optimistic toggle, reverted if the route refuses.
+  const [muted, setMutedState] = useState(false);
+  useEffect(() => { if (!running) setMutedState(false); }, [running]);
+  const toggleMute = async () => { const next = !muted; setMutedState(next); try { await post("/voice/mute", { muted: next }); } catch { setMutedState(!next); } };
   // v13.1 — live voice captions ("Heard: …" / "Speaking: …") render in the same
   // reason slot; the panel is otherwise pixel-identical (STONIC-faithful).
   const caption = ["LISTENING", "SPEAKING", "THINKING", "EXECUTING"].includes(st) && agent.reason && /^(Heard|Speaking): /.test(agent.reason) ? agent.reason : null;
@@ -61,6 +69,7 @@ export function CoreCard() {
     <canvas ref={cv} aria-label={`Orb, ${LABEL[st]}`} />
     <button className="state" onClick={() => go("status")} title="Open System Status (Ctrl+Shift+D)">• {LABEL[st]} •</button>
     {reason && <div className={"reason" + (st === "ERROR" ? " err" : "")} title={reason}>{reason}{st === "ERROR" && agent.error?.settings_link && <> · <button style={{ color: "var(--accent-mid)", textDecoration: "underline" }} onClick={() => openSettingsLink(agent.error.settings_link)}>Open settings</button></>}</div>}
+    {running && st !== "READY" && <button className={"mutebtn" + (muted ? " on" : "")} disabled={busy || down} onClick={() => void toggleMute()} aria-label={muted ? "Unmute microphone" : "Mute microphone"} aria-pressed={muted}>{muted ? "UNMUTE MIC" : "MUTE MIC"}</button>}
     <button className={"startbtn" + (running ? " stop" : "")} disabled={busy || down} onClick={click} aria-label={running ? "Stop AI" : "Start AI"}>{st === "STARTING" ? "STARTING…" : st === "STOPPING" ? "STOPPING…" : running ? "STOP AI" : "START AI"}</button></div>;
 }
 

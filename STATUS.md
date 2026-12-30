@@ -1,16 +1,16 @@
 # AURA — build status
 
-Last updated: 2026-12-30 · v13.26.39 · every number below is reproducible with the
+Last updated: 2026-12-30 · v13.26.40 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
 
 - **Installed product:** the GitHub `windows-msi-latest` release carries the current
-  v13.26.38 EXE/MSI (CI-verified: frozen-runtime self-test, silent install +
-  uninstall, version-rollback e2e). Source is at v13.26.38.
+  v13.26.40 EXE/MSI (CI-verified: frozen-runtime self-test, silent install +
+  uninstall, version-rollback e2e). Source is at v13.26.40.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
-  Logs & Diagnostics. 335 vitest tests / 45 files, `tsc --noEmit` clean.
+  Logs & Diagnostics. 337 vitest tests / 45 files, `tsc --noEmit` clean.
 - **Runtime:** 87 verbs — 77 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), DB schema v8, generated
   from `agent/aura_model.json`; 38 IPC ops; deny-by-default policy engine (HMAC-bound
   approval tokens, 120 s, single-use); offline local intents (Bangla + English);
@@ -21,7 +21,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1363 pytest passed, 20 skipped
+  1371 pytest passed, 21 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -70,6 +70,50 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.40 — Fourth-audit field fixes: verifiable window foreground, never-dying voice supervisor, visible Mute, speaker-auth plan (2026-12-30)
+
+Trigger: external audit + HP field log on v13.26.39 — apps opened but
+foreground success was unprovable from the log, and voice died for good
+after ~31s of reconnect attempts instead of recovering.
+
+- **WIN-01 (P1)** — `WindowManager.activate()` now leaves an INFO trail in
+  the session log at every stage: chosen HWND/pid/title per attempt,
+  restore outcome, verified `GetForegroundWindow` value, and a final
+  `success=/foreground=` verdict line. The activation mechanics (find →
+  restore → SetForegroundWindow → verify → AttachThreadInput assist) were
+  already real; what was missing was evidence. Real-desktop proof remains
+  the opt-in `AURA_WIN_IT=1` rig (Chrome/YouTube/Settings) on the HP —
+  CI green alone never claimed it.
+- **VOICE-01 (P1)** — the Gemini Live supervisor no longer gives up after
+  5 attempts (~31s → terminal fail → mic/socket/AudioContext released).
+  It now retries until STOP AI: backoff 1s→2s→…→16s plateaus at 30s and
+  resets only on a successful setup; every attempt mints a fresh token.
+  Permanent refusals are classified apart (close codes 1008/4401/4403,
+  auth-class mint errors) and stop once with an honest "Authentication
+  error" message instead of being retried as network failures. Captions
+  distinguish brief "reconnecting (attempt N)" from a long outage
+  ("Network unavailable — still trying"). STOP cancels the timer and
+  every retry path re-checks `userStopped`.
+- **UI-01 (P2)** — production Mute/Unmute button in the Core card
+  (visible whenever a voice session is live). Mute stops mic input only —
+  the Gemini session stays connected; STOP AI remains the full teardown.
+  The `/voice/mute` route and engine `setMuted` already existed; no
+  production control reached them before.
+- **AUTH-01/02 (P1) — design only, NOT implemented.** No speaker
+  verification exists today (VAD ≠ speaker ID; any voice reaches Gemini).
+  `AUDIO_AUTHENTICATION_PLAN.md` records the honest design: opt-in
+  enrollment → local speaker embedding (no raw audio stored) → encrypted
+  voiceprint with consent + delete → per-utterance verification gate
+  (buffer-then-verify, fail-closed when the verifier is unavailable).
+  Anti-replay/liveness and multi-speaker profiles are future hardening,
+  explicitly not claimed.
+- **SYS-01 (P2)** — the plan doc also separates the three lifecycles
+  (Rust sidecar supervisor / Python runtime / Gemini session) so
+  diagnostics stop conflating which layer died.
+- Gates: pytest 1371 passed / 21 skipped, vitest 337 passed / 45 files,
+  `tsc --noEmit` clean. Contract unchanged: 87 verbs, 86 voice tools,
+  38 IPC ops.
 
 ## v13.26.39 — Third-audit residuals: skill process-tree kill, OCR cancel hygiene, HWND-first UIA, Pending error state, theme completion (2026-12-30)
 

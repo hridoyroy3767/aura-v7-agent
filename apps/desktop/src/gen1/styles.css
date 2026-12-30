@@ -69,6 +69,10 @@ svg.wires{position:absolute;left:0;top:0;width:1920px;height:1024px;pointer-even
 .core .reason{position:absolute;left:34px;right:34px;top:300px;text-align:center;color:#5a6a70;font:500 9.5px/1.4 var(--sans);max-height:30px;overflow:hidden}.core .reason.err{color:var(--red-bright);max-height:110px;overflow-y:auto}
 .startbtn{position:absolute;left:100px;top:318px;width:182px;height:32px;border-radius:999px;background:var(--btn-start);border:1px solid rgba(240,154,82,.32);color:var(--accent);font:700 10px var(--mono);letter-spacing:.22em;text-transform:uppercase;box-shadow:0 0 14px rgba(240,154,82,.14);transition:all .2s}
 .startbtn:hover:not(:disabled){box-shadow:0 0 20px rgba(240,154,82,.3);border-color:rgba(240,154,82,.55)}.startbtn:disabled{opacity:.55;cursor:default}.startbtn.stop{color:#d9a0a7;border-color:rgba(149,68,77,.5);background:#1a1014}
+.mutebtn{position:absolute;left:100px;top:356px;width:182px;height:26px;border-radius:999px;background:transparent;border:1px solid rgba(240,154,82,.28);color:var(--accent);font:700 9px var(--mono);letter-spacing:.22em;text-transform:uppercase;cursor:pointer;transition:all .2s}
+.mutebtn:hover:not(:disabled){border-color:rgba(240,154,82,.55)}
+.mutebtn:disabled{opacity:.55;cursor:default}
+.mutebtn.on{color:#d9a0a7;border-color:rgba(149,68,77,.55);background:#1a1014}
 /* dock panels */
 .hubc{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:30px}
 .hub-ico{width:50px;height:50px;border-radius:15px;border:1px solid var(--line);background:rgba(255,255,255,.015);display:flex;align-items:center;justify-content:center;color:#505b61;margin-bottom:22px}
