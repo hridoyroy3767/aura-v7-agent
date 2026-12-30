@@ -1,13 +1,13 @@
 # AURA — build status
 
-Last updated: 2026-12-30 · v13.26.40 · every number below is reproducible with the
+Last updated: 2026-12-30 · v13.26.41 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
 
 - **Installed product:** the GitHub `windows-msi-latest` release carries the current
-  v13.26.40 EXE/MSI (CI-verified: frozen-runtime self-test, silent install +
-  uninstall, version-rollback e2e). Source is at v13.26.40.
+  v13.26.41 EXE/MSI (CI-verified: frozen-runtime self-test, silent install +
+  uninstall, version-rollback e2e). Source is at v13.26.41.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
   Logs & Diagnostics. 337 vitest tests / 45 files, `tsc --noEmit` clean.
@@ -21,7 +21,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1371 pytest passed, 21 skipped
+  1375 pytest passed, 21 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -70,6 +70,31 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.41 — HP field fixes: Mute route through the gen-1 shim, single-instance zombie killed (2026-12-30)
+
+HP report on v13.26.40: (1) "AURA is already running" dialog on every
+launch, (2) Mute button does nothing. Both root-caused in source:
+
+- **Mute (P2)** — the v13.26.40 button posted straight to the bridge
+  path `/voice/mute`, but production traffic goes through the gen-1
+  shim, which had no such route (404 "No route"); the optimistic toggle
+  silently reverted and the mic stayed live. The shim now translates
+  `/v1/agent/mute` → bridge `/voice/mute` (like start/stop), and the
+  button toasts the real error instead of flipping back silently.
+- **Single-instance zombie (P1)** — closing the main window destroyed
+  it, but the hidden overlay windows (companion starts `visible:
+  false`; pc-overlay "stays created") kept the process — and the
+  instance mutex — alive with no main window anywhere and no tray to
+  restore from. `FindWindowW("AURA")` then missed the "AURA desktop
+  companion" overlay, so every launch dead-ended at the dialog. Two
+  layers: destroying the main window now quits the app unless an
+  overlay is genuinely visible; and `focus_existing` falls back to a
+  title-independent same-executable EnumWindows search (by exe path)
+  with an AttachThreadInput-assisted raise — so even a pre-fix
+  instance's window gets found and focused instead of the dialog.
+- Gates: pytest 1375 passed / 21 skipped, vitest 337 passed / 45
+  files, `tsc --noEmit` clean. Contract unchanged.
 
 ## v13.26.40 — Fourth-audit field fixes: verifiable window foreground, never-dying voice supervisor, visible Mute, speaker-auth plan (2026-12-30)
 

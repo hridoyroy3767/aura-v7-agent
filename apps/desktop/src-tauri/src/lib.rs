@@ -29,8 +29,10 @@ pub struct AppState {
 #[cfg(windows)]
 mod single_instance {
     use std::ffi::{c_int, c_uint, c_void};
+    use std::ptr;
 
     const ERROR_ALREADY_EXISTS: u32 = 183;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
     const MB_OK: u32 = 0x0000_0000;
     const MB_ICONINFORMATION: u32 = 0x0000_0040;
 
@@ -42,6 +44,19 @@ mod single_instance {
             name: *const u16,
         ) -> *mut c_void;
         fn GetLastError() -> c_uint;
+        // v13.26.41 — same-executable window lookup (title-independent):
+        // the field zombie case (main closed, hidden overlay alive) made
+        // the exact-title FindWindow miss every window this exe owns.
+        fn GetModuleFileNameW(module: *mut c_void, buffer: *mut u16, size: u32) -> u32;
+        fn QueryFullProcessImageNameW(
+            process: *mut c_void,
+            flags: u32,
+            name: *mut u16,
+            size: *mut u32,
+        ) -> c_int;
+        fn OpenProcess(access: u32, inherit_handle: c_int, process_id: u32) -> *mut c_void;
+        fn CloseHandle(handle: *mut c_void) -> c_int;
+        fn GetCurrentThreadId() -> u32;
     }
 
     #[link(name = "user32")]
@@ -59,6 +74,16 @@ mod single_instance {
         fn ShowWindow(hwnd: *mut c_void, cmd_show: c_int) -> c_int;
         fn IsIconic(hwnd: *mut c_void) -> c_int;
         fn SetForegroundWindow(hwnd: *mut c_void) -> c_int;
+        fn BringWindowToTop(hwnd: *mut c_void) -> c_int;
+        fn GetForegroundWindow() -> *mut c_void;
+        fn AttachThreadInput(id_attach: u32, id_attach_to: u32, attach: c_int) -> c_int;
+        fn GetWindowThreadProcessId(hwnd: *mut c_void, process_id: *mut u32) -> u32;
+        fn IsWindowVisible(hwnd: *mut c_void) -> c_int;
+        fn GetWindowTextW(hwnd: *mut c_void, text: *mut u16, max_count: c_int) -> c_int;
+        fn EnumWindows(
+            callback: extern "system" fn(*mut c_void, isize) -> c_int,
+            param: isize,
+        ) -> c_int;
     }
 
     const SW_SHOW: c_int = 5;
@@ -82,22 +107,158 @@ mod single_instance {
         }
     }
 
-    /// Bring the running instance's main window ("AURA", tauri.conf
-    /// title) to the foreground. True when a window was found.
-    pub fn focus_existing() -> bool {
-        let caption = wide("AURA");
-        let hwnd = unsafe { FindWindowW(std::ptr::null(), caption.as_ptr()) };
-        if hwnd.is_null() {
-            return false;
+    fn lower_units(v: &[u16]) -> Vec<u16> {
+        v.iter()
+            .map(|c| if (65..=90).contains(c) { c + 32 } else { *c })
+            .collect()
+    }
+
+    fn current_exe_lower() -> Option<Vec<u16>> {
+        let mut buf = vec![0u16; 1024];
+        let len =
+            unsafe { GetModuleFileNameW(ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32) };
+        if len == 0 {
+            return None;
         }
+        buf.truncate(len as usize);
+        Some(lower_units(&buf))
+    }
+
+    fn exe_path_of(pid: u32) -> Option<Vec<u16>> {
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() {
+                return None;
+            }
+            let mut buf = vec![0u16; 1024];
+            let mut size = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(process, 0, buf.as_mut_ptr(), &mut size);
+            CloseHandle(process);
+            if ok == 0 {
+                return None;
+            }
+            buf.truncate(size as usize);
+            Some(lower_units(&buf))
+        }
+    }
+
+    fn window_title(hwnd: *mut c_void) -> Vec<u16> {
+        let mut buf = vec![0u16; 256];
+        let n = unsafe { GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as c_int) };
+        if n <= 0 {
+            return Vec::new();
+        }
+        buf.truncate(n as usize);
+        buf
+    }
+
+    struct EnumState {
+        exe_lower: Vec<u16>,
+        best_hwnd: *mut c_void,
+        best_score: u8,
+    }
+
+    extern "system" fn enum_same_exe(hwnd: *mut c_void, param: isize) -> c_int {
+        let state = unsafe { &mut *(param as *mut EnumState) };
+        let mut pid: u32 = 0;
+        unsafe {
+            GetWindowThreadProcessId(hwnd, &mut pid);
+        }
+        if pid == 0 {
+            return 1;
+        }
+        let Some(path) = exe_path_of(pid) else {
+            return 1;
+        };
+        if path != state.exe_lower {
+            return 1;
+        }
+        let visible = unsafe { IsWindowVisible(hwnd) } != 0;
+        let title = window_title(hwnd);
+        let aura: Vec<u16> = "AURA".encode_utf16().collect();
+        let score: u8 = if title == aura && visible {
+            3
+        } else if visible && !title.is_empty() {
+            2
+        } else if !title.is_empty() {
+            1
+        } else {
+            0
+        };
+        if score > state.best_score {
+            state.best_score = score;
+            state.best_hwnd = hwnd;
+        }
+        // 3 = visible main window — cannot do better, stop early.
+        if state.best_score >= 3 {
+            0
+        } else {
+            1
+        }
+    }
+
+    /// Show/restore + foreground with the AttachThreadInput assist (the
+    /// same trick the Python window manager uses): a process that is
+    /// about to exit often loses the plain SetForegroundWindow race.
+    fn raise(hwnd: *mut c_void) {
         unsafe {
             if IsIconic(hwnd) != 0 {
                 ShowWindow(hwnd, SW_RESTORE);
             } else {
                 ShowWindow(hwnd, SW_SHOW);
             }
+            let my_tid = GetCurrentThreadId();
+            let fg = GetForegroundWindow();
+            let fg_tid = if fg.is_null() {
+                0
+            } else {
+                GetWindowThreadProcessId(fg, ptr::null_mut())
+            };
+            let target_tid = GetWindowThreadProcessId(hwnd, ptr::null_mut());
+            let attached_fg =
+                fg_tid != 0 && fg_tid != my_tid && AttachThreadInput(my_tid, fg_tid, 1) != 0;
+            let attached_target = target_tid != 0
+                && target_tid != my_tid
+                && AttachThreadInput(my_tid, target_tid, 1) != 0;
+            BringWindowToTop(hwnd);
             SetForegroundWindow(hwnd);
+            if attached_target {
+                AttachThreadInput(my_tid, target_tid, 0);
+            }
+            if attached_fg {
+                AttachThreadInput(my_tid, fg_tid, 0);
+            }
         }
+    }
+
+    /// Bring the running instance's window to the foreground. Fast path:
+    /// exact title "AURA". Fallback (v13.26.41): ANY window owned by the
+    /// same executable — the field zombie (main closed, only the hidden
+    /// "AURA desktop companion" overlay alive) defeated the title search
+    /// and left the user staring at the dialog on every launch. True
+    /// when some window of the existing instance was found and raised.
+    pub fn focus_existing() -> bool {
+        let caption = wide("AURA");
+        let hwnd = unsafe { FindWindowW(ptr::null(), caption.as_ptr()) };
+        if !hwnd.is_null() {
+            raise(hwnd);
+            return true;
+        }
+        let Some(exe) = current_exe_lower() else {
+            return false;
+        };
+        let mut state = EnumState {
+            exe_lower: exe,
+            best_hwnd: ptr::null_mut(),
+            best_score: 0,
+        };
+        unsafe {
+            EnumWindows(enum_same_exe, &mut state as *mut EnumState as isize);
+        }
+        if state.best_hwnd.is_null() {
+            return false;
+        }
+        raise(state.best_hwnd);
         true
     }
 
@@ -184,6 +345,32 @@ pub fn run() {
                     }
                 })?;
             Ok(())
+        })
+        // v13.26.41 — kill the windowless zombie: closing the main
+        // window destroyed it, but the hidden overlay windows (companion
+        // starts visible:false; pc-overlay "stays created") kept the
+        // process — and the single-instance mutex — alive with NO main
+        // window anywhere. Every later launch then hit "already
+        // running" with nothing to focus (HP field report). There is no
+        // tray feature, so main-gone + no VISIBLE overlay = quit. A
+        // genuinely visible overlay session keeps the app alive.
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let tauri::WindowEvent::Destroyed = event {
+                    let app = window.app_handle();
+                    let mut overlay_visible = false;
+                    for label in ["pc-overlay", "companion-overlay"] {
+                        if let Some(win) = app.get_webview_window(label) {
+                            if win.is_visible().unwrap_or(false) {
+                                overlay_visible = true;
+                            }
+                        }
+                    }
+                    if !overlay_visible {
+                        app.exit(0);
+                    }
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             bridge::ipc_call,

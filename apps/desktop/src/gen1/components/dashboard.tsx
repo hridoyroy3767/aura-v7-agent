@@ -55,12 +55,14 @@ export function CoreCard() {
   const click = () => { if (busy || down) return; running ? stopAgent() : startAgent(); };
   // v13.26.40 UI-01 — visible Mute/Unmute. Mute stops MIC INPUT only (the
   // Gemini session stays connected and can still speak); STOP AI remains
-  // the full-session teardown. The backend route already existed
-  // (/voice/mute → VoiceEngine setMuted) but no production button reached
-  // it. Optimistic toggle, reverted if the route refuses.
+  // the full-session teardown. v13.26.41: post to the GEN-1 route
+  // (/v1/agent/mute, translated by the shim to the bridge /voice/mute) —
+  // posting to /voice/mute directly 404'd in the shim and the toggle
+  // silently reverted (HP field report). Failure now toasts honestly
+  // instead of just flipping back.
   const [muted, setMutedState] = useState(false);
   useEffect(() => { if (!running) setMutedState(false); }, [running]);
-  const toggleMute = async () => { const next = !muted; setMutedState(next); try { await post("/voice/mute", { muted: next }); } catch { setMutedState(!next); } };
+  const toggleMute = async () => { const next = !muted; setMutedState(next); try { await post("/v1/agent/mute", { muted: next }); } catch (e) { setMutedState(!next); toast(errText(e), true); } };
   // v13.1 — live voice captions ("Heard: …" / "Speaking: …") render in the same
   // reason slot; the panel is otherwise pixel-identical (STONIC-faithful).
   const caption = ["LISTENING", "SPEAKING", "THINKING", "EXECUTING"].includes(st) && agent.reason && /^(Heard|Speaking): /.test(agent.reason) ? agent.reason : null;
