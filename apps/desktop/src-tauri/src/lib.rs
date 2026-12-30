@@ -251,10 +251,7 @@ mod single_instance {
             best_score: 0,
         };
         unsafe {
-            EnumWindows(
-                enum_same_exe,
-                &mut state as *mut EnumState as isize,
-            );
+            EnumWindows(enum_same_exe, &mut state as *mut EnumState as isize);
         }
         if state.best_hwnd.is_null() {
             return false;
