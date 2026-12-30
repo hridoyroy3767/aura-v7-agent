@@ -480,15 +480,21 @@ class CdpBackend:
     _now: object = time.time
     _probe_failed_at: float = 0.0
     _version: dict | None = None
+    _cooldown_hit: bool = False   # v13.26.36: last _probe answered from cooldown
 
     # -- attach ---------------------------------------------------------------
     def _probe(self) -> dict | None:
         if self._version is not None:
             return self._version
         now = float(self._now())
+        self._cooldown_hit = False
         if self._probe_failed_at and now - self._probe_failed_at < _PROBE_COOLDOWN_S:
+            self._cooldown_hit = True
             return None
-        version = probe_cdp(port=self.port, http_get=self._http_get)
+        try:
+            version = probe_cdp(port=self.port, http_get=self._http_get)
+        except Exception:  # noqa: BLE001 — a broken probe is a failed probe:
+            version = None       # cooldown below still applies (no probe-storm)
         if version is None:
             self._probe_failed_at = now
             return None
@@ -603,7 +609,14 @@ class CdpBackend:
         try:
             return self._read_cdp(url)
         except Exception as exc:  # noqa: BLE001 — CDP is an upgrade, never a gate
-            _log().warning("cdp read failed for %s (%s) — HTTP fallback", url[:80], exc)
+            # v13.26.36: a cooldown-cached "not attached" is the normal
+            # state on a machine whose Chrome has no debugging port —
+            # WARNING per excerpt fetch buried real failures in the
+            # field log. Only a freshly-probed failure warns.
+            if self._cooldown_hit:
+                _log().debug("cdp not attached (probe cooldown) %s — HTTP fallback", url[:80])
+            else:
+                _log().warning("cdp read failed for %s (%s) — HTTP fallback", url[:80], exc)
             if self.fallback is None:
                 raise ToolFailed(f"could not read {url}: {exc}") from exc
             return self.fallback.read(url)  # type: ignore[attr-defined]

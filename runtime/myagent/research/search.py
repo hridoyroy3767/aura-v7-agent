@@ -89,29 +89,34 @@ class WebResearcher:
                         if now - e["ts"] <= self._RECENT_WINDOW_S][-20:]
 
     def _recent_lookup(self, q: str, *, news: bool, now: float):
-        """(cached_result_or_None, similar_count) for the loop brake.
+        """(exact_cached_or_None, similar_count, latest_similar_result_or_None).
 
         Exact normalized duplicate inside the window → the cached result
         (served without a new network search). Otherwise the count of
-        similar recent searches feeds the escalating note attached to a
-        FRESH result — the model still gets this question's own rows,
-        plus a firm instruction to stop re-searching."""
+        similar recent searches feeds the brake: 1 similar → fresh rows
+        + escalating note; 2+ similar → the caller serves the latest
+        similar result from memory with a STOP note (v13.26.36 — field
+        voice sessions reworded one question 6 times, ignoring the
+        soft note each time while every retry cost ~5 s of network)."""
         norm = _norm_query(q)
         toks = _query_tokens(q)
         with self._recent_lock:
             self._recent_prune(now)
             similar = 0
+            similar_result = None
             for e in reversed(self._recent):
                 if e["news"] != news:
                     continue
                 if e["norm"] == norm:
-                    return e["result"], similar
+                    return e["result"], similar, similar_result
                 if (now - e["ts"] <= self._LOOP_WINDOW_S and toks and e["tokens"]
                         and min(len(toks), len(e["tokens"])) >= 2):
                     overlap = len(toks & e["tokens"]) / min(len(toks), len(e["tokens"]))
                     if overlap >= self._LOOP_OVERLAP:
                         similar += 1
-            return None, similar
+                        if similar_result is None:
+                            similar_result = e["result"]
+            return None, similar, similar_result
 
     def _recent_remember(self, q: str, *, news: bool, result: dict, now: float) -> None:
         stored = dict(result)
@@ -164,7 +169,7 @@ class WebResearcher:
         # note. (Fixtures never cache: tests must see fresh behaviour.)
         similar = 0
         if prov.name != "fixture":
-            cached, similar = self._recent_lookup(q, news=news, now=time.time())
+            cached, similar, similar_result = self._recent_lookup(q, news=news, now=time.time())
             if cached is not None:
                 served = dict(cached)
                 served["results"] = [dict(r) for r in cached.get("results", [])]
@@ -173,6 +178,22 @@ class WebResearcher:
                                   "from them now; do not search again.")
                 log.info("search duplicate-served news=%s provider=%s query=%r",
                          news, prov.name, q[:80])
+                return served
+            if similar >= 2 and similar_result is not None:
+                # v13.26.36 escalation: the soft LOOP BRAKE note was
+                # ignored by voice models 6 times in one field session
+                # (reworded queries, ~5 s network each). At 2+ similar
+                # searches the latest similar result is served from
+                # memory instead of searching again.
+                served = dict(similar_result)
+                served["results"] = [dict(r) for r in similar_result.get("results", [])]
+                served["note"] = (f"DUPLICATE SEARCH — STOP SEARCHING: a similar "
+                                  f"question was already searched {similar} time(s) "
+                                  "in the last two minutes and rewording the query "
+                                  "keeps returning the same pages. Answer from these "
+                                  "results now; do not search again.")
+                log.warning("search loop-stopped news=%s similar=%d query=%r",
+                            news, similar, q[:80])
                 return served
         # v13.4 field fix (runtime.log 2026-12-24): the whole search runs inside
         # ONE shared budget (60 s web, 45 s news) so it always finishes — with

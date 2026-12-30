@@ -71,14 +71,48 @@ class WindowsInputBackend:
     """Real OS calls. Windows only; every import happens inside the method it needs."""
 
     # ── window lookup: substring, visible only, never a guess ────────────────
+    # v13.26.36 field fix (session 2026-12-30_104537): focus/scroll on
+    # 'chrome' failed every time. Matching was case-SENSITIVE substring
+    # ('chrome' not in '… — Google Chrome'), there was no appearance
+    # wait for a just-launched window, and the refusal named nothing —
+    # the caller could not correct itself. Now: casefolded match, a
+    # bounded 3 s poll while a launch settles, and refusals list the
+    # visible titles (bounded) so the planner can retry with the real
+    # title instead of guessing blind.
+    _MATCH_WAIT_S = 3.0
+
+    @staticmethod
+    def _matching(windows, title: str) -> list:
+        needle = str(title or "").casefold()
+        return [w for w in windows
+                if getattr(w, "visible", False)
+                and needle in (getattr(w, "title", "") or "").casefold()]
+
+    @staticmethod
+    def _titles(windows, limit: int = 8) -> list[str]:
+        return [str(getattr(w, "title", "") or "")[:60] for w in windows][:limit]
+
     def _match(self, title: str):
+        import time
+
         import pygetwindow as gw  # type: ignore[import-not-found]
 
-        wins = [w for w in gw.getAllWindows() if getattr(w, "visible", False) and title in (w.title or "")]
-        if not wins:
-            raise ToolFailed(f"no window matches {title!r}")
+        deadline = time.monotonic() + float(getattr(self, "_MATCH_WAIT_S", 3.0))
+        while True:
+            all_wins = gw.getAllWindows()
+            wins = self._matching(all_wins, title)
+            if wins:
+                break
+            if time.monotonic() >= deadline:
+                seen = self._titles([w for w in all_wins if getattr(w, "visible", False)])
+                raise ToolFailed(
+                    f"no window matches {title!r} (open windows: {seen!r}) — "
+                    "use the exact title from this list")
+            time.sleep(0.25)
         if len(wins) > 1:
-            raise ToolFailed(f"{len(wins)} windows match {title!r} — refusing to guess")
+            raise ToolFailed(
+                f"{len(wins)} windows match {title!r} {self._titles(wins)!r} "
+                "— refusing to guess; use a fuller title")
         return wins[0]
 
     def _activate(self, w) -> None:  # pragma: no cover - Windows only
