@@ -9,6 +9,7 @@ service) instead of breaking the whole runtime.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import pathlib
@@ -26,6 +27,18 @@ MODEL_URL = (
     "speaker-recongition-models/" + MODEL_FILENAME
 )
 MODEL_SIZE = 28_281_165
+# SHA-256 of the release asset itself, read from the GitHub API `digest`
+# field for this exact asset (v13.26.44) — a downloaded file that fails
+# this is not the model, whatever it weighs.
+MODEL_SHA256 = "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b"
+
+
+def _file_sha256(p: pathlib.Path) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 class VerifierUnavailable(RuntimeError):
@@ -51,9 +64,12 @@ def model_path() -> pathlib.Path:
 def model_ready() -> bool:
     p = model_path()
     try:
-        # A test override may be any size; the real download is ~28 MB.
-        need = 1 if os.environ.get("AURA_VOICE_MODEL") else MODEL_SIZE // 2
-        return p.is_file() and p.stat().st_size >= need
+        # A test override may be any size; the real download must be EXACTLY
+        # the release asset's size (v13.26.44 — was a loose >= half, which
+        # let a truncated download count as ready).
+        if os.environ.get("AURA_VOICE_MODEL"):
+            return p.is_file() and p.stat().st_size >= 1
+        return p.is_file() and p.stat().st_size == MODEL_SIZE
     except OSError:
         return False
 
@@ -82,9 +98,14 @@ def _download_worker() -> None:
         with urllib.request.urlopen(req, timeout=120) as resp, open(tmp, "wb") as fh:
             shutil.copyfileobj(resp, fh, length=1 << 20)
         size = tmp.stat().st_size
-        if size < MODEL_SIZE // 2:
+        if size != MODEL_SIZE:
             tmp.unlink(missing_ok=True)
-            log.error("voiceprint model download too small (%s bytes) — discarded", size)
+            log.error("voiceprint model download wrong size (%s bytes, expected %s) — discarded",
+                      size, MODEL_SIZE)
+            return
+        if _file_sha256(tmp) != MODEL_SHA256:
+            tmp.unlink(missing_ok=True)
+            log.error("voiceprint model download failed its SHA-256 integrity check — discarded")
             return
         # Prove it loads before it becomes the live model.
         import onnxruntime as ort
@@ -134,6 +155,18 @@ class Embedder:
             raise VerifierUnavailable(f"onnxruntime is not available: {exc}") from exc
         if not self._path.is_file():
             raise VerifierUnavailable(f"speaker model not downloaded yet: {self._path}")
+        # v13.26.44: the live model file must match the pinned digest
+        # (skipped for an explicit test override / explicit path).
+        if not os.environ.get("AURA_VOICE_MODEL") and self._path == model_path():
+            try:
+                digest = _file_sha256(self._path)
+            except OSError as exc:
+                raise VerifierUnavailable(f"speaker model could not be read: {exc}") from exc
+            if digest != MODEL_SHA256:
+                self._path.unlink(missing_ok=True)
+                raise VerifierUnavailable(
+                    "speaker model failed its integrity check and was deleted — "
+                    "enroll again to re-download it")
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = 2
         opts.inter_op_num_threads = 1

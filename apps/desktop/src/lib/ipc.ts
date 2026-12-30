@@ -12,7 +12,7 @@ export const PERSONA_IDS = ['friendly_clear', 'concise', 'detailed'] as const
 export type PersonaId = typeof PERSONA_IDS[number]
 
 export type Op =
-  | 'UserCommand' | 'ConfirmResult' | 'CancelTask' | 'HealthProbe' | 'TaskList'
+  | 'UserCommand' | 'ConfirmResult' | 'CancelTask' | 'PauseTask' | 'ResumeTask' | 'HealthProbe' | 'TaskList'
   | 'IntakeFrame' | 'PlanStep' | 'ActionResult' | 'UpdateOffer' | 'MemoryManage'
   | 'ToolInvoke' | 'ScreenPreview' | 'SoulGet' | 'SoulPut'
   | 'SkillList' | 'SkillGet' | 'SkillImport' | 'SkillEnable' | 'SkillDisable'
@@ -107,6 +107,8 @@ const OP_SCHEMA: Record<Op, { required: string[]; allowed: string[] }> = {
   UserCommand: { required: ['text'], allowed: ['text', 'lang', 'session_id', 'untrusted_source', 'persona_id', 'use_memory_context', 'memory_ids', 'use_screen_context', 'screen_window'] },
   ConfirmResult: { required: ['approval_id', 'decision'], allowed: ['approval_id', 'decision', 'note'] },
   CancelTask: { required: ['task_id'], allowed: ['task_id'] },
+  PauseTask: { required: ['task_id'], allowed: ['task_id'] },
+  ResumeTask: { required: ['task_id'], allowed: ['task_id'] },
   TaskList: { required: [], allowed: ['limit', 'task_id'] },
   HealthProbe: { required: [], allowed: ['deep'] },
   IntakeFrame: { required: ['source', 'bytes_b64'], allowed: ['source', 'bytes_b64', 'meta'] },

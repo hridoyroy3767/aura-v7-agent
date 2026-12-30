@@ -9,9 +9,12 @@ export interface State {
   agent: AgentSnap; settings: any | null; secrets: Record<string, { set: boolean; masked: string | null }>; dataRoot: string; secretProtection: string;
   tasks: any[]; subagents: any[]; feed: { t: string; type: string; text: string }[]; visual: any | null; route: string; routeArg: string | null;
   conversationId: string | null; messages: ChatMsg[]; sending: boolean; toast: { text: string; err?: boolean; id: number } | null; chatDraft: string; voiceStreaming: boolean; shortcut: { accelerator: string | null; requested: string } | null; tab: "CHATS" | "LOGS" | "NOTES" | "TASKS"; confirm: { task_id: string; question: string; detail?: string | null } | null;
+  // v13.26.44 — boot/poll failures are VISIBLE now (the `catch {}` era showed
+  // stale-or-empty panels with no reason). Each clears on the next success.
+  settingsError: string | null; tasksError: string | null; visualError: string | null;
 }
 const initial: State = { service: { state: "starting", detail: null }, agent: { state: "STOPPED", reason: null, error: null, voice_active: false, can_start: true, can_stop: false, active_tasks: 0 }, settings: null, secrets: {}, dataRoot: "", secretProtection: "",
-  tasks: [], subagents: [], feed: [], visual: null, route: "home", routeArg: null, conversationId: null, messages: [], sending: false, toast: null, chatDraft: "", voiceStreaming: false, shortcut: null, tab: "CHATS", confirm: null };
+  tasks: [], subagents: [], feed: [], visual: null, route: "home", routeArg: null, conversationId: null, messages: [], sending: false, toast: null, chatDraft: "", voiceStreaming: false, shortcut: null, tab: "CHATS", confirm: null, settingsError: null, tasksError: null, visualError: null };
 let state = initial; const subs = new Set<() => void>();
 export const store = { get: () => state, set(p: Partial<State> | ((s: State) => Partial<State>)) { state = { ...state, ...(typeof p === "function" ? p(state) : p) }; subs.forEach((f) => f()); }, subscribe: (f: () => void) => { subs.add(f); return () => subs.delete(f); } };
 export function useStore<T>(sel: (s: State) => T): T { return useSyncExternalStore(store.subscribe, () => sel(store.get())); }
@@ -26,7 +29,7 @@ export const openSettingsLink = (link?: string) => go("settings", (link || "sett
 export const errText = (e: unknown) => (e instanceof ApiError ? e.message + (e.hint && !e.message.includes(e.hint) ? ` — ${e.hint}` : "") : String((e as any)?.message || e));
 
 let tTimer: any;
-export const refreshTasks = () => { clearTimeout(tTimer); tTimer = setTimeout(async () => { try { const [t, s] = await Promise.all([get("/v1/tasks?limit=60"), get("/v1/subagents")]); store.set({ tasks: t.tasks, subagents: s.agents }); } catch {} }, 150); };
+export const refreshTasks = () => { clearTimeout(tTimer); tTimer = setTimeout(async () => { try { const [t, s] = await Promise.all([get("/v1/tasks?limit=60"), get("/v1/subagents")]); store.set({ tasks: t.tasks, subagents: s.agents, tasksError: null }); } catch (e) { store.set({ tasksError: errText(e) }); } }, 150); };
 /** v13.2 — appearance: 'dark' is the original STONIC look, 'light' is the
  *  light theme. One attribute on <html> drives every CSS override; applying it
  *  is instant and never touches the layout. */
@@ -42,9 +45,9 @@ export function initTheme(): void {
     applyTheme(raw?.settings?.ui?.theme);
   } catch { applyTheme("dark"); }
 }
-export async function loadSettings() { try { const r = await get("/v1/settings"); store.set({ settings: r.settings, secrets: r.secrets, dataRoot: r.data_root, secretProtection: r.secret_protection }); applyTheme(r.settings?.ui?.theme); } catch {} }
+export async function loadSettings() { try { const r = await get("/v1/settings"); store.set({ settings: r.settings, secrets: r.secrets, dataRoot: r.data_root, secretProtection: r.secret_protection, settingsError: null }); applyTheme(r.settings?.ui?.theme); } catch (e) { store.set({ settingsError: errText(e) }); } }
 export async function saveSettings(patch: any) { try { const r = await put("/v1/settings", patch); store.set({ settings: r.settings }); applyTheme(r.settings?.ui?.theme); return true; } catch (e) { toast(errText(e), true); return false; } }
-export async function loadVisual() { try { const r = await get("/v1/visual/latest"); if (r.visual) store.set({ visual: r.visual }); } catch {} }
+export async function loadVisual() { try { const r = await get("/v1/visual/latest"); if (r.visual) store.set({ visual: r.visual, visualError: null }); } catch (e) { store.set({ visualError: errText(e) }); } }
 
 const FEED_SKIP = /^(voice\.level|chat\.delta|heartbeat|hello)$/;
 function feedText(ev: any): string {
@@ -86,7 +89,7 @@ export function initBridge() {
   });
   b.info().then((i) => { if (i?.service === "ready") bootData(); });
 }
-async function bootData() { await Promise.all([loadSettings(), loadVisual()]); refreshTasks(); try { store.set({ agent: await get("/v1/agent/state") }); } catch {} void notesLoaded; }
+async function bootData() { await Promise.all([loadSettings(), loadVisual()]); refreshTasks(); try { store.set({ agent: await get("/v1/agent/state") }); } catch (e) { toast(`Could not read the agent state at startup (${errText(e)}).`, true); } void notesLoaded; }
 
 export async function startAgent() { try { await post("/v1/agent/start"); } catch (e) { toast(errText(e), true); } }
 export async function answerConfirm(approved: boolean) { const c = store.get().confirm; if (!c) return; store.set({ confirm: null }); try { await post(`/v1/tasks/${c.task_id}/confirm`, { approved }); } catch (e) { toast(errText(e), true); } }

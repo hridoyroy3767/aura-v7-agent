@@ -199,7 +199,7 @@ async function buildStatus(): Promise<Status> {
   };
   checks = [llm, memoryCheck, toolCheck];
   return {
-    version: '13.26.43', health,
+    version: '13.26.44', health,
     activity,
     metrics,
     checks,
@@ -831,6 +831,21 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
     log('tasks', 'warn', `Task ${id} cancelled by the user.`);
     return { status: 200, body: { ok: true } };
   }
+  // v13.26.44 — pause/resume are real now (step-boundary semantics in the
+  // runtime: the in-flight step finishes, then the worker waits).
+  const pauseTaskMatch = /^\/tasks\/([^/]+)\/pause$/.exec(path);
+  const resumeTaskMatch = /^\/tasks\/([^/]+)\/resume$/.exec(path);
+  const pauseResumeMatch = pauseTaskMatch ?? resumeTaskMatch;
+  if (pauseResumeMatch && m === 'POST') {
+    const id = decodeURIComponent(pauseResumeMatch[1] as string);
+    const op = pauseTaskMatch ? 'PauseTask' : 'ResumeTask';
+    const reply = await (await pipe()).call(op, { task_id: id });
+    if (!reply.ok) {
+      return { status: 400, body: { error: { code: reply.error?.code || 'E_TOOL_FAILED', message: reply.error?.message || `The task could not be ${pauseTaskMatch ? 'paused' : 'resumed'}.` } } };
+    }
+    log('tasks', 'warn', `Task ${id} ${pauseTaskMatch ? 'paused' : 'resumed'} by the user.`);
+    return { status: 200, body: { ok: true, state: (reply.result as { state?: string } | undefined)?.state } };
+  }
   if (path === '/selftest' && m === 'POST') {
     // v13.0 — the device self-test: real read-only (R0) checks, run on THIS device.
     // Every line reports what actually happened; nothing is simulated.
@@ -1069,7 +1084,28 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
     return { status: 200, body: voiceStatus() };
   }
   if (path === '/voice/devices' && m === 'GET') {
-    return { status: 200, body: { available: false, input: [], output: [], reason: 'Device picking is not available in this build. The Windows default devices are used.' } };
+    // v13.26.44: was a dead stub claiming device picking was unavailable.
+    // Enumerate for real (labels need the one-time mic permission, same
+    // probe trick as the shim's /v1/audio/devices); Windows-default remains
+    // the fallback when nothing readable comes back.
+    try {
+      const md = navigator.mediaDevices;
+      let devices = await md.enumerateDevices();
+      const named = (l: MediaDeviceInfo[]) => l.filter((d) => d.deviceId);
+      if (!named(devices.filter((d) => d.kind === 'audioinput')).length) {
+        try { const probe = await md.getUserMedia({ audio: true }); probe.getTracks().forEach((t) => t.stop()); devices = await md.enumerateDevices(); } catch { /* denied — honest unavailable below */ }
+      }
+      const pick = (kind: string, base: string) =>
+        named(devices.filter((d) => d.kind === kind)).map((d, i) => ({ id: d.deviceId, name: d.label || (i === 0 ? base : `${base} ${i + 1}`) }));
+      const input = pick('audioinput', 'Microphone');
+      const output = pick('audiooutput', 'Speaker');
+      if (!input.length && !output.length) {
+        return { status: 200, body: { available: false, input: [], output: [], reason: 'No audio devices could be read — allow microphone access (press START AI once), then try again. The Windows default devices are used meanwhile.' } };
+      }
+      return { status: 200, body: { available: true, input, output } };
+    } catch (e) {
+      return { status: 200, body: { available: false, input: [], output: [], reason: `Device list could not be read (${e instanceof Error ? e.message : String(e)}). The Windows default devices are used.` } };
+    }
   }
   if (path === '/voice/credential' && m === 'PUT') {
     const key = String((body as { key?: string }).key ?? '').trim();

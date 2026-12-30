@@ -86,6 +86,9 @@ class StdioTransport:
         self._id_lock = threading.Lock()
         self._next_id = 0
         self._pending: dict[int, _Pending] = {}
+        # v13.26.44: optional callable(method, params) for server
+        # notifications (tools/list_changed …). Set by the manager.
+        self.on_notification = None
         self._lock = threading.Lock()
         self._write_lock = threading.Lock()
         self._reader: threading.Thread | None = None
@@ -130,6 +133,17 @@ class StdioTransport:
                 mid = msg.get("id")
                 if mid is not None and "method" in msg:
                     self._reply_error(mid, -32601, "this client does not serve requests")
+                    continue
+                if mid is None and "method" in msg:
+                    # v13.26.44: a server NOTIFICATION (no id) — e.g.
+                    # notifications/tools/list_changed. Hand it to the
+                    # manager's listener; never let it break the reader.
+                    cb = self.on_notification
+                    if cb is not None:
+                        try:
+                            cb(str(msg.get("method")), msg.get("params") or {})
+                        except Exception:  # noqa: BLE001 — listener bug ≠ dead transport
+                            pass
                     continue
                 if isinstance(mid, int):
                     with self._lock:
@@ -242,6 +256,7 @@ class HttpTransport:
         self._headers = headers
         self._id_lock = threading.Lock()
         self._next_id = 0
+        self.on_notification = None   # v13.26.44 — same hook as stdio
 
     def _post(self, payload: dict, timeout: float) -> dict:
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -254,9 +269,16 @@ class HttpTransport:
                 deadline_payload = resp.read(4_000_000)
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):
+                # v13.26.44: name the OAuth case honestly — AURA has no
+                # browser sign-in flow, so the workable path is a static
+                # token header (the $secret: reference resolves from the
+                # keyring/env and is never stored in the config).
                 raise McpError(
-                    f"{self._cfg.name!r} refused the connection (HTTP {exc.code}) — "
-                    "check the server's credentials/headers") from exc
+                    f"{self._cfg.name!r} refused the connection (HTTP {exc.code}). "
+                    "If this server expects OAuth sign-in, AURA cannot do the browser "
+                    "flow — add a static token instead (server headers: "
+                    "\"Authorization\": \"$secret:MY_TOKEN\"), or check the server's "
+                    "credentials/headers") from exc
             raise McpError(f"{self._cfg.name!r} answered HTTP {exc.code}") from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise McpError(f"could not reach {self._cfg.name!r} at {self._cfg.url}: {exc}") from exc
@@ -269,8 +291,15 @@ class HttpTransport:
             raise McpError(f"{self._cfg.name!r} returned a non-JSON response") from exc
         return parsed if isinstance(parsed, dict) else {}
 
-    @staticmethod
-    def _from_sse(text: str, wanted_id) -> dict:
+    def _notify(self, method: str, params) -> None:
+        cb = self.on_notification
+        if cb is not None:
+            try:
+                cb(method, params or {})
+            except Exception:  # noqa: BLE001 — listener bug ≠ failed request
+                pass
+
+    def _from_sse(self, text: str, wanted_id) -> dict:
         found: dict | None = None
         for line in text.splitlines():
             if not line.startswith("data:"):
@@ -282,6 +311,11 @@ class HttpTransport:
                 msg = json.loads(chunk)
             except ValueError:
                 continue
+            if isinstance(msg, dict) and "method" in msg and "id" not in msg:
+                # v13.26.44: bare notification riding the SSE stream
+                # (tools/list_changed …) — surface it, keep scanning.
+                self._notify(str(msg["method"]), msg.get("params"))
+                continue
             if isinstance(msg, dict) and (wanted_id is None or msg.get("id") == wanted_id):
                 found = msg
         return found or {}
@@ -292,6 +326,12 @@ class HttpTransport:
             mid = self._next_id
         msg = self._post({"jsonrpc": "2.0", "id": mid, "method": method,
                           "params": params or {}}, timeout)
+        if "method" in msg and "id" not in msg:
+            # v13.26.44: the server answered with a bare notification
+            # instead of a result — surface it and report "no result"
+            # honestly rather than mistaking it for an empty success.
+            self._notify(str(msg["method"]), msg.get("params"))
+            raise McpError(f"{self._cfg.name!r} sent a notification ({msg['method']}) instead of a result")
         if "error" in msg:
             err = msg.get("error") or {}
             raise McpError(f"{self._cfg.name!r}: {err.get('message') or 'server error'}")

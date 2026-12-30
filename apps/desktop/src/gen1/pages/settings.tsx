@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react"; import { Page, Toggle } from "./shell";
-import { bridge, del, get, post, put } from "../lib/api"; import { errText, go, saveSettings, toast, useStore } from "../lib/store"; import { setEmotionFlagLocal } from "../lib/emotionVoice";
+import { bridge, del, get, post, put } from "../lib/api"; import { errText, go, loadSettings, saveSettings, toast, useStore } from "../lib/store"; import { setEmotionFlagLocal } from "../lib/emotionVoice";
 
 const SECTIONS = [
   { id: "providers", label: "Providers", kw: "nemotron sub-agent model gemini groq openrouter live tavily research internet search api key model endpoint credential test connection" },
@@ -66,7 +66,7 @@ function Providers() {
     <button className="mini" style={{ height: 34, padding: "0 22px" }} onClick={save}>Save provider settings</button></>;
 }
 function Voice() {
-  const s = useSet(); const [dev, setDev] = useState<any>(null); const [devNonce, setDevNonce] = useState(0); const agent = useStore((x) => x.agent); useEffect(() => { get("/v1/audio/devices").then(setDev).catch(() => {}); }, [devNonce]); if (!s) return null; const g = s.providers.geminiLive;
+  const s = useSet(); const [dev, setDev] = useState<any>(null); const [devNonce, setDevNonce] = useState(0); const agent = useStore((x) => x.agent); useEffect(() => { get("/v1/audio/devices").then(setDev).catch((e) => setDev({ available: false, reason: errText(e), inputs: [] })); }, [devNonce]); if (!s) return null; const g = s.providers.geminiLive;
   return <div className="card"><h4>Voice</h4>{dev && !dev.available && <div className="hl-note">Audio devices unavailable: {dev.reason}</div>}
     <Field label="Enable voice" hint="Off: START AI will not open the microphone (typing still works). On: voice needs a Live model + API key (Providers)."><Toggle on={s.voice.enabled} label="Voice" set={(v) => saveSettings({ voice: { enabled: v } })} /></Field>
     <Field label="Input device" hint="The mic AURA listens through. Applies the next START AI; if it was unplugged, AURA falls back to the system default and tells you."><select className="smallin" value={g.inputDeviceId ?? ""} onChange={(e) => saveSettings({ providers: { geminiLive: { inputDeviceId: e.target.value || null } } })}><option value="">System default</option>{dev?.inputs.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}</select><button className="mini" onClick={() => setDevNonce((n) => n + 1)}>Refresh devices</button></Field>
@@ -89,8 +89,17 @@ function floatToPcm16B64(samples: Float32Array): string {
   for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
   return btoa(bin);
 }
-async function recordPhrasePcmB64(ms = 4000): Promise<string> {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+async function recordPhrasePcmB64(ms = 4000, deviceId: string | null = null): Promise<string> {
+  // v13.26.44: enroll through the mic picked in Voice settings (exact
+  // constraint, system-default fallback if it vanished) — the voiceprint
+  // must be recorded through the same mic the speaker gate will hear.
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { exact: deviceId } } : true });
+  } catch (e) {
+    if (!deviceId) throw e;
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  }
   try {
     const rec = new MediaRecorder(stream); const chunks: Blob[] = [];
     rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
@@ -104,12 +113,13 @@ async function recordPhrasePcmB64(ms = 4000): Promise<string> {
 }
 function VoiceAuthCard() {
   const [st, setSt] = useState<any>(null); const [busy, setBusy] = useState(""); const [confirmDel, setConfirmDel] = useState(false);
+  const micId = useStore((x) => x.settings?.providers?.geminiLive?.inputDeviceId ?? null) as string | null;
   const load = () => { post("/v1/voiceprint/profile", { action: "status" }).then(setSt).catch((e) => setSt({ error: errText(e) })); };
   useEffect(load, []);
   const enroll = async () => {
     try {
       const samples: string[] = [];
-      for (const phrase of ENROLL_PHRASES) { setBusy(`Read aloud now: “${phrase}”`); samples.push(await recordPhrasePcmB64(4000)); }
+      for (const phrase of ENROLL_PHRASES) { setBusy(`Read aloud now: “${phrase}”`); samples.push(await recordPhrasePcmB64(4000, micId)); }
       setBusy("Saving your voiceprint on this PC…");
       const r = await post<any>("/v1/voiceprint/enroll", { samples });
       if (r?.ok) toast("Voice enrolled. From now on only your voice reaches AURA after START AI.");
@@ -140,10 +150,10 @@ function MemorySet() {
 }
 function EmotionSet() {
   const [on, setOn] = useState(true);
-  const [state, setState] = useState<any>(null);
-  useEffect(() => { post("/records/emotion/prefs", {}).then((r: any) => { if (r && typeof r.enabled === "boolean") setOn(r.enabled); }).catch(() => {}); post("/records/emotion/state", { query: "voice" }).then((r: any) => setState(r?.state ?? null)).catch(() => {}); }, []);
+  const [state, setState] = useState<any>(null); const [err, setErr] = useState("");
+  useEffect(() => { post("/records/emotion/prefs", {}).then((r: any) => { if (r && typeof r.enabled === "boolean") setOn(r.enabled); }).catch((e) => setErr(`Couldn't read the emotion preference (${errText(e)}) — showing local defaults.`)); post("/records/emotion/state", { query: "voice" }).then((r: any) => setState(r?.state ?? null)).catch(() => {}); }, []);
   const set = async (v: boolean) => { setOn(v); setEmotionFlagLocal(v); try { await post("/records/emotion/prefs", { enabled: v }); toast(`Emotion awareness ${v ? "on" : "off"}.`); } catch (e) { toast(errText(e), true); } };
-  return <div className="card"><h4>Emotion &amp; empathy</h4>
+  return <div className="card"><h4>Emotion &amp; empathy</h4>{err && <div className="hl-note" style={{ marginBottom: 10 }}>{err}</div>}
     <div className="hl-note" style={{ marginBottom: 10 }}>AURA notices emotional <b>signals</b> in your own words (and, in voice, coarse mic energy) and softens its tone to match — comfort when you are sad, calm steps when something keeps failing, simple options when you are confused. A signal is <b>not</b> a diagnosis: when the evidence is thin it says nothing and just replies normally. Detected emotions are <b>never stored</b> — they live in memory for the moment and only a line in the runtime log records them. Turning this off stops all analysis immediately.</div>
     <Field label="Emotion awareness" hint="Applies to typed chat and voice. The Soul still sets AURA's personality; this only adjusts tone and pace."><Toggle on={on} label="Emotion awareness" set={set} /></Field>
     <Field label="Last voice reading" hint={state ? `Signal: ${state.primary} · confidence ${Math.round((state.confidence ?? 0) * 100)}% · via ${state.source ?? "text"}` : "No voice turn analyzed yet this session."}>{state ? <span style={{ color: "#8a969c" }}>{state.primary} ({Math.round((state.confidence ?? 0) * 100)}%)</span> : <span style={{ color: "#8a969c" }}>—</span>}</Field></div>;
@@ -168,8 +178,8 @@ function About() { const [i, setI] = useState<any>(null); useEffect(() => { brid
   return <div className="card"><h4>About &amp; updates</h4>{i ? <><div className="logline">AURA · v{i.version}</div><div className="logline">Installer file for this version: AURA_{i.version}_x64-setup.exe</div><div className="logline">Desktop host: {i.shell}</div><div className="logline">{i.packaged ? "installed build" : "development build"} · {i.platform}</div></> : <div className="hl-note">Desktop info unavailable.</div>}<div className="hl-note">Updates: automatic updating is not enabled in this build — install new versions with the installer from the <button className="mini" onClick={openReleases}>releases page</button>; your data folder is preserved and, before any database upgrade on first launch, a backup copy (aura.db.pre-v*.bak) is written beside the database so it can be rolled back by hand. Third-party notices ship with the installer as THIRD_PARTY_NOTICES.md; the privacy/data-flow summary ships as PRIVACY.md.</div></div>; }
 
 export function SettingsPage() {
-  const arg = useStore((s) => s.routeArg); const [sec, setSec] = useState(arg || "providers"); const [q, setQ] = useState(""); useEffect(() => { if (arg) setSec(arg); }, [arg]);
+  const arg = useStore((s) => s.routeArg); const settingsError = useStore((s) => s.settingsError); const hasSettings = useStore((s) => s.settings !== null); const [sec, setSec] = useState(arg || "providers"); const [q, setQ] = useState(""); useEffect(() => { if (arg) setSec(arg); }, [arg]);
   const list = useMemo(() => { const t = q.trim().toLowerCase(); return t ? SECTIONS.filter((s) => (s.label + " " + s.kw).toLowerCase().includes(t)) : SECTIONS; }, [q]);
   const body = { providers: <Providers />, voice: <><Voice /><VoiceAuthCard /></>, emotion: <EmotionSet />, memory: <MemorySet />, "pc-control": <PcControl />, agent: <Limits />, startup: <Startup />, interface: <Iface />, storage: <Storage />, diagnostics: <Diag />, about: <About /> }[sec] ?? <Providers />;
-  return <Page title="Settings"><div className="set-layout"><div className="set-nav"><input className="smallin" placeholder="Search settings…" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginBottom: 12 }} />{list.map((s) => <button key={s.id} className={sec === s.id ? "on" : ""} onClick={() => setSec(s.id)}>{s.label}</button>)}{!list.length && <div className="hl-note">No matching settings.</div>}</div><div className="set-main">{body}</div></div></Page>;
+  return <Page title="Settings"><div className="set-layout"><div className="set-nav"><input className="smallin" placeholder="Search settings…" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginBottom: 12 }} />{list.map((s) => <button key={s.id} className={sec === s.id ? "on" : ""} onClick={() => setSec(s.id)}>{s.label}</button>)}{!list.length && <div className="hl-note">No matching settings.</div>}</div><div className="set-main">{settingsError && <div className="hl-note" style={{ marginBottom: 12 }}>Couldn't load settings ({settingsError}).{!hasSettings ? " Nothing on this page can load until this works." : ""} <button className="mini" onClick={() => void loadSettings()}>Retry</button></div>}{body}</div></div></Page>;
 }

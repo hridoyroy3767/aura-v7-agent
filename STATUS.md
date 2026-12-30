@@ -1,18 +1,18 @@
 # AURA — build status
 
-Last updated: 2026-12-30 · v13.26.43 · every number below is reproducible with the
+Last updated: 2026-12-30 · v13.26.44 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
 
 - **Installed product:** the GitHub `windows-msi-latest` release carries the current
-  v13.26.43 EXE/MSI (CI-verified: frozen-runtime self-test, silent install +
-  uninstall, version-rollback e2e). Source is at v13.26.43.
+  v13.26.44 EXE/MSI (CI-verified: frozen-runtime self-test, silent install +
+  uninstall, version-rollback e2e). Source is at v13.26.44.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
   Logs & Diagnostics. 338 vitest tests / 45 files, `tsc --noEmit` clean.
 - **Runtime:** 87 verbs — 77 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), DB schema v8, generated
-  from `agent/aura_model.json`; 41 IPC ops; deny-by-default policy engine (HMAC-bound
+  from `agent/aura_model.json`; 43 IPC ops; deny-by-default policy engine (HMAC-bound
   approval tokens, 120 s, single-use); offline local intents (Bangla + English);
   OpenRouter-first web research with a keyless four-index race (DuckDuckGo/Bing/Mojeek/Wikipedia) fallback;
   CDP browser layer Phase A (attach-only): rendered `read_page` + working
@@ -21,7 +21,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1387 pytest passed, 21 skipped
+  1400 pytest passed, 21 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -70,6 +70,53 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.44 — Full audit sweep (AUDIT_2026-12-31): real pause/resume, gate serialization, model integrity, MCP list_changed, visible failures (2026-12-31)
+
+- **Task Pause/Resume are real.** PauseTask/ResumeTask ops (contract 41→43):
+  pause takes effect at the next step boundary (`_pause_gate` in `_execute`
+  and the confirm path waits on the worker thread), resume continues,
+  cancel-while-paused stops cleanly — and a cancel during a step now stops
+  the REMAINING steps too (they previously ran on into an illegal
+  VERIFYING transition). State changes persist to the DB row immediately
+  (`_persist_task_state`), so the Tasks page shows them at once; the shim's
+  E_NOT_WIRED stub is gone. Dashboard buttons now key on the runtime's RAW
+  states (EXECUTING/PAUSED) — the old RUNNING/QUEUED/INTERRUPTED labels
+  never occur, so Pause literally never rendered; "Redo uncertain" removed
+  (a verification-failed task is terminal with no retained plan — nothing
+  honest for it to run). Confirming a since-cancelled task answers honestly
+  instead of raising out of the IPC handler.
+- **Speaker-gate ordering race fixed.** Verifies now run through a promise
+  chain in flush order (utterance 2 can no longer overtake utterance 1 on
+  its way to Gemini), a discard/mute bumps a generation counter so queued
+  verdicts for discarded audio never forward, and the verify payload is
+  capped to a 10 s prefix (full audio still forwards on owner).
+- **Voice model integrity.** Exact-size readiness (was ≥ half) + SHA-256 pin
+  (`53cab20b…4574b`, from the GitHub API asset digest) checked at download
+  and at load; a bad file is deleted and re-download is requested.
+- **MCP.** `notifications/tools/list_changed` now refreshes the server's
+  tools (stdio reader thread + HTTP SSE, manager re-discovers and
+  re-emits); HTTP 401/403 guidance names the OAuth limit and the static
+  `$secret:` token-header path. Full OAuth browser flow remains future
+  work — stated, not faked.
+- **Planner tool choice.** The research guidance now says to use the best
+  search tool available (builtin or `mcp__<server>__<tool>`) and that a
+  tool/server the user NAMES is mandatory — the field case ("use the
+  DuckDuckGo MCP" still ran builtin search) had the prompt naming only
+  builtin verbs.
+- **Failures are visible.** settingsError/tasksError/visualError store
+  fields with page-level notes + retry (Settings banner, Tasks note, Logs
+  page retrying note, task-detail error, conversations/conversation-popup
+  and EmotionSet errors) — the silent `catch {}` cluster from the audit.
+- **Enrollment respects the chosen mic** (Voice settings input device,
+  exact constraint with default fallback). The dead `/voice/devices`
+  bridge stub enumerates for real now; the shim's misleading
+  "not available in this build" device error says what actually failed.
+  (Audit correction: the /v1/audio/devices path and input-device capture
+  were already real — see AUDIT_2026-12-31.md resolution appendix.)
+- Gates: pytest 1400 passed / 21 skipped, vitest 338 passed / 45 files
+  (counts unchanged), `tsc --noEmit` clean. Contract: 87 verbs / 86 voice
+  tools / 43 IPC ops.
 
 ## v13.26.43 — Close-button zombie round two: main close always quits, focus counts only the main window (2026-12-30)
 
