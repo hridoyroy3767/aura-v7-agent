@@ -176,8 +176,10 @@ def _src(rel: str) -> str:
 
 def test_frontend_audit_pins():
     pages = _src("apps/desktop/src/gen1/pages/pages.tsx")
-    # SK-03: Pending shows approval-pending skills, not all learned ones.
-    assert 'x.status !== "pending_approval"' in pages
+    # SK-03 (.38 correction): Pending is draft-driven (skill_drafts), never
+    # a skills-table status filter — .37's pending_approval filter was wrong.
+    assert 'if (libFilter === "pending") return false' in pages
+    assert 'x.status !== "pending_approval"' not in pages
     assert 'libFilter === "pending" && x.type !== "learned"' not in pages
     # SK-02: History only shows skills that were actually used.
     assert 'libFilter === "history" && !x.last_used' in pages

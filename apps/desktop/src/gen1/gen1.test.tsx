@@ -26,10 +26,10 @@ const stub: Transport = {
     if (op === 'SkillList') {
       const mk = (o: any) => ({ tools: [], ...o });
       return { v: 7, id: 's', op, ok: true, result: { skills: [
-        mk({ id: 'pdf-analyzer', name: 'PDF Processor', description: 'Extract and organize PDF content securely.', type: 'knowledge', source: 'builtin', status: 'enabled', trust_level: 'builtin', version: '1.0.0', usage_count: 24, success_count: 20, failure_count: 1, last_used: 1700000000, manifest: { category: 'Documents' } }),
+        mk({ id: 'pdf-analyzer', name: 'PDF Processor', description: 'Extract and organize PDF content securely.', type: 'knowledge', source: 'builtin', status: 'enabled', trust_level: 'builtin', version: '1.0.0', usage_count: 24, success_count: 20, failure_count: 1, last_used: 1700000000, recent_history: [{ id: 9000, started_at: 1700000000, completed_at: 1700000003, execution_status: 'failed', tools_used: [], error_summary: 'boom', result_summary: '' }], manifest: { category: 'Documents' } }),
         mk({ id: 'web-research', name: 'Web Research Assistant', description: 'Search and gather latest information.', type: 'knowledge', source: 'builtin', status: 'enabled', trust_level: 'builtin', version: '1.0.0', usage_count: 18, success_count: 15, failure_count: 0, last_used: 1700000100, manifest: { category: 'Research' } }),
         mk({ id: 'file-organizer', name: 'File Organizer', description: 'Organize files automatically.', type: 'learned', source: 'learned', status: 'enabled', trust_level: 'approved', version: '1.0.0', usage_count: 32, success_count: 30, failure_count: 2, last_used: 1700000200, manifest: { category: 'Productivity' } }),
-        mk({ id: 'power-plan', name: 'Power Plan Optimizer', description: 'Optimize power settings.', type: 'learned', source: 'learned', status: 'disabled', trust_level: 'approved', version: '1.0.0', usage_count: 8, success_count: 8, failure_count: 0, last_used: 1700000300, manifest: { category: 'System', initial_status: 'disabled' } }),
+        mk({ id: 'power-plan', name: 'Power Plan Optimizer', description: 'Optimize power settings.', type: 'learned', source: 'learned', status: 'disabled', trust_level: 'approved', version: '1.0.0', usage_count: 8, success_count: 8, failure_count: 0, last_used: 1700000300, recent_history: [{ id: 9001, started_at: 1700000300, completed_at: 1700000305, execution_status: 'completed', tools_used: ['search_web'], error_summary: '', result_summary: 'ok' }], manifest: { category: 'System', initial_status: 'disabled' } }),
       ], stats: {} } } as never;
     }
     return { v: 7, id: 'x', op, ok: true, result: { ok: true, configured: false, data: {} } } as never;
@@ -231,7 +231,7 @@ describe('Skills Library — premium table (v13.26.11)', () => {
     expect(switches.filter((sw) => sw.getAttribute('aria-checked') === 'true')).toHaveLength(3);
   });
 
-  it('tabs filter by source/status, search narrows, History sorts by last used', async () => {
+  it('tabs filter by source/status, search narrows, History shows real execution records', async () => {
     render(<SkillsPage />);
     await screen.findByText('PDF Processor');
     fireEvent.click(screen.getByText('My Skills'));
@@ -242,10 +242,24 @@ describe('Skills Library — premium table (v13.26.11)', () => {
     expect(await screen.findByText(/No skills match this filter/)).toBeTruthy();
     fireEvent.change(screen.getByPlaceholderText('Search skills…'), { target: { value: '' } });
     fireEvent.click(screen.getByText('History'));
-    await waitFor(() => {
-      const rows = screen.getAllByRole('row');
-      expect(rows[1]?.textContent).toContain('Power Plan Optimizer');
-    });
+    // v13.26.38: History renders execution records (newest first) — skill,
+    // outcome, duration, tools, error — not a re-sorted skills table.
+    expect(await screen.findByText('Execution history')).toBeTruthy();
+    expect(screen.getByText('Power Plan Optimizer')).toBeTruthy();
+    expect(screen.getByText(/completed/)).toBeTruthy();
+    expect(screen.getByText(/5s/)).toBeTruthy();
+    expect(screen.getByText(/tools: search_web/)).toBeTruthy();
+    expect(screen.getByText(/boom/)).toBeTruthy();
+    expect(screen.queryByRole('row')).toBeNull();
+  });
+
+  it('Pending tab is draft-driven with an honest empty state (no table filter)', async () => {
+    render(<SkillsPage />);
+    await screen.findByText('PDF Processor');
+    fireEvent.click(screen.getAllByText('Pending')[0]!); // the tab (stat also says Pending)
+    expect(await screen.findByText(/No pending skill drafts/)).toBeTruthy();
+    expect(screen.queryByText(/No skills match this filter/)).toBeNull();
+    expect(screen.queryByRole('row')).toBeNull();
   });
 });
 

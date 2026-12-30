@@ -66,7 +66,7 @@ export function CoreCard() {
 
 /* ---------------- DOCK: Visual hub + sub agents ---------------- */
 const KINDS = ["FLOWCHART", "MINDMAP", "SEQUENCE", "ER", "CLASS", "GANTT", "TIMELINE", "PIE"];
-let mermaidP: Promise<any> | null = null; const mermaid = () => (mermaidP ??= import("mermaid").then((m) => { m.default.initialize({ startOnLoad: false, theme: "dark", securityLevel: "strict", themeVariables: { background: "#0a1117", primaryColor: "#13252a", primaryTextColor: "#cfe9eb", lineColor: "#84dddf", primaryBorderColor: "#31999d" } }); return m.default; }));
+let mermaidP: Promise<any> | null = null; const mermaid = () => (mermaidP ??= import("mermaid").then((m) => { m.default.initialize({ startOnLoad: false, theme: "dark", securityLevel: "strict", themeVariables: { background: "#17120d", primaryColor: "#261a10", primaryTextColor: "#f5e8da", lineColor: "#e8863a", primaryBorderColor: "#b4662a" } }); return m.default; }));
 function cleanMermaidSource(raw: string): string {
   let s = String(raw || "").replace(/```(?:mermaid)?/gi, "").replace(/```/g, "").trim();
   s = s.replace(/\r/g, "");

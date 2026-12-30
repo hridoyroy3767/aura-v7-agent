@@ -178,10 +178,12 @@ function SkillLibrary() {
     if (libFilter === "library" && x.source !== "builtin" && x.source !== "imported") return false;
     if (libFilter === "installed" && x.status !== "enabled" && x.status !== "installed") return false;
     if (libFilter === "my" && x.source !== "user" && x.source !== "learned" && x.type !== "learned") return false;
-    // v13.26.37: Pending = skills actually awaiting approval (status), NOT
-    // every already-created learned skill; History = skills actually used,
-    // not the whole library re-sorted by last_used.
-    if (libFilter === "pending" && x.status !== "pending_approval") return false;
+    // v13.26.38: Pending is NOT a skills-table filter — pending work lives
+    // in skill_drafts (GET /v1/skills/pending), shown by the drafts panel
+    // below. (Filtering the skills table by status/type can never surface
+    // drafts: they are a different table.) History likewise renders real
+    // execution records below, not this table.
+    if (libFilter === "pending") return false;
     if (libFilter === "history" && !x.last_used && !(x.usage_count ?? 0)) return false;
     if (libQuery.trim()) {
       const hay = `${x.name} ${x.id} ${x.description ?? ""}`.toLowerCase();
@@ -195,6 +197,12 @@ function SkillLibrary() {
     if (sortKey === "usage") return sortDir * ((a.usage_count ?? 0) - (b.usage_count ?? 0));
     return sortDir * ((a.last_used ?? 0) - (b.last_used ?? 0));
   });
+  // v13.26.38: real execution history across all skills (each list row now
+  // carries recent_history for used skills), newest first.
+  const historyRows = skills
+    .flatMap((s) => (s.recent_history ?? []).map((h: any) => ({ ...h, skill_name: s.name })))
+    .sort((a: any, b: any) => (b.started_at ?? 0) - (a.started_at ?? 0))
+    .slice(0, 100);
   const toggleSort = (k: string) => { if (sortKey === k) setSortDir(-sortDir); else { setSortKey(k); setSortDir(k === "name" ? 1 : -1); } };
   const focusImport = () => {
     document.getElementById("sk-import-panel")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -234,7 +242,7 @@ function SkillLibrary() {
     {err && <div className="hl-note" style={{ marginBottom: 12 }}>{err}</div>}
     <div className="sk-tabsbar">
       <div className="sk-tabs">
-        {TABS.map(([id, label, Icon]) => <button key={id} className={"sk-tab" + (libFilter === id ? " active" : "")} onClick={() => setLibFilter(id)}><Icon size={14} /> {label}{id === "pending" && drafts.length > 0 ? <span className="sk-tab-n">{drafts.length}</span> : null}</button>)}
+        {TABS.map(([id, label, Icon]) => <button key={id} className={"sk-tab" + (libFilter === id ? " active" : "")} onClick={() => { setLibFilter(id); if (id === "pending") setTimeout(() => document.getElementById("sk-drafts-panel")?.scrollIntoView({ behavior: "smooth" }), 30); }}><Icon size={14} /> {label}{id === "pending" && drafts.length > 0 ? <span className="sk-tab-n">{drafts.length}</span> : null}</button>)}
       </div>
       <div className="sk-search"><Search size={15} /><input placeholder="Search skills…" value={libQuery} onChange={(e) => setLibQuery(e.target.value)} /></div>
     </div>
@@ -252,7 +260,7 @@ function SkillLibrary() {
       <button className="mini" onClick={() => { setLibFilter("library"); setLibQuery(""); }}>Browse library skills</button>
       <button className="sk-notice-x" aria-label="Dismiss" onClick={() => { setLibNoticeHidden(true); try { localStorage.setItem("aura-lib-notice", "1"); } catch {} }}>×</button>
     </div>}
-    {!!shownSkills.length && <div className="sk-tablewrap">
+    {libFilter !== "history" && !!shownSkills.length && <div className="sk-tablewrap">
       {shownSkills.length > SKILL_RENDER_CAP && <div className="hl-note" style={{ marginBottom: 10 }}>Showing {SKILL_RENDER_CAP} of {shownSkills.length} skills — refine with Search.</div>}
       <table className="sk-table">
         <thead><tr>
@@ -320,7 +328,23 @@ function SkillLibrary() {
       </table>
     </div>}
     {!skills.length && !err && <div className="hl-note" style={{ marginBottom: 12 }}>No skills registered yet — import one below to get started.</div>}
-    {!!skills.length && !shownSkills.length && <div className="hl-note" style={{ marginBottom: 12 }}>No skills match this filter{libQuery.trim() ? ` for “${libQuery.trim()}”` : ""}.</div>}
+    {!!skills.length && !shownSkills.length && libFilter !== "pending" && libFilter !== "history" && <div className="hl-note" style={{ marginBottom: 12 }}>No skills match this filter{libQuery.trim() ? ` for “${libQuery.trim()}”` : ""}.</div>}
+
+    {libFilter === "history" && <div className="card sk-sect a" style={{ marginBottom: 14 }}>
+      <h4>Execution history</h4>
+      <div style={{ color: "#8b98a0", marginBottom: 8 }}>Every recorded skill run, newest first — from the execution log (skill, start time, outcome, duration, tools, errors), not just last-used times.</div>
+      {historyRows.length ? historyRows.map((h: any) => <div key={h.id} className="row-item">
+        <b style={{ color: "#d7dee2", fontSize: 12 }}>{h.skill_name}</b>
+        <div style={{ color: "#8b98a0", marginTop: 2, fontSize: 11 }}>
+          {fmtWhen(h.started_at)} — {h.execution_status}
+          {h.completed_at ? ` · ${Math.max(0, Math.round(h.completed_at - h.started_at))}s` : ""}
+          {h.tools_used?.length ? ` · tools: ${h.tools_used.join(", ")}` : ""}
+          {h.error_summary ? ` · ${h.error_summary}` : (h.result_summary ? ` · ${h.result_summary}` : "")}
+        </div>
+      </div>) : <div className="hl-note">No recorded skill runs yet — execute a skill and its runs will appear here.</div>}
+    </div>}
+
+    {libFilter === "pending" && !drafts.length && <div className="hl-note" style={{ marginBottom: 12 }}>No pending skill drafts. When a multi-step job succeeds, AURA drafts a reusable skill here for your approval — nothing runs until you approve it.</div>}
 
     {!!drafts.length && <div id="sk-drafts-panel" className="card sk-sect a" style={{ marginBottom: 14 }}>
       <h4><Trophy size={16} style={{ verticalAlign: "-3px", color: "#e5b85c" }} /> Pending approvals — learned from successful runs</h4>
