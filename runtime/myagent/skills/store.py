@@ -17,6 +17,22 @@ def _now() -> float:
 class SkillStore:
     def __init__(self, conn):
         self.conn = conn
+        # v13.26.37: tiny kv used for the builtin-registration fingerprint
+        # cache (see SkillManager.ensure_builtins).
+        self.conn.execute(
+            "CREATE TABLE IF NOT EXISTS skill_meta(k TEXT PRIMARY KEY, v TEXT)")
+        self.conn.commit()
+
+    def get_meta(self, key: str) -> str | None:
+        row = self.conn.execute(
+            "SELECT v FROM skill_meta WHERE k=?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        self.conn.execute(
+            "INSERT INTO skill_meta(k,v) VALUES(?,?) "
+            "ON CONFLICT(k) DO UPDATE SET v=excluded.v", (key, value))
+        self.conn.commit()
 
     # ── skills ─────────────────────────────────────────────────────────────
     def upsert_skill(self, rec: dict) -> None:

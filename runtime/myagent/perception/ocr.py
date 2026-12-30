@@ -175,9 +175,29 @@ class WindowsOcrBackend:
         # OCR silently returned "" — on EVERY packaged run, forever. The same
         # thread-pool pattern radio.py already uses for its async work: run the
         # coroutine on a private thread with its own loop, bounded by a timeout.
+        return self._await_bounded(coro)
+
+    @staticmethod
+    def _await_bounded(coro, timeout: float = 60.0) -> str:
+        """Run `coro` on a private thread, giving up after `timeout` seconds.
+
+        v13.26.37 (production audit OCR-01): the old `with ThreadPoolExecutor`
+        form called shutdown(wait=True) on exit, so a hung WinRT OCR call
+        blocked the caller until it returned — the 60 s timeout bounded
+        nothing. shutdown(wait=False) abandons a stuck worker instead; the
+        TimeoutError reaches the caller on time (a forever-stuck worker is
+        the accepted cost — WinRT OCR hangs are rare, and one leaked thread
+        per hung call beats a frozen caller).
+        """
+        import asyncio
         import concurrent.futures
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="aura-ocr") as pool:
-            return pool.submit(asyncio.run, coro).result(timeout=60)
+        pool = concurrent.futures.ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="aura-ocr")
+        fut = pool.submit(asyncio.run, coro)
+        try:
+            return fut.result(timeout=timeout)
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
 
     @staticmethod
     async def _recognize(png: bytes) -> str:

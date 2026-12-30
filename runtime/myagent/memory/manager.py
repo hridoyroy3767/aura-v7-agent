@@ -337,31 +337,64 @@ class MemoryManager:
 
         Read-only and conservative: only consented memories are ever recalled —
         explicit user saves (provenance user_explicit) plus automatic-toggle
-        saves (provenance automatic), always with a consent timestamp. Scored
-        by shared words (a character-3-gram overlap only re-orders real word
-        hits, so Bangla morphology variants rank better without ever inventing
-        a match). Empty or irrelevant input returns [].
+        saves (provenance automatic), always with a consent timestamp.
+        Empty or irrelevant input returns [].
+
+        v13.26.37 (production audit MEM-01): candidates now come FIRST from
+        search() — keyword FTS over the WHOLE store, fused with vector
+        cosine when an embedder is configured — so an old memory, or one
+        phrased differently from the question, is no longer invisible just
+        because it fell outside the newest 100 rows or shares no exact word.
+        The original word-overlap scan over the newest 100 remains as a
+        fallback fill (its char-3-gram re-ranking still helps Bangla
+        morphology variants FTS stemming misses), deduped by id. The
+        consent/provenance gate is identical in both passes.
         """
-        line = (text or "").casefold()
-        words = [w for w in line.split() if len(w) > 2]
-        if not words:
+        needle = (text or "").strip()
+        if not needle:
             return []
-        line_grams = _char_grams(line)
-        best: list[tuple[float, dict]] = []
-        for item in self.store.list_memories(limit=100):
-            if item.get("provenance") not in RECALLABLE_PROVENANCE or not item.get("consent_at"):
-                continue
-            body = (item.get("text") or "").casefold()
-            word_hits = sum(1 for w in words if w in body)
-            if word_hits > 0:
-                grams = _char_grams(body)
-                jaccard = (len(line_grams & grams) / len(line_grams | grams)
-                           if (line_grams or grams) else 0.0)
-                best.append((word_hits + jaccard, item))
-        best.sort(key=lambda pair: (-pair[0], -float(pair[1].get("created_at") or 0)))
-        out = []
-        for _score, item in best[:max(1, min(int(limit), 10))]:
-            out.append({"id": item["id"], "kind": item.get("kind") or "fact", "text": item["text"]})
+        lim = max(1, min(int(limit), 10))
+        out: list[dict] = []
+        seen: set[str] = set()
+
+        def _take(item: dict) -> bool:
+            if item.get("provenance") not in RECALLABLE_PROVENANCE \
+                    or not item.get("consent_at"):
+                return False
+            if item["id"] in seen:
+                return False
+            seen.add(item["id"])
+            out.append({"id": item["id"],
+                        "kind": item.get("kind") or "fact",
+                        "text": item["text"]})
+            return True
+
+        for item in self.search(needle, limit=50):
+            if _take(item) and len(out) >= lim:
+                return out
+
+        line = needle.casefold()
+        words = [w for w in line.split() if len(w) > 2]
+        if words:
+            line_grams = _char_grams(line)
+            best: list[tuple[float, dict]] = []
+            for item in self.store.list_memories(limit=100):
+                if item["id"] in seen:
+                    continue
+                if item.get("provenance") not in RECALLABLE_PROVENANCE \
+                        or not item.get("consent_at"):
+                    continue
+                body = (item.get("text") or "").casefold()
+                word_hits = sum(1 for w in words if w in body)
+                if word_hits > 0:
+                    grams = _char_grams(body)
+                    jaccard = (len(line_grams & grams) / len(line_grams | grams)
+                               if (line_grams or grams) else 0.0)
+                    best.append((word_hits + jaccard, item))
+            best.sort(key=lambda pair: (-pair[0], -float(pair[1].get("created_at") or 0)))
+            for _score, item in best:
+                if _take(item) and len(out) >= lim:
+                    break
         return out
 
     def select_for_context(self, memory_ids: list[str], *, consent: bool = False) -> list[dict]:

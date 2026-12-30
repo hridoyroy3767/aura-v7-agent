@@ -77,8 +77,8 @@ function Voice() {
 }
 function MemorySet() {
   const s = useSet(); if (!s) return null; const m = s.memory;
-  return <div className="card"><h4>Memory</h4><Field label="Automatic memory" hint="Capture durable facts from conversations and task outcomes."><Toggle on={m.automatic} label="Automatic memory" set={(v) => saveSettings({ memory: { automatic: v } })} /></Field>
-    <div className="hl-note" style={{ marginBottom: 10 }}>Anything that looks like a key, token, password or card number is never stored. Memory search is keyword-based (SQLite FTS5).</div>
+  return <div className="card"><h4>Memory</h4><Field label="Automatic memory" hint="Capture durable facts from what you say in chat and voice (including outcomes you mention yourself)."><Toggle on={m.automatic} label="Automatic memory" set={(v) => saveSettings({ memory: { automatic: v } })} /></Field>
+    <div className="hl-note" style={{ marginBottom: 10 }}>Anything that looks like a key, token, password or card number is never stored. Memory search blends keywords with vector similarity when an embedder is configured (SQLite-backed store).</div>
     <Field label="Retention (days)" hint="Empty = keep until deleted. Old memories are pruned when you save this and on every startup."><input className="smallin" type="number" min={1} value={m.retentionDays ?? ""} onChange={(e) => saveSettings({ memory: { retentionDays: e.target.value ? +e.target.value : null } })} /></Field>
     <Field label="Categories">{["semantic", "preference", "episodic", "task_outcome"].map((c) => <label key={c} style={{ marginRight: 16, color: "#8a969c", font: "500 12px var(--sans)" }}><input type="checkbox" checked={m.categories.includes(c)} onChange={(e) => saveSettings({ memory: { categories: e.target.checked ? [...m.categories, c] : m.categories.filter((x: string) => x !== c) } })} /> {c}</label>)}</Field>
     <button className="mini" onClick={() => go("memory")}>Open Memory page (search, edit, delete, export, reindex, clear)</button></div>;
