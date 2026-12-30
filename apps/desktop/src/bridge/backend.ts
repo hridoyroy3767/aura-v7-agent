@@ -199,7 +199,7 @@ async function buildStatus(): Promise<Status> {
   };
   checks = [llm, memoryCheck, toolCheck];
   return {
-    version: '13.26.42', health,
+    version: '13.26.43', health,
     activity,
     metrics,
     checks,

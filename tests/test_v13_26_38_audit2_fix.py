@@ -184,6 +184,6 @@ def test_audit2_frontend_pins():
     assert "#84dddf" not in dash
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "## Verification status (v13.26.42)" in readme
+    assert "## Verification status (v13.26.43)" in readme
     assert "v13.26.1" not in readme
     assert "measured audio arousal" in readme
