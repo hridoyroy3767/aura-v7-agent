@@ -213,9 +213,8 @@ mod single_instance {
                 GetWindowThreadProcessId(fg, ptr::null_mut())
             };
             let target_tid = GetWindowThreadProcessId(hwnd, ptr::null_mut());
-            let attached_fg = fg_tid != 0
-                && fg_tid != my_tid
-                && AttachThreadInput(my_tid, fg_tid, 1) != 0;
+            let attached_fg =
+                fg_tid != 0 && fg_tid != my_tid && AttachThreadInput(my_tid, fg_tid, 1) != 0;
             let attached_target = target_tid != 0
                 && target_tid != my_tid
                 && AttachThreadInput(my_tid, target_tid, 1) != 0;
