@@ -1,8 +1,16 @@
 # Audio Authentication Plan — কার কণ্ঠ শুনবে AURA? (AUTH-01 / AUTH-02)
 
-**Status: DESIGN ONLY — v13.26.40-এ implementation নেই।** এই doc-এর কোনো
-কোড claim করছে না; এটি scope, mechanism আর সৎ সীমা লিখে রাখছে যাতে পরের
-কাজে দিকভ্রষ্ট না হয়।
+**Status: IMPLEMENTED in v13.26.42 (gated by enrollment).** মূল design-এর
+বাইরে যা বাস্তবে দাঁড়াল: Python runtime-এ Kaldi-compatible fbank (numpy) +
+3D-Speaker CAM++ ONNX (28 MB, প্রথম enrollment-এ GitHub release থেকে একবার
+download, তারপর সম্পূর্ণ offline/on-device) · voiceprint = Fernet-sealed
+centroid (memory-র একই machine key), raw audio কখনো store হয় না · gate =
+buffer-then-verify (option ক), verdicts: owner ≥0.55 / grey 0.42–0.55 /
+unknown <0.42 / unavailable=fail-closed · Settings-এ enrollment flow আছে।
+**Envelope ছাড়া বাকি সৎ সীমা:** threshold গুলো প্রাথমিক operating point —
+আসল separation HP enrollment test দিয়ে calibrate হবে (প্রতি score log-এ
+যায়); anti-replay/liveness ও multi-speaker profile এখনো future। নিচের
+মূল্যবান অংশটুকু ইতিহাস হিসেবে রাখা হলো যাতে সিদ্ধান্তের কারণ দেখা যায়।
 
 ## সমস্যা (confirmed, source-verified)
 

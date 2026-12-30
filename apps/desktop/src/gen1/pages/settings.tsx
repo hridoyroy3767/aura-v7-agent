@@ -75,6 +75,61 @@ function Voice() {
     <Field label="Allow interruption (barge-in)" hint="On: talk over AURA and it stops mid-sentence. Off: AURA finishes what it is saying first."><Toggle on={g.allowInterruption} label="Barge-in" set={(v) => saveSettings({ providers: { geminiLive: { allowInterruption: v } } })} /></Field>
     <div className="hl-note">Device and sensitivity changes apply the next time you press START AI. Live input level and frame counts are in System Status while the AI is running (currently {agent.state}).</div></div>;
 }
+const ENROLL_PHRASES = [
+  "আমি আউরা ব্যবহার করি",
+  "আমার কণ্ঠ শুধু আমার",
+  "আজকের আবহাওয়া কেমন?",
+  "আমি ভয়েস দিয়ে কথা বলছি",
+  "This is my enrolled voice",
+];
+function floatToPcm16B64(samples: Float32Array): string {
+  const pcm = new Int16Array(samples.length);
+  for (let i = 0; i < samples.length; i++) { const s = samples[i] ?? 0; const v = Math.max(-1, Math.min(1, s)); pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff; }
+  const bytes = new Uint8Array(pcm.buffer); let bin = "";
+  for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(bin);
+}
+async function recordPhrasePcmB64(ms = 4000): Promise<string> {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  try {
+    const rec = new MediaRecorder(stream); const chunks: Blob[] = [];
+    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    const stopped = new Promise<void>((res) => { rec.onstop = () => res(); });
+    rec.start(); await new Promise((r) => setTimeout(r, ms)); rec.stop(); await stopped;
+    const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
+    const ctx = new AudioContext({ sampleRate: 16000 });
+    try { const decoded = await ctx.decodeAudioData(await blob.arrayBuffer()); return floatToPcm16B64(decoded.getChannelData(0)); }
+    finally { void ctx.close(); }
+  } finally { stream.getTracks().forEach((t) => t.stop()); }
+}
+function VoiceAuthCard() {
+  const [st, setSt] = useState<any>(null); const [busy, setBusy] = useState(""); const [confirmDel, setConfirmDel] = useState(false);
+  const load = () => { post("/v1/voiceprint/profile", { action: "status" }).then(setSt).catch((e) => setSt({ error: errText(e) })); };
+  useEffect(load, []);
+  const enroll = async () => {
+    try {
+      const samples: string[] = [];
+      for (const phrase of ENROLL_PHRASES) { setBusy(`Read aloud now: “${phrase}”`); samples.push(await recordPhrasePcmB64(4000)); }
+      setBusy("Saving your voiceprint on this PC…");
+      const r = await post<any>("/v1/voiceprint/enroll", { samples });
+      if (r?.ok) toast("Voice enrolled. From now on only your voice reaches AURA after START AI.");
+      else if (r?.error === "MODEL_DOWNLOADING") toast("Voice model is downloading (~28 MB, internet required). Wait a minute, then press Enroll again.", true);
+      else toast(r?.message || "Enrollment failed.", true);
+    } catch (e) { toast(errText(e), true); }
+    finally { setBusy(""); load(); }
+  };
+  const remove = async () => { try { await post("/v1/voiceprint/profile", { action: "delete" }); toast("Voiceprint deleted from this PC."); setConfirmDel(false); } catch (e) { toast(errText(e), true); } load(); };
+  return <div className="card"><h4>Voice Authentication (owner only)</h4>
+    <div className="hl-note" style={{ marginBottom: 12 }}>When enrolled, AURA answers only YOUR voice — other people, TV and recordings are ignored before anything is sent to Gemini. The voiceprint is a small embedding (never raw recordings), created and checked entirely on this PC and encrypted at rest. First enrollment downloads a ~28 MB voice model (internet needed once, then it works offline).</div>
+    {st?.error ? <div className="hl-note">Voice profile unavailable: {st.error}</div>
+      : st?.enrolled ? <div className="hl-note">Enrolled on this PC ({st.samples} samples). The speaker gate is armed: press START AI and only your voice will be heard.</div>
+      : <div className="hl-note">Not enrolled yet.{st?.model_downloading ? " Voice model downloading — press Enroll again in a minute." : ""}</div>}
+    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+      <button className="mini" disabled={!!busy} onClick={() => void enroll()}>{busy ? "Working…" : st?.enrolled ? "Re-enroll my voice" : "Enroll my voice"}</button>
+      {st?.enrolled && (confirmDel ? <><span style={{ font: "500 12px var(--sans)" }}>Delete voiceprint?</span><button className="mini danger" onClick={() => void remove()}>Yes, delete</button><button className="mini" onClick={() => setConfirmDel(false)}>Keep</button></> : <button className="mini danger" onClick={() => setConfirmDel(true)}>Delete voiceprint</button>)}
+      {busy && <span style={{ font: "500 12px var(--sans)" }}>{busy}</span>}
+    </div></div>;
+}
 function MemorySet() {
   const s = useSet(); if (!s) return null; const m = s.memory;
   return <div className="card"><h4>Memory</h4><Field label="Automatic memory" hint="Capture durable facts from what you say in chat and voice (including outcomes you mention yourself)."><Toggle on={m.automatic} label="Automatic memory" set={(v) => saveSettings({ memory: { automatic: v } })} /></Field>
@@ -115,6 +170,6 @@ function About() { const [i, setI] = useState<any>(null); useEffect(() => { brid
 export function SettingsPage() {
   const arg = useStore((s) => s.routeArg); const [sec, setSec] = useState(arg || "providers"); const [q, setQ] = useState(""); useEffect(() => { if (arg) setSec(arg); }, [arg]);
   const list = useMemo(() => { const t = q.trim().toLowerCase(); return t ? SECTIONS.filter((s) => (s.label + " " + s.kw).toLowerCase().includes(t)) : SECTIONS; }, [q]);
-  const body = { providers: <Providers />, voice: <Voice />, emotion: <EmotionSet />, memory: <MemorySet />, "pc-control": <PcControl />, agent: <Limits />, startup: <Startup />, interface: <Iface />, storage: <Storage />, diagnostics: <Diag />, about: <About /> }[sec] ?? <Providers />;
+  const body = { providers: <Providers />, voice: <><Voice /><VoiceAuthCard /></>, emotion: <EmotionSet />, memory: <MemorySet />, "pc-control": <PcControl />, agent: <Limits />, startup: <Startup />, interface: <Iface />, storage: <Storage />, diagnostics: <Diag />, about: <About /> }[sec] ?? <Providers />;
   return <Page title="Settings"><div className="set-layout"><div className="set-nav"><input className="smallin" placeholder="Search settings…" value={q} onChange={(e) => setQ(e.target.value)} style={{ marginBottom: 12 }} />{list.map((s) => <button key={s.id} className={sec === s.id ? "on" : ""} onClick={() => setSec(s.id)}>{s.label}</button>)}{!list.length && <div className="hl-note">No matching settings.</div>}</div><div className="set-main">{body}</div></div></Page>;
 }

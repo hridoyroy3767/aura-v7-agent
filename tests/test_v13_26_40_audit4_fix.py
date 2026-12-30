@@ -138,8 +138,9 @@ def test_window_manager_source_has_stage_logging():
 
 def test_audio_authentication_plan_is_design_only_and_honest():
     plan = _read("AUDIO_AUTHENTICATION_PLAN.md")
-    assert "DESIGN ONLY" in plan
     assert "fail-closed" in plan
     assert "Enrollment" in plan
-    # The plan must not pretend voiceprint verification already ships.
-    assert "v13.26.40-এ implementation নেই" in plan
+    # v13.26.42: implemented (enrollment-gated) — the plan says so plainly
+    # and keeps the honest calibration/liveness limits visible.
+    assert "IMPLEMENTED in v13.26.42" in plan
+    assert "calibrate" in plan

@@ -31,7 +31,7 @@ const deviceLocalTime = (): string => {
   return `${when} (${tz}, UTC${sign}${hh}:${mm})`;
 };
 import { emit, emitVoiceAudioStats, emitVoiceLevel, subscribe } from './events';
-import { emitPcAction, emotionPromptForVoice, reportVoiceState, soulPromptForVoice } from './backend';
+import { emitPcAction, emotionPromptForVoice, handleApi, reportVoiceState, soulPromptForVoice } from './backend';
 import { readLiveVoiceSettings } from './voiceSettings';
 import { registerVoiceApproval } from './voice-approvals';
 import { feedVoiceTranscript, finalizeVoiceTranscripts, resetVoiceTranscripts } from './transcripts';
@@ -122,6 +122,16 @@ export function describeVoiceEvent(event: LiveEvent): {
     return { patch: { detail, state: 'connecting' } };
   } else if (event.type === 'app.reconnected') {
     return { patch: { detail: 'Reconnected — listening.', state: 'listening' } };
+  } else if (event.type === 'app.speaker') {
+    // v13.26.42 AUTH-01/02 — the gate dropped an utterance. Detail-only
+    // patch: the session stays running/listening either way.
+    const verdict = typeof event.verdict === 'string' ? event.verdict : 'unknown';
+    const detail = verdict === 'grey'
+      ? 'That did not sound like you — please say it again.'
+      : verdict === 'unavailable'
+        ? 'Voice check unavailable — that audio was not sent.'
+        : 'Another voice was heard — ignored. Only your enrolled voice works.';
+    return { patch: { detail } };
   } else if (event.type === 'app.closed') {
     return { patch: { running: false, muted: false, detail: 'Voice is off.', state: 'off' } };
   } else if (event.type === 'app.error') {
@@ -384,11 +394,33 @@ export function VoiceEngine() {
             lastInstructionRef.current = typeof setupText === 'string' ? setupText : '';
             const endpoint = new URL(session.websocketUrl);
             endpoint.searchParams.set('access_token', session.token);
+            // v13.26.42 AUTH-01/02 — arm the speaker gate ONLY when a
+            // voiceprint is enrolled (checking costs one local call;
+            // failure here means the backend is unreachable anyway).
+            // Enrolled: utterances are buffered + verified on-device and
+            // only the owner's audio reaches Gemini. Not enrolled:
+            // streaming is byte-identical to before.
+            let speakerGate = false;
+            let verifyUtterance: ((audioB64: string) => Promise<{ verdict: string; score: number | null }>) | undefined;
+            try {
+              const prof = await handleApi('POST', '/voice/profile', JSON.stringify({ action: 'status' }));
+              if ((prof.body as { enrolled?: boolean })?.enrolled === true) {
+                speakerGate = true;
+                verifyUtterance = async (audioB64: string) => {
+                  try {
+                    const r = await handleApi('POST', '/voice/verify', JSON.stringify({ audio: audioB64 }));
+                    const d = r.body as { verdict?: string; score?: number | null };
+                    return { verdict: d?.verdict ?? 'unavailable', score: d?.score ?? null };
+                  } catch { return { verdict: 'unavailable', score: null }; }
+                };
+              }
+            } catch { /* profile check failed: not-enrolled path this session */ }
             start({ url: endpoint.href, direct: true, setup: session.setup, muted: false,
               inputDeviceId: liveSettings.inputDeviceId,
               outputDeviceId: liveSettings.outputDeviceId,
               allowInterruption: liveSettings.allowInterruption,
-              supportsContextUpdate: modelSupportsContextUpdate(liveSettings.modelId) });
+              supportsContextUpdate: modelSupportsContextUpdate(liveSettings.modelId),
+              speakerGate, verifyUtterance });
             if (soulDropped) {
               reportVoiceState({
                 detail: 'Voice connected without Soul — the token mint rejected it once (session started anyway).',

@@ -84,6 +84,20 @@ describe('reconnect captions never claim the session died', () => {
     expect(String(out!.patch.detail)).toContain('attempt 7');
   });
 
+  it('v13.26.42 app.speaker captions the gate verdict without stopping the session', () => {
+    const unknown = describeVoiceEvent({ type: 'app.speaker', verdict: 'unknown', score: 0.21 });
+    expect(unknown).not.toBeNull();
+    expect(unknown!.patch.running).toBeUndefined();
+    expect(unknown!.patch.state).toBeUndefined();       // session keeps its state
+    expect(String(unknown!.patch.detail)).toContain('Another voice');
+
+    const grey = describeVoiceEvent({ type: 'app.speaker', verdict: 'grey', score: 0.48 });
+    expect(String(grey!.patch.detail)).toContain('say it again');
+
+    const unavailable = describeVoiceEvent({ type: 'app.speaker', verdict: 'unavailable', score: null });
+    expect(String(unavailable!.patch.detail)).toContain('not sent');
+  });
+
   it('app.reconnected returns to listening', () => {
     const out = describeVoiceEvent({ type: 'app.reconnected' });
     expect(out!.patch.state).toBe('listening');

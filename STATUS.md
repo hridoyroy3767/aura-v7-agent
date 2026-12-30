@@ -1,18 +1,18 @@
 # AURA — build status
 
-Last updated: 2026-12-30 · v13.26.41 · every number below is reproducible with the
+Last updated: 2026-12-30 · v13.26.42 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
 
 - **Installed product:** the GitHub `windows-msi-latest` release carries the current
-  v13.26.41 EXE/MSI (CI-verified: frozen-runtime self-test, silent install +
-  uninstall, version-rollback e2e). Source is at v13.26.41.
+  v13.26.42 EXE/MSI (CI-verified: frozen-runtime self-test, silent install +
+  uninstall, version-rollback e2e). Source is at v13.26.42.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
-  Logs & Diagnostics. 337 vitest tests / 45 files, `tsc --noEmit` clean.
+  Logs & Diagnostics. 338 vitest tests / 45 files, `tsc --noEmit` clean.
 - **Runtime:** 87 verbs — 77 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), DB schema v8, generated
-  from `agent/aura_model.json`; 38 IPC ops; deny-by-default policy engine (HMAC-bound
+  from `agent/aura_model.json`; 41 IPC ops; deny-by-default policy engine (HMAC-bound
   approval tokens, 120 s, single-use); offline local intents (Bangla + English);
   OpenRouter-first web research with a keyless four-index race (DuckDuckGo/Bing/Mojeek/Wikipedia) fallback;
   CDP browser layer Phase A (attach-only): rendered `read_page` + working
@@ -21,7 +21,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1375 pytest passed, 21 skipped
+  1384 pytest passed, 21 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -70,6 +70,38 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.42 — AUTH-01/02 implemented: on-device speaker verification gate (owner voice only) (2026-12-30)
+
+User asked to start; built end-to-end, armed ONLY after enrollment (no
+voiceprint => streaming is byte-identical to v13.26.41):
+
+- **Runtime** (`myagent/voiceprint/`): Kaldi-compatible log-mel fbank
+  (numpy) + 3D-Speaker CAM++ embeddings via ONNX Runtime (192-dim,
+  CPU, fully on-device). The 28 MB model downloads once from the
+  k2-fsa sherpa-onnx GitHub release into `<AURA_HOME>/models/` at first
+  enrollment (background thread + status), then works offline.
+- **Store**: only the centroid embedding is kept — Vault/Fernet-sealed
+  with the same machine key as memory (`db.key`), hard delete in one
+  unlink. No raw enrollment audio is ever stored.
+- **Gate** (`use-live-voice.ts`): with the gate armed, mic audio is
+  buffered per utterance (20 s cap), verified at the utterance
+  boundary, and forwarded to Gemini ONLY on an "owner" verdict
+  (cosine >= 0.55). Grey zone re-prompts; unknown voices are dropped
+  with a caption ("Another voice was heard — ignored"); verifier
+  unavailable fails CLOSED (nothing forwarded). Every score is logged
+  for HP calibration.
+- **Wiring**: 3 new IPC ops (VoiceEnroll/VoiceVerify/VoiceProfile;
+  contract 38 -> 41 ops, regenerated), bridge routes, gen-1 shim
+  `/v1/voiceprint/*`, VoiceEngine arming at START AI, and a Settings
+  enrollment flow (5 read-aloud phrases via MediaRecorder, delete
+  voiceprint). Not enrolled => zero behavior change.
+- **Honest limits**: thresholds are initial CAM++ operating points;
+  real same/different-speaker separation is proven by the HP
+  enrollment test (scores in the session log). Anti-replay/liveness
+  and multi-speaker profiles remain future hardening.
+- Gates: pytest 1384 passed / 21 skipped, vitest 338 passed / 45
+  files, `tsc --noEmit` clean. Verbs unchanged (87 / 86 voice).
 
 ## v13.26.41 — HP field fixes: Mute route through the gen-1 shim, single-instance zombie killed (2026-12-30)
 

@@ -60,7 +60,12 @@ export function useLiveVoice(options: { url?: string; invokeTool?: (verb: string
     allowInterruption?: boolean;
     /** v13.25.2 — true only for models with documented mid-session
         contextUpdate support (Gemini 3.8 Live / 4 Live / Live 1). */
-    supportsContextUpdate?: boolean }) => {
+    supportsContextUpdate?: boolean;
+    /** v13.26.42 AUTH-01/02 — owner-speaker gate (buffer-then-verify):
+        when armed, mic audio is buffered per utterance and only forwarded
+        to Gemini after verifyUtterance judges it the enrolled owner. */
+    speakerGate?: boolean;
+    verifyUtterance?: (audioB64: string) => Promise<{ verdict: string; score: number | null }> }) => {
     if (!mounted.current || controller.current) return;
     let endpoint: URL;
     try {
@@ -77,6 +82,8 @@ export function useLiveVoice(options: { url?: string; invokeTool?: (verb: string
       inputDeviceId: session?.inputDeviceId ?? null, outputDeviceId: session?.outputDeviceId ?? null,
       allowInterruption: session?.allowInterruption !== false,
       supportsContextUpdate: session?.supportsContextUpdate === true,
+      speakerGate: session?.speakerGate === true,
+      verifyUtterance: session?.verifyUtterance,
       invokeTool: latest.current.invokeTool, onEvent(event) {
       if (!mounted.current || controller.current !== voice) return;
       if (event.type === "app.connected") setCall((p) => ({ ...p, status: "connected" }));
@@ -118,6 +125,10 @@ type VoiceOptions = { url: string; direct?: boolean; setup?: Record<string, unkn
       resumption handle (when we hold one) rides inside the locked setup so
       Google restores the conversation instead of starting over. */
   remint?: (handle: string | null) => Promise<{ url: string; setup: Record<string, unknown> }>;
+  /** v13.26.42 AUTH-01/02 — speaker gate: buffer each utterance, verify
+      (on-device), forward ONLY owner audio to Gemini. Fail-closed. */
+  speakerGate?: boolean;
+  verifyUtterance?: (audioB64: string) => Promise<{ verdict: string; score: number | null }>;
   /** v7.5: packaged voice-to-PC bridge. A model `toolCall` runs through here — the
    *  caller wires it to the runtime's `ToolInvoke` IPC op (untrusted path; every
    *  ALLOW verb executes on the spoken instruction since v13.16 — there is no
@@ -346,6 +357,47 @@ function createLiveVoice(options: VoiceOptions) {
   let everActivated = false;
   let micConnected = false;
   let reconnectAttempts = 0;
+  // v13.26.42 AUTH-01/02 — speaker-gate buffer. Only used when
+  // options.speakerGate is armed (owner enrolled): mic PCM is buffered
+  // per utterance, verified on-device, and forwarded to Gemini ONLY on
+  // an "owner" verdict (fail-closed otherwise — see flushGate).
+  let gateChunks: Int16Array[] = [];
+  let gateSamples = 0;
+  const GATE_FLUSH_SAMPLES = 320000; // 20s cap per buffered segment
+  function gatePush(pcm: Int16Array) {
+    gateChunks.push(pcm);
+    gateSamples += pcm.length;
+    if (gateSamples >= GATE_FLUSH_SAMPLES) flushGate();
+  }
+  function flushGate() {
+    if (!gateChunks.length) return;
+    const chunks = gateChunks;
+    gateChunks = [];
+    gateSamples = 0;
+    const verify = options.verifyUtterance;
+    if (!verify) {
+      for (const c of chunks) send({ realtimeInput: { audio: { data: pcmBase64(c), mimeType: "audio/pcm;rate=16000" } } });
+      return;
+    }
+    const all = new Int16Array(chunks.reduce((n, c) => n + c.length, 0));
+    let off = 0;
+    for (const c of chunks) { all.set(c, off); off += c.length; }
+    if (all.length < 8000) return; // <0.5s: nothing to judge, nothing to say
+    void (async () => {
+      try {
+        const res = await verify(pcmBase64(all));
+        if (res.verdict === "owner" || res.verdict === "not_enrolled") {
+          for (let i = 0; i < all.length; i += 32000) {
+            send({ realtimeInput: { audio: { data: pcmBase64(all.subarray(i, i + 32000)), mimeType: "audio/pcm;rate=16000" } } });
+          }
+        } else {
+          emit({ type: "app.speaker", verdict: res.verdict, score: res.score });
+        }
+      } catch {
+        emit({ type: "app.speaker", verdict: "unavailable", score: null });
+      }
+    })();
+  }
   // v13.25.7 — voice-start phase timings (performance.now marks; reported on
   // app.connected so the status surface can show where start time went).
   let startT0 = 0;
@@ -421,6 +473,8 @@ function createLiveVoice(options: VoiceOptions) {
       completedUtterances.splice(0, completedUtterances.length - COMPLETED_QUEUE_MAX);
     }
     resetTurnAgg();
+    // v13.26.42: utterance boundary = speaker-gate decision point.
+    if (options.speakerGate) flushGate();
     emitMeasured(true);   // forced: the shim correlates on this completion
   }
   /** Mute / session end mid-utterance: the audio was never sent anywhere, so
@@ -429,6 +483,7 @@ function createLiveVoice(options: VoiceOptions) {
     utteranceActive = false;
     utteranceStartStreak = 0;
     pendingStartFrames.length = 0;
+    gateChunks = []; gateSamples = 0;   // v13.26.42: muted/discarded audio never reaches the gate
     resetTurnAgg();
   }
   function utteranceState(): "idle" | "active" | "hangover" {
@@ -657,7 +712,12 @@ function createLiveVoice(options: VoiceOptions) {
       }
       emitMeasured();
       const pcm = downsample(samples, context!.sampleRate);
-      if (pcm.length) send({ realtimeInput: { audio: { data: pcmBase64(pcm), mimeType: "audio/pcm;rate=16000" } } });
+      if (pcm.length) {
+        // v13.26.42: with the speaker gate armed the frame is BUFFERED
+        // (verified at utterance end) instead of streamed live.
+        if (options.speakerGate) gatePush(pcm);
+        else send({ realtimeInput: { audio: { data: pcmBase64(pcm), mimeType: "audio/pcm;rate=16000" } } });
+      }
     };
     source.connect(processor);
     processor.connect(muteNode);
