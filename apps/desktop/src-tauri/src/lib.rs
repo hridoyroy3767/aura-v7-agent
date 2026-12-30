@@ -108,7 +108,7 @@ mod single_instance {
     }
 
     fn lower_units(v: &[u16]) -> Vec<u16> {
-        v.iter().map(|c| c.to_ascii_lowercase()).collect()
+        v.iter().map(|c| if (65..=90).contains(c) { c + 32 } else { *c }).collect()
     }
 
     fn current_exe_lower() -> Option<Vec<u16>> {
