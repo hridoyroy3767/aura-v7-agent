@@ -95,20 +95,21 @@ def _researcher(reader, provider=None):
                          page_reader=reader)
 
 
-def test_top_two_result_pages_are_fetched_as_excerpts():
+def test_top_four_result_pages_are_fetched_as_excerpts():
+    # v13.26.35: two → four (price figure sat on pages 3-4 in the field).
     fetched = []
 
     def reader(url):
         fetched.append(url)
         return {"text": f"PAGE BODY from {url} USD BDT 119.50"}
 
-    out = _researcher(reader).search_web("usd to bdt rate today")
-    assert fetched == ["https://example.com/0", "https://example.com/1"]
+    out = _researcher(reader, provider=_FakeProvider(_rows(5))).search_web("usd to bdt rate today")
+    assert fetched == [f"https://example.com/{i}" for i in range(4)]
     rows = out["results"]
     assert rows[0]["excerpt"].startswith("PAGE BODY")
     assert "119.50" in rows[0]["excerpt"]
-    assert rows[1]["excerpt"]
-    assert not rows[2].get("excerpt")          # only the top two are fetched
+    assert rows[3]["excerpt"]
+    assert not rows[4].get("excerpt")          # only the top four are fetched
 
 
 def test_fixture_provider_never_fetches_pages():
@@ -136,6 +137,20 @@ def test_excerpts_reach_the_citation_locked_prompt():
     prompt = "\n".join(compose("share market update", rows, news=False))
     assert "Page text:" in prompt
     assert "5,432.10" in prompt
+
+
+def test_compose_answers_in_the_users_language_not_the_query_language():
+    # v13.26.35 field screenshot: Bangla question, English-rewritten
+    # search query → English answer. The caller's lang must win.
+    from myagent.research.summarize import compose
+    rows = _rows(1)
+    q = "Samsung Galaxy A55 price in Bangladesh 2026"
+    system_bn, _ = compose(q, rows, news=False, lang="bn")
+    assert "Answer in Bangla" in system_bn
+    system_en, _ = compose(q, rows, news=False, lang="en")
+    assert "Answer in English" in system_en
+    system_none, _ = compose(q, rows, news=False)
+    assert "same language as the question" in system_none
 
 
 def test_executor_wires_the_browser_page_reader():
