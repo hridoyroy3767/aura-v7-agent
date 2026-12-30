@@ -1,6 +1,6 @@
 # AURA — build status
 
-Last updated: 2026-12-30 · v13.26.35 · every number below is reproducible with the
+Last updated: 2026-12-30 · v13.26.36 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -22,7 +22,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1332 pytest passed, 20 skipped
+  1340 pytest passed, 20 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -71,6 +71,36 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.36 — Field-log screen fixes: window match, search-loop stop, CDP noise (2026-12-30)
+
+Five HP session logs audited (2026-12-29_234855 … 2026-12-30_111609).
+Pinpointed, with log timestamps:
+
+- **Scroll/focus "no window matches 'chrome'"** — `WindowsInputBackend._match`
+  was case-SENSITIVE substring (`'chrome'` ∉ `… — Google Chrome`), had no
+  launch-settle wait, and `_scroll` never resolved the token through
+  WindowManager (only `_focus_window` did). Now: casefolded match,
+  3 s appearance poll, refusals list the visible titles, and
+  `_resolved_input_window` is shared by focus/scroll/move/type/click_at.
+- **Voice search loop** — one price question reworded-searched 6×
+  (~5 s each); the soft LOOP BRAKE note was ignored. At 2+ similar
+  searches the latest similar result is now served from memory with a
+  `DUPLICATE SEARCH — STOP SEARCHING` note (no network).
+- **CDP log noise** — every excerpt fetch WARNING-logged the
+  cooldown-cached probe miss (2 per search). Cooldown hits are DEBUG
+  now; `_probe` also treats a raising probe HTTP call as a (cooldowned)
+  failure instead of probe-storming.
+- **screen_click/double_click landing points** are session-logged
+  (target/point/method) — "clicked the wrong place" was previously
+  undiagnosable from logs.
+- **Single-instance** second launch now raises the existing "AURA"
+  window (FindWindow + restore + foreground) instead of only showing
+  the already-running dialog.
+- Checked, not bugs: the ~2 s `get_system_status` cadence is the
+  System Status page's own poller; emotion lines ran clean (neutral
+  fallback); the 00:39 session's MCP add failure predates the .33
+  npx fix. Contract unchanged (87 verbs / 86 voice / 38 IPC ops).
 
 ## v13.26.35 — Search answers in the user's language + top-4 excerpts (2026-12-30)
 

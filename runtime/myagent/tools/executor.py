@@ -901,17 +901,28 @@ def _resolve_target_window(mgr, raw) -> tuple[int, str] | None:
     return int(win.get("hwnd") or 0), str(win.get("title") or token)
 
 
-def _focus_window(ex: Executor, a: dict) -> dict:
-    raw = a.get("window")
-    target = raw
+def _resolved_input_window(raw) -> object:
+    """The ranked real title for an input verb's window arg (v13.26.36).
+
+    focus resolved through WindowManager but scroll/move/type_keys/
+    click_at passed the caller's raw token ('chrome') straight to the
+    pygetwindow backend — whose match then failed in the field
+    (session 2026-12-30_104537: "no window matches 'chrome'" on scroll,
+    seconds after open_url). Resolution is an aid, never a gate: any
+    failure keeps the raw token and the backend decides honestly.
+    """
     try:
         from .window_manager import WindowManager
         got = _resolve_target_window(WindowManager(), raw)
         if got:
-            target = got[1]
-    except Exception:  # noqa: BLE001 — resolution aids focus, never gates it
+            return got[1]
+    except Exception:  # noqa: BLE001 — resolution aids input, never gates it
         pass
-    return ex.inputs.focus(target)
+    return raw
+
+
+def _focus_window(ex: Executor, a: dict) -> dict:
+    return ex.inputs.focus(_resolved_input_window(a.get("window")))
 
 
 def _close_window(ex: Executor, a: dict) -> dict:
@@ -1002,19 +1013,19 @@ def _set_window_state(ex: Executor, a: dict) -> dict:
 
 
 def _move_window(ex: Executor, a: dict) -> dict:
-    return ex.inputs.move(a["window"], a["x"], a["y"], a["width"], a["height"])
+    return ex.inputs.move(_resolved_input_window(a["window"]), a["x"], a["y"], a["width"], a["height"])
 
 
 def _type_keys(ex: Executor, a: dict) -> dict:
-    return ex.inputs.type_keys(a["window"], a["keys"])
+    return ex.inputs.type_keys(_resolved_input_window(a["window"]), a["keys"])
 
 
 def _click_at(ex: Executor, a: dict) -> dict:
-    return ex.inputs.click_at(a["window"], a["x"], a["y"])
+    return ex.inputs.click_at(_resolved_input_window(a["window"]), a["x"], a["y"])
 
 
 def _scroll(ex: Executor, a: dict) -> dict:
-    return ex.inputs.scroll(a["window"], a["x"], a["y"], a["amount"])
+    return ex.inputs.scroll(_resolved_input_window(a["window"]), a["x"], a["y"], a["amount"])
 
 
 def _read_page(ex: Executor, a: dict) -> dict:
@@ -1151,8 +1162,16 @@ def _require_vision_control(ex: Executor):
 def _screen_click(ex: Executor, a: dict) -> dict:
     """R2: look at the screen with the configured AI, find what the user described,
     click its center. The pixels leave the machine only for this one vision call,
-    for the click the user just asked for. Not found = a loud failure, never a guess."""
-    return _require_vision_control(ex).click_target(a["target"])
+    for the click the user just asked for. Not found = a loud failure, never a guess.
+
+    v13.26.36: the landing point is session-logged — "clicked the wrong
+    place" (field 2026-12-30) was undiagnosable because no log line
+    carried target/coordinate/method."""
+    out = _require_vision_control(ex).click_target(a["target"])
+    log.info("screen_click target=%r point=(%s,%s) screen=(%s,%s) method=%s",
+             a.get("target"), out.get("x"), out.get("y"),
+             out.get("screen_x"), out.get("screen_y"), out.get("method"))
+    return out
 
 
 def _double_click(ex: Executor, a: dict) -> dict:
@@ -1160,7 +1179,11 @@ def _double_click(ex: Executor, a: dict) -> dict:
     screen_clicks a second apart are two singles; Chrome never sees the
     second press inside the double-click interval. One vision locate, two
     rapid presses at the SAME point via the pointer backend's double-click."""
-    return _require_vision_control(ex).double_click_target(a["target"])
+    out = _require_vision_control(ex).double_click_target(a["target"])
+    log.info("double_click target=%r point=(%s,%s) screen=(%s,%s) method=%s",
+             a.get("target"), out.get("x"), out.get("y"),
+             out.get("screen_x"), out.get("screen_y"), out.get("method"))
+    return out
 
 
 def _screen_type(ex: Executor, a: dict) -> dict:

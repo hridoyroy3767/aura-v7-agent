@@ -52,7 +52,17 @@ mod single_instance {
             caption: *const u16,
             utype: c_uint,
         ) -> c_int;
+        // v13.26.36: raise the EXISTING window instead of only telling
+        // the user about it (field screenshot: dialog shown, window
+        // nowhere to be found — it was in the tray).
+        fn FindWindowW(class_name: *const u16, window_name: *const u16) -> *mut c_void;
+        fn ShowWindow(hwnd: *mut c_void, cmd_show: c_int) -> c_int;
+        fn IsIconic(hwnd: *mut c_void) -> c_int;
+        fn SetForegroundWindow(hwnd: *mut c_void) -> c_int;
     }
+
+    const SW_SHOW: c_int = 5;
+    const SW_RESTORE: c_int = 9;
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -70,6 +80,25 @@ mod single_instance {
             std::mem::forget(handle);
             true
         }
+    }
+
+    /// Bring the running instance's main window ("AURA", tauri.conf
+    /// title) to the foreground. True when a window was found.
+    pub fn focus_existing() -> bool {
+        let caption = wide("AURA");
+        let hwnd = unsafe { FindWindowW(std::ptr::null(), caption.as_ptr()) };
+        if hwnd.is_null() {
+            return false;
+        }
+        unsafe {
+            if IsIconic(hwnd) != 0 {
+                ShowWindow(hwnd, SW_RESTORE);
+            } else {
+                ShowWindow(hwnd, SW_SHOW);
+            }
+            SetForegroundWindow(hwnd);
+        }
+        true
     }
 
     pub fn show_already_running() {
@@ -93,7 +122,11 @@ fn ensure_single_instance() -> bool {
     if single_instance::acquire() {
         true
     } else {
-        single_instance::show_already_running();
+        // v13.26.36: raise the existing window; the dialog is only the
+        // fallback for when no window can be found (e.g. tray-only).
+        if !single_instance::focus_existing() {
+            single_instance::show_already_running();
+        }
         false
     }
 }
