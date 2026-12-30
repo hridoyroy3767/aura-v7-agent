@@ -145,14 +145,33 @@ export function resumptionHandleFromEvent(event: LiveEvent): string | null {
   return null;
 }
 
-/** Bounded reconnect backoff (attempt is 0-based). Total window ≈31s —
- *  inside the server's post-drop resumption window with room to spare. */
-export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 16000] as const;
-export const MAX_RECONNECT_ATTEMPTS = RECONNECT_DELAYS_MS.length;
+/** v13.26.40 VOICE-01 — UNLIMITED supervised reconnect. The old design
+ *  gave up after 5 attempts (~31s window) and fail()ed: field symptom
+ *  "voice dies after a while, reconnects fail". The supervisor now lives
+ *  until the user presses STOP AI. Backoff grows 1s→2s→…→16s then
+ *  PLATEAUS at 30s (a long network outage retries forever at a sane
+ *  cadence; the attempt counter resets only on a successful setup).
+ *  Permanent errors (auth rejected, permission/policy close codes) are
+ *  classified separately and stop retrying with an honest message —
+ *  retrying a refused API key as if it were a network hiccup is exactly
+ *  the old bug's twin. */
+export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 16000, 30000] as const;
 export function nextReconnectDelayMs(attempt: number): number {
   const i = Math.max(0, Math.min(Math.trunc(attempt), RECONNECT_DELAYS_MS.length - 1));
-  return RECONNECT_DELAYS_MS[i] ?? 16000;
+  return RECONNECT_DELAYS_MS[i] ?? 30000;
 }
+
+/** Close codes that mean "permanent refusal", never "network hiccup":
+ *  1008 policy violation (bad key / refused setup), 4401 unauthorized,
+ *  4403 forbidden. Retrying these burns the plateau forever and lies to
+ *  the user; the supervisor fails once with the real reason instead. */
+export const PERMANENT_CLOSE_CODES: ReadonlySet<number> = new Set([1008, 4401, 4403]);
+export function isPermanentVoiceError(error: unknown): boolean {
+  const text = `${(error as { name?: string })?.name ?? ""} ${error instanceof Error ? error.message : String(error ?? "")}`;
+  return /\b401\b|\b403\b|api[_ ]?key|unauthorized|forbidden|permission denied/i.test(text);
+}
+export const AUTH_ERROR_MESSAGE =
+  "Authentication error — the Gemini Live API key was rejected. Fix the key in Settings → Providers, then press START AI again.";
 
 export function measureFrame(samples: Float32Array): FrameMeasurement {
   if (!samples.length) return { rms: 0, peak: 0, meanAbs: 0 };
@@ -706,23 +725,27 @@ function createLiveVoice(options: VoiceOptions) {
   // v13.25.13 — the session supervisor. Gemini Live ends every connection
   // after ~10 minutes (goAway ~60s ahead) and can also drop idle sockets
   // without notice; neither may kill the conversation any more. Reconnect
-  // with the latest resumption handle (context intact), bounded backoff,
-  // and an honest terminal failure only after the attempts run out. The
-  // microphone stream + AudioContext deliberately SURVIVE reconnects —
-  // release() (user stop / terminal failure) is the only teardown.
+  // with the latest resumption handle (context intact); each attempt
+  // mints a FRESH one-use token+setup via options.remint, so an expired
+  // session token self-heals instead of poisoning every retry.
+  // v13.26.40 VOICE-01 — the supervisor NEVER gives up on network-class
+  // failures: it retries until the user presses STOP AI (stop() clears
+  // the timer, sets userStopped, and every entry point re-checks). The
+  // attempt counter resets only in activate() (a real setup succeeded),
+  // so backoff honestly grows across an outage and resets after recovery.
+  // Only PERMANENT refusals (auth/policy — see PERMANENT_CLOSE_CODES /
+  // isPermanentVoiceError) terminate, with the actual reason named.
+  // The microphone stream + AudioContext deliberately SURVIVE reconnects —
+  // release() (user stop / permanent failure) is the only teardown.
   function scheduleReconnect(reason: string): void {
     if (userStopped || state === "stopping" || state === "closed") return;
     if (reconnectTimer) return;
     if (!everActivated) { fail("The Gemini Live connection closed", "socket"); return; }
-    if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
-      fail("Voice connection dropped and could not be restored automatically — press START AI to reconnect.", "reconnect-exhausted");
-      return;
-    }
     state = "reconnecting";
     discardUtterance();
     stopPlayback();
-    emit({ type: "app.reconnecting", reason, attempt: reconnectAttempts + 1 });
     const delay = nextReconnectDelayMs(reconnectAttempts);
+    emit({ type: "app.reconnecting", reason, attempt: reconnectAttempts + 1, delayMs: delay });
     reconnectAttempts += 1;
     reconnectTimer = setTimeout(() => {
       reconnectTimer = undefined;
@@ -739,10 +762,17 @@ function createLiveVoice(options: VoiceOptions) {
       try {
         const fresh = await options.remint(resumptionHandle);
         url = fresh.url; setup = fresh.setup;
-      } catch {
-        // Mint refused (network down, handle rejected?): drop the handle
-        // so the next attempt goes out as a fresh session — reconnecting
-        // beats staying dead, and the state stays honest via app.reconnecting.
+      } catch (error) {
+        // v13.26.40 — classify BEFORE retrying: a rejected API key will
+        // never become valid by waiting, so an auth-class refusal stops
+        // the supervisor with the honest reason. Everything else (network
+        // down, handle rejected) drops the resumption handle so the next
+        // attempt goes out as a fresh session — reconnecting beats
+        // staying dead, and the state stays honest via app.reconnecting.
+        if (isPermanentVoiceError(error)) {
+          fail(AUTH_ERROR_MESSAGE, "auth");
+          return;
+        }
         resumptionHandle = null;
         scheduleReconnect("mint-failed");
         return;
@@ -847,8 +877,15 @@ function createLiveVoice(options: VoiceOptions) {
       if (everActivated && !userStopped && state !== "stopping" && state !== "closed") scheduleReconnect("socket-error");
       else fail("Could not connect to the Gemini Live server", "socket");
     };
-    socket.onclose = () => {
+    socket.onclose = (event: CloseEvent) => {
       if (userStopped || state === "stopping" || state === "closed") return;
+      // v13.26.40 VOICE-01 — a permanent-refusal close code (1008/4401/
+      // 4403) is NOT a network drop: waiting and retrying it forever would
+      // caption "reconnecting" over a dead key. Fail once, honestly.
+      if (PERMANENT_CLOSE_CODES.has(event.code)) {
+        fail(AUTH_ERROR_MESSAGE, "auth");
+        return;
+      }
       if (everActivated) scheduleReconnect("socket-closed");
       else fail("The Gemini Live connection closed", "socket");
     };
@@ -948,7 +985,11 @@ function createLiveVoice(options: VoiceOptions) {
     release();
   }
   function setMuted(value: boolean) {
-    if (state !== "starting" && state !== "active") return false;
+    // v13.26.40 UI-01 — mute is also accepted while "reconnecting": the
+    // flag is consulted on every captured frame, so a mute pressed during
+    // an outage takes effect the moment the socket returns instead of
+    // being silently dropped.
+    if (state !== "starting" && state !== "active" && state !== "reconnecting") return false;
     muted = value;
     stream?.getAudioTracks().forEach((track) => { track.enabled = !muted; });
     if (muted) { inputLevelSm = 0; lastRms = 0; lastPeak = 0; discardUtterance(); }

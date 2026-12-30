@@ -111,7 +111,15 @@ export function describeVoiceEvent(event: LiveEvent): {
   } else if (event.type === 'app.stopping') {
     return { patch: { detail: 'Stopping…', state: 'connecting' } };
   } else if (event.type === 'app.reconnecting') {
-    return { patch: { detail: 'Connection lost — reconnecting automatically…', state: 'connecting' } };
+    // v13.26.40 VOICE-01 — honest supervisor states: early attempts are a
+    // brief "reconnecting"; after several failed tries the truthful
+    // caption is "network unavailable — still trying" (the supervisor
+    // keeps retrying until STOP AI; it never silently dies).
+    const attempt = typeof event.attempt === 'number' ? event.attempt : 1;
+    const detail = attempt >= 5
+      ? `Network unavailable — still trying to reconnect (attempt ${attempt}). Press STOP AI to end.`
+      : `Connection lost — reconnecting automatically (attempt ${attempt})…`;
+    return { patch: { detail, state: 'connecting' } };
   } else if (event.type === 'app.reconnected') {
     return { patch: { detail: 'Reconnected — listening.', state: 'listening' } };
   } else if (event.type === 'app.closed') {

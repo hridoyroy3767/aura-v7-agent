@@ -10,7 +10,8 @@
 import { describe, expect, it } from 'vitest';
 import { describeVoiceEvent } from './VoiceEngine';
 import {
-  MAX_RECONNECT_ATTEMPTS,
+  PERMANENT_CLOSE_CODES,
+  isPermanentVoiceError,
   nextReconnectDelayMs,
   resumptionHandleFromEvent,
 } from '../features/voice/use-live-voice';
@@ -41,14 +42,28 @@ describe('resumptionHandleFromEvent', () => {
 });
 
 describe('reconnect backoff', () => {
-  it('is bounded and clamps runaway attempts', () => {
-    expect(MAX_RECONNECT_ATTEMPTS).toBe(5);
+  // v13.26.40 VOICE-01 — the supervisor NEVER gives up on network-class
+  // failures (retries until STOP AI); backoff grows then PLATEAUS at 30s.
+  it('grows, plateaus at 30s, and never runs out', () => {
     expect(nextReconnectDelayMs(0)).toBe(1000);
     expect(nextReconnectDelayMs(1)).toBe(2000);
     expect(nextReconnectDelayMs(2)).toBe(4000);
     expect(nextReconnectDelayMs(4)).toBe(16000);
-    expect(nextReconnectDelayMs(99)).toBe(16000);
+    expect(nextReconnectDelayMs(5)).toBe(30000);
+    expect(nextReconnectDelayMs(99)).toBe(30000);     // plateau, not exhaustion
+    expect(nextReconnectDelayMs(100000)).toBe(30000);
     expect(nextReconnectDelayMs(-3)).toBe(1000);
+  });
+
+  it('classifies permanent refusals apart from network hiccups', () => {
+    expect(PERMANENT_CLOSE_CODES.has(1008)).toBe(true);
+    expect(PERMANENT_CLOSE_CODES.has(4401)).toBe(true);
+    expect(PERMANENT_CLOSE_CODES.has(4403)).toBe(true);
+    expect(PERMANENT_CLOSE_CODES.has(1006)).toBe(false);  // abnormal closure = retryable
+    expect(isPermanentVoiceError(new Error('Request failed with status 401'))).toBe(true);
+    expect(isPermanentVoiceError(new Error('API key not valid. Please pass a valid API key.'))).toBe(true);
+    expect(isPermanentVoiceError(new Error('network unreachable'))).toBe(false);
+    expect(isPermanentVoiceError(new Error('mint timed out'))).toBe(false);
   });
 });
 
@@ -59,6 +74,14 @@ describe('reconnect captions never claim the session died', () => {
     expect(out!.patch.running).toBeUndefined();          // NOT switched off
     expect(out!.patch.state).toBe('connecting');
     expect(String(out!.patch.detail)).toContain('reconnecting');
+  });
+
+  it('v13.26.40 — a long outage says network unavailable, still trying', () => {
+    const out = describeVoiceEvent({ type: 'app.reconnecting', reason: 'socket-closed', attempt: 7 });
+    expect(out).not.toBeNull();
+    expect(out!.patch.running).toBeUndefined();          // supervisor alive — NOT off
+    expect(String(out!.patch.detail)).toContain('Network unavailable');
+    expect(String(out!.patch.detail)).toContain('attempt 7');
   });
 
   it('app.reconnected returns to listening', () => {

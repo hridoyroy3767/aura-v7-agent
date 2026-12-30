@@ -43,12 +43,21 @@ never a fabricated `foreground: true`.
 from __future__ import annotations
 
 import ctypes
+import logging
 import time
 from ctypes import wintypes
 from dataclasses import dataclass, field
 from typing import Any
 
 from ..errors import ToolFailed
+
+# v13.26.40 WIN-01 — every activation attempt now leaves an INFO trail in
+# the session log (chosen HWND/title, restore outcome, verified foreground
+# HWND, final verdict). The field log for v13.26.39 showed only the tool
+# wrapper's "ok" lines, so "did it actually come forward?" was unprovable
+# from evidence. Stage data was always collected — it just never reached
+# the log the user sends on failure.
+log = logging.getLogger(__name__)
 
 SW_RESTORE = 9
 SW_SHOW = 5
@@ -613,6 +622,8 @@ class WindowManager:
                     continue
                 self._stage("target_window", False,
                             "no visible titled window matched the pid/token")
+                log.info("window activate: no matching window (attempt=%s pid=%s token=%r)",
+                         attempts, pid, token)
                 last_error = "target window not found"
                 break
 
@@ -622,6 +633,8 @@ class WindowManager:
             result["activated_title"] = title
             result["window_found"] = True
             self._stage("target_window", True, f"pid={wpid} hwnd={hwnd} title={title[:80]!r}")
+            log.info("window activate: attempt=%s target hwnd=%s pid=%s title=%r visible=%s iconic=%s",
+                     attempts, hwnd, wpid, title[:80], bool(w.get("visible")), bool(w.get("iconic")))
 
             # readiness: visible within the bounded window (STEP 3)
             while not w.get("visible") and time.monotonic() < deadline:
@@ -648,6 +661,7 @@ class WindowManager:
                     result["target_hwnd"] = hwnd
                 result["window_restored"] = not bool(w3.get("iconic"))
                 self._stage("restore", result["window_restored"], "ShowWindow(SW_RESTORE)")
+                log.info("window activate: restore hwnd=%s restored=%s", hwnd, result["window_restored"])
             else:
                 result["window_restored"] = True   # nothing to restore — it was already up
                 self._stage("restore", True, "not minimized")
@@ -695,6 +709,8 @@ class WindowManager:
                         "SetForegroundWindow + GetForegroundWindow verify")
             self._stage("foreground_verification", fg_ok,
                         f"foreground_hwnd={api.get_foreground()} target_hwnd={hwnd}")
+            log.info("window activate: foreground=%s target_hwnd=%s foreground_hwnd=%s title=%r",
+                     fg_ok, hwnd, api.get_foreground(), title[:80])
             if fg_ok:
                 result["success"] = True
                 result["error"] = None
@@ -717,6 +733,9 @@ class WindowManager:
                               "no matching window could be found to activate")
         result["stages"] = list(self._stage_log)
         result["report"] = self.format_report(result)
+        log.info("window activate done: success=%s foreground=%s target_hwnd=%s attempts=%s error=%r",
+                 result["success"], result["foreground"], result["target_hwnd"],
+                 attempts, result["error"])
         return result
 
     def own_window_rect(self) -> tuple | None:
