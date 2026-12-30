@@ -153,4 +153,8 @@ def test_read_page_handles_gzip_and_sends_browser_ua(monkeypatch):
 
 def test_planner_prompt_tells_model_to_search():
     msgs = build_messages("dhaka r ajker khobor ki", tools=[])
-    assert "call search_web" in msgs[0].content
+    # v13.26.44 wording: best available search tool (builtin or MCP verb),
+    # and a user-named tool/server is mandatory.
+    assert "best search tool" in msgs[0].content
+    assert "search_web" in msgs[0].content
+    assert "you MUST use that named tool" in msgs[0].content

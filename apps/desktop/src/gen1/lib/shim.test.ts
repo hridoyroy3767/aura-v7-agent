@@ -119,9 +119,13 @@ describe('Gen-1 shim', () => {
     const cancel = await bridge().api('POST', '/v1/tasks/t-1/cancel', {});
     expect(cancel.status).toBe(200);
     expect(calls.some((c) => c.op === 'CancelTask' && c.payload.task_id === 't-1')).toBe(true);
+    // v13.26.44: pause/resume are REAL ops now (were E_NOT_WIRED stubs).
     const pause = await bridge().api('POST', '/v1/tasks/t-1/pause', {});
-    expect(pause.status).toBe(422);
-    expect(pause.data.error.code).toBe('E_NOT_WIRED');
+    expect(pause.status).toBe(200);
+    expect(calls.some((c) => c.op === 'PauseTask' && c.payload.task_id === 't-1')).toBe(true);
+    const resume = await bridge().api('POST', '/v1/tasks/t-1/resume', {});
+    expect(resume.status).toBe(200);
+    expect(calls.some((c) => c.op === 'ResumeTask' && c.payload.task_id === 't-1')).toBe(true);
   });
 
   it('runs the device self-test through real ToolInvoke calls (v13.0)', async () => {

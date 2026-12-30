@@ -1249,7 +1249,7 @@ async function api(method: string, path: string, body?: unknown): Promise<{ stat
             reason: vectorReason,
           },
         },
-        app: { version: '13.26.43', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
+        app: { version: '13.26.44', python: metrics.python_version ?? null, uptime_s: Math.round((Date.now() - BOOT) / 1000), agent_rss_mb: metrics.agent_rss_mb ?? null },
         secret_protection: (await probeSecretProtection()) === 'windows-credential-manager' ? 'provider keys: Windows Credential Manager \u00b7 memory vault: local encrypted' : 'provider keys: NOT saved (credential store unavailable) \u00b7 memory vault: local encrypted',
       },
     };
@@ -1390,7 +1390,12 @@ if (p === '/v1/memory/reindex' && m === 'POST') {
       return { status: r.status, data: r.status >= 300 ? r.data : { ok: true } };
     }
     if (action === 'pause' || action === 'resume') {
-      return { status: 422, data: { error: { code: 'E_NOT_WIRED', message: 'Pausing and resuming a running task is not available in this version.' } } };
+      // v13.26.44 — pause/resume are REAL (PauseTask/ResumeTask ops; the
+      // runtime holds the task at the next step boundary). The old
+      // E_NOT_WIRED stub is gone; runtime refusals (wrong state, unknown
+      // task) pass through with their honest message.
+      const r = await bridgeCall('POST', `/tasks/${encodeURIComponent(String(id))}/${action}`, {});
+      return { status: r.status, data: r.status >= 300 ? r.data : { ok: true, state: (r.data as Rec | undefined)?.state } };
     }
     return { status: 404, data: { error: { code: 'E_NOT_FOUND', message: 'Unknown task action.' } } };
   }
@@ -1533,8 +1538,10 @@ if (p === '/v1/memory/reindex' && m === 'POST') {
         return { status: 200, data: { available: false, reason: 'No audio devices could be read — allow microphone access (press START AI once), then reopen this page.', inputs: [], outputs: [] } };
       }
       return { status: 200, data: { available: true, inputs, outputs } };
-    } catch {
-      return { status: 200, data: { available: false, reason: 'Audio device list is not available in this build.', inputs: [], outputs: [] } };
+    } catch (e) {
+      // v13.26.44: the old text claimed the feature didn't exist in this
+      // build — it does; the READ failed. Say what actually happened.
+      return { status: 200, data: { available: false, reason: `Audio devices could not be listed (${e instanceof Error ? e.message : String(e)}). The Windows default devices are used.`, inputs: [], outputs: [] } };
     }
   }
 
@@ -1734,7 +1741,7 @@ export function installGen1Bridge(): void {
       const inDesktop = Boolean((globalThis as { __TAURI__?: unknown }).__TAURI__);
       return {
         service: 'ready',
-        version: '13.26.43', platform: navigator.platform || 'windows',
+        version: '13.26.44', platform: navigator.platform || 'windows',
         packaged: inDesktop,
         shell: inDesktop ? 'Tauri 2 (WebView2)' : 'Web preview (browser — no desktop host)',
       };

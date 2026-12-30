@@ -39,7 +39,7 @@ from .perception.ocr import ContextExtractor
 from .policy.policy import PolicyEngine, Verdict, load_registry
 from .providers.router import Message, Router
 from .storage.db import Store
-from .task import State, Task
+from .task import IllegalTransition, State, Task
 from .tools.executor import Evidence, Executor, known_written_paths
 
 log = logging.getLogger("aura.runtime")
@@ -221,8 +221,44 @@ class Runtime:
             t = self.tasks.get(payload["task_id"])
             if not t or t.terminal:
                 raise AuraError("no such task", code=Code.E_CANCELLED)
-            t.to(State.CANCELLED)
+            try:
+                t.to(State.CANCELLED)
+            except IllegalTransition as exc:
+                raise AuraError(str(exc), code=Code.E_SCHEMA_INVALID) from exc
+            self._persist_task_state(t)
             self.store.trace(t.id, 99, "cancelled", {"by": "user"})
+            return {"task_id": t.id, "state": t.state.value}
+
+        # v13.26.44 — the Tasks-page Pause/Resume buttons are REAL now. Pause
+        # takes effect at the next step boundary (_pause_gate in _execute):
+        # the step in flight finishes (a tool call is never interrupted
+        # mid-flight), then the worker waits until resume or cancel.
+        @bridge.op("PauseTask")
+        async def pause_task(payload: dict) -> dict:
+            t = self.tasks.get(payload["task_id"])
+            if not t:
+                raise AuraError("no such task", code=Code.E_SCHEMA_INVALID)
+            if t.state is not State.EXECUTING:
+                raise AuraError(
+                    f"only a running task can be paused (this one is {t.state.value})",
+                    code=Code.E_SCHEMA_INVALID)
+            t.to(State.PAUSED)
+            self._persist_task_state(t)
+            self.store.trace(t.id, 99, "pause_requested", {"by": "user"})
+            return {"task_id": t.id, "state": t.state.value}
+
+        @bridge.op("ResumeTask")
+        async def resume_task(payload: dict) -> dict:
+            t = self.tasks.get(payload["task_id"])
+            if not t:
+                raise AuraError("no such task", code=Code.E_SCHEMA_INVALID)
+            if t.state is not State.PAUSED:
+                raise AuraError(
+                    f"only a paused task can be resumed (this one is {t.state.value})",
+                    code=Code.E_SCHEMA_INVALID)
+            t.to(State.EXECUTING)
+            self._persist_task_state(t)
+            self.store.trace(t.id, 99, "resume_requested", {"by": "user"})
             return {"task_id": t.id, "state": t.state.value}
 
         @bridge.op("HealthProbe")
@@ -1083,6 +1119,12 @@ class Runtime:
         task.to(State.EXECUTING)
         results: list[dict] = []
         for i, step in enumerate(plan.steps):
+            # v13.26.44: boundary gate — a pause requested during the last
+            # step waits here; a cancel during a step stops the REMAINING
+            # steps too (previously they ran on, then VERIFYING raised).
+            if not self._pause_gate(task):
+                self.store.trace(task.id, 4, "cancelled", {"by": "user"})
+                return {"task_id": task.id, "state": task.state.value, "results": results}
             if step.decision.verdict is not Verdict.ALLOW:
                 continue
             task.count_step()
@@ -1108,11 +1150,46 @@ class Runtime:
             self.audit.record(task_id=task.id, verb=step.verb, args=step.args,
                               risk_class=step.decision.risk_class, verdict="ALLOW",
                               result=ev.data, ms=ev.ms)
+        # v13.26.44: a pause requested during the FINAL step must still be
+        # honored before the terminal transitions (PAUSED → VERIFYING is
+        # not a legal arrow — wait for resume/cancel first).
+        if not self._pause_gate(task):
+            self.store.trace(task.id, 5, "cancelled", {"by": "user"})
+            return {"task_id": task.id, "state": task.state.value, "results": results}
         task.to(State.VERIFYING)
         task.to(State.COMPLETED)
         self.store.trace(task.id, 5, "completed", {"steps": len(results)})
         self._capture_recipe(task, plan)     # v13.20 — best-effort, never breaks the run
         return {"task_id": task.id, "state": task.state.value, "results": results}
+
+    def _persist_task_state(self, task: Task) -> None:
+        """Write the task's CURRENT state to its DB row (v13.26.44).
+
+        The Tasks page reads the DB (handle_task_list), so a pause/resume/
+        cancel that only changed the in-memory object stayed invisible until
+        the worker thread finished — the button appeared to do nothing."""
+        row = self.store.conn.execute(
+            "SELECT goal, session_id FROM tasks WHERE id=?", (task.id,)).fetchone()
+        self.store.save_task(
+            task.id,
+            session_id=(row["session_id"] if row else "") or "",
+            goal=(row["goal"] if row else "") or "",
+            state=task.state.value, error_code=task.error_code,
+            ended=task.terminal)
+
+    def _pause_gate(self, task: Task) -> bool:
+        """Step-boundary pause (v13.26.44). Runs on the _execute worker
+        thread, so a short poll is safe and the event loop stays free to
+        take the resume/cancel ops. Returns False only when the task was
+        cancelled while paused (or in a step just finished) — the caller
+        then stops cleanly instead of running further steps or tripping
+        the state machine on the VERIFYING transition."""
+        if task.state is State.PAUSED:
+            self.store.trace(task.id, 4, "paused", {})
+            while task.state is State.PAUSED:
+                time.sleep(0.1)
+            self.store.trace(task.id, 4, "resumed", {"state": task.state.value})
+        return task.state is not State.CANCELLED
 
     def _confirm_persist(self, task, decision_result: dict) -> None:
         """Keep the task record honest after a human decision (v13.0)."""
@@ -1139,6 +1216,16 @@ class Runtime:
         task = self.tasks[entry["task_id"]]
         self.store.conn.execute("UPDATE approvals SET decision=?, decided_at=? WHERE id=?",
                                 (decision, time.time(), approval_id))
+        if task.terminal:
+            # v13.26.44: cancelled (or finished) while the card was up — the
+            # approval is moot. Answered honestly here instead of raising out
+            # of the IPC handler on `task.to(State.EXECUTING)` from terminal.
+            self.pending.pop(approval_id, None)
+            out = {"task_id": task.id, "state": task.state.value,
+                   "error": {"code": Code.E_CANCELLED.value,
+                             "message": "This task is no longer running, so the action was not run."}}
+            self._confirm_persist(task, out)
+            return out
         if decision != "approve":
             self.pending.pop(approval_id, None)
             if task.state is State.AWAITING_APPROVAL:
@@ -1190,6 +1277,10 @@ class Runtime:
         pre: list[dict] = []
         ran = self.ran_prefix.setdefault(task.id, set())
         for i, st in enumerate(entry.get("prefix") or []):
+            if not self._pause_gate(task):   # v13.26.44 — same boundary gate as _execute
+                out = {"task_id": task.id, "state": task.state.value, "results": pre}
+                self._confirm_persist(task, out)
+                return out
             if i in ran or st.decision.verdict is not Verdict.ALLOW:
                 continue
             pev, perr = self._run_with_recovery(task, st.verb, st.args,
@@ -1212,6 +1303,10 @@ class Runtime:
             self.audit.record(task_id=task.id, verb=st.verb, args=st.args,
                               risk_class=st.decision.risk_class, verdict="ALLOW",
                               result=pev.data, ms=pev.ms)
+        if not self._pause_gate(task):   # v13.26.44 — paused/cancelled before the approved run
+            out = {"task_id": task.id, "state": task.state.value, "results": pre}
+            self._confirm_persist(task, out)
+            return out
         ev, aerr = self._run_with_recovery(task, entry["verb"], entry["args"],
                                            risk_class=entry.get("risk_class", ""),
                                            approval=entry["approval"])

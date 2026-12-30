@@ -145,7 +145,7 @@ def test_ops_come_from_the_contract():
     import json, pathlib
     spec = json.loads((pathlib.Path(__file__).resolve().parents[1] / 'contracts' / 'ipc.schema.json').read_text())
     assert set(OPS) == set(spec['properties']['op']['enum'])
-    assert len(OPS) == 41, f'ops drifted: {OPS}'   # v13.21 SoulGet/SoulPut, v13.26 +12 Skill ops, MCP Phase 1 +5, v13.26.42 +3 Voice ops
+    assert len(OPS) == 43, f'ops drifted: {OPS}'   # v13.21 SoulGet/SoulPut, v13.26 +12 Skill ops, MCP Phase 1 +5, v13.26.42 +3 Voice ops, v13.26.44 +2 task pause/resume
     for must in ('UserCommand', 'ConfirmResult', 'ActionResult', 'HealthProbe', 'CancelTask',
                  'IntakeFrame', 'MemoryManage', 'ToolInvoke'):
         assert must in OPS

@@ -89,6 +89,7 @@ class McpManager:
         self._errors: dict[str, str] = {}
         self._audit: deque = deque(maxlen=_AUDIT_KEEP)
         self._bridge = None           # callable(ServerConfig, list[ToolDef], bool)
+        self._refreshing: set[str] = set()   # v13.26.44 — list_changed refresh guards
         self._load()
 
     # -- persistence -------------------------------------------------------------
@@ -221,6 +222,69 @@ class McpManager:
         headers = {k: resolve_value(v, self._home, cfg.name) for k, v in cfg.headers.items()}
         return HttpTransport(cfg, headers)
 
+    def _discover(self, cfg: ServerConfig, client: McpClient) -> _Conn:
+        """tools/resources/prompts discovery — shared by connect() and the
+        v13.26.44 list_changed refresh so both build verbs identically."""
+        tools: list = []
+        taken: set[str] = set()
+        conn = _Conn(client=client, tools=tools)
+        for raw in client.list_tools():
+            try:
+                tool = ToolDef.from_mcp(cfg, raw)
+            except (ValueError, TypeError):
+                continue
+            tool.verb = mcp_verb(cfg.name, tool.name, taken)
+            taken.add(tool.verb)
+            conn.verb_of[tool.name] = tool.verb
+            tools.append(tool)
+        conn.resources = client.list_resources()
+        conn.prompts = client.list_prompts()
+        return conn
+
+    def _on_notification(self, server_id: str, method: str) -> None:
+        """v13.26.44: a connected server said its tool list changed
+        (notifications/tools/list_changed). Refresh on a side thread —
+        stdio callbacks arrive on the transport reader thread, which must
+        keep pumping responses; duplicate bursts coalesce via _refreshing."""
+        if method != "notifications/tools/list_changed":
+            return
+        with self._lock:
+            if server_id in self._refreshing:
+                return
+            self._refreshing.add(server_id)
+
+        def _run() -> None:
+            try:
+                self._refresh_tools(server_id)
+            finally:
+                with self._lock:
+                    self._refreshing.discard(server_id)
+
+        threading.Thread(target=_run, name="aura-mcp-refresh", daemon=True).start()
+
+    def _refresh_tools(self, server_id: str) -> None:
+        with self._lock:
+            cfg = self._servers.get(server_id)
+            conn = self._conns.get(server_id)
+            if cfg is None or conn is None:
+                return
+            try:
+                fresh = self._discover(cfg, conn.client)
+            except Exception as exc:  # noqa: BLE001 — keep serving the old tools
+                log.warning("mcp list_changed refresh failed for %r: %s", cfg.name, exc)
+                self._errors[server_id] = str(exc)
+                return
+            old_tools = conn.tools
+            conn.tools = fresh.tools
+            conn.verb_of = fresh.verb_of
+            conn.resources = fresh.resources
+            conn.prompts = fresh.prompts
+            self._errors.pop(server_id, None)
+            self._emit(cfg, old_tools, False)
+            self._emit(cfg, conn.tools, True)
+            log.info("mcp tools refreshed after list_changed id=%s tools=%d",
+                     server_id, len(conn.tools))
+
     def connect(self, server_id: str) -> dict:
         with self._lock:
             cfg = self._servers.get(server_id)
@@ -233,25 +297,18 @@ class McpManager:
                 old.client.close()
                 self._emit(cfg, old.tools, False)
             transport = self._transport_for(cfg)
+            # v13.26.44: hear tools/list_changed from this server for as
+            # long as the connection lives (set before start/initialize so
+            # an early notification is not missed).
+            transport.on_notification = (
+                lambda method, params, _sid=server_id: self._on_notification(_sid, method))
             client = McpClient(cfg, transport)
             try:
                 if cfg.transport == "stdio":
                     transport.start()
                 client.initialize()
-                tools = []
-                taken: set[str] = set()
-                conn = _Conn(client=client, tools=tools)
-                for raw in client.list_tools():
-                    try:
-                        tool = ToolDef.from_mcp(cfg, raw)
-                    except (ValueError, TypeError):
-                        continue
-                    tool.verb = mcp_verb(cfg.name, tool.name, taken)
-                    taken.add(tool.verb)
-                    conn.verb_of[tool.name] = tool.verb
-                    tools.append(tool)
-                conn.resources = client.list_resources()
-                conn.prompts = client.list_prompts()
+                conn = self._discover(cfg, client)
+                tools = conn.tools
             except BaseException as exc:  # noqa: BLE001 — close half-open transports
                 client.close()
                 self._errors[server_id] = str(exc)

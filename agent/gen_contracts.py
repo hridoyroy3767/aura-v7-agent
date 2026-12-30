@@ -1242,6 +1242,18 @@ IPC_OPS = {
         "required": ["task_id"], "properties": {
             "task_id": {"type": "string", "minLength": 1, "maxLength": 80}},
     },
+    # v13.26.44 — real pause/resume at step boundaries (EXECUTING ⇄ PAUSED
+    # in task.py's machine); pause takes effect after the in-flight step.
+    "PauseTask": {
+        "direction": "ui→runtime", "kind": "control",
+        "required": ["task_id"], "properties": {
+            "task_id": {"type": "string", "minLength": 1, "maxLength": 80}},
+    },
+    "ResumeTask": {
+        "direction": "ui→runtime", "kind": "control",
+        "required": ["task_id"], "properties": {
+            "task_id": {"type": "string", "minLength": 1, "maxLength": 80}},
+    },
     "TaskList": {
         "direction": "ui→runtime", "kind": "query",
         "description": "v13.0 — the runtime's own task records: recent tasks, or one "

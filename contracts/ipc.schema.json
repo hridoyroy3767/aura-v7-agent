@@ -34,7 +34,9 @@
         "McpServerAction",
         "McpServers",
         "MemoryManage",
+        "PauseTask",
         "PlanStep",
+        "ResumeTask",
         "ScreenPreview",
         "SkillConfigure",
         "SkillDelete",
@@ -264,6 +266,34 @@
       }
     },
     "CancelTask": {
+      "direction": "ui→runtime",
+      "kind": "control",
+      "required": [
+        "task_id"
+      ],
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      }
+    },
+    "PauseTask": {
+      "direction": "ui→runtime",
+      "kind": "control",
+      "required": [
+        "task_id"
+      ],
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      }
+    },
+    "ResumeTask": {
       "direction": "ui→runtime",
       "kind": "control",
       "required": [

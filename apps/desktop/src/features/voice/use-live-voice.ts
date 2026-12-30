@@ -364,6 +364,17 @@ function createLiveVoice(options: VoiceOptions) {
   let gateChunks: Int16Array[] = [];
   let gateSamples = 0;
   const GATE_FLUSH_SAMPLES = 320000; // 20s cap per buffered segment
+  // v13.26.44 — serialization + bounded verify payload. flushGate used to
+  // fire each verify independently: two back-to-back utterances could
+  // finish out of order and the SECOND one's audio reached Gemini first
+  // (words reordered). Verifies now run through gateChain in flush order,
+  // and a discard/mute/stop bumps gateGeneration so audio captured before
+  // the discard can never be forwarded after it. The verify call itself
+  // only needs the first 10s (embeddings saturate long before); the FULL
+  // utterance is still forwarded on an owner verdict.
+  const GATE_VERIFY_MAX_SAMPLES = 160000; // 10s prefix sent for the verdict
+  let gateChain: Promise<void> = Promise.resolve();
+  let gateGeneration = 0;
   function gatePush(pcm: Int16Array) {
     gateChunks.push(pcm);
     gateSamples += pcm.length;
@@ -383,9 +394,13 @@ function createLiveVoice(options: VoiceOptions) {
     let off = 0;
     for (const c of chunks) { all.set(c, off); off += c.length; }
     if (all.length < 8000) return; // <0.5s: nothing to judge, nothing to say
-    void (async () => {
+    const gen = gateGeneration;
+    const verifyPart = all.length > GATE_VERIFY_MAX_SAMPLES ? all.subarray(0, GATE_VERIFY_MAX_SAMPLES) : all;
+    gateChain = gateChain.then(async () => {
+      if (gen !== gateGeneration) return;
       try {
-        const res = await verify(pcmBase64(all));
+        const res = await verify(pcmBase64(verifyPart));
+        if (gen !== gateGeneration) return;
         if (res.verdict === "owner" || res.verdict === "not_enrolled") {
           for (let i = 0; i < all.length; i += 32000) {
             send({ realtimeInput: { audio: { data: pcmBase64(all.subarray(i, i + 32000)), mimeType: "audio/pcm;rate=16000" } } });
@@ -394,9 +409,9 @@ function createLiveVoice(options: VoiceOptions) {
           emit({ type: "app.speaker", verdict: res.verdict, score: res.score });
         }
       } catch {
-        emit({ type: "app.speaker", verdict: "unavailable", score: null });
+        if (gen === gateGeneration) emit({ type: "app.speaker", verdict: "unavailable", score: null });
       }
-    })();
+    }).catch(() => { /* one bad verdict must never jam the chain */ });
   }
   // v13.25.7 — voice-start phase timings (performance.now marks; reported on
   // app.connected so the status surface can show where start time went).
@@ -483,7 +498,7 @@ function createLiveVoice(options: VoiceOptions) {
     utteranceActive = false;
     utteranceStartStreak = 0;
     pendingStartFrames.length = 0;
-    gateChunks = []; gateSamples = 0;   // v13.26.42: muted/discarded audio never reaches the gate
+    gateChunks = []; gateSamples = 0; gateGeneration += 1;   // v13.26.42: muted/discarded audio never reaches the gate; v13.26.44: already-queued verdicts for it are dropped too
     resetTurnAgg();
   }
   function utteranceState(): "idle" | "active" | "hangover" {

@@ -810,9 +810,17 @@ def build_messages(user_text: str, *, tools: list[dict], context: list[Message] 
     # from memory and search never runs. Point it at the tools, keep the
     # citation discipline (the summarizer seam enforces it for search verbs;
     # this covers questions answered inline).
+    # v13.26.44: tool-choice — when the user NAMES a tool/server (field case:
+    # "use the DuckDuckGo MCP" still ran builtin search), the named tool is
+    # mandatory even if a builtin could do the same job.
     research_block = ("\n\nResearch guidance: for facts that may have changed, are time-sensitive, "
-                      "or you are unsure of, call search_web (or get_latest_news for headlines) "
-                      "and answer from its results with citations like [3]. Never invent sources or URLs. "
+                      "or you are unsure of, call the best search tool available to you — search_web "
+                      "(or get_latest_news for headlines), or a connected MCP search tool "
+                      "(its verb looks like mcp__<server>__<tool>) when one fits the job. "
+                      "If the user names a specific tool or MCP server (for example \"use the "
+                      "DuckDuckGo MCP\"), you MUST use that named tool even if a builtin tool could "
+                      "do the same job — the user's explicit choice wins over your own preference. "
+                      "Answer from the results with citations like [3]. Never invent sources or URLs. "
                       "Search at most twice for one question (reword once if the first search is empty); "
                       "if live search still fails or returns nothing, tell the user plainly that live "
                       "search is unavailable right now — do not keep retrying, run unrelated diagnostics, "
