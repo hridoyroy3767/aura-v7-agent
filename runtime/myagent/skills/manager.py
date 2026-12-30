@@ -55,7 +55,6 @@ class _SkillOutputLimit(Exception):
 # closing the job takes the whole tree, and the OS closes the handle when
 # AURA exits, so orphans cannot outlive us. POSIX: own session + killpg.
 _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
-_CREATE_SUSPENDED = 0x00000004
 
 
 def _make_kill_on_close_job():
@@ -160,11 +159,14 @@ def _run_capped(cmd: list, body: bytes, *, timeout: float, env: dict,
     proc = subprocess.Popen(
         cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, env=env, cwd=cwd,
-        start_new_session=(os.name == "posix"),
-        creationflags=(_CREATE_SUSPENDED if job else 0))
+        start_new_session=(os.name == "posix"))
     if job:
-        # Assign BEFORE the child runs (it is suspended), then resume — no
-        # window for grandchildren to escape the job.
+        # Assign immediately after spawn (before pumps/feed start; skill
+        # code spawns grandchildren well after this). NOTE: do NOT try
+        # CREATE_SUSPENDED+ResumeThread here — Popen exposes only the
+        # PROCESS handle, and ResumeThread needs the thread handle, so a
+        # suspended child would never run (v13.26.39 first attempt, caught
+        # by Windows CI: every skill run hung until timeout).
         try:
             import ctypes
             if not ctypes.windll.kernel32.AssignProcessToJobObject(job, proc._handle):
@@ -173,21 +175,18 @@ def _run_capped(cmd: list, body: bytes, *, timeout: float, env: dict,
         except Exception:  # noqa: BLE001
             _close_job(job)
             job = None
-        finally:
-            try:
-                import ctypes
-                ctypes.windll.kernel32.ResumeThread(ctypes.c_void_p(proc._handle))
-            except Exception:  # noqa: BLE001
-                pass
     overflow = threading.Event()
     out_buf = bytearray()
     lock = threading.Lock()
 
     def _pump(stream, *, keep: bool) -> None:
         total = 0
+        # read1: return after ONE raw read (prompt overflow response on
+        # Windows pipes; plain read() tries to fill the whole buffer).
+        _read = stream.read1 if hasattr(stream, "read1") else stream.read
         try:
             while True:
-                chunk = stream.read(65536)
+                chunk = _read(65536)
                 if not chunk:
                     break
                 total += len(chunk)

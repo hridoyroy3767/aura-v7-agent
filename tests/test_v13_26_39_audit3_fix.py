@@ -29,7 +29,8 @@ sys.path.insert(0, str(ROOT / "runtime"))
 
 import pytest  # noqa: E402
 from myagent.perception.ocr import WindowsOcrBackend  # noqa: E402
-from myagent.skills.manager import _SkillOutputLimit, _run_capped  # noqa: E402
+from myagent.skills.manager import (  # noqa: E402
+    _SkillOutputLimit, _close_job, _make_kill_on_close_job, _run_capped)
 from myagent.tools.windows_uia import _pick_hwnd  # noqa: E402
 
 
@@ -64,6 +65,15 @@ def test_skill_grandchild_dies_with_parent_on_overflow(tmp_path):
         except ProcessLookupError:
             pass
     assert not alive, f"grandchild {gc_pid} survived the tree kill"
+
+
+def test_job_helper_platform_contract():
+    job = _make_kill_on_close_job()
+    if os.name == "nt":
+        assert job, "Windows must yield a Job Object handle (CI exercises it)"
+        _close_job(job)
+    else:
+        assert job is None
 
 
 # ── BUG-02: cancelled queued OCR coro emits no warning ────────────────────
