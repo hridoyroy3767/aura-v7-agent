@@ -16,7 +16,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
-import tempfile
+import threading
 import time
 
 from ..errors import AuraError, Code
@@ -39,43 +39,92 @@ EXECUTABLE_EXECUTION_NOTE = (
     "runs, skill code has your PC's privileges. Default: OFF.")
 EXECUTABLE_TIMEOUT_SECONDS = 30
 SKILL_OUTPUT_CAP_BYTES = 131072
+# v13.26.38 (audit2 BUG-02): per-stream hard byte limit enforced WHILE the
+# process runs — crossing it kills the child. Bounds RAM *and* disk.
+SKILL_OUTPUT_HARD_LIMIT_BYTES = 16 * 1024 * 1024
+
+
+class _SkillOutputLimit(Exception):
+    """A skill's stdout/stderr crossed the hard byte limit; child killed."""
 
 
 def _run_capped(cmd: list, body: bytes, *, timeout: float, env: dict,
-                cwd: str, cap: int = SKILL_OUTPUT_CAP_BYTES) -> bytes:
+                cwd: str, cap: int = SKILL_OUTPUT_CAP_BYTES,
+                hard_limit: int = SKILL_OUTPUT_HARD_LIMIT_BYTES) -> bytes:
     """Run `cmd` with `body` on stdin; return the last `cap` bytes of stdout.
 
-    v13.26.37 (production audit SK-01): stdout/stderr go to disk-backed temp
-    files, NOT memory pipes — a chatty skill can no longer grow AURA's RAM
-    without bound while it runs (the old capture_output=True buffered the
-    whole output and only sliced it afterwards). Raises
-    subprocess.TimeoutExpired exactly like subprocess.run did (child killed).
+    v13.26.37 (audit SK-01) moved output to temp files (bounded RAM, but a
+    runaway skill could still fill the DISK inside the timeout). v13.26.38
+    (audit2 BUG-02) pumps both pipes through counting threads instead:
+    only the trailing `cap` bytes are kept in memory, total bytes are
+    counted as they stream, and crossing `hard_limit` on either stream
+    kills the child and raises _SkillOutputLimit. stdin is fed from its
+    own thread so a large payload can never deadlock against output.
+    Raises subprocess.TimeoutExpired exactly like subprocess.run did.
     """
-    with tempfile.TemporaryFile() as out_f, tempfile.TemporaryFile() as err_f:
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=out_f,
-                                stderr=err_f, env=env, cwd=cwd)
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, env=env, cwd=cwd)
+    overflow = threading.Event()
+    out_buf = bytearray()
+    lock = threading.Lock()
+
+    def _pump(stream, *, keep: bool) -> None:
+        total = 0
         try:
-            try:
+            while True:
+                chunk = stream.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > hard_limit:
+                    overflow.set()
+                    if proc.poll() is None:
+                        proc.kill()
+                    return
+                if keep:
+                    with lock:
+                        out_buf.extend(chunk)
+                        if len(out_buf) > cap:
+                            del out_buf[:len(out_buf) - cap]
+        except (OSError, ValueError):
+            return
+
+    def _feed() -> None:
+        try:
+            if body:
                 proc.stdin.write(body)
-                proc.stdin.close()
-            except (BrokenPipeError, OSError):
-                pass  # child died before reading; wait() below surfaces it
-            try:
-                proc.wait(timeout=timeout)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
-                raise
-        finally:
+            proc.stdin.close()
+        except (BrokenPipeError, OSError):
+            pass  # child died first; wait() below surfaces the outcome
+
+    pumps = [
+        threading.Thread(target=_pump, args=(proc.stdout,), kwargs={"keep": True},
+                         daemon=True, name="skill-stdout-pump"),
+        threading.Thread(target=_pump, args=(proc.stderr,), kwargs={"keep": False},
+                         daemon=True, name="skill-stderr-pump"),
+        threading.Thread(target=_feed, daemon=True, name="skill-stdin-feed"),
+    ]
+    for t in pumps:
+        t.start()
+    try:
+        try:
+            proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            raise
+    finally:
+        for t in pumps:
+            t.join(timeout=2)
+        try:
             if proc.stdin and not proc.stdin.closed:
-                try:
-                    proc.stdin.close()
-                except OSError:
-                    pass
-        out_f.seek(0, os.SEEK_END)
-        size = out_f.tell()
-        out_f.seek(max(0, size - cap))
-        return out_f.read()
+                proc.stdin.close()
+        except OSError:
+            pass
+    if overflow.is_set():
+        raise _SkillOutputLimit(
+            f"skill output exceeded {hard_limit} bytes on stdout/stderr")
+    return bytes(out_buf)
 
 
 def _err(message: str, code: Code = Code.E_SCHEMA_INVALID) -> AuraError:
@@ -238,7 +287,15 @@ class SkillManager:
             "executable_execution_enabled": self.executable_execution_enabled(),
             "executable_note": EXECUTABLE_EXECUTION_NOTE,
         }
-        return {"skills": [r.to_dict() for r in records], "stats": stats}
+        # v13.26.38 (audit2 BUG-04): used skills carry their last 5 execution
+        # records so the History tab can show REAL execution history without
+        # a detail fetch per skill. Unused skills omit the key entirely
+        # (payload stays lean across ~3,300 builtins).
+        skills_out = []
+        for r in records:
+            hist = self.store.history(r.id, 5) if r.usage_count else None
+            skills_out.append(r.to_dict(recent_history=hist or None))
+        return {"skills": skills_out, "stats": stats}
 
     def get_skill(self, skill_id: str) -> dict | None:
         row = self.store.get_skill_row(skill_id)
@@ -552,6 +609,12 @@ class SkillManager:
             raise AuraError(f"executable skill {skill_id!r} timed out after "
                             f"{timeout:g}s — the process was killed",
                             code=Code.E_TIMEOUT)
+        except _SkillOutputLimit as exc:
+            self.finish_execution(hist, skill_id, False,
+                                  error_summary=f"tool {tool} output limit: {exc}",
+                                  tools_used=[tool])
+            raise AuraError(f"executable skill {skill_id!r} stopped: {exc}",
+                            code=Code.E_TOOL_FAILED)
         except Exception as exc:  # noqa: BLE001
             self.finish_execution(hist, skill_id, False,
                                   error_summary=str(exc)[:200], tools_used=[tool])

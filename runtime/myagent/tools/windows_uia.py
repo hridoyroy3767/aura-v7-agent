@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -35,6 +36,48 @@ CONTROL_TYPES = {
     "tab": "TabItem",
     "link": "Hyperlink",
 }
+
+
+# ── v13.26.38 (audit2 BUG-06): COM servercall-rejected resilience ─────────
+# Windows CI logs for the UIA suite show repeated
+# `Windows fatal exception: code 0x8001010d` (RPC_E_SERVERCALL_REJECTED —
+# the target app/UIA provider was busy and rejected the call, classic when
+# the calling thread has no COM initialized or no message pump). The suite
+# still passed overall; these helpers make the transient-class failures
+# retryable instead of surfacing as tool failures, and initialize COM on
+# the calling thread before any Desktop is created.
+_SERVERCALL_REJECTED = 0x8001010D
+
+
+def _is_servercall_rejected(exc: BaseException) -> bool:
+    hr = getattr(exc, "hresult", None)
+    if isinstance(hr, int) and (hr & 0xFFFFFFFF) == _SERVERCALL_REJECTED:
+        return True
+    return "8001010d" in str(exc).lower()
+
+
+def _ensure_com() -> None:
+    """CoInitialize() on the calling thread (idempotent; already-initialized
+    is fine)."""
+    try:
+        import pythoncom  # type: ignore
+    except Exception:  # noqa: BLE001 — pywin32 absent: pywinauto path errors later
+        return
+    try:
+        pythoncom.CoInitialize()
+    except Exception:  # noqa: BLE001 — RPC_E_CHANGED_STATE etc.: already up
+        pass
+
+
+def _call_uia_retry(fn, attempts: int = 3, delay: float = 0.15):
+    """Call `fn()`, retrying ONLY transient servercall-rejected COM errors."""
+    for i in range(max(1, attempts)):
+        try:
+            return fn()
+        except Exception as exc:  # noqa: BLE001 — re-raised unless transient
+            if not _is_servercall_rejected(exc) or i == attempts - 1:
+                raise
+            time.sleep(delay)
 
 
 @dataclass
@@ -214,7 +257,9 @@ class WindowsUiaBackend:
             from pywinauto import Desktop    # type: ignore
         except ImportError as exc:
             raise ToolFailed(f"UIA backend unavailable: {exc}") from exc
-        wins = Desktop(backend="uia").windows(title_re=f".*{re.escape(window_title)}.*")
+        _ensure_com()
+        wins = _call_uia_retry(
+            lambda: Desktop(backend="uia").windows(title_re=f".*{re.escape(window_title)}.*"))
         if not wins:
             raise ToolFailed(f"no window matches {window_title!r}")
         return wins[0]
@@ -225,7 +270,7 @@ class WindowsUiaBackend:
         if control_type:
             kwargs["control_type"] = CONTROL_TYPES[control_type]
         try:
-            els = win.descendants(**kwargs)
+            els = _call_uia_retry(lambda: win.descendants(**kwargs))
         except Exception as exc:
             raise ToolFailed(f"element lookup failed: {exc}") from exc
         if not els:
@@ -341,7 +386,9 @@ class WindowsUiaBackend:
             from pywinauto import Desktop    # type: ignore
         except ImportError as exc:
             raise ToolFailed(f"UIA backend unavailable: {exc}") from exc
-        wins = Desktop(backend="uia").windows(title_re=f".*{re.escape(window_title)}.*")
+        _ensure_com()
+        wins = _call_uia_retry(
+            lambda: Desktop(backend="uia").windows(title_re=f".*{re.escape(window_title)}.*"))
         out: list[tuple[str, list[str]]] = []
         for win in wins:
             try:

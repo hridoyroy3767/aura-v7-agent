@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "13.26.37"
+VERSION = "13.26.38"
 
 
 def test_single_version_everywhere():
@@ -30,10 +30,10 @@ def test_single_version_everywhere():
 def test_counts_in_docs_match_last_full_gate():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     status = (ROOT / "STATUS.md").read_text(encoding="utf-8")
-    assert "1349 passing + 20" in readme
-    assert "1349 pytest passed, 20 skipped" in status
-    assert "333 vitest tests / 45 files" in status
-    assert "pytest 1349 passed / 20 skipped, vitest 333 passed" in readme
+    assert "1358 passing + 20" in readme
+    assert "1358 pytest passed, 20 skipped" in status
+    assert "334 vitest tests / 45 files" in status
+    assert "pytest 1358 passed / 20 skipped, vitest 334 passed" in readme
 
 
 def test_permission_scope_prose_matches_contract():
@@ -52,7 +52,7 @@ def test_windows_integration_documented_as_pending_not_passed():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "test_window_activation_win11.py" in readme
     assert "pending" in readme.lower()
-    assert "No result from" in readme and "is claimed for v13.26.1" in readme
+    assert "No result from" in readme and "is claimed for v13.26.38" in readme
 
 
 def test_no_hardcoded_fake_tool_count_remains():

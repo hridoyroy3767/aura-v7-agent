@@ -26,6 +26,13 @@ from ..errors import ToolFailed
 from .capture import Frame
 from .untrusted import Untrusted, label
 
+# v13.26.38 (audit2 BUG-03): ONE shared OCR worker. The .37 fix created a
+# fresh pool per call, so every hung WinRT call leaked another thread;
+# a single worker bounds the damage to one thread, and queued calls are
+# cancelled on timeout instead of piling up behind a hung predecessor.
+import concurrent.futures as _futures  # noqa: E402
+_OCR_POOL = _futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="aura-ocr")
+
 #: the single trust value any perception output can carry
 TRUST = "untrusted"
 
@@ -158,14 +165,12 @@ class WindowsOcrBackend:
             import winsdk  # noqa: F401 — presence check with a clear error message
         except ImportError as exc:
             raise RuntimeError(f"Windows OCR unavailable: {exc}") from exc
-        import asyncio
 
         coro = self._recognize(png)
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            # Normal case (tests, plain scripts): no loop on this thread.
-            return asyncio.run(coro)
+        # v13.26.38 (audit2 BUG-03): EVERY path goes through the bounded
+        # worker now — the old no-loop branch ran asyncio.run inline with
+        # NO timeout at all, so a hung WinRT call froze the caller forever
+        # whenever OCR was invoked off-loop.
         # v13.10 field fix (user runtime-3.log 2026-12-24 — "স্ক্রিনে কী লেখা আছে"
         # never worked on the installed build): the packaged runtime dispatches
         # every op ON its own asyncio loop, and asyncio.run() inside a running
@@ -184,20 +189,19 @@ class WindowsOcrBackend:
         v13.26.37 (production audit OCR-01): the old `with ThreadPoolExecutor`
         form called shutdown(wait=True) on exit, so a hung WinRT OCR call
         blocked the caller until it returned — the 60 s timeout bounded
-        nothing. shutdown(wait=False) abandons a stuck worker instead; the
-        TimeoutError reaches the caller on time (a forever-stuck worker is
-        the accepted cost — WinRT OCR hangs are rare, and one leaked thread
-        per hung call beats a frozen caller).
+        nothing. v13.26.38 (audit2 BUG-03): the worker is now the single
+        SHARED pool thread — a hung call occupies that one thread (bounded
+        leak), later calls queue behind it and are cancelled on their own
+        timeout instead of spawning fresh threads. The caller still gets
+        its TimeoutError on time either way.
         """
         import asyncio
-        import concurrent.futures
-        pool = concurrent.futures.ThreadPoolExecutor(
-            max_workers=1, thread_name_prefix="aura-ocr")
-        fut = pool.submit(asyncio.run, coro)
+        fut = _OCR_POOL.submit(asyncio.run, coro)
         try:
             return fut.result(timeout=timeout)
-        finally:
-            pool.shutdown(wait=False, cancel_futures=True)
+        except _futures.TimeoutError:
+            fut.cancel()  # drops the call if still queued; running = abandoned
+            raise
 
     @staticmethod
     async def _recognize(png: bytes) -> str:

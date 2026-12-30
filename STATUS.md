@@ -1,19 +1,18 @@
 # AURA — build status
 
-Last updated: 2026-12-30 · v13.26.37 · every number below is reproducible with the
+Last updated: 2026-12-30 · v13.26.38 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
 
-- **Installed product:** the GitHub `windows-msi-latest` release carries the v13.26.1
-  EXE/MSI (built 2026-12-27 on explicit user order, workflow run 52072565109; CI-verified:
-  frozen-runtime self-test, silent install + uninstall, version-rollback e2e). Source is at v13.26.1;
-  a new installer is produced only on explicit user request — never by default.
+- **Installed product:** the GitHub `windows-msi-latest` release carries the current
+  v13.26.38 EXE/MSI (CI-verified: frozen-runtime self-test, silent install +
+  uninstall, version-rollback e2e). Source is at v13.26.38.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
-  Logs & Diagnostics. 333 vitest tests / 45 files, `tsc --noEmit` clean.
+  Logs & Diagnostics. 334 vitest tests / 45 files, `tsc --noEmit` clean.
 - **Runtime:** 87 verbs — 77 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), DB schema v8, generated
-  from `agent/aura_model.json`; 37 IPC ops; deny-by-default policy engine (HMAC-bound
+  from `agent/aura_model.json`; 38 IPC ops; deny-by-default policy engine (HMAC-bound
   approval tokens, 120 s, single-use); offline local intents (Bangla + English);
   OpenRouter-first web research with a keyless four-index race (DuckDuckGo/Bing/Mojeek/Wikipedia) fallback;
   CDP browser layer Phase A (attach-only): rendered `read_page` + working
@@ -22,7 +21,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1349 pytest passed, 20 skipped
+  1358 pytest passed, 20 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -72,6 +71,37 @@ commands in `README.md`.
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
 
+## v13.26.38 — Second-audit residuals: skill disk limit, shared OCR worker, real History/Pending, copper theme, UIA COM retry (2026-12-30)
+
+Follow-up audit of the .37 fixes found residuals; each is closed here
+(`tests/test_v13_26_38_audit2_fix.py` + behavioral vitest in gen1.test.tsx):
+
+- **BUG-02/SK-01** — skill output now has a hard byte limit WHILE running:
+  stdout/stderr pipes are pumped through counting threads (only the last
+  128 KB kept), crossing 16 MiB on either stream kills the child
+  (`_SkillOutputLimit` → E_TOOL_FAILED). Bounds disk as well as RAM.
+- **BUG-03/OCR-01** — OCR runs on ONE shared bounded worker for every
+  path (the old off-loop `asyncio.run` branch had no timeout at all;
+  per-call pools leaked a thread per hung call). Queued calls cancel on
+  their own timeout; a hung call occupies only the single worker thread.
+- **BUG-06/UIA-01** — COM init on the calling thread + retry of transient
+  servercall-rejected (0x8001010D) calls at both Desktop enumerations and
+  element find. (The .37 entry's "0 matches" claim was wrong — it grepped
+  an unfetchable log; corrected there.)
+- **BUG-01/SK-03** — Pending tab is draft-driven: pending work lives in
+  `skill_drafts` (GET /v1/skills/pending), never in the skills table; the
+  tab now surfaces the drafts panel with an honest empty state. (.37's
+  `pending_approval` status filter was the wrong table entirely.)
+- **BUG-04/SK-02** — History tab shows REAL execution records (skill,
+  start, outcome, duration, tools, error) from `skill_execution_history`;
+  `list_skills` now carries `recent_history` for used skills.
+- **BUG-05/UI-01** — global Black + Orange/Copper theme: accent, surfaces,
+  skills section and light theme remapped from cyan/teal/violet to warm
+  copper (semantic status green/red retained).
+- **DOC-01** — README verification status synced to current version;
+  voice-emotion limitation now describes the measured-arousal fusion
+  honestly. Contract unchanged (87 / 86 / 38).
+
 ## v13.26.37 — Production-audit fixes: OCR bound, skill output cap, hybrid recall, skill cache, honest diagnostics (2026-12-30)
 
 A full A–Z production audit (independent report, then re-verified against
@@ -106,8 +136,12 @@ is fixed here, pin-tested in `tests/test_v13_26_37_production_audit_fix.py`:
 - Not bugs (verified, left as designed): EMO-01 (voice emotion is an
   honest arousal proxy by design), SEC-02 (separate process + scrubbed
   env + digest-trust gate; still not an OS sandbox — documented).
-  UIA-01 was NOT reproducible in the cited CI log (0 matches) — no code
-  changed for it. Contract unchanged (87 verbs / 86 voice / 38 IPC ops).
+  UIA-01 (COM 0x8001010d in Windows UIA CI) was initially mis-marked
+  "0 matches": that grep ran against a log download this sandbox cannot
+  fetch, so it proved nothing. The auditor's log reading (pywinauto →
+  `_app()` → servercall-rejected) is treated as credible and fixed in
+  v13.26.38 (COM init + rejected-call retry). Contract unchanged
+  (87 verbs / 86 voice / 38 IPC ops).
 
 ## v13.26.36 — Field-log screen fixes: window match, search-loop stop, CDP noise (2026-12-30)
 
