@@ -253,6 +253,29 @@ describe('Skills Library — premium table (v13.26.11)', () => {
     expect(screen.queryByRole('row')).toBeNull();
   });
 
+  it('Pending API failure shows an error with Retry, not a fake empty state', async () => {
+    let failing = true;
+    setTransport({
+      kind: 'tauri',
+      async call(op: string, payload: Record<string, unknown>) {
+        if (op === 'SkillDrafts' && failing) throw new Error('backend down');
+        return stub.call(op as never, payload);
+      },
+    } as Transport);
+    try {
+      render(<SkillsPage />);
+      expect(await screen.findByText(/Pending skill drafts could not be loaded/)).toBeTruthy();
+      expect(screen.queryByText(/No pending skill drafts/)).toBeNull();
+      failing = false;
+      fireEvent.click(screen.getByText('Retry'));
+      await waitFor(() => expect(screen.queryByText(/could not be loaded/)).toBeNull());
+      fireEvent.click(screen.getAllByText('Pending')[0]!); // the tab
+      expect(await screen.findByText(/No pending skill drafts/)).toBeTruthy();
+    } finally {
+      setTransport(stub);
+    }
+  });
+
   it('Pending tab is draft-driven with an honest empty state (no table filter)', async () => {
     render(<SkillsPage />);
     await screen.findByText('PDF Processor');

@@ -126,6 +126,7 @@ function skillCategory(s: any): string {
 function SkillLibrary() {
   const [skills, setSkills] = useState<any[]>([]); const [stats, setStats] = useState<any>(null);
   const [drafts, setDrafts] = useState<any[]>([]); const [err, setErr] = useState("");
+  const [draftsErr, setDraftsErr] = useState("");
   const [openId, setOpenId] = useState(""); const [detail, setDetail] = useState<any>(null);
   const [cfgText, setCfgText] = useState("{}"); const [tryGoal, setTryGoal] = useState("");
   const [impPath, setImpPath] = useState(""); const [preview, setPreview] = useState<any>(null);
@@ -135,10 +136,16 @@ function SkillLibrary() {
   const [sortKey, setSortKey] = useState(""); const [sortDir, setSortDir] = useState(1);
   const [menuId, setMenuId] = useState("");
   const [libNoticeHidden, setLibNoticeHidden] = useState(() => { try { return localStorage.getItem("aura-lib-notice") === "1"; } catch { return false; } });
+  // v13.26.39: a failed pending load is its OWN error state with Retry —
+  // never silently indistinguishable from "no drafts exist".
+  const loadDrafts = async () => {
+    try { const d = await get("/v1/skills/pending"); setDrafts(d.drafts ?? []); setDraftsErr(""); }
+    catch (e) { setDraftsErr(errText(e) || "request failed"); }
+  };
   const load = async () => {
     try { const r = await get("/v1/skills"); setSkills(r.skills ?? []); setStats(r.stats ?? null); setErr(""); }
     catch (e) { setErr("Skill engine is not answering right now — the tool list below still works."); }
-    try { const d = await get("/v1/skills/pending"); setDrafts(d.drafts ?? []); } catch { /* pending list is best-effort */ }
+    await loadDrafts();
   };
   useEffect(() => { load(); }, []);
   const act = async (path: string, body?: any, okMsg?: string) => {
@@ -344,7 +351,9 @@ function SkillLibrary() {
       </div>) : <div className="hl-note">No recorded skill runs yet — execute a skill and its runs will appear here.</div>}
     </div>}
 
-    {libFilter === "pending" && !drafts.length && <div className="hl-note" style={{ marginBottom: 12 }}>No pending skill drafts. When a multi-step job succeeds, AURA drafts a reusable skill here for your approval — nothing runs until you approve it.</div>}
+    {libFilter === "pending" && !drafts.length && !draftsErr && <div className="hl-note" style={{ marginBottom: 12 }}>No pending skill drafts. When a multi-step job succeeds, AURA drafts a reusable skill here for your approval — nothing runs until you approve it.</div>}
+
+    {draftsErr && <div className="hl-note" style={{ marginBottom: 12 }}>Pending skill drafts could not be loaded: {draftsErr} <button className="mini" onClick={() => loadDrafts()}>Retry</button></div>}
 
     {!!drafts.length && <div id="sk-drafts-panel" className="card sk-sect a" style={{ marginBottom: 14 }}>
       <h4><Trophy size={16} style={{ verticalAlign: "-3px", color: "#e5b85c" }} /> Pending approvals — learned from successful runs</h4>

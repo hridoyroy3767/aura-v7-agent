@@ -1,6 +1,6 @@
 # AURA — build status
 
-Last updated: 2026-12-30 · v13.26.38 · every number below is reproducible with the
+Last updated: 2026-12-30 · v13.26.39 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
@@ -10,7 +10,7 @@ commands in `README.md`.
   uninstall, version-rollback e2e). Source is at v13.26.38.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
-  Logs & Diagnostics. 334 vitest tests / 45 files, `tsc --noEmit` clean.
+  Logs & Diagnostics. 335 vitest tests / 45 files, `tsc --noEmit` clean.
 - **Runtime:** 87 verbs — 77 ALLOW / 9 CONFIRM / 1 DENY (`run_shell`), DB schema v8, generated
   from `agent/aura_model.json`; 38 IPC ops; deny-by-default policy engine (HMAC-bound
   approval tokens, 120 s, single-use); offline local intents (Bangla + English);
@@ -21,7 +21,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1358 pytest passed, 20 skipped
+  1363 pytest passed, 20 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -70,6 +70,29 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.39 — Third-audit residuals: skill process-tree kill, OCR cancel hygiene, HWND-first UIA, Pending error state, theme completion (2026-12-30)
+
+- **BUG-01 (P1)** — skill runners no longer orphan grandchildren:
+  Windows runs the child in a kill-on-close **Job Object** (assigned
+  suspended, resumed after), POSIX in its own session with group-kill;
+  timeout/overflow terminate the whole tree, and closing the job on
+  AURA exit reaps anything left. Proven by a real grandchild-kill test.
+- **BUG-02** — cancelled queued OCR calls emit no "coroutine was never
+  awaited" warning (seen in Windows CI): `read()` passes a factory so
+  the coroutine is born inside the worker; legacy coro callers get
+  `close()` on cancel-before-start.
+- **BUG-03** — UIA lookup is HWND-first: plain Win32 EnumWindows finds
+  the HWND (no COM), only that window is wrapped in UIA — one busy app
+  can no longer poison whole-desktop enumeration (0x8001010D). Honest
+  residual: pywinauto's native layer may still PRINT the fatal-exception
+  line during teardown in CI; functional calls retry and fail loudly.
+- **BUG-04** — Pending drafts load failure is a visible error state with
+  Retry (`draftsErr`), never indistinguishable from "no drafts".
+- **BUG-05** — theme completion sweep: last cyan/blue/violet/teal tokens
+  (`.sk-btn-create`, `--blue`, dashboard node colors, log/feed tints)
+  remapped to copper; only semantic status green/red remain cool.
+- Contract unchanged (87 / 86 / 38).
 
 ## v13.26.38 — Second-audit residuals: skill disk limit, shared OCR worker, real History/Pending, copper theme, UIA COM retry (2026-12-30)
 

@@ -79,8 +79,8 @@ def test_ocr_shared_worker_bounds_and_recovers():
 
 def test_ocr_every_path_uses_bounded_worker():
     src = (ROOT / "runtime/myagent/perception/ocr.py").read_text(encoding="utf-8")
-    assert "return self._await_bounded(coro)" in src
-    assert src.count("submit(asyncio.run") == 1  # the one bounded-worker submit
+    assert "lambda: self._recognize(png)" in src  # factory form (.39)
+    assert src.count("submit(_runner)") == 1  # the one bounded-worker submit (.39)
     assert "_OCR_POOL" in src
 
 
@@ -184,6 +184,6 @@ def test_audit2_frontend_pins():
     assert "#84dddf" not in dash
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "## Verification status (v13.26.38)" in readme
+    assert "## Verification status (v13.26.39)" in readme
     assert "v13.26.1" not in readme
     assert "measured audio arousal" in readme
