@@ -65,7 +65,9 @@ def test_corecard_has_visible_mute_unmute_button():
     src = _read("apps/desktop/src/gen1/components/dashboard.tsx")
     assert "MUTE MIC" in src
     assert "UNMUTE MIC" in src
-    assert 'post("/voice/mute"' in src
+    # v13.26.41: the button posts the GEN-1 route (shim translates it to
+    # the bridge /voice/mute); the direct bridge path 404'd in the shim.
+    assert 'post("/v1/agent/mute"' in src
     assert 'aria-label={muted ? "Unmute microphone" : "Mute microphone"}' in src
     css = _read("apps/desktop/src/gen1/styles.css")
     assert ".mutebtn" in css
