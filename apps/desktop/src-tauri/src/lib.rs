@@ -173,28 +173,21 @@ mod single_instance {
         if path != state.exe_lower {
             return 1;
         }
-        let visible = unsafe { IsWindowVisible(hwnd) } != 0;
         let title = window_title(hwnd);
         let aura: Vec<u16> = "AURA".encode_utf16().collect();
-        let score: u8 = if title == aura && visible {
-            3
-        } else if visible && !title.is_empty() {
-            2
-        } else if !title.is_empty() {
-            1
-        } else {
-            0
-        };
-        if score > state.best_score {
-            state.best_score = score;
+        // v13.26.43: ONLY the main window counts as "found". The .41
+        // scoring also treated a visible overlay (score 2) or any hidden
+        // titled window (score 1) as success and raised IT — a
+        // transparent overlay silently eating every relaunch while the
+        // user saw nothing happen. A hidden MAIN window still counts:
+        // raise() shows it. Anything else -> no focus -> the dialog,
+        // which now says exactly how to clear the stale instance.
+        if title == aura {
             state.best_hwnd = hwnd;
+            state.best_score = 3;
+            return 0;
         }
-        // 3 = visible main window — cannot do better, stop early.
-        if state.best_score >= 3 {
-            0
-        } else {
-            1
-        }
+        1
     }
 
     /// Show/restore + foreground with the AttachThreadInput assist (the
@@ -231,12 +224,12 @@ mod single_instance {
         }
     }
 
-    /// Bring the running instance's window to the foreground. Fast path:
-    /// exact title "AURA". Fallback (v13.26.41): ANY window owned by the
-    /// same executable — the field zombie (main closed, only the hidden
-    /// "AURA desktop companion" overlay alive) defeated the title search
-    /// and left the user staring at the dialog on every launch. True
-    /// when some window of the existing instance was found and raised.
+    /// Bring the running instance's MAIN window to the foreground.
+    /// Fast path: exact title "AURA". Fallback (v13.26.41+): same-
+    /// executable EnumWindows, but ONLY a main-titled window counts as
+    /// found (v13.26.43) — raising a transparent overlay and reporting
+    /// success left the user clicking a desktop icon that silently did
+    /// nothing. True only when the main window was found and raised.
     pub fn focus_existing() -> bool {
         let caption = wide("AURA");
         let hwnd = unsafe { FindWindowW(ptr::null(), caption.as_ptr()) };
@@ -263,8 +256,12 @@ mod single_instance {
     }
 
     pub fn show_already_running() {
+        // v13.26.43: this dialog is the LAST resort (no main window of
+        // the running instance could be found — a stale/background
+        // instance). Say the actionable thing instead of "use the
+        // existing window" when there visibly is none.
         let text = wide(
-            "AURA is already running. Use the existing window \u{2014} close it before starting another copy.",
+            "AURA is already running in the background without a visible window. Open Task Manager, end the AURA task there, then start AURA again.",
         );
         let caption = wide("AURA");
         unsafe {
@@ -346,28 +343,25 @@ pub fn run() {
                 })?;
             Ok(())
         })
-        // v13.26.41 — kill the windowless zombie: closing the main
-        // window destroyed it, but the hidden overlay windows (companion
-        // starts visible:false; pc-overlay "stays created") kept the
-        // process — and the single-instance mutex — alive with NO main
-        // window anywhere. Every later launch then hit "already
-        // running" with nothing to focus (HP field report). There is no
-        // tray feature, so main-gone + no VISIBLE overlay = quit. A
-        // genuinely visible overlay session keeps the app alive.
+        // v13.26.41/.43 — kill the windowless zombie FOR GOOD: closing
+        // the main window destroys it, but the overlay windows keep the
+        // process (and the instance mutex) alive with NO main window
+        // anywhere and no tray to restore from. The .41 first cut kept
+        // the app alive when an overlay was visible — field result: a
+        // transparent overlay holding the mutex while every relaunch
+        // "raised" it silently and the user saw nothing happen at all.
+        // Correct semantics with no tray: closing main = quit AURA.
+        // Destroy the overlays too; with zero windows left Tauri exits
+        // naturally (the proven clean path — no exit() call racing the
+        // Destroyed dispatch).
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 if let tauri::WindowEvent::Destroyed = event {
                     let app = window.app_handle();
-                    let mut overlay_visible = false;
                     for label in ["pc-overlay", "companion-overlay"] {
                         if let Some(win) = app.get_webview_window(label) {
-                            if win.is_visible().unwrap_or(false) {
-                                overlay_visible = true;
-                            }
+                            let _ = win.close();
                         }
-                    }
-                    if !overlay_visible {
-                        app.exit(0);
                     }
                 }
             }

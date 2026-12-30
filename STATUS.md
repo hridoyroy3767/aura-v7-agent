@@ -1,13 +1,13 @@
 # AURA — build status
 
-Last updated: 2026-12-30 · v13.26.42 · every number below is reproducible with the
+Last updated: 2026-12-30 · v13.26.43 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
 
 - **Installed product:** the GitHub `windows-msi-latest` release carries the current
-  v13.26.42 EXE/MSI (CI-verified: frozen-runtime self-test, silent install +
-  uninstall, version-rollback e2e). Source is at v13.26.42.
+  v13.26.43 EXE/MSI (CI-verified: frozen-runtime self-test, silent install +
+  uninstall, version-rollback e2e). Source is at v13.26.43.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
   Logs & Diagnostics. 338 vitest tests / 45 files, `tsc --noEmit` clean.
@@ -21,7 +21,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1384 pytest passed, 21 skipped
+  1387 pytest passed, 21 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -70,6 +70,27 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.43 — Close-button zombie round two: main close always quits, focus counts only the main window (2026-12-30)
+
+HP field logs (session-2026-12-30_231940.log): after closing the AURA
+window, desktop-icon relaunch did NOTHING for 84 minutes (pipe listening
+23:19:49, next IPC 00:43:47) while sidecars respawned under a windowless
+host. Root cause is the v13.26.41 first cut itself: it kept the app
+alive when an overlay was visible, and focus_existing treated a raised
+overlay as success — a transparent overlay silently ate every relaunch.
+
+- **Close = quit, always.** Main-window Destroyed now closes the
+  pc-overlay and companion-overlay windows too; with zero windows left
+  Tauri exits naturally (no `app.exit()` racing the event dispatch, no
+  visible-overlay exemption). There is no tray, so this is the honest
+  semantic: closing AURA's window closes AURA.
+- **Focus counts only the main window.** The same-executable enum now
+  succeeds only on a main-titled ("AURA") window (hidden counts — raise
+  shows it). Overlay-only matches fall through to the dialog, whose text
+  is now actionable: Task Manager -> End task -> relaunch.
+- Gates: pytest 1387 passed / 21 skipped, vitest 338 passed / 45 files
+  (unchanged frontend), `tsc --noEmit` clean. Contract unchanged.
 
 ## v13.26.42 — AUTH-01/02 implemented: on-device speaker verification gate (owner voice only) (2026-12-30)
 

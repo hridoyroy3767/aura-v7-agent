@@ -51,9 +51,12 @@ def test_focus_existing_is_title_independent():
 
 
 def test_main_window_destroyed_quits_unless_overlay_visible():
+    # v13.26.43 supersedes the .41 exemption: main-destroyed now closes
+    # the overlays too and lets Tauri exit naturally (see the .43 pin
+    # file). The safety property both versions share: Destroyed on main
+    # must never leave a windowless process holding the mutex.
     rs = _read("apps/desktop/src-tauri/src/lib.rs")
     assert 'window.label() == "main"' in rs
     assert "WindowEvent::Destroyed" in rs
-    assert "app.exit(0)" in rs
     assert '"companion-overlay"' in rs
     assert '"pc-overlay"' in rs
