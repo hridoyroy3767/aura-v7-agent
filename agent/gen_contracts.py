@@ -1458,6 +1458,25 @@ IPC_OPS = {
  'properties': {},
  'required': []},
     # ── MCP Manager ops (Phase 1).
+    # ── Speaker verification ops (AUTH-01/02, v13.26.42): enrollment and
+    # per-utterance verification run ON-DEVICE (ONNX CAM++); audio here is
+    # 16 kHz PCM16 base64 and never leaves the PC for speaker checks.
+    "VoiceEnroll": {
+        "direction": "ui→runtime", "kind": "request",
+        "description": "enroll the owner's voiceprint from utterance samples (PCM16 16kHz base64); builds the encrypted centroid",
+        "required": ["samples"], "properties": {
+            "samples": {"type": "array", "minItems": 1, "maxItems": 8,
+                        "items": {"type": "string", "maxLength": 2000000}}}},
+    "VoiceVerify": {
+        "direction": "ui→runtime", "kind": "request",
+        "description": "verify one utterance against the enrolled voiceprint -> owner|grey|unknown|unavailable|not_enrolled (+cosine score)",
+        "required": ["audio"], "properties": {
+            "audio": {"type": "string", "minLength": 1, "maxLength": 4000000}}},
+    "VoiceProfile": {
+        "direction": "ui→runtime", "kind": "query",
+        "description": "voiceprint status / hard-delete / kick off the one-time speaker-model download",
+        "required": [], "properties": {
+            "action": {"type": "string", "enum": ["status", "delete", "download_model"], "default": "status"}}},
 }
 
 def ipc_schema(m):

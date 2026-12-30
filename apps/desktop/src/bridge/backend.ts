@@ -199,7 +199,7 @@ async function buildStatus(): Promise<Status> {
   };
   checks = [llm, memoryCheck, toolCheck];
   return {
-    version: '13.26.41', health,
+    version: '13.26.42', health,
     activity,
     metrics,
     checks,
@@ -1013,6 +1013,43 @@ export async function handleApi(method: string, path: string, rawBody?: unknown,
     emitVoiceCommand('mute', { muted: voice.muted });
     setVoiceState(voice.muted ? 'muted' : 'listening');
     return { status: 200, body: voiceStatus(voice.muted ? 'muted' : 'listening') };
+  }
+  // v13.26.42 AUTH-01/02 — owner speaker verification (on-device ONNX in
+  // the runtime). Verify failures map to verdict "unavailable" at HTTP
+  // 200 so the voice gate fails CLOSED (drops the utterance) instead of
+  // crashing the session; enroll/profile surface the runtime's verdict.
+  if (path === '/voice/enroll' && m === 'POST') {
+    try {
+      const reply = await (await pipe()).call<Record<string, unknown>>('VoiceEnroll', {
+        samples: (body as { samples?: unknown })?.samples ?? [],
+      });
+      if (reply.ok) return { status: 200, body: reply.result ?? {} };
+      return { status: 502, body: { error: { code: reply.error?.code ?? 'E_VOICE_ENROLL', message: reply.error?.message ?? 'Enrollment failed.' } } };
+    } catch (e) {
+      return { status: 502, body: { error: { code: 'NOT_AVAILABLE', message: e instanceof Error ? e.message : String(e) } } };
+    }
+  }
+  if (path === '/voice/verify' && m === 'POST') {
+    try {
+      const reply = await (await pipe()).call<{ verdict?: string; score?: number | null }>('VoiceVerify', {
+        audio: (body as { audio?: unknown })?.audio ?? '',
+      });
+      if (reply.ok) return { status: 200, body: reply.result ?? { verdict: 'unavailable', score: null } };
+      return { status: 200, body: { verdict: 'unavailable', score: null } };
+    } catch {
+      return { status: 200, body: { verdict: 'unavailable', score: null } };
+    }
+  }
+  if (path === '/voice/profile' && m === 'POST') {
+    try {
+      const reply = await (await pipe()).call<Record<string, unknown>>('VoiceProfile', {
+        action: (body as { action?: unknown })?.action ?? 'status',
+      });
+      if (reply.ok) return { status: 200, body: reply.result ?? {} };
+      return { status: 502, body: { error: { code: reply.error?.code ?? 'E_VOICE_PROFILE', message: reply.error?.message ?? 'Voice profile request failed.' } } };
+    } catch (e) {
+      return { status: 502, body: { error: { code: 'NOT_AVAILABLE', message: e instanceof Error ? e.message : String(e) } } };
+    }
   }
   if (path === '/voice/interrupt' && m === 'POST') {
     emitVoiceCommand('interrupt', {});

@@ -21,6 +21,7 @@ export type Op =
   | 'SkillMarketplace' | 'SkillMarketplaceInstall' | 'SkillSyncExport'
   | 'SkillSyncImport' | 'SkillExecutableTrust' | 'SkillExecutableSet'
   | 'McpServers' | 'McpAddServer' | 'McpRemoveServer' | 'McpServerAction' | 'McpConfigure' | 'McpReadResource'
+  | 'VoiceEnroll' | 'VoiceVerify' | 'VoiceProfile'
 
 export interface Envelope<T = unknown> {
   v: 7
@@ -141,6 +142,9 @@ const OP_SCHEMA: Record<Op, { required: string[]; allowed: string[] }> = {
   McpServerAction: { required: ['server_id', 'action'], allowed: ['server_id', 'action'] },
   McpConfigure: { required: ['server_id'], allowed: ['server_id', 'read_only', 'enabled', 'auto_connect'] },
   McpReadResource: { required: ['server_id', 'uri'], allowed: ['server_id', 'uri'] },
+  VoiceEnroll: { required: ['samples'], allowed: ['samples'] },
+  VoiceVerify: { required: ['audio'], allowed: ['audio'] },
+  VoiceProfile: { required: [], allowed: ['action'] },
 }
 
 /** Mirror of the runtime's envelope rule: reject, do not ignore. */

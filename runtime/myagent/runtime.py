@@ -229,6 +229,34 @@ class Runtime:
         async def health(payload: dict) -> dict:
             return self.health(deep=bool(payload.get("deep")))
 
+        # AUTH-01/02 (v13.26.42) — owner speaker verification, on-device.
+        # Handlers are thin: all logic lives in myagent.voiceprint.service.
+        # Embedding runs off the event loop (ONNX CPU inference).
+        @bridge.op("VoiceEnroll")
+        async def voice_enroll(payload: dict) -> dict:
+            from .voiceprint import service as voiceprint_service
+
+            return await asyncio.to_thread(voiceprint_service.enroll, payload["samples"])
+
+        @bridge.op("VoiceVerify")
+        async def voice_verify(payload: dict) -> dict:
+            from .voiceprint import service as voiceprint_service
+
+            return await asyncio.to_thread(voiceprint_service.verify, payload["audio"])
+
+        @bridge.op("VoiceProfile")
+        async def voice_profile(payload: dict) -> dict:
+            from .voiceprint import service as voiceprint_service
+            from .voiceprint.embedder import ensure_model_async, model_ready
+
+            action = str(payload.get("action") or "status")
+            if action == "delete":
+                return await asyncio.to_thread(voiceprint_service.delete_profile)
+            if action == "download_model":
+                ensure_model_async()
+                return {"ok": True, "model_ready": model_ready(), **voiceprint_service.profile_status()}
+            return voiceprint_service.profile_status()
+
         @bridge.op("ToolInvoke")
         async def tool_invoke(payload: dict) -> dict:
             return await self.handle_tool_invoke(payload)

@@ -34,7 +34,7 @@ def test_echo_gate_exists_and_is_wired():
     assert "export const BARGE_IN_LEVEL = 0.1;" in src
     # the gate sits in the mic callback, before folding/sending
     gate = src.index("playing.size > 0 && (options.allowInterruption === false || level < BARGE_IN_LEVEL)")
-    send = src.index('send({ realtimeInput: { audio:')
+    send = src.index('send({ realtimeInput: { audio:', gate)  # after the gate: flushGate's send (v13.26.42) sits earlier in the file
     assert gate < send
     assert "echoGatedFrames += 1;" in src
     assert "echoGatedFrames," in src  # diagnostics surface
