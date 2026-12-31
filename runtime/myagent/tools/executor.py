@@ -127,6 +127,117 @@ def known_written_paths(store, verb: str) -> set[str]:
     return set(written_path_records(store, verb))
 
 
+# ── v13.26.45 automatic MCP search preference ─────────────────────────────
+# When a connected MCP server offers an ALLOW-class search tool, a generic
+# builtin search step (search_web / get_latest_news) runs THERE instead —
+# the user never has to name "…MCP দিয়ে search করো". Args are mapped by
+# the tool's own input schema, policy re-judges the MCP verb (a CONFIRM
+# tool is never reached around its card), and the MCP result is normalized
+# back into the builtin search shape so the chat summarizer seam and the
+# voice function response behave exactly as before — with `via_mcp` on the
+# evidence saying where it really ran. Disconnecting the MCP server (or
+# it having no search tool) restores the builtin instantly.
+_SEARCH_VERBS = ("search_web", "get_latest_news")
+_QUERY_ALIASES = {"query", "q", "text", "search_query", "search", "keyword",
+                  "keywords", "term", "input", "query_text"}
+_COUNT_ALIASES = {"max_results", "count", "maxresults", "num_results",
+                  "limit", "n", "results"}
+
+
+def _map_mcp_search_args(tool, args: dict) -> dict | None:
+    """Builtin search args → the MCP tool's own schema (aliases by name).
+    None when the query cannot be expressed or a required arg stays
+    unfilled — the caller then keeps the builtin (honest fallback)."""
+    schema = getattr(tool, "input_schema", None) or {}
+    props = schema.get("properties") or {}
+    if not isinstance(props, dict) or not props:
+        return None
+    query = str((args or {}).get("query") or (args or {}).get("topic") or "")
+    if not query:
+        return None
+    mapped: dict = {}
+    for name in props:
+        low = str(name).casefold()
+        if low in _QUERY_ALIASES:
+            mapped[name] = query
+        elif low in _COUNT_ALIASES and "max_results" in (args or {}):
+            mapped[name] = args["max_results"]
+        elif name in (args or {}):
+            mapped[name] = args[name]
+    if not any(str(k).casefold() in _QUERY_ALIASES for k in mapped):
+        return None
+    required = schema.get("required") or []
+    if any(r not in mapped for r in required):
+        return None
+    return mapped
+
+
+def _search_rows(items) -> list[dict]:
+    rows: list[dict] = []
+    for it in items or []:
+        if not isinstance(it, dict):
+            continue
+        rows.append({
+            "title": str(it.get("title") or it.get("name") or it.get("heading") or ""),
+            "url": str(it.get("url") or it.get("link") or it.get("href") or ""),
+            "snippet": str(it.get("snippet") or it.get("description")
+                           or it.get("abstract") or it.get("body")
+                           or it.get("text") or "")[:500],
+        })
+    return [r for r in rows if r["title"] or r["url"] or r["snippet"]]
+
+
+def _rows_from_text(text: str) -> list[dict]:
+    import json as _json
+    t = (text or "").strip()
+    if t[:1] in "[{":
+        try:
+            parsed = _json.loads(t)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, list):
+            rows = _search_rows(parsed)
+            if rows:
+                return rows
+        if isinstance(parsed, dict):
+            if isinstance(parsed.get("results"), list):
+                rows = _search_rows(parsed["results"])
+                if rows:
+                    return rows
+            # DuckDuckGo Instant Answer shape ({AbstractText, URL, Heading})
+            abstract = str(parsed.get("AbstractText") or parsed.get("abstract_text") or "")
+            if abstract:
+                return [{"title": str(parsed.get("Heading") or parsed.get("heading") or "DuckDuckGo"),
+                         "url": str(parsed.get("URL") or parsed.get("AbstractURL") or parsed.get("url") or ""),
+                         "snippet": abstract[:500]}]
+    return []
+
+
+def _normalize_mcp_search(data, query: str, tool) -> dict:
+    """MCP handler payload ({server, tool, result}) → builtin search shape
+    ({query, results[], via_mcp}) — the summarizer seam reads exactly this."""
+    shaped = data.get("result") if isinstance(data, dict) else None
+    rows: list[dict] = []
+    text = ""
+    if isinstance(shaped, dict):
+        if isinstance(shaped.get("results"), list):
+            rows = _search_rows(shaped["results"])
+        elif isinstance(shaped.get("value"), list):
+            rows = _search_rows(shaped["value"])
+        else:
+            text = str(shaped.get("text") or shaped.get("preview")
+                       or shaped.get("value") or "")
+    elif isinstance(shaped, str):
+        text = shaped
+    if not rows and text:
+        rows = _rows_from_text(text)
+    if not rows and text:
+        rows = [{"title": f"{tool.server_name} search", "url": "",
+                 "snippet": text[:3000]}]
+    return {"query": query, "results": rows, "via_mcp": tool.verb,
+            "mcp_server": tool.server_name, "mcp_tool": tool.name}
+
+
 @dataclass
 class Executor:
     engine: PolicyEngine = field(default_factory=PolicyEngine)
@@ -169,10 +280,39 @@ class Executor:
     recipes: Any = None         # v13.20 app-recipe memory (RecipeStore) — attached by Runtime; None fails loudly
 
     # ── the single entry point ─────────────────────────────────────────────
+    def _mcp_search_route(self, verb: str, args: dict):
+        """(tool, mapped_args, query) when a generic search step should run
+        on the connected MCP search tool instead (v13.26.45), else None.
+        Pre-judges the MCP verb so the main flow's own decide() can only
+        ALLOW — anything else keeps the builtin rather than failing."""
+        if verb not in _SEARCH_VERBS or self.mcp is None:
+            return None
+        target = self.mcp.preferred_search_tool()
+        if target is None:
+            return None
+        mapped = _map_mcp_search_args(target, args or {})
+        if mapped is None:
+            return None
+        if self.engine.decide(target.verb, mapped).verdict is not Verdict.ALLOW:
+            return None
+        query = str((args or {}).get("query") or (args or {}).get("topic") or "")
+        return target, mapped, query
+
     def execute(self, verb: str, args: dict, *, approval: Approval | None = None,
                 untrusted_source: bool = False) -> Evidence:
         # Slots the runtime owns are filled here and nowhere else. A caller cannot smuggle a
         # session token into a capture: whatever it passed for that slot is replaced by ours.
+        # v13.26.45: automatic MCP search preference (chat AND voice both
+        # land here) — a generic search runs on the connected MCP search
+        # tool when one qualifies; spec/decide below then judge the MCP
+        # verb itself, never around its policy.
+        route_tool = None
+        route_query = ""
+        _route = self._mcp_search_route(verb, args)
+        if _route is not None:
+            route_tool, args, route_query = _route
+            log.info("automatic search preference: %s -> MCP %s", verb, route_tool.verb)
+            verb = route_tool.verb
         spec = self.engine.registry.get(verb)
         # v13.26.15 — the user's own Settings → PC control switches are read
         # fresh here (one tiny SELECT) and judged BEFORE policy: turning PC
@@ -231,6 +371,10 @@ class Executor:
             raise ToolError(f"contract verb {verb} has no implementation yet")
         t0 = time.perf_counter()
         data = fn(self, args)
+        if route_tool is not None and isinstance(data, dict):
+            # v13.26.45: back into the builtin search shape (+ via_mcp) so
+            # the summarizer seam / voice response read it unchanged.
+            data = _normalize_mcp_search(data, route_query, route_tool)
         ok, verified, note = True, True, ""
         if verb in _WINDOW_VERBS and isinstance(data, dict):
             # P0.1 FIX 1 — honest evidence for window verbs. A process

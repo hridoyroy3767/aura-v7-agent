@@ -70,6 +70,15 @@ def resolve_value(value: str, home: Path, server_name: str) -> str:
     return value
 
 
+def _is_search_tool(tool) -> bool:
+    """v13.26.45: does this MCP tool do web search? (server category, or a
+    search/duckduckgo name — the two signals every search MCP sets)."""
+    if getattr(tool, "category", "") == "web_search":
+        return True
+    hay = f"{tool.server_name} {tool.name}".casefold()
+    return "search" in hay or "duckduckgo" in hay
+
+
 @dataclass
 class _Conn:
     client: McpClient
@@ -344,6 +353,29 @@ class McpManager:
             self.disconnect(sid)
 
     # -- execution ---------------------------------------------------------------------
+    def preferred_search_tool(self):
+        """v13.26.45: the connected ALLOW-class MCP *search* tool, if any.
+
+        The executor routes generic builtin searches (search_web /
+        get_latest_news) here automatically — the user never has to name
+        the tool. Only tools policy already judges ALLOW qualify (a
+        CONFIRM-class search tool must never be reached around its
+        approval card), and only CONNECTED servers count (disconnecting
+        instantly restores the builtin). Deterministic preference:
+        web_search category, then "search" in the tool name, then a
+        DuckDuckGo tool, then verb order."""
+        with self._lock:
+            cands = [t for conn in self._conns.values() for t in conn.tools
+                     if t.verdict == "ALLOW" and _is_search_tool(t)]
+        if not cands:
+            return None
+        cands.sort(key=lambda t: (
+            t.category != "web_search",
+            "search" not in t.name.casefold(),
+            "duckduckgo" not in f"{t.server_name} {t.name}".casefold(),
+            t.verb))
+        return cands[0]
+
     def handler_for(self, verb: str):
         """Executor dispatch fallback: handler(ex, args) for a registered verb."""
         with self._lock:

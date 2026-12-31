@@ -1,13 +1,13 @@
 # AURA — build status
 
-Last updated: 2026-12-30 · v13.26.44 · every number below is reproducible with the
+Last updated: 2026-12-30 · v13.26.45 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
 
 - **Installed product:** the GitHub `windows-msi-latest` release carries the current
-  v13.26.44 EXE/MSI (CI-verified: frozen-runtime self-test, silent install +
-  uninstall, version-rollback e2e). Source is at v13.26.44.
+  v13.26.45 EXE/MSI (CI-verified: frozen-runtime self-test, silent install +
+  uninstall, version-rollback e2e). Source is at v13.26.45.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
   Logs & Diagnostics. 338 vitest tests / 45 files, `tsc --noEmit` clean.
@@ -21,7 +21,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1400 pytest passed, 21 skipped
+  1411 pytest passed, 21 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -70,6 +70,30 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.45 — Automatic MCP search: generic searches ride the connected MCP search tool, no naming needed (2026-12-31)
+
+User request: "search koro" should not require naming the DuckDuckGo MCP
+every time. Now it doesn't:
+
+- **Executor-level automatic routing.** When a connected MCP server offers
+  an ALLOW-class search tool (`preferred_search_tool`: web_search category
+  or a search/duckduckgo name; deterministic preference order), a generic
+  `search_web`/`get_latest_news` step — chat planner or voice alike, both
+  land in `Executor.execute` — runs on that MCP tool instead. Args map by
+  the tool's own input schema (query/count aliases, required-arg check;
+  unmappable → builtin stays). Policy re-judges the MCP verb first: a
+  CONFIRM-class search tool is never routed around its approval card.
+- **Evidence stays compatible.** The MCP result is normalized back into
+  the builtin search shape (`{query, results[]}` — JSON-text, structured,
+  and plain-text outputs all handled) so the chat summarizer seam and the
+  voice function response work unchanged; the evidence carries `via_mcp`
+  + server/tool names, and the runtime log says
+  `automatic search preference: search_web -> MCP mcp__...`. Disconnecting
+  the MCP server restores the builtin instantly; naming a tool explicitly
+  still wins at plan level (.44 prompt rule).
+- No contract change (87 verbs / 86 voice / 43 IPC ops). Gates: pytest
+  1411 passed / 21 skipped, vitest 338 (unchanged frontend behavior).
 
 ## v13.26.44 — Full audit sweep (AUDIT_2026-12-31): real pause/resume, gate serialization, model integrity, MCP list_changed, visible failures (2026-12-31)
 
