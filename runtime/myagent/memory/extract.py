@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any, Awaitable, Callable
 
 from .manager import KIND_TO_UI_CATEGORY, MEMORY_KINDS, looks_like_secret
@@ -29,6 +30,18 @@ log = logging.getLogger(__name__)
 
 MAX_PER_TURN = 3
 MIN_LINE_CHARS = 8
+
+# v13.26.46 — provider-outage backoff. Field logs (2026-12-31/2027-01-01):
+# with every provider down, EACH user line re-ran the full provider chain
+# and logged another WARNING — 13 in one short session, ~35 in the next.
+# Extraction is best-effort background work; backing off loses nothing
+# (the line is gone either way once its turn ends) and keeps a dead
+# provider from being hammered + the log spammed. 30 s → doubling → 10 min
+# cap; any successful completion resets the streak.
+_BACKOFF_BASE_S = 30.0
+_BACKOFF_CAP_S = 600.0
+_fail_streak = 0
+_backoff_until = 0.0
 
 EXTRACTION_SYSTEM = """You extract durable memories from ONE line the user just said to their computer assistant.
 
@@ -99,6 +112,9 @@ async def extract_and_store(manager: Any, complete: CompleteFn,
     line = (user_text or "").strip()
     if len(line) < MIN_LINE_CHARS:
         return 0
+    global _fail_streak, _backoff_until
+    if time.monotonic() < _backoff_until:
+        return 0                       # v13.26.46: provider outage — don't hammer it
     from ..providers.router import Message  # local: keeps import graph simple
     messages = [Message(role="system", content=EXTRACTION_SYSTEM),
                 Message(role="user", content=line)]
@@ -107,8 +123,16 @@ async def extract_and_store(manager: Any, complete: CompleteFn,
     except Exception as exc:  # noqa: BLE001 — provider down: nothing saved, no harm
         # v13.26.37: still fail-silent for the TURN, but leave a session-log
         # breadcrumb — "no memory was saved" must be diagnosable, not mute.
-        log.warning("memory extraction skipped (provider failed: %s)", exc)
+        # v13.26.46: …and back off, so a dead provider isn't retried on
+        # every line (the breadcrumb repeats only on real attempts).
+        _fail_streak += 1
+        _delay = min(_BACKOFF_BASE_S * (2 ** (_fail_streak - 1)), _BACKOFF_CAP_S)
+        _backoff_until = time.monotonic() + _delay
+        log.warning("memory extraction skipped (provider failed: %s) — backing off %.0fs",
+                    exc, _delay)
         return 0
+    _fail_streak = 0
+    _backoff_until = 0.0
     raw = getattr(completion, "text", completion if isinstance(completion, str) else "")
     enabled_categories = set(prefs.get("categories") or [])
     saved = 0

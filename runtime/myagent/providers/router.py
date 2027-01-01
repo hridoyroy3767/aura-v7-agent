@@ -18,6 +18,7 @@ import json
 from datetime import datetime
 import os
 import pathlib
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -54,36 +55,40 @@ class Provider(Protocol):
 MAX_PROVIDER_RESPONSE_BYTES = 5 * 1024 * 1024
 
 
+def _net_reason(exc: BaseException) -> str:
+    """Classified network reason (SSL/DNS/timeout/refused/…) — the shared
+    plain-word classifier, lazy-imported like the adapter sites do."""
+    from ..net import classify_network_error
+    return classify_network_error(exc)
+
+
+_SECRETISH_RE = re.compile(r"(?i)\b(authorization|api[_-]?key|access[_-]?token|secret|password)\s*[:=]")
+_BEARER_RE = re.compile(r"(?i)\bbearer\s+\S+")
+
+
+def _message_safe(msg: str) -> bool:
+    """v13.26.46: may this adapter message reach a log/UI as-is? Plain-word
+    classified reasons are safe; anything URL-shaped, key-like or bloated
+    still collapses. (The old exact allow-list threw away precisely the
+    classified cause — 'openai-compat: unavailable' told the field nothing
+    about DNS vs SSL vs timeout.)"""
+    return (len(msg) <= 300 and "://" not in msg
+            and not _SECRETISH_RE.search(msg) and not _BEARER_RE.search(msg))
+
+
 def _sanitize_provider_error(provider: str, exc: Exception) -> ProviderError:
     """Collapse provider/client exceptions to safe summaries; never echo URLs, headers or bodies."""
     code = getattr(exc, "code", None)
     if isinstance(exc, ProviderRateLimited) or code is Code.E_PROVIDER_429:
         return ProviderRateLimited(f"{provider} rate limited")
     if isinstance(exc, ProviderUnavailable):
-        # Preserve only adapter-owned, constant summaries; injected-client details stay hidden.
-        safe_messages = {
-            f"{provider} unavailable",
-            f"{provider} request failed",
-            f"{provider} request temporarily unavailable",
-            f"{provider} request rejected (HTTP 400)",
-            f"{provider} request rejected (HTTP 401)",
-            f"{provider} request rejected (HTTP 403)",
-            f"{provider} request rejected (HTTP 404)",
-            f"{provider} request rejected (HTTP 408)",
-            f"{provider} request rejected (HTTP 413)",
-            f"{provider} request rejected (HTTP 422)",
-            f"{provider} request rejected (HTTP 4xx)",
-            f"{provider} transport unavailable",
-            f"{provider} response exceeded the size limit",
-            f"{provider} returned a malformed response",
-            f"{provider} returned an empty response",
-            f"{provider} response was incomplete",
-            f"{provider} declined the request",
-        }
-        if str(exc) in safe_messages:
+        if _message_safe(str(exc)):
             return ProviderUnavailable(str(exc), retryable=exc.retryable)
         return ProviderUnavailable(f"{provider} unavailable")
     if isinstance(exc, ProviderError) and code is Code.E_PROVIDER_5XX:
+        msg = str(exc)
+        if msg.startswith(f"{provider} service error") and _message_safe(msg):
+            return ProviderError(msg)          # keeps the "(HTTP 5xx)" detail
         return ProviderError(f"{provider} service error")
     return ProviderUnavailable(f"{provider} request failed")
 
@@ -198,12 +203,12 @@ class GeminiProvider:
             if int(exc.code) == 404:
                 raise _ModelGone from None    # try the next catalog id
             raise _http_failure(self.name, int(exc.code)) from None
-        except (urllib.error.URLError, TimeoutError, OSError):
-            raise ProviderUnavailable("gemini transport unavailable", retryable=True) from None
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise ProviderUnavailable(f"gemini transport unavailable ({_net_reason(exc)})", retryable=True) from None
         except ProviderError:
             raise
-        except Exception:
-            raise ProviderUnavailable("gemini request failed") from None
+        except Exception as exc:  # noqa: BLE001 — reason classified, never echoed raw
+            raise ProviderUnavailable(f"gemini request failed ({_net_reason(exc)})") from None
         try:
             data = json.loads(raw)
             text = data["candidates"][0]["content"]["parts"][0]["text"]
@@ -274,12 +279,12 @@ class GeminiProvider:
             if int(exc.code) == 404:
                 raise _ModelGone from None    # try the next verified model id
             raise _http_failure(self.name, int(exc.code)) from None
-        except (urllib.error.URLError, TimeoutError, OSError):
-            raise ProviderUnavailable("gemini transport unavailable", retryable=True) from None
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise ProviderUnavailable(f"gemini transport unavailable ({_net_reason(exc)})", retryable=True) from None
         except ProviderError:
             raise
-        except Exception:
-            raise ProviderUnavailable("gemini request failed") from None
+        except Exception as exc:  # noqa: BLE001 — reason classified, never echoed raw
+            raise ProviderUnavailable(f"gemini request failed ({_net_reason(exc)})") from None
         try:
             text = json.loads(raw)["candidates"][0]["content"]["parts"][0]["text"]
         except (json.JSONDecodeError, KeyError, IndexError, TypeError):
@@ -820,6 +825,10 @@ def build_messages(user_text: str, *, tools: list[dict], context: list[Message] 
                       "If the user names a specific tool or MCP server (for example \"use the "
                       "DuckDuckGo MCP\"), you MUST use that named tool even if a builtin tool could "
                       "do the same job — the user's explicit choice wins over your own preference. "
+                      # v13.26.46: get_weather already answers weather — field logs showed
+                      # the model ALSO searching the same forecast (wasted calls, junk rows).
+                      "For weather, call get_weather ONCE and answer from it; do not also run a "
+                      "web search for the same forecast. "
                       "Answer from the results with citations like [3]. Never invent sources or URLs. "
                       "Search at most twice for one question (reword once if the first search is empty); "
                       "if live search still fails or returns nothing, tell the user plainly that live "

@@ -289,11 +289,20 @@ class Executor:
             return None
         target = self.mcp.preferred_search_tool()
         if target is None:
+            # v13.26.46: say WHY in the log — field session 2027-01-01 had
+            # DuckDuckGo connected yet every search stayed builtin with
+            # zero explanation anywhere.
+            log.info("automatic search preference: no ALLOW-class MCP search tool "
+                     "connected — %s stays on the builtin", verb)
             return None
         mapped = _map_mcp_search_args(target, args or {})
         if mapped is None:
+            log.info("automatic search preference: %s args do not map onto MCP "
+                     "tool %s — builtin kept", verb, target.verb)
             return None
         if self.engine.decide(target.verb, mapped).verdict is not Verdict.ALLOW:
+            log.info("automatic search preference: policy did not ALLOW MCP tool "
+                     "%s — builtin kept", target.verb)
             return None
         query = str((args or {}).get("query") or (args or {}).get("topic") or "")
         return target, mapped, query
@@ -313,6 +322,21 @@ class Executor:
             route_tool, args, route_query = _route
             log.info("automatic search preference: %s -> MCP %s", verb, route_tool.verb)
             verb = route_tool.verb
+        # v13.26.46: a RELATIVE file path (the voice model loves plain
+        # "report.docx") resolved against the sidecar cwd — outside every
+        # allow-root — and died E_SCOPE_DENIED repeatedly in one field
+        # session (2027-01-01: write_document ×2, edit_spreadsheet,
+        # write_file). Anchor it under ~/Documents BEFORE the gate so
+        # policy judges the real location and the handler writes there.
+        # (Home itself is deliberately NOT an allow-root: ~/.aura holds
+        # the vault key and must stay unwritable by file verbs.)
+        if isinstance(args, dict):
+            for _k in ("path", "dest"):
+                _v = args.get(_k)
+                if isinstance(_v, str) and _v and not _v.startswith("~") \
+                        and not pathlib.Path(_v).is_absolute() \
+                        and not (len(_v) > 1 and _v[1] == ":"):
+                    args = {**args, _k: str(pathlib.Path.home() / "Documents" / _v)}
         spec = self.engine.registry.get(verb)
         # v13.26.15 — the user's own Settings → PC control switches are read
         # fresh here (one tiny SELECT) and judged BEFORE policy: turning PC

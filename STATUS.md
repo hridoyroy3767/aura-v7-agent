@@ -1,13 +1,14 @@
 # AURA — build status
 
-Last updated: 2026-12-30 · v13.26.45 · every number below is reproducible with the
+Last updated: 2027-01-01 · v13.26.46 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
 
-- **Installed product:** the GitHub `windows-msi-latest` release carries the current
-  v13.26.45 EXE/MSI (CI-verified: frozen-runtime self-test, silent install +
-  uninstall, version-rollback e2e). Source is at v13.26.45.
+- **Installed product:** the GitHub `windows-msi-latest` release carries v13.26.45 EXE/MSI (CI-verified:
+  frozen-runtime self-test, silent install + uninstall, version-rollback e2e).
+  Source is at v13.26.46 — the field-log fix round below; its installer awaits
+  the user's go-ahead.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
   Logs & Diagnostics. 338 vitest tests / 45 files, `tsc --noEmit` clean.
@@ -21,7 +22,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1411 pytest passed, 21 skipped
+  1420 pytest passed, 21 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -70,6 +71,47 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.46 — Field-log fix round: Bing parser, MCP auto-search engage, provider diagnostics + extraction backoff, file-scope edges (2027-01-01)
+
+Built from two HP session logs (v13.26.43 + v13.26.45). Source-only until
+the user says build.
+
+- **Bing HTML results no longer return junk.** The parser demanded
+  `class="b_algo"` exactly; when Bing added classes it matched nothing and
+  the loose any-`<h2>` fallback harvested unrelated page modules
+  ("Bitcoin price update" answered with Google Help / ChatGPT titles).
+  Parsing is now sliced per b_algo block start (extra classes and nested
+  `<li>` tolerated), the fallback is scoped to the results list, and
+  Bing `ck/a` + news `apiclick` redirectors unwrap to the real article
+  URL (excerpt fetches were dying on the redirector itself).
+- **Automatic MCP search actually engages.** It never did on the HP: the
+  DuckDuckGo tool (`duckduckgo_web_search` / `search`) matched no
+  read-prefix, classified CONFIRM, and was filtered out — silently.
+  Search-shaped tools are now classified reads (web_search category or
+  `_search`/`search`/`duckduckgo` name shape), action-word tokens
+  (delete/send/write/…) veto every name heuristic (`search_and_delete`
+  included), and the executor logs WHY when routing declines.
+- **Provider failures keep their cause.** The error sanitizer's exact
+  allow-list collapsed classified reasons to a bare "unavailable", and
+  the Gemini transport sites dropped the cause entirely. Classified
+  reasons (DNS/SSL/timeout/refused/…) and HTTP-status detail now survive
+  sanitizing; URL/key-shaped text still collapses. The planner prompt
+  also says get_weather ONCE — the model was re-searching the same
+  forecast behind it (wasted calls, junk rows).
+- **Memory extraction backs off.** During a provider outage every user
+  line re-ran the full chain and logged a WARNING (13 in one short HP
+  session, ~35 in the next). Failures now cool down 30 s → doubling →
+  10 min cap, reset by any success.
+- **File writes stop dying on scope.** Relative paths ("report.docx")
+  anchored at the sidecar cwd and failed E_SCOPE_DENIED repeatedly; the
+  executor now anchors them under ~/Documents before the gate (home
+  itself stays unallowlisted — ~/.aura must stay unwritable). OneDrive-
+  synced Documents/Desktop/Downloads join the allow-roots when present,
+  and the denial message names the allowed folders so the planner can
+  correct itself.
+- No contract change (87 verbs / 86 voice / 43 IPC ops). Gates: pytest
+  1420 passed / 21 skipped.
 
 ## v13.26.45 — Automatic MCP search: generic searches ride the connected MCP search tool, no naming needed (2026-12-31)
 

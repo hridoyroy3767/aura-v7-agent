@@ -12,6 +12,7 @@ into `E_TOOL_FAILED` with the same message — never into an empty "no results".
 """
 from __future__ import annotations
 
+import base64
 import html as html_mod
 import os
 import re
@@ -125,8 +126,31 @@ def _fetch_resilient(url: str, *, attempts: int = 2) -> bytes:
     raise last if last else SearchError("search request failed")
 
 
+def _unwrap_bing(raw: str) -> str:
+    """Bing result links are redirectors: /ck/a?…&u=a1<base64url-target> and
+    news apiclick.aspx?…&url=<percent-encoded target>. Field logs: excerpt
+    fetches hit the redirector itself and died 500/403 while the real article
+    sat inside the URL (v13.26.46). Unwrap to the target; undecodable stays."""
+    if "bing.com/ck/a" not in raw and "apiclick.aspx" not in raw:
+        return raw
+    qs = urlparse.parse_qs(urlparse.urlparse(raw).query)
+    target = (qs.get("url") or qs.get("u") or [""])[0]
+    if target.startswith(("http://", "https://")):
+        return target
+    token = target[2:] if target.startswith("a1") else target
+    if token:
+        try:
+            decoded = base64.urlsafe_b64decode(
+                token + "=" * (-len(token) % 4)).decode("utf-8", "replace")
+            if decoded.startswith(("http://", "https://")):
+                return decoded
+        except Exception:  # noqa: BLE001 — undecodable: honest bing URL downstream
+            pass
+    return raw
+
+
 def _clean_url(raw: str, base: str = "https://duckduckgo.com/") -> str | None:
-    """Accept http(s) only; unwrap DDG redirect wrappers; drop everything else."""
+    """Accept http(s) only; unwrap DDG/Bing redirect wrappers; drop everything else."""
     raw = html_mod.unescape(raw.strip())
     if raw.startswith("//"):
         raw = "https:" + raw
@@ -136,6 +160,8 @@ def _clean_url(raw: str, base: str = "https://duckduckgo.com/") -> str | None:
         qs = urlparse.urlparse(raw).query
         target = urlparse.parse_qs(qs).get("uddg", [""])[0]
         raw = target
+    else:
+        raw = _unwrap_bing(raw)
     if not raw:
         return None
     parts = urlparse.urlparse(raw)
@@ -271,38 +297,54 @@ class DuckDuckGoProvider:
 # v13.26.5: DDG alone was a single point of failure — one operator, one
 # bot wall. Bing's HTML results page is an independent index with no key;
 # the keyless default now RACES DuckDuckGo against Bing (see _Default).
-_BING_ITEM = re.compile(r'<li class="b_algo"[^>]*>(.*?)</li>', re.S)
+_BING_START = re.compile(r'<li[^>]*\bclass="[^"]*\bb_algo\b[^"]*"[^>]*>', re.S)
 _BING_TITLE = re.compile(r'<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', re.S)
 _BING_SNIP = re.compile(r"<p[^>]*>(.*?)</p>", re.S)
+_BING_RESULTS_REGION = re.compile(r'<ol[^>]*\bid="b_results"[^>]*>(.*?)</ol>', re.S)
 
 
 def parse_bing_html(page: bytes) -> list[SearchResult]:
     text = page.decode("utf-8", errors="replace")
     out: list[SearchResult] = []
-    for block in _BING_ITEM.findall(text):
+
+    def _row(block: str) -> SearchResult | None:
         m = _BING_TITLE.search(block)
         if not m:
-            continue
+            return None
         url = _clean_url(m.group(1), base="https://www.bing.com/")
         title = _strip_tags(m.group(2))
         if url is None or not title:
-            continue
-        sn = _BING_SNIP.search(block)
-        out.append(SearchResult(
+            return None
+        sn = _BING_SNIP.search(block, m.end())
+        return SearchResult(
             url=url, title=title,
             snippet=_strip_tags(sn.group(1))[:500] if sn else "",
-            published=None))
+            published=None)
+
+    # Primary (v13.26.46): slice per b_algo block START. The old regex
+    # demanded class="b_algo" EXACTLY and a non-greedy </li> end — when
+    # Bing added classes (b_algo b_nWSCEa …) it matched nothing and the
+    # loose any-<h2> fallback harvested page modules instead: field log
+    # 2027-01-01 "Bitcoin price update" returned Google Help / ChatGPT
+    # titles. Start-slicing tolerates extra classes AND nested <li>.
+    starts = [m.start() for m in _BING_START.finditer(text)]
+    for i, start in enumerate(starts):
+        end = starts[i + 1] if i + 1 < len(starts) else min(len(text), start + 12000)
+        row = _row(text[start:end])
+        if row is not None:
+            out.append(row)
     if out:
         return out
-    # v13.26.7 fallback: Bing periodically re-skins result items (the
-    # li.b_algo wrapper changes). Any <h2><a> result heading followed by a
-    # <p> snippet is still a real row even without the wrapper class.
-    for m in _BING_TITLE.finditer(text):
-        url = _clean_url(m.group(1), base="https://www.bing.com/")
-        title = _strip_tags(m.group(2))
+    # Secondary: <h2> results scoped to the results list itself (never the
+    # whole page — modules/sidebars carry <h2>s that are not results).
+    region_m = _BING_RESULTS_REGION.search(text)
+    region = region_m.group(1) if region_m else text
+    for tm in _BING_TITLE.finditer(region):
+        url = _clean_url(tm.group(1), base="https://www.bing.com/")
+        title = _strip_tags(tm.group(2))
         if url is None or not title:
             continue
-        sn = _BING_SNIP.search(text, m.end(), m.end() + 1500)
+        sn = _BING_SNIP.search(region, tm.end(), tm.end() + 1500)
         out.append(SearchResult(
             url=url, title=title,
             snippet=_strip_tags(sn.group(1))[:500] if sn else "",
