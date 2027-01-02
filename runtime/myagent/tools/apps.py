@@ -549,7 +549,11 @@ class WindowsLauncher:
         Windows titles do not literally contain."""
         stem = (path or "").rsplit("\\", 1)[-1].rsplit("/", 1)[-1].lower()
         stem = stem.rsplit(".", 1)[0] if stem else (exe_id or "").lower()
-        special = {"msedge": "edge", "explorer": "explorer", "settings": "settings"}
+        # v13.26.47: SystemSettings.exe's window is titled just "Settings" —
+        # the stem "systemsettings" never substring-matches it (field log
+        # 2027-01-02: token='systemsettings' found nothing).
+        special = {"msedge": "edge", "explorer": "explorer",
+                   "settings": "settings", "systemsettings": "settings"}
         return special.get(stem, stem)
 
     @staticmethod

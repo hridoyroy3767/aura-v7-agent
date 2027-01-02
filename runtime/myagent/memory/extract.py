@@ -42,6 +42,7 @@ _BACKOFF_BASE_S = 30.0
 _BACKOFF_CAP_S = 600.0
 _fail_streak = 0
 _backoff_until = 0.0
+_inflight = False   # v13.26.47: one extraction at a time (see below)
 
 EXTRACTION_SYSTEM = """You extract durable memories from ONE line the user just said to their computer assistant.
 
@@ -112,9 +113,16 @@ async def extract_and_store(manager: Any, complete: CompleteFn,
     line = (user_text or "").strip()
     if len(line) < MIN_LINE_CHARS:
         return 0
-    global _fail_streak, _backoff_until
+    global _fail_streak, _backoff_until, _inflight
     if time.monotonic() < _backoff_until:
         return 0                       # v13.26.46: provider outage — don't hammer it
+    if _inflight:
+        # v13.26.47: field log 2027-01-02 showed SIX extraction warnings in
+        # 3 seconds — concurrent turns all passed the backoff check before
+        # the first failure armed it, each re-running the dead chain.
+        # One extraction at a time; overlapping lines simply skip.
+        return 0
+    _inflight = True
     from ..providers.router import Message  # local: keeps import graph simple
     messages = [Message(role="system", content=EXTRACTION_SYSTEM),
                 Message(role="user", content=line)]
@@ -131,6 +139,8 @@ async def extract_and_store(manager: Any, complete: CompleteFn,
         log.warning("memory extraction skipped (provider failed: %s) — backing off %.0fs",
                     exc, _delay)
         return 0
+    finally:
+        _inflight = False
     _fail_streak = 0
     _backoff_until = 0.0
     raw = getattr(completion, "text", completion if isinstance(completion, str) else "")

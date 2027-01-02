@@ -3,11 +3,11 @@
  "specVersion": "1.5",
  "version": 1,
  "metadata": {
-  "timestamp": "2027-01-01T16:04:27+00:00",
+  "timestamp": "2027-01-02T10:57:38+00:00",
   "component": {
    "type": "application",
    "name": "AURA",
-   "version": "13.26.46"
+   "version": "13.26.47"
   },
   "tools": [
    {
@@ -205,7 +205,7 @@
    "properties": [
     {
      "name": "used_by",
-     "value": "runtime/myagent/perception/capture.py, runtime/myagent/perception/wgc_capture.py, runtime/myagent/tools/windows_input.py"
+     "value": "runtime/myagent/perception/capture.py, runtime/myagent/perception/wgc_capture.py"
     }
    ]
   },

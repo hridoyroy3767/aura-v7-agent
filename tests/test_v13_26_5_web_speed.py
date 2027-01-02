@@ -102,7 +102,7 @@ def test_default_race_names_bing_when_ddg_is_down(monkeypatch):
 
     monkeypatch.setattr(P, "_fetch_resilient", fake)
     prov = P._Default()
-    rows = prov.search("aura agent", news=False, max_results=5)
+    rows = prov.search("example", news=False, max_results=5)  # v13.26.47: tokens match fixture rows
     assert rows and rows[0].title == "Example A"
     assert prov.name == "bing"
 

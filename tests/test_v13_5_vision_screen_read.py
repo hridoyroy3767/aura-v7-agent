@@ -193,6 +193,8 @@ def test_router_walks_past_a_vision_refusal_and_answers():
 
 
 def test_router_names_real_reasons_and_the_settings_fix():
+    from myagent.providers.router import _vision_cooldown
+    _vision_cooldown.clear()   # v13.26.47 breaker is session state; isolate
     bad = _Prov("groq-compat", exc=ProviderUnavailable(
         "groq-compat: the configured model cannot see images (HTTP 400)"))
     with pytest.raises(ProviderUnavailable) as exc:

@@ -328,6 +328,20 @@ class Win32Api:
         except Exception:  # noqa: BLE001
             return False
 
+    def set_window_pos(self, hwnd: int, x=None, y=None, width=None, height=None) -> None:
+        """Move/resize one window (v13.26.47 — windows_input's move verb
+        rides this instead of pygetwindow, whose enumeration returned []
+        inside the frozen sidecar on HP). None components stay unchanged."""
+        flags = 0x0004                      # SWP_NOZORDER
+        if x is None or y is None:
+            flags |= 0x0002                 # SWP_NOMOVE
+            x, y = int(x or 0), int(y or 0)
+        if width is None or height is None:
+            flags |= 0x0001                 # SWP_NOSIZE
+            width, height = int(width or 0), int(height or 0)
+        self._user32.SetWindowPos(wintypes.HWND(int(hwnd)), None,
+                                  int(x), int(y), int(width), int(height), flags)
+
     def set_foreground(self, hwnd: int) -> bool:
         try:
             return bool(self._user32.SetForegroundWindow(wintypes.HWND(int(hwnd))))
@@ -606,26 +620,34 @@ class WindowManager:
             result["report"] = self.format_report(result)
             return result
 
-        attempts = 0
+        attempts = 0          # activation tries once a window is FOUND (retries-bounded)
+        polls = 0             # find iterations while waiting for the window to appear
         max_attempts = max(1, int(retries) + 1)
         last_error = "target window not found"
         deadline = time.monotonic() + max(0.0, timeout)
 
-        while attempts < max_attempts:
-            attempts += 1
-            result["attempts"] = attempts
+        while True:
+            polls += 1
             w = self.find_window(pid, token, prefer_classes=prefer_classes,
                                  title_suffixes=title_suffixes, new_hwnds=new_hwnds)
             if w is None:
-                if time.monotonic() < deadline and attempts < max_attempts:
-                    time.sleep(0.15)            # the window may still be appearing
+                # v13.26.47: poll until the DEADLINE, not until the retry
+                # count runs out. Field log 2027-01-02: open_app passes an
+                # 8s budget, but retries=2 capped the wait at ~0.3s — a cold
+                # Chrome never got the chance to appear ("target window not
+                # found" while the browser was still starting).
+                if time.monotonic() < deadline:
+                    time.sleep(0.2)            # the window may still be appearing
                     continue
                 self._stage("target_window", False,
                             "no visible titled window matched the pid/token")
                 log.info("window activate: no matching window (attempt=%s pid=%s token=%r)",
-                         attempts, pid, token)
+                         polls, pid, token)
+                result["attempts"] = polls
                 last_error = "target window not found"
                 break
+            attempts += 1
+            result["attempts"] = attempts
 
             hwnd, wpid, title = int(w["hwnd"]), int(w.get("pid") or 0), str(w["title"])
             result["target_pid"] = wpid or result["target_pid"]

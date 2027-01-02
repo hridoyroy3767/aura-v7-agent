@@ -118,6 +118,10 @@ class McpManager:
         self._servers: dict[str, ServerConfig] = {}
         self._conns: dict[str, _Conn] = {}
         self._errors: dict[str, str] = {}
+        # v13.26.47: consecutive call failures per "server:tool" — an MCP
+        # search tool that keeps erroring (field log 2027-01-02: DuckDuckGo
+        # VQD bot-protection, 5/5 calls) must stop being auto-selected.
+        self._call_streak: dict[str, int] = {}
         self._audit: deque = deque(maxlen=_AUDIT_KEEP)
         self._bridge = None           # callable(ServerConfig, list[ToolDef], bool)
         self._refreshing: set[str] = set()   # v13.26.44 — list_changed refresh guards
@@ -346,6 +350,9 @@ class McpManager:
                 raise
             self._conns[server_id] = conn
             self._errors.pop(server_id, None)
+            with self._lock:      # v13.26.47: a fresh connection earns a clean slate
+                for _k in [k for k in self._call_streak if k.startswith(f"{server_id}:")]:
+                    del self._call_streak[_k]
             self._emit(cfg, tools, True)
             log.info("mcp connected id=%s name=%r tools=%d resources=%d prompts=%d",
                      server_id, cfg.name, len(tools), len(conn.resources), len(conn.prompts))
@@ -389,6 +396,15 @@ class McpManager:
         with self._lock:
             cands = [t for conn in self._conns.values() for t in conn.tools
                      if t.verdict == "ALLOW" and _is_search_tool(t)]
+            # v13.26.47 breaker: a tool that failed its last 2 calls in a row
+            # (e.g. DuckDuckGo's VQD bot-protection on this IP) is skipped —
+            # re-selecting it every search just burns a call each time.
+            healthy = [t for t in cands
+                       if self._call_streak.get(f"{t.server_id}:{t.name}", 0) < 2]
+            if cands and not healthy:
+                log.info("mcp search preference: %d candidate(s) sidelined after "
+                         "repeated call failures — builtin search serves", len(cands))
+            cands = healthy
         if not cands:
             return None
         cands.sort(key=lambda t: (
@@ -438,11 +454,19 @@ class McpManager:
         except ToolFailed as exc:
             self._audit_append(server_id, tool_name, ok=False,
                                ms=int((time.monotonic() - started) * 1000), error=str(exc))
+            with self._lock:      # v13.26.47 breaker bookkeeping
+                _k = f"{server_id}:{tool_name}"
+                self._call_streak[_k] = self._call_streak.get(_k, 0) + 1
             raise
         except McpError as exc:
             self._audit_append(server_id, tool_name, ok=False,
                                ms=int((time.monotonic() - started) * 1000), error=str(exc))
+            with self._lock:
+                _k = f"{server_id}:{tool_name}"
+                self._call_streak[_k] = self._call_streak.get(_k, 0) + 1
             raise ToolFailed(str(exc)) from exc
+        with self._lock:
+            self._call_streak.pop(f"{server_id}:{tool_name}", None)
         result = self._shape_result(raw)
         self._audit_append(server_id, tool_name, ok=True,
                            ms=int((time.monotonic() - started) * 1000))
@@ -496,6 +520,27 @@ class McpManager:
                     "(shown in MCP Manager)")
             raise ToolFailed(f"no MCP server named {ref!r} — add it in MCP Manager first")
 
+    def resolve_server_or_default(self, ref: str) -> ServerConfig:
+        """v13.26.47: resolve_server for the resource verbs, plus a sane
+        default. Field log 2027-01-02: the planner called mcp_resource with
+        server='default' (no such server) twice and died — with exactly one
+        configured server the intent is unambiguous; with several, the error
+        now LISTS them (name + id) so the planner can correct itself."""
+        try:
+            return self.resolve_server(ref)
+        except ToolFailed:
+            with self._lock:
+                servers = list(self._servers.values())
+            if len(servers) == 1:
+                return servers[0]
+            if not servers:
+                raise ToolFailed(
+                    "no MCP servers configured — add one in MCP Manager first") from None
+            listing = ", ".join(f"{c.name} ({c.id})" for c in servers)
+            raise ToolFailed(
+                f"no MCP server named {str(ref or '')!r} — configured servers: "
+                f"{listing}; pass the exact name or id") from None
+
     def _connected_conn(self, cfg: ServerConfig) -> _Conn:
         conn = self._conns.get(cfg.id)
         if conn is None:
@@ -514,7 +559,7 @@ class McpManager:
         return out
 
     def list_resources(self, ref: str) -> dict:
-        cfg = self.resolve_server(ref)
+        cfg = self.resolve_server_or_default(ref)
         conn = self._connected_conn(cfg)
         started = time.monotonic()
         try:
@@ -530,7 +575,7 @@ class McpManager:
                 "resources": self._shape_resources(fresh)}
 
     def read_resource(self, ref: str, uri: str) -> dict:
-        cfg = self.resolve_server(ref)
+        cfg = self.resolve_server_or_default(ref)
         conn = self._connected_conn(cfg)
         uri = str(uri or "").strip()
         if not uri:

@@ -23,8 +23,8 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from ..errors import AuraError, Code, ToolFailed, VerifyFailed
-from ..policy.policy import (Approval, DestructiveBurst, PolicyEngine, Verdict, fill_slots,
-                             path_allowed)
+from ..policy.policy import (Approval, DEST_VERBS, DestructiveBurst, FILE_VERBS,
+                             PolicyEngine, Verdict, fill_slots, path_allowed)
 from ..perception.capture import Broker
 from .browser import Browser
 from .messaging import Outbox
@@ -331,12 +331,23 @@ class Executor:
         # policy judges the real location and the handler writes there.
         # (Home itself is deliberately NOT an allow-root: ~/.aura holds
         # the vault key and must stay unwritable by file verbs.)
+        # v13.26.47: anchoring is now scoped to FILE/DEST verbs only — the
+        # blanket version turned open_folder("Documents") into
+        # ~/Documents/Documents (field log 2027-01-02). A bare folder NAME
+        # ("Documents"/"Desktop"/"Downloads") maps to the real user folder
+        # for any verb that takes a path.
         if isinstance(args, dict):
+            _fileish = verb in FILE_VERBS or verb in DEST_VERBS
             for _k in ("path", "dest"):
                 _v = args.get(_k)
-                if isinstance(_v, str) and _v and not _v.startswith("~") \
-                        and not pathlib.Path(_v).is_absolute() \
-                        and not (len(_v) > 1 and _v[1] == ":"):
+                if not (isinstance(_v, str) and _v and not _v.startswith("~")
+                        and not pathlib.Path(_v).is_absolute()
+                        and not (len(_v) > 1 and _v[1] == ":")):
+                    continue
+                if _v.casefold() in ("documents", "desktop", "downloads") \
+                        and "/" not in _v and "\\" not in _v:
+                    args = {**args, _k: str(pathlib.Path.home() / _v.capitalize())}
+                elif _fileish:
                     args = {**args, _k: str(pathlib.Path.home() / "Documents" / _v)}
         spec = self.engine.registry.get(verb)
         # v13.26.15 — the user's own Settings → PC control switches are read
@@ -397,17 +408,22 @@ class Executor:
             if fn is None:
                 raise ToolError(f"contract verb {verb} has no implementation yet")
             data = fn(self, args)
-        except Exception:
+        except Exception as exc:
             # v13.26.46 audit BUG-03: the connector may have disconnected
             # between route selection and this call (handler vanished, or
             # call_tool found no live connection). A routed SEARCH is a
             # read — fall back to the builtin once instead of failing the
             # step; disconnect must mean "builtin again", instantly.
             # Non-routed verbs re-raise untouched.
+            # v13.26.47: the warning now NAMES the failure — field log
+            # 2027-01-02 showed five "died mid-call" with no cause anywhere
+            # (the real one was the server's own isError text: DuckDuckGo
+            # VQD bot-protection), which read as a disconnect bug.
             if route_tool is None:
                 raise
-            log.warning("automatic search preference: MCP %s died mid-call "
-                        "(disconnect?) — builtin %s fallback", route_tool.verb, builtin_verb)
+            log.warning("automatic search preference: MCP %s call failed (%s) "
+                        "— builtin %s fallback", route_tool.verb,
+                        str(exc)[:300], builtin_verb)
             verb, args, route_tool = builtin_verb, builtin_args, None
             fb = self.engine.decide(verb, args)
             if fb.verdict is Verdict.DENY:
@@ -580,9 +596,12 @@ def _mcp_resource(ex: Executor, a: dict) -> dict:
         raise ToolFailed("MCP manager unavailable in this runtime (see log) — "
                          "resources live in MCP Manager")
     uri = str(a.get("uri") or "").strip()
+    # v13.26.47: a missing/unknown server ref resolves to the only configured
+    # server (manager-side); never KeyError on a planner omission.
+    ref = str(a.get("server") or "")
     if uri:
-        return ex.mcp.read_resource(a["server"], uri)
-    return ex.mcp.list_resources(a["server"])
+        return ex.mcp.read_resource(ref, uri)
+    return ex.mcp.list_resources(ref)
 
 
 def _click_element(ex: Executor, a: dict) -> dict:

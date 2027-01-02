@@ -337,8 +337,15 @@ def parse_bing_html(page: bytes) -> list[SearchResult]:
         return out
     # Secondary: <h2> results scoped to the results list itself (never the
     # whole page — modules/sidebars carry <h2>s that are not results).
+    # v13.26.47: NO whole-page fallback any more. Field log 2027-01-02: when
+    # Bing served HP a degraded page without the results list, the fallback
+    # harvested module headings — "bitcoin price" answered with TLauncher /
+    # File Explorer titles. No region = no rows; the race then honestly
+    # falls to Mojeek/Wikipedia/DDG instead of winning with junk.
     region_m = _BING_RESULTS_REGION.search(text)
-    region = region_m.group(1) if region_m else text
+    if region_m is None:
+        return out
+    region = region_m.group(1)
     for tm in _BING_TITLE.finditer(region):
         url = _clean_url(tm.group(1), base="https://www.bing.com/")
         title = _strip_tags(tm.group(2))
@@ -761,12 +768,29 @@ class GoogleNewsProvider:
         return parse_bing_news_rss(_fetch_resilient(url))[:max_results]
 
 
-def _race_search(sources, *, max_results: int, wait_s: float):
+def _rows_plausible(rows, query: str) -> bool:
+    """v13.26.47 relevance guard: at least half the rows must share a query
+    token (≥3 chars) with title/url/snippet. Field log 2027-01-02: Bing won
+    races with module junk (TLauncher for "bitcoin price") because the race
+    took the FIRST rows from anybody. Junk loses now; the next provider's
+    honest rows win instead. No usable tokens (e.g. Bangla-script queries)
+    disables the guard rather than filtering blind."""
+    tokens = {t for t in re.findall(r"[a-z0-9]+", (query or "").casefold()) if len(t) >= 3}
+    if not tokens or not rows:
+        return True
+    hits = sum(1 for r in rows
+               if any(t in f"{r.title} {r.url} {r.snippet}".casefold() for t in tokens))
+    return hits >= max(1, (len(rows) + 1) // 2)
+
+
+def _race_search(sources, *, max_results: int, wait_s: float, query: str = ""):
     """v13.26.5 — run independent providers in parallel; the first one with
     real rows wins. Sequential try-everything was the field complaint
     ("search takes forever"): one slow/blocked index no longer triples the
     wait. Returns (rows, winner_name_or_None, errors). Threads are not
-    awaited past the win — socket timeouts bound them in the background."""
+    awaited past the win — socket timeouts bound them in the background.
+    v13.26.47: a first finish whose rows are unrelated to the query no
+    longer wins — it is discarded (named in errors) and the race continues."""
     import concurrent.futures as _cf
 
     errors: list[str] = []
@@ -783,6 +807,9 @@ def _race_search(sources, *, max_results: int, wait_s: float):
                 continue
             except Exception as exc:  # noqa: BLE001 — named, never swallowed
                 errors.append(f"{name}: {exc}")
+                continue
+            if rows and not _rows_plausible(rows, query):
+                errors.append(f"{name}: returned unrelated rows (discarded)")
                 continue
             if rows:
                 pool.shutdown(wait=False, cancel_futures=True)
@@ -828,7 +855,7 @@ class _Default:
                     query, news=False, max_results=max_results)),
             ]
         rows, winner, errors = _race_search(
-            sources, max_results=max_results, wait_s=_remaining(22.0))
+            sources, max_results=max_results, wait_s=_remaining(22.0), query=query)
         if rows:
             self.name = winner or "keyless (race)"
             return rows

@@ -525,7 +525,11 @@ def test_resource_errors_are_honest(fake_mcp, manager):
     sid = view["id"]
     with pytest.raises(TF, match="not found"):
         manager.read_resource(sid, "fake://missing")
-    with pytest.raises(TF, match="no MCP server named"):
+    # v13.26.47: with TWO servers configured a ghost ref errors honestly
+    # and lists them (single-server installs resolve by default instead).
+    manager.add_server({"name": "Second Fake", "category": "files",
+                        "transport": "http", "url": fake_mcp}, connect=True)
+    with pytest.raises(TF, match="configured servers"):
         manager.list_resources("Ghost Server")
     manager.disconnect(sid)
     with pytest.raises(TF, match="not connected"):
@@ -557,5 +561,6 @@ def test_mcp_resource_verb_end_to_end(fake_mcp, tmp_path):
     assert read.ok and read.data["mode"] == "read"
     assert read.data["contents"][0]["text"] == "feed-body-123"
 
-    with pytest.raises(Exception):
-        ex.execute("mcp_resource", {"server": "Ghost"})
+    # v13.26.47: an unknown ref resolves to the only configured server.
+    ghost = ex.execute("mcp_resource", {"server": "Ghost"})
+    assert ghost.ok and ghost.data["mode"] == "list"

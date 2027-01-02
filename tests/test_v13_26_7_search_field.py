@@ -113,13 +113,19 @@ def test_bing_genuine_no_results_page_returns_empty(monkeypatch):
 # ── 3. parsers survive layout drift ─────────────────────────────────────────
 
 def test_bing_html_fallback_without_b_algo_wrapper():
-    page = (b'<div class="b_rich"><h2><a href="https://example.com/a" '
-            b'h="ID=SERP,1">Title A</a></h2><p>Snippet A text here.</p></div>')
+    # v13.26.47: the reskin fallback lives INSIDE <ol id="b_results"> only —
+    # a bare page of module <h2>s parses to NO rows (field log 2027-01-02:
+    # that whole-page fallback answered "bitcoin price" with TLauncher).
+    page = (b'<ol id="b_results"><div class="b_rich"><h2><a href="https://example.com/a" '
+            b'h="ID=SERP,1">Title A</a></h2><p>Snippet A text here.</p></div></ol>')
     rows = P.parse_bing_html(page)
     assert len(rows) == 1
     assert rows[0].title == "Title A"
     assert rows[0].snippet == "Snippet A text here."
     assert rows[0].url == "https://example.com/a"
+    bare = (b'<div class="b_rich"><h2><a href="https://example.com/a" '
+            b'h="ID=SERP,1">Title A</a></h2><p>Snippet A text here.</p></div>')
+    assert P.parse_bing_html(bare) == []
 
 
 def test_duckduckgo_html_href_before_class_parses():
@@ -150,8 +156,9 @@ class _Rows:
         self.title = title
 
     def search(self, query, *, news, max_results):
+        # v13.26.47: race relevance guard — fixture rows answer the query.
         return [P.SearchResult(url="https://example.com/r", title=self.title,
-                               snippet="s")]
+                               snippet=f"result for {query}")]
 
 
 def test_default_partial_failure_raises_instead_of_silent_empty():

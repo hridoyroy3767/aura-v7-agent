@@ -67,6 +67,53 @@ class WindowsInput:
         return self._require().scroll(window, x, y, amount)
 
 
+class _Win:
+    """pygetwindow-shaped view over one WindowManager enumeration row
+    (v13.26.47): the verbs below read .title/.left/.top and call
+    .close()/.moveTo()/.resizeTo() — all served by the central Win32 API
+    (GetWindowRect / WM_CLOSE / SetWindowPos), no pygetwindow involved."""
+
+    def __init__(self, row: dict, api):
+        self._api = api
+        self.title = str(row.get("title") or "")
+        self.visible = bool(row.get("visible"))
+        self.processID = row.get("pid")
+        self.hwnd = int(row.get("hwnd") or 0)
+
+    def _rect(self) -> tuple[int, int, int, int]:
+        try:
+            rect = self._api.get_window_rect(self.hwnd)
+        except Exception:  # noqa: BLE001 — geometry degrades to origin, never crashes a verb
+            rect = None
+        return rect or (0, 0, 0, 0)
+
+    @property
+    def left(self) -> int:
+        return int(self._rect()[0])
+
+    @property
+    def top(self) -> int:
+        return int(self._rect()[1])
+
+    @property
+    def width(self) -> int:
+        return int(self._rect()[2])
+
+    @property
+    def height(self) -> int:
+        return int(self._rect()[3])
+
+    def close(self) -> None:
+        if not self._api.close_window(self.hwnd):
+            raise ToolFailed(f"close refused for window {self.title!r}")
+
+    def moveTo(self, x: int, y: int) -> None:
+        self._api.set_window_pos(self.hwnd, int(x), int(y))
+
+    def resizeTo(self, width: int, height: int) -> None:
+        self._api.set_window_pos(self.hwnd, None, None, int(width), int(height))
+
+
 class WindowsInputBackend:
     """Real OS calls. Windows only; every import happens inside the method it needs."""
 
@@ -83,28 +130,36 @@ class WindowsInputBackend:
 
     @staticmethod
     def _matching(windows, title: str) -> list:
+        """Rows are WindowManager enumeration dicts (v13.26.47)."""
         needle = str(title or "").casefold()
         return [w for w in windows
-                if getattr(w, "visible", False)
-                and needle in (getattr(w, "title", "") or "").casefold()]
+                if w.get("visible")
+                and needle in str(w.get("title") or "").casefold()]
 
     @staticmethod
     def _titles(windows, limit: int = 8) -> list[str]:
-        return [str(getattr(w, "title", "") or "")[:60] for w in windows][:limit]
+        return [str(w.get("title") or "")[:60] for w in windows][:limit]
 
     def _match(self, title: str):
         import time
 
-        import pygetwindow as gw  # type: ignore[import-not-found]
+        # v13.26.47: enumerate through the central WindowManager (ctypes
+        # EnumWindows) instead of pygetwindow. Field log 2027-01-02: inside
+        # the frozen sidecar pygetwindow returned ZERO windows ("open
+        # windows: []") while the same process's ctypes enumeration listed
+        # them fine for list_windows/UIA — so scroll/focus always failed.
+        from .window_manager import WindowManager
 
+        wm = WindowManager()
+        api = wm._require()      # ToolFailed off-Windows — honest refusal
         deadline = time.monotonic() + float(getattr(self, "_MATCH_WAIT_S", 3.0))
         while True:
-            all_wins = gw.getAllWindows()
+            all_wins = wm.enumerate_windows()
             wins = self._matching(all_wins, title)
             if wins:
                 break
             if time.monotonic() >= deadline:
-                seen = self._titles([w for w in all_wins if getattr(w, "visible", False)])
+                seen = self._titles([w for w in all_wins if w.get("visible")])
                 raise ToolFailed(
                     f"no window matches {title!r} (open windows: {seen!r}) — "
                     "use the exact title from this list")
@@ -113,7 +168,7 @@ class WindowsInputBackend:
             raise ToolFailed(
                 f"{len(wins)} windows match {title!r} {self._titles(wins)!r} "
                 "— refusing to guess; use a fuller title")
-        return wins[0]
+        return _Win(wins[0], api)
 
     def _activate(self, w) -> None:  # pragma: no cover - Windows only
         # v13.25.13: pygetwindow's activate() is a bare SetForegroundWindow,
