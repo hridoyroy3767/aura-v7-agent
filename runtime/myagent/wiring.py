@@ -198,7 +198,15 @@ def build_executor(engine) -> tuple[Executor, WiringReport]:
             except Exception:  # noqa: BLE001 — ROI is an upgrade, never a gate
                 return None
 
+        # v13.26.47: the OCR-box rung (cloud-independent text locate) shares
+        # the same Windows OCR backend the cue engine gets below.
+        try:
+            from .perception.ocr import WindowsOcrBackend as _VCWindowsOcr
+            _vc_ocr = _VCWindowsOcr()
+        except Exception:  # noqa: BLE001 — rung simply stays unavailable
+            _vc_ocr = None
         ex.vision_control = VisionControl(frames=ex.screen, vision=_vision_call,
+                                          ocr=_vc_ocr,
                                           pointer=WindowsPointerBackend(),
                                           uia_find=(uia_finder.find if uia_finder else None),
                                           local_grounder=_local_grounder,

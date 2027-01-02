@@ -215,8 +215,19 @@ class WindowsOcrBackend:
                 coro_or_factory.close()
             raise
 
+    def read_boxes(self, png: bytes) -> list[dict]:
+        """v13.26.47 (audit V-02): word boxes with pixel rects — the raw
+        material for locating on-screen TEXT without cloud vision. Same
+        bounded worker + presence check as read(); any failure degrades to
+        [] (the locate ladder falls through honestly, never guesses)."""
+        try:
+            import winsdk  # noqa: F401
+        except ImportError as exc:
+            raise RuntimeError(f"Windows OCR unavailable: {exc}") from exc
+        return self._await_bounded(lambda: self._recognize_boxes(png))
+
     @staticmethod
-    async def _recognize(png: bytes) -> str:
+    async def _recognize_result(png: bytes):
         from winsdk.windows.graphics.imaging import BitmapDecoder
         from winsdk.windows.media.ocr import OcrEngine
         from winsdk.windows.storage.streams import DataWriter, InMemoryRandomAccessStream
@@ -237,8 +248,26 @@ class WindowsOcrBackend:
             engine = OcrEngine.try_create_from_language(Language("en-US"))
         if engine is None:
             raise RuntimeError("no OCR engine for any available language")
-        result = await engine.recognize_async(bitmap)
+        return await engine.recognize_async(bitmap)
+
+    @staticmethod
+    async def _recognize(png: bytes) -> str:
+        result = await WindowsOcrBackend._recognize_result(png)
         return result.text or ""
+
+    @staticmethod
+    async def _recognize_boxes(png: bytes) -> list[dict]:
+        result = await WindowsOcrBackend._recognize_result(png)
+        boxes: list[dict] = []
+        for line in (result.lines or []):
+            for word in (line.words or []):
+                rect = word.bounding_rect
+                boxes.append({
+                    "text": word.text or "",
+                    "x": float(rect.x), "y": float(rect.y),
+                    "w": float(rect.width), "h": float(rect.height),
+                })
+        return boxes
 
 
 # ── the extractor ───────────────────────────────────────────────────────────

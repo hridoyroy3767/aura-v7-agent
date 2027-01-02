@@ -377,7 +377,43 @@ def _complete_remaining(default: float) -> float:
 # tool deadline, and screen locate (raw rung + grid rung, two calls) was
 # GUARANTEED to blow it on a slow network — field log 2026-12-29:
 # screen_click/double_click E_TIMEOUT at exactly 120000 ms, twice.
-_VISION_BUDGET_S = 75.0
+# v13.26.47: 75s→35s per describe + a failure circuit breaker below. Field
+# log 2027-01-02: with all three providers dead (402/429), every
+# click_ui_element re-tried the whole chain — 104s, then 35s, then 35s:
+# the two-rung locate paid the full dead-chain cost TWICE per click.
+_VISION_BUDGET_S = 35.0
+
+# v13.26.47 vision circuit breaker: provider name → monotonic time until
+# which describe_image skips it. A credit-less 402 or a model that cannot
+# see images will not heal in seconds (600s); a 429 burst cools for 60s;
+# 5xx/unavailable for 30s. Success clears the entry. This is what turns
+# "dead vision" from 35–104s per click into an instant honest error +
+# immediate OCR fallback.
+_vision_cooldown: dict[str, float] = {}
+
+
+def _vision_skip(name: str) -> bool:
+    until = _vision_cooldown.get(name, 0.0)
+    if until and time.monotonic() >= until:
+        _vision_cooldown.pop(name, None)
+        return False
+    return until > 0.0
+
+
+# v13.26.47 (audit round 3, AI-01): the SAME breaker guards the text chain.
+# A provider whose key has no credits (HTTP 402) or that is rate-limited is
+# dead for text and vision alike — one shared cooldown map, two readers.
+
+
+def _vision_note_failure(name: str, exc: BaseException) -> None:
+    msg = str(exc)
+    if isinstance(exc, ProviderRateLimited) or getattr(exc, "code", None) is Code.E_PROVIDER_429:
+        delay = 60.0
+    elif "(HTTP 402)" in msg or "cannot see images" in msg:
+        delay = 600.0            # credits/config: will not heal this session
+    else:
+        delay = 30.0             # 5xx / transport / unavailable: short rest
+    _vision_cooldown[name] = time.monotonic() + delay
 
 
 class vision_budget:
@@ -631,11 +667,18 @@ class Router:
             if not p.configured():
                 errors.append(f"{p.name}: unconfigured")
                 continue
+            if _vision_skip(p.name):
+                # v13.26.47 breaker (shared with vision): a provider that
+                # just failed with 402/429/5xx is skipped instantly instead
+                # of burning a request + retry on every single call.
+                errors.append(f"{p.name}: cooling down")
+                continue
             tried += 1
             retries = 0
             while True:
                 try:
                     c = await p.complete(messages, json_mode=json_mode, max_tokens=max_tokens)
+                    _vision_cooldown.pop(p.name, None)
                     c.fallback_used = tried > 1
                     return c
                 except ProviderError as exc:
@@ -644,6 +687,7 @@ class Router:
                         if self.retry_delay_s > 0:
                             await asyncio.sleep(self.retry_delay_s * retries)
                         continue
+                    _vision_note_failure(p.name, exc)
                     # Do not trust exception strings from arbitrary/injected providers.
                     code = getattr(exc, "code", None)
                     if code is Code.E_PROVIDER_429:
@@ -653,8 +697,9 @@ class Router:
                     else:
                         errors.append(f"{p.name}: unavailable")
                     break
-                except Exception:
+                except Exception as exc:
                     # A provider plugin may not implement the typed error contract; never echo it.
+                    _vision_note_failure(p.name, exc)
                     errors.append(f"{p.name}: unavailable")
                     break
         raise ProviderUnavailable("no provider answered — " + ("; ".join(errors) or "none configured"))
@@ -683,6 +728,11 @@ class Router:
             if fn is None or not p.configured():
                 errors.append(f"{p.name}: no vision")
                 continue
+            if _vision_skip(p.name):
+                # v13.26.47 breaker: recently failed — fail fast so the
+                # OCR fallback (or the next rung) answers in milliseconds.
+                errors.append(f"{p.name}: cooling down after recent failure")
+                continue
             # v13.26.8: a 429 is usually a burst limit, not a dead key —
             # retry twice with a short backoff before moving on (the text
             # path `complete` has always done this; vision never did, so a
@@ -690,13 +740,16 @@ class Router:
             attempts = 0
             while True:
                 try:
-                    return fn(png, prompt)
+                    text = fn(png, prompt)
+                    _vision_cooldown.pop(p.name, None)
+                    return text
                 except ProviderError as exc:
                     code = getattr(exc, "code", None)
                     if code is Code.E_PROVIDER_429 and attempts < 2:
                         attempts += 1
                         time.sleep(1.0 * attempts)
                         continue
+                    _vision_note_failure(p.name, exc)
                     if code is Code.E_PROVIDER_429:
                         errors.append(f"{p.name}: rate limited (429)")
                     elif code is Code.E_PROVIDER_5XX:
@@ -710,6 +763,7 @@ class Router:
                     # content, and this error reaches the model and the UI. The
                     # sanitised, non-echoing contract (pinned in test_v74) stands;
                     # our OWN ProviderError messages above are safe to name.
+                    _vision_note_failure(p.name, exc)
                     errors.append(f"{p.name}: {type(exc).__name__}")
                     break
         raise ProviderUnavailable(

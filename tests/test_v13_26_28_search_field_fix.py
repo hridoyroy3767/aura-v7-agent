@@ -143,7 +143,10 @@ class _Rows:
         self.title = title
 
     def search(self, query, *, news, max_results):
-        return [P.SearchResult(url="https://example.com/r", title=self.title, snippet="s")]
+        # v13.26.47: race relevance guard — a real provider's rows answer the
+        # query; the snippet carries it so the fixture stays plausible.
+        return [P.SearchResult(url="https://example.com/r", title=self.title,
+                               snippet=f"result for {query}")]
 
 
 def test_default_mojeek_wins_when_ddg_and_bing_fail():

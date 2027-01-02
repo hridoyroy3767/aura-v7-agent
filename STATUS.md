@@ -1,14 +1,14 @@
 # AURA — build status
 
-Last updated: 2027-01-01 · v13.26.46 · every number below is reproducible with the
+Last updated: 2027-01-02 · v13.26.47 · every number below is reproducible with the
 commands in `README.md`.
 
 ## Current state
 
-- **Installed product:** the GitHub `windows-msi-latest` release carries v13.26.45 EXE/MSI (CI-verified:
+- **Installed product:** the GitHub `windows-msi-latest` release carries v13.26.46 EXE/MSI (CI-verified:
   frozen-runtime self-test, silent install + uninstall, version-rollback e2e).
-  Source is at v13.26.46 — the field-log fix round below; its installer awaits
-  the user's go-ahead.
+  Source is at v13.26.47 — the 2027-01-02 HP-log fix round below; its installer
+  awaits the user's go-ahead.
 - **Desktop app:** Gen-1 UI on the AURA engine — chat, Providers settings (Gemini / Groq /
   OpenRouter with live model chips), Voice, Memory, Soul, Skills & tools, System Status,
   Logs & Diagnostics. 338 vitest tests / 45 files, `tsc --noEmit` clean.
@@ -22,7 +22,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1428 pytest passed, 21 skipped
+  1452 pytest passed, 21 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -71,6 +71,63 @@ commands in `README.md`.
   default browser is used only when Chrome is absent), brought to the foreground with a
   browser-class activation fallback; `play_youtube` resolves the top hit directly so
   playback starts without a manual click.
+
+## v13.26.47 — HP log 2027-01-02 fixes: MCP failure breaker + named errors, search relevance guard, vision breaker, window poll/enumeration (2027-01-02)
+
+Built from the v13.26.46 HP session log (16:08–16:36). Source-only until
+the user says build. What the log proved, good and bad:
+
+- **Voice gate works.** Owner scores 0.55–0.88 vs others 0.15–0.26 across
+  ~35 verifies — the 0.55/0.42 thresholds separate cleanly on HP.
+  Enrollment (5 samples) and fail-closed behavior all behaved.
+- **MCP auto-search engaged but the DuckDuckGo server itself is blocked:**
+  every call returned isError "Failed to get the VQD" (DDG bot-protection
+  for this IP — reproduced against the real npx server). Two code fixes:
+  the fallback warning now NAMES the failure (was a blind "died mid-call"),
+  and a search tool failing twice running is sidelined by a breaker
+  (reset on reconnect/success) instead of being re-selected per search.
+- **Bing junk, root-caused:** a degraded page has no results list, so the
+  fallback harvested module headings (TLauncher/File Explorer for bitcoin
+  queries) and the first-rows-win race crowned them. The whole-page
+  fallback is removed, and the race now discards row sets with no query
+  overlap — Mojeek/Wikipedia/DDG get their honest turn instead.
+- **Vision fail-fast:** with all providers dead (402/429), screen clicks
+  burned 35–104 s re-trying the chain per rung. A per-provider circuit
+  breaker (402/model-blind 600 s, 429 60 s, other 30 s) + 35 s describe
+  budget turns dead vision into an instant error + OCR fallback.
+- **Windows:** open_app's 8 s activation budget was capped at ~0.3 s by
+  the retry count (polls vs tries conflated) — activation now polls to
+  the deadline. windows_input enumerated via pygetwindow, which returned
+  [] inside the frozen sidecar while ctypes enumeration worked — it now
+  rides WindowManager like everything else. `systemsettings` token maps
+  to the "Settings" title.
+- **Smaller:** executor anchoring scoped to FILE/DEST verbs (open_folder
+  "Documents" no longer becomes Documents/Documents; bare folder names
+  map to the real folders); memory extraction single-flight (6 concurrent
+  dead-chain runs in 3 s → 1); mcp_resource resolves an unknown server ref
+  to the only configured server (or lists them), instead of dying on
+  'default'.
+- **Audit round 2 (user audit of the 2027-01-02 log; evidence-graded —
+  provider-quota failures are upstream, retry/reporting defects were ours):**
+  the TEXT chain now shares the vision cooldown breaker (AI-01: a 429'd
+  provider is skipped instantly on the next `complete()`, success clears
+  it); `locate()` falls through to literal OCR word boxes when cloud
+  vision raises ProviderError (V-02 — dead providers no longer abort the
+  ladder; malformed replies from a live model still fail loudly, pinned);
+  window verbs carry top-level `stages` + `stage_status` (W-01: launched /
+  detected / visible / restored / foregrounded / verified, never collapsed
+  into ok); search relevance ignores generic tokens ("today" alone no
+  longer qualifies CalendarDate-style junk for a weather query, M-03);
+  extraction backoff cap 600s→300s (MEM-01 partial — a fully offline
+  extractor is NOT built; extraction still needs one live provider);
+  Brave Search added to the MCP catalog with its `$secret:BRAVE_API_KEY`
+  reference prefilled (the keyed-search answer to the DDG VQD block).
+  CDP-01 needed no code: endpoint-missing already degrades to the honest
+  HTTP tab listing (proven working in the log). HP-side, still yours:
+  provider credits/keys (OpenRouter 402, Gemini/OpenAI-compat 429) and a
+  Brave API key (or the DDG block lifting) for MCP search success.
+- No contract change (87 verbs / 86 voice / 43 IPC ops). Gates: pytest
+  1452 passed / 21 skipped.
 
 ## v13.26.46 — Field-log fix round: Bing parser, MCP auto-search engage, provider diagnostics + extraction backoff, file-scope edges (2027-01-01)
 

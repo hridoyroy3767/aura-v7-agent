@@ -34,7 +34,8 @@ from myagent.research.search import WebResearcher
 
 
 def _win(title, visible=True):
-    return SimpleNamespace(title=title, visible=visible)
+    # v13.26.47: rows are WindowManager enumeration dicts now.
+    return {"hwnd": 1, "pid": 9, "title": title, "visible": visible, "iconic": False}
 
 
 # ── 1. window matching ──────────────────────────────────────────────────────
@@ -50,9 +51,18 @@ def test_match_is_case_insensitive():
 
 def test_match_refusal_lists_open_titles(monkeypatch):
     from myagent.tools.windows_input import WindowsInputBackend
-    fake = _types.ModuleType("pygetwindow")
-    fake.getAllWindows = lambda: [_win("Docs - Google Chrome"), _win("Notepad")]
-    monkeypatch.setitem(sys.modules, "pygetwindow", fake)
+
+    class _FakeWM:
+        def _require(self):
+            class _Api:
+                def get_window_rect(self, h):
+                    return (0, 0, 800, 600)
+            return _Api()
+
+        def enumerate_windows(self):
+            return [_win("Docs - Google Chrome"), _win("Notepad")]
+
+    monkeypatch.setattr("myagent.tools.window_manager.WindowManager", _FakeWM)
     backend = WindowsInputBackend()
     backend._MATCH_WAIT_S = 0.0
     with pytest.raises(ToolFailed) as exc:
@@ -63,18 +73,28 @@ def test_match_refusal_lists_open_titles(monkeypatch):
 
 
 def test_match_waits_for_a_just_launched_window(monkeypatch):
+    # v13.26.47: windows_input enumerates via WindowManager (ctypes) now —
+    # pygetwindow returned [] inside the frozen sidecar on HP.
     from myagent.tools.windows_input import WindowsInputBackend
     calls = {"n": 0}
 
-    def get_all():
-        calls["n"] += 1
-        if calls["n"] < 3:
-            return [_win("Notepad")]
-        return [_win("Notepad"), _win("New Tab - Google Chrome")]
+    def row(title):
+        return {"hwnd": 1, "pid": 9, "title": title, "visible": True, "iconic": False}
 
-    fake = _types.ModuleType("pygetwindow")
-    fake.getAllWindows = get_all
-    monkeypatch.setitem(sys.modules, "pygetwindow", fake)
+    class _FakeWM:
+        def _require(self):
+            class _Api:
+                def get_window_rect(self, h):
+                    return (0, 0, 800, 600)
+            return _Api()
+
+        def enumerate_windows(self):
+            calls["n"] += 1
+            if calls["n"] < 3:
+                return [row("Notepad")]
+            return [row("Notepad"), row("New Tab - Google Chrome")]
+
+    monkeypatch.setattr("myagent.tools.window_manager.WindowManager", _FakeWM)
     backend = WindowsInputBackend()
     found = backend._match("chrome")
     assert found.title == "New Tab - Google Chrome"
