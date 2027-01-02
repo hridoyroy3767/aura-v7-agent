@@ -145,6 +145,7 @@ def test_extraction_backs_off_after_failure():
 
 def test_relative_write_path_anchors_to_documents(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))   # Windows Path.home()
     from myagent.policy.policy import PolicyEngine
     from myagent.tools.executor import Executor
     ex = Executor(engine=PolicyEngine(), trash_dir=tmp_path / "trash")
