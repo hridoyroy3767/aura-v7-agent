@@ -452,20 +452,29 @@ class Executor:
             act = data.get("activation")
             launch_ok = _launch_fact(verb, data)
             fg_ok = isinstance(act, dict) and act.get("success") is True
+            # v13.26.47 (audit W-01): the five stages are TOP-LEVEL facts,
+            # not buried in `activation` — `stage_status` names exactly how
+            # far the window got (launched-not-detected … foreground-
+            # verified) so no reader can mistake a launch for a foreground.
+            from .window_manager import window_stage_status
+            stage_status, stages = window_stage_status(act)
+            stages = {"launched": bool(launch_ok), **stages}
             data = {**data, "launch_ok": bool(launch_ok),
-                    "foreground_ok": bool(fg_ok)}
+                    "foreground_ok": bool(fg_ok),
+                    "stages": stages, "stage_status": stage_status}
             ok = bool(launch_ok)
             if isinstance(act, dict):
                 verified = bool(fg_ok)
                 if not fg_ok:
-                    note = str(act.get("note")
-                               or "the window was opened, but bringing it to "
-                                  "the foreground was not verified")[:300]
+                    note = (f"[{stage_status}] " + str(
+                        act.get("note")
+                        or "the window was opened, but bringing it to "
+                           "the foreground was not verified"))[:300]
             else:
                 # No activation verdict came back at all — foreground is
                 # UNVERIFIED, and unverified is never reported as success.
                 verified = False
-                note = "foreground activation was not verified"
+                note = "[unverified] foreground activation was not verified"
         ev = Evidence(verb=verb, ok=ok, data=data,
                       ms=int((time.perf_counter() - t0) * 1000),
                       verified=verified, note=note)

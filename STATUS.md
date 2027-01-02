@@ -22,7 +22,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1441 pytest passed, 21 skipped
+  1452 pytest passed, 21 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -107,8 +107,27 @@ the user says build. What the log proved, good and bad:
   dead-chain runs in 3 s → 1); mcp_resource resolves an unknown server ref
   to the only configured server (or lists them), instead of dying on
   'default'.
+- **Audit round 2 (user audit of the 2027-01-02 log; evidence-graded —
+  provider-quota failures are upstream, retry/reporting defects were ours):**
+  the TEXT chain now shares the vision cooldown breaker (AI-01: a 429'd
+  provider is skipped instantly on the next `complete()`, success clears
+  it); `locate()` falls through to literal OCR word boxes when cloud
+  vision raises ProviderError (V-02 — dead providers no longer abort the
+  ladder; malformed replies from a live model still fail loudly, pinned);
+  window verbs carry top-level `stages` + `stage_status` (W-01: launched /
+  detected / visible / restored / foregrounded / verified, never collapsed
+  into ok); search relevance ignores generic tokens ("today" alone no
+  longer qualifies CalendarDate-style junk for a weather query, M-03);
+  extraction backoff cap 600s→300s (MEM-01 partial — a fully offline
+  extractor is NOT built; extraction still needs one live provider);
+  Brave Search added to the MCP catalog with its `$secret:BRAVE_API_KEY`
+  reference prefilled (the keyed-search answer to the DDG VQD block).
+  CDP-01 needed no code: endpoint-missing already degrades to the honest
+  HTTP tab listing (proven working in the log). HP-side, still yours:
+  provider credits/keys (OpenRouter 402, Gemini/OpenAI-compat 429) and a
+  Brave API key (or the DDG block lifting) for MCP search success.
 - No contract change (87 verbs / 86 voice / 43 IPC ops). Gates: pytest
-  1441 passed / 21 skipped.
+  1452 passed / 21 skipped.
 
 ## v13.26.46 — Field-log fix round: Bing parser, MCP auto-search engage, provider diagnostics + extraction backoff, file-scope edges (2027-01-01)
 

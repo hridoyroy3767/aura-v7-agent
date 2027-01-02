@@ -469,10 +469,44 @@ def _new_result(**base: Any) -> dict:
         "error": None,
         "note": None,
         "stages": [],
+        "stage_status": "unverified",
         "report": "",
     }
     out.update(base)
     return out
+
+
+def window_stage_status(act: Any) -> tuple[str, dict]:
+    """v13.26.47 (audit W-01): collapse an activation verdict into the five
+    honest stages + ONE status string, NEVER a bare success:
+    detected → visible → restored → foregrounded → verified. `status` names
+    the fist stage that did NOT complete ("launched-not-detected",
+    "detected-not-visible", "visible-not-restored",
+    "restored-not-foregrounded"), or "foreground-verified" when every
+    stage passed. A missing verdict is "unverified" with all stages False.
+    """
+    stages = {"detected": False, "visible": False, "restored": False,
+              "foregrounded": False, "verified": False}
+    if not isinstance(act, dict):
+        return "unverified", stages
+    stages = {
+        "detected": bool(act.get("window_found")),
+        "visible": bool(act.get("window_visible")),
+        "restored": bool(act.get("window_restored")),
+        "foregrounded": bool(act.get("foreground")),
+        "verified": bool(act.get("success")),
+    }
+    if stages["verified"]:
+        status = "foreground-verified"
+    elif not stages["detected"]:
+        status = "launched-not-detected"
+    elif not stages["visible"]:
+        status = "detected-not-visible"
+    elif not stages["restored"]:
+        status = "visible-not-restored"
+    else:
+        status = "restored-not-foregrounded"
+    return status, stages
 
 
 @dataclass
@@ -617,6 +651,7 @@ class WindowManager:
             result["error"] = str(exc)
             result["note"] = "window activation is unavailable on this machine"
             result["stages"] = list(self._stage_log)
+            result["stage_status"] = window_stage_status(result)[0]
             result["report"] = self.format_report(result)
             return result
 
@@ -754,6 +789,7 @@ class WindowManager:
                               if result["window_found"] else
                               "no matching window could be found to activate")
         result["stages"] = list(self._stage_log)
+        result["stage_status"] = window_stage_status(result)[0]
         result["report"] = self.format_report(result)
         log.info("window activate done: success=%s foreground=%s target_hwnd=%s attempts=%s error=%r",
                  result["success"], result["foreground"], result["target_hwnd"],

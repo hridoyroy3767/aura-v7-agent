@@ -400,6 +400,11 @@ def _vision_skip(name: str) -> bool:
     return until > 0.0
 
 
+# v13.26.47 (audit round 3, AI-01): the SAME breaker guards the text chain.
+# A provider whose key has no credits (HTTP 402) or that is rate-limited is
+# dead for text and vision alike — one shared cooldown map, two readers.
+
+
 def _vision_note_failure(name: str, exc: BaseException) -> None:
     msg = str(exc)
     if isinstance(exc, ProviderRateLimited) or getattr(exc, "code", None) is Code.E_PROVIDER_429:
@@ -662,11 +667,18 @@ class Router:
             if not p.configured():
                 errors.append(f"{p.name}: unconfigured")
                 continue
+            if _vision_skip(p.name):
+                # v13.26.47 breaker (shared with vision): a provider that
+                # just failed with 402/429/5xx is skipped instantly instead
+                # of burning a request + retry on every single call.
+                errors.append(f"{p.name}: cooling down")
+                continue
             tried += 1
             retries = 0
             while True:
                 try:
                     c = await p.complete(messages, json_mode=json_mode, max_tokens=max_tokens)
+                    _vision_cooldown.pop(p.name, None)
                     c.fallback_used = tried > 1
                     return c
                 except ProviderError as exc:
@@ -675,6 +687,7 @@ class Router:
                         if self.retry_delay_s > 0:
                             await asyncio.sleep(self.retry_delay_s * retries)
                         continue
+                    _vision_note_failure(p.name, exc)
                     # Do not trust exception strings from arbitrary/injected providers.
                     code = getattr(exc, "code", None)
                     if code is Code.E_PROVIDER_429:
@@ -684,8 +697,9 @@ class Router:
                     else:
                         errors.append(f"{p.name}: unavailable")
                     break
-                except Exception:
+                except Exception as exc:
                     # A provider plugin may not implement the typed error contract; never echo it.
+                    _vision_note_failure(p.name, exc)
                     errors.append(f"{p.name}: unavailable")
                     break
         raise ProviderUnavailable("no provider answered — " + ("; ".join(errors) or "none configured"))

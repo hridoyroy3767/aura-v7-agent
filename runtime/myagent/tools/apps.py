@@ -389,10 +389,17 @@ class WindowsLauncher:
         act = (self.activate_window(proc.pid, token, timeout=8.0, hints=hints,
                                     exclude_hwnds=before) if token
                else self._activation_unavailable("no window token for this app"))
+        # v13.26.47 (audit W-01): five-stage truth at the top level —
+        # `stage_status` says how far activation actually got; never let
+        # "launched" read as "foreground".
+        from .window_manager import window_stage_status
+        _status, _stages = window_stage_status(act)
         return {"exe_id": exe_id, "pid": proc.pid, "path": path,
                 "window_title": title, "launched": True,
                 "activated_window": act.get("activated_title") or None,
                 "activation": act,
+                "stages": {"launched": True, **_stages},
+                "stage_status": _status,
                 **({"profile": profile} if profile else {})}
 
     #: v13.12 P0 — the ONE activation entry point: the central WindowManager

@@ -453,6 +453,11 @@ class VisionControl:
     #: raising/None just skips to the cloud ladder (attempts log says so).
     #: `make_http_grounder(url)` builds one from AURA_GROUNDING_URL.
     local_grounder: Callable[[bytes, str], dict | None] | None = None
+    #: v13.26.47 (audit V-02) — optional OCR backend with read_boxes(png):
+    #: when cloud vision is down (dead providers), the ladder's LAST rung
+    #: finds the target as literal on-screen text and clicks its centre.
+    #: Text-only backends (no read_boxes) simply skip the rung.
+    ocr: Any = None
     #: v13.22 Tier 4 — UIA hit-test for snap-to-element: `(screen_x, screen_y)
     #: -> {"label", "rect"} | None`. A vision point landing on a real element
     #: is replaced by that element's exact rect centre.
@@ -577,6 +582,44 @@ class VisionControl:
                 "x": max(0, min(width - 1, int(nx * width))),
                 "y": max(0, min(height - 1, int(ny * height))),
                 "label": target, "method": "local-grounding"}
+
+    def _try_ocr_boxes(self, target: str, png: bytes, width: int, height: int) -> dict | str:
+        """Last rung (v13.26.47, audit V-02): literal on-screen text via OCR
+        word boxes — no AI provider involved, nothing leaves the machine.
+        Returns a located dict (frame coords, box centre) or an attempts
+        reason. Ranking: exact text > whole-word > substring (reading
+        order breaks ties)."""
+        reader = self.ocr
+        read_boxes = getattr(reader, "read_boxes", None) if reader is not None else None
+        if not callable(read_boxes):
+            return "ocr:no-boxes"
+        try:
+            boxes = read_boxes(png) or []
+        except Exception as exc:  # noqa: BLE001 — OCR failure never blocks honesty
+            return f"ocr:{type(exc).__name__}"
+        needle = target.casefold().strip()
+        if not needle or not boxes:
+            return "ocr:not-found"
+
+        def rank(box: dict) -> int:
+            text = str(box.get("text") or "").casefold()
+            if text == needle:
+                return 0
+            if f" {needle} " in f" {text} " or needle in text.split():
+                return 1
+            return 2
+
+        cands = [b for b in boxes if needle in str(b.get("text") or "").casefold()]
+        if not cands:
+            return "ocr:not-found"
+        best = min(cands, key=rank)
+        cx = int(float(best.get("x", 0)) + float(best.get("w", 0)) / 2)
+        cy = int(float(best.get("y", 0)) + float(best.get("h", 0)) / 2)
+        return {"found": True,
+                "x": max(0, min(width - 1, cx)),
+                "y": max(0, min(height - 1, cy)),
+                "label": str(best.get("text") or target),
+                "method": "ocr-text"}
 
     def _snap(self, found: dict, origin_x: int, origin_y: int) -> dict:
         """Tier 4 snap-to-element: a pixel-rung point that lands on a real
@@ -737,11 +780,25 @@ class VisionControl:
         # the host's 120 s E_TIMEOUT on a slow network; field log
         # 2026-12-29, screen_click + double_click both died at 120000 ms).
         # Tighten-only: an outer budget still wins over this one.
-        from ..providers.router import vision_budget
-        with vision_budget(90.0):
-            got = _pixel_rungs()
+        from ..providers.router import ProviderError, vision_budget
+        try:
+            with vision_budget(90.0):
+                got = _pixel_rungs()
+        except ProviderError as exc:
+            # Only PROVIDER death falls through to OCR. A malformed reply
+            # from a live model still fails loudly (ToolFailed propagates —
+            # the pinned contract), and no-vision-at-all stays loud too.
+            # v13.26.47: dead cloud providers used to abort the whole locate
+            # (and burn the full budget doing it). The ladder falls through
+            # to literal OCR text instead of dying with the vision chain.
+            attempts.append(f"vision:unavailable ({type(exc).__name__})")
+            got = None
         if got is not None:
             return got
+        ocr_hit = self._try_ocr_boxes(target, png, work_w, work_h)
+        if isinstance(ocr_hit, dict):
+            return _finish(ocr_hit, "ocr-text")
+        attempts.append(ocr_hit)
         return {"found": False, "x": 0, "y": 0, "label": "",
                 "method": "vision-grid", "target": target, "width": width,
                 "height": height, "origin": [origin_x, origin_y], "attempts": attempts}

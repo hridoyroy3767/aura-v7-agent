@@ -768,18 +768,39 @@ class GoogleNewsProvider:
         return parse_bing_news_rss(_fetch_resilient(url))[:max_results]
 
 
+#: v13.26.47 (audit M-03): temporal/generic tokens that NEVER qualify a row
+#: on their own — "today's weather" must not be won by CalendarDate/Today-Show
+#: junk that merely contains the word "today".
+_GENERIC_TOKENS = frozenset({
+    "today", "tomorrow", "yesterday", "tonight", "now", "latest",
+    "current", "currently", "online", "free",
+})
+
+
 def _rows_plausible(rows, query: str) -> bool:
     """v13.26.47 relevance guard: at least half the rows must share a query
     token (≥3 chars) with title/url/snippet. Field log 2027-01-02: Bing won
     races with module junk (TLauncher for "bitcoin price") because the race
     took the FIRST rows from anybody. Junk loses now; the next provider's
     honest rows win instead. No usable tokens (e.g. Bangla-script queries)
-    disables the guard rather than filtering blind."""
+    disables the guard rather than filtering blind.
+
+    M-03 refinement: a row qualifies only if it matches a DISCRIMINATIVE
+    token (any non-generic content token) or ≥2 distinct query tokens —
+    sharing just "today"/"free"/"online" no longer counts."""
     tokens = {t for t in re.findall(r"[a-z0-9]+", (query or "").casefold()) if len(t) >= 3}
     if not tokens or not rows:
         return True
-    hits = sum(1 for r in rows
-               if any(t in f"{r.title} {r.url} {r.snippet}".casefold() for t in tokens))
+    content = tokens - _GENERIC_TOKENS
+    hits = 0
+    for r in rows:
+        hay = f"{r.title} {r.url} {r.snippet}".casefold()
+        matched = {t for t in tokens if t in hay}
+        if not content:
+            if matched:            # generic-only query: old any-token rule
+                hits += 1
+        elif (matched & content) or len(matched) >= 2:
+            hits += 1
     return hits >= max(1, (len(rows) + 1) // 2)
 
 

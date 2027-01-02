@@ -39,7 +39,8 @@ MIN_LINE_CHARS = 8
 # provider from being hammered + the log spammed. 30 s → doubling → 10 min
 # cap; any successful completion resets the streak.
 _BACKOFF_BASE_S = 30.0
-_BACKOFF_CAP_S = 600.0
+_BACKOFF_CAP_S = 300.0   # v13.26.47: 600s→300s — with single-flight the streak
+                         # is real attempts now; 5 min max rest is plenty
 _fail_streak = 0
 _backoff_until = 0.0
 _inflight = False   # v13.26.47: one extraction at a time (see below)
