@@ -402,19 +402,31 @@ export function VoiceEngine() {
             // streaming is byte-identical to before.
             let speakerGate = false;
             let verifyUtterance: ((audioB64: string) => Promise<{ verdict: string; score: number | null }>) | undefined;
+            const armGate = () => {
+              speakerGate = true;
+              verifyUtterance = async (audioB64: string) => {
+                try {
+                  const r = await handleApi('POST', '/voice/verify', JSON.stringify({ audio: audioB64 }));
+                  const d = r.body as { verdict?: string; score?: number | null };
+                  return { verdict: d?.verdict ?? 'unavailable', score: d?.score ?? null };
+                } catch { return { verdict: 'unavailable', score: null }; }
+              };
+            };
             try {
               const prof = await handleApi('POST', '/voice/profile', JSON.stringify({ action: 'status' }));
-              if ((prof.body as { enrolled?: boolean })?.enrolled === true) {
-                speakerGate = true;
-                verifyUtterance = async (audioB64: string) => {
-                  try {
-                    const r = await handleApi('POST', '/voice/verify', JSON.stringify({ audio: audioB64 }));
-                    const d = r.body as { verdict?: string; score?: number | null };
-                    return { verdict: d?.verdict ?? 'unavailable', score: d?.score ?? null };
-                  } catch { return { verdict: 'unavailable', score: null }; }
-                };
-              }
-            } catch { /* profile check failed: not-enrolled path this session */ }
+              const st = prof.body as { enrolled?: boolean; profile_corrupt?: boolean };
+              // v13.26.46 audit BUG-01: a damaged voiceprint must ALSO arm
+              // the gate (backend replies "profile_unavailable" → dropped,
+              // fail-closed) — never fall through to open streaming.
+              if (st?.enrolled === true || st?.profile_corrupt === true) armGate();
+            } catch {
+              // Profile check failed. The session token was just minted by
+              // this same backend, so this is transient — fail CLOSED and
+              // arm the gate instead of streaming open: the backend verdict
+              // stays authoritative (truly unenrolled → "not_enrolled"
+              // streams, corrupt profile → dropped).
+              armGate();
+            }
             start({ url: endpoint.href, direct: true, setup: session.setup, muted: false,
               inputDeviceId: liveSettings.inputDeviceId,
               outputDeviceId: liveSettings.outputDeviceId,

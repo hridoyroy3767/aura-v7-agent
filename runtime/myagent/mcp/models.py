@@ -203,10 +203,29 @@ def classify_tool(category: str, name: str, annotations: dict) -> tuple[bool, bo
     if ann.get("readOnlyHint") is True:
         return True, False, "R0", "ALLOW"
     lowered = name.casefold()
-    heuristic = ann.get("readOnlyHint") is not False and any(
-        lowered.startswith(p) for p in READ_PREFIXES)
+    # v13.26.46: action-word TOKENS veto every name heuristic below (and
+    # the old prefix rule: `search_and_delete` used to pass as a read).
+    # Token match, not substring — `list_posts` / `fetch_updates` stay reads.
+    _action_words = ("delete", "remove", "send", "create", "write", "update",
+                     "move", "trash", "pay", "post", "publish", "drop")
+    _tokens = set(re.split(r"[^a-z0-9]+", lowered)) - {""}   # _SLUG_RE keeps "_"
+    _has_action = bool(_tokens & set(_action_words))
+    heuristic = (ann.get("readOnlyHint") is not False and not _has_action
+                 and any(lowered.startswith(p) for p in READ_PREFIXES))
     if heuristic:
         return True, False, "R0", "ALLOW"
+    # v13.26.46: search-shaped tools are reads. Field case (2027-01-01):
+    # DuckDuckGo MCP's `duckduckgo_web_search` / `search` matched no
+    # READ_PREFIX (prefix-only match), classified CONFIRM, and automatic
+    # MCP search routing could therefore never engage — searches silently
+    # stayed on the builtin while the MCP server sat connected. A
+    # web_search-category server's search tool qualifies by construction;
+    # the name-shape rule covers mis-categorized servers.
+    if not _has_action:
+        if category == "web_search" and "search" in lowered:
+            return True, False, "R0", "ALLOW"
+        if lowered == "search" or lowered.endswith("_search") or "duckduckgo" in lowered:
+            return True, False, "R0", "ALLOW"
     # category default: anything not provably a read needs the human
     return False, False, "R2", "CONFIRM"
 

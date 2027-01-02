@@ -217,7 +217,17 @@ class ApprovalMinter:
 # ── filesystem scope ────────────────────────────────────────────────────────
 def default_allow_roots(home: pathlib.Path | None = None) -> tuple[pathlib.Path, ...]:
     home = home or pathlib.Path.home()
-    return tuple((home / d).resolve() for d in ("Documents", "Desktop", "Downloads"))
+    folders = ("Documents", "Desktop", "Downloads")
+    roots = [(home / d).resolve() for d in folders]
+    # v13.26.46: Windows often redirects these folders into OneDrive
+    # (…\OneDrive\Desktop) — the classic paths then don't exist and every
+    # legitimate save into the real Desktop died E_SCOPE_DENIED. Add the
+    # synced twins when present: same user trust, same boundary.
+    for d in folders:
+        synced = home / "OneDrive" / d
+        if synced.is_dir():
+            roots.append(synced.resolve())
+    return tuple(roots)
 
 
 def path_allowed(raw: str, roots: tuple[pathlib.Path, ...]) -> bool:
@@ -286,12 +296,14 @@ class PolicyEngine:
 
         if verb in FILE_VERBS and not path_allowed(str(args.get("path", "")), self.allow_roots):
             return Decision(Verdict.DENY, verb, Code.E_SCOPE_DENIED,
-                            f"path outside allow-list: {args.get('path')}", scope, risk)
+                            f"path outside allow-list: {args.get('path')} (allowed: your Documents, "
+                f"Desktop or Downloads folders — give an absolute path inside one)", scope, risk)
 
         if verb in DEST_VERBS and args.get("dest") is not None \
                 and not path_allowed(str(args.get("dest", "")), self.allow_roots):
             return Decision(Verdict.DENY, verb, Code.E_SCOPE_DENIED,
-                            f"dest outside allow-list: {args.get('dest')}", scope, risk)
+                            f"dest outside allow-list: {args.get('dest')} (allowed: your Documents, "
+                f"Desktop or Downloads folders — give an absolute path inside one)", scope, risk)
 
         if untrusted_source and risk in SIDE_EFFECTING:
             return Decision(Verdict.DENY, verb, Code.E_UNTRUSTED_INSTRUCTION,

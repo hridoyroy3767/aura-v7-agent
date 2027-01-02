@@ -3,6 +3,9 @@
 Semantics (see AUDIO_AUTHENTICATION_PLAN.md):
 * no profile enrolled            -> "not_enrolled" (caller streams freely;
                                      the gate only arms after enrollment)
+* profile exists but corrupt     -> "profile_unavailable" (FAIL-CLOSED since
+                                     v13.26.46 audit BUG-01 — never conflated
+                                     with not-enrolled again)
 * verifier unavailable           -> "unavailable" (FAIL-CLOSED: the caller
                                      must not forward the audio)
 * cosine >= OWNER_THRESHOLD      -> "owner"
@@ -108,9 +111,16 @@ def enroll(samples_b64: list[str], embedder=None) -> dict:
 
 
 def verify(audio_b64: str, embedder=None) -> dict:
-    profile = store.load_profile()
-    if profile is None:
+    profile, state = store.load_profile_with_state()
+    if state == "missing":
         return {"verdict": "not_enrolled", "score": None}
+    if profile is None:
+        # v13.26.46 audit BUG-01: the profile EXISTS but is unreadable —
+        # fail CLOSED (drop the audio), never "not_enrolled" (which the
+        # gate forwards). Re-enrollment overwrites the damaged file.
+        log.warning("speaker verify: voiceprint profile corrupt/unreadable — "
+                    "failing closed until re-enrollment")
+        return {"verdict": "profile_unavailable", "score": None}
     wave = _decode_pcm16(audio_b64)
     if wave.size < int(MIN_VERIFY_SECONDS * SR):
         return {"verdict": "grey", "score": None}
@@ -135,9 +145,14 @@ def verify(audio_b64: str, embedder=None) -> dict:
 
 
 def profile_status() -> dict:
-    profile = store.load_profile()
+    profile, state = store.load_profile_with_state()
     return {
-        "enrolled": profile is not None,
+        "enrolled": state == "ready",
+        # v13.26.46 audit BUG-01: "missing" (never enrolled — gate stays
+        # disarmed) vs "corrupt" (enrolled but unreadable — gate must arm
+        # and fail closed) are different worlds; surface both.
+        "state": state,
+        "profile_corrupt": state == "corrupt",
         "samples": profile.get("samples") if profile else None,
         "created": profile.get("created") if profile else None,
         "model_ready": model_ready(),

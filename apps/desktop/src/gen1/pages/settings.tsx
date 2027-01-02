@@ -132,6 +132,7 @@ function VoiceAuthCard() {
   return <div className="card"><h4>Voice Authentication (owner only)</h4>
     <div className="hl-note" style={{ marginBottom: 12 }}>When enrolled, AURA answers only YOUR voice — other people, TV and recordings are ignored before anything is sent to Gemini. The voiceprint is a small embedding (never raw recordings), created and checked entirely on this PC and encrypted at rest. First enrollment downloads a ~28 MB voice model (internet needed once, then it works offline).</div>
     {st?.error ? <div className="hl-note">Voice profile unavailable: {st.error}</div>
+      : st?.profile_corrupt ? <div className="hl-note">Your saved voiceprint is damaged and cannot be read — the speaker gate now fails CLOSED (no voice reaches AURA) until you re-enroll below, which replaces it.</div>
       : st?.enrolled ? <div className="hl-note">Enrolled on this PC ({st.samples} samples). The speaker gate is armed: press START AI and only your voice will be heard.</div>
       : <div className="hl-note">Not enrolled yet.{st?.model_downloading ? " Voice model downloading — press Enroll again in a minute." : ""}</div>}
     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>

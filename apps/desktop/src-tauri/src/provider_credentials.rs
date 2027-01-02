@@ -7,7 +7,9 @@ use zeroize::Zeroizing;
 
 const KEYRING_SERVICE: &str = "ai.arena.aura.desktop";
 const GEMINI_KEYRING_USER: &str = "gemini-api-key";
-const GROK_KEYRING_USER: &str = "grok-api-key";
+// v13.26.46 audit BUG-07: grok account removed with the xAI adapter
+// (v13.25.11) — a stale "grok-api-key" entry may linger in the OS store
+// on old installs; nothing maps to it anymore, so it is simply inert.
 // v10.0 — the user runs THREE reasoning APIs now (Gemini via the nemotron slot,
 // Groq, OpenRouter) plus Tavily research: each gets its own keyring entry.
 const GROQ_KEYRING_USER: &str = "groq-api-key";
@@ -17,7 +19,6 @@ const TAVILY_KEYRING_USER: &str = "tavily-api-key";
 fn account_for(provider: &str) -> Result<&'static str, String> {
     match provider {
         "gemini" => Ok(GEMINI_KEYRING_USER),
-        "grok" => Ok(GROK_KEYRING_USER),
         "groq" => Ok(GROQ_KEYRING_USER),
         "openrouter" => Ok(OPENROUTER_KEYRING_USER),
         "tavily" => Ok(TAVILY_KEYRING_USER),
@@ -125,7 +126,7 @@ mod tests {
     #[test]
     fn only_supported_provider_ids_map_to_credentials() {
         assert_eq!(account_for("gemini").unwrap(), "gemini-api-key");
-        assert_eq!(account_for("grok").unwrap(), "grok-api-key");
+        assert_eq!(account_for("grok").unwrap_err(), "E_SCHEMA_INVALID");
         assert_eq!(account_for("groq").unwrap(), "groq-api-key");
         assert_eq!(account_for("openrouter").unwrap(), "openrouter-api-key");
         assert_eq!(account_for("tavily").unwrap(), "tavily-api-key");
