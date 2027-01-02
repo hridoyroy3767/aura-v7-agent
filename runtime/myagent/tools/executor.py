@@ -317,6 +317,7 @@ class Executor:
         # verb itself, never around its policy.
         route_tool = None
         route_query = ""
+        builtin_verb, builtin_args = verb, args   # v13.26.46 BUG-03 fallback target
         _route = self._mcp_search_route(verb, args)
         if _route is not None:
             route_tool, args, route_query = _route
@@ -391,10 +392,30 @@ class Executor:
             # 85-verb contract) is never mutated. Policy above already ran
             # against the bridge-registered spec for this verb.
             fn = self.mcp.handler_for(verb)
-        if fn is None:
-            raise ToolError(f"contract verb {verb} has no implementation yet")
         t0 = time.perf_counter()
-        data = fn(self, args)
+        try:
+            if fn is None:
+                raise ToolError(f"contract verb {verb} has no implementation yet")
+            data = fn(self, args)
+        except Exception:
+            # v13.26.46 audit BUG-03: the connector may have disconnected
+            # between route selection and this call (handler vanished, or
+            # call_tool found no live connection). A routed SEARCH is a
+            # read — fall back to the builtin once instead of failing the
+            # step; disconnect must mean "builtin again", instantly.
+            # Non-routed verbs re-raise untouched.
+            if route_tool is None:
+                raise
+            log.warning("automatic search preference: MCP %s died mid-call "
+                        "(disconnect?) — builtin %s fallback", route_tool.verb, builtin_verb)
+            verb, args, route_tool = builtin_verb, builtin_args, None
+            fb = self.engine.decide(verb, args)
+            if fb.verdict is Verdict.DENY:
+                raise AuraError(fb.reason, code=fb.code or Code.E_POLICY_DENY) from None
+            fn = TOOLS.get(verb)
+            if fn is None:
+                raise ToolError(f"contract verb {verb} has no implementation yet")
+            data = fn(self, args)
         if route_tool is not None and isinstance(data, dict):
             # v13.26.45: back into the builtin search shape (+ via_mcp) so
             # the summarizer seam / voice response read it unchanged.

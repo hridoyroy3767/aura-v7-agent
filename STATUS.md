@@ -22,7 +22,7 @@ commands in `README.md`.
   (DB schema v8, sealed embeddings); self-healing sidecar. Provider chain: the user's
   OpenAI-compatible endpoints (Gemini / Groq / OpenRouter) then native Gemini — the xAI
   Grok adapter was removed in v13.25.11 (architecture correction; no xAI dependency).
-  1420 pytest passed, 21 skipped
+  1428 pytest passed, 21 skipped
   (Windows-only prerequisites).
 - **Voice:** Gemini Live with one-use locked tokens and REAL microphone measurement
   (PCM RMS at the source; nothing simulated). Utterance boundaries come from local
@@ -110,8 +110,28 @@ the user says build.
   synced Documents/Desktop/Downloads join the allow-roots when present,
   and the denial message names the allowed folders so the planner can
   correct itself.
+- **Audit round 2 (deep audit of v13.26.45 main) folded in before shipping.**
+  Voice auth fail-open closed: a corrupt/unreadable voiceprint now verdicts
+  `profile_unavailable` (audio dropped) instead of collapsing into
+  `not_enrolled` (audio streamed); profile status carries
+  `state`/`profile_corrupt`; VoiceEngine arms the gate on corrupt AND on a
+  failed status check (the backend verdict stays authoritative); Settings
+  names the damaged state and re-enrollment replaces the file. MCP
+  auto-search is category-safe: declared email/files/database tools are
+  never auto-selected for web queries (`search_files`/`search_records`
+  trap), and web_search-category tools win over name-signal ones. A
+  connector dying mid-search now falls back to the builtin once — disconnect
+  means builtin instantly, never a failed step. Sidecar stale cleanup is
+  PID-scoped (runtime.pid + image re-check); the old image-name `taskkill`
+  could kill any aura-runtime.exe on the machine. The legacy Grok/XAI
+  credential injection and its keyring account are removed.
+- **Known limitations, stated plainly.** No anti-replay/liveness detector:
+  a recording of the owner's voice can pass the embedding gate (physical
+  microphone control is the current mitigation). Bangla threshold
+  calibration still owes HP evidence — 0.55/0.42 stand until measured.
+  MCP OAuth browser flow remains unimplemented (honest 401 guidance).
 - No contract change (87 verbs / 86 voice / 43 IPC ops). Gates: pytest
-  1420 passed / 21 skipped.
+  1428 passed / 21 skipped.
 
 ## v13.26.45 — Automatic MCP search: generic searches ride the connected MCP search tool, no naming needed (2026-12-31)
 

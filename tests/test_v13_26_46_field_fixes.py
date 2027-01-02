@@ -204,3 +204,157 @@ def test_wiring_pins():
     assert "OneDrive" in policy and "allowed: your Documents" in policy
     executor = _read("runtime/myagent/tools/executor.py")
     assert '"Documents" / _v' in executor
+
+
+# ── audit round 2 (against v13.26.45 main): BUG-01..04 + BUG-07 ───────────
+
+def _vp_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("AURA_HOME", str(tmp_path))
+
+
+def _pcm_b64(seconds: float = 1.0) -> str:
+    return base64.b64encode(b"\x01\x00" * int(16000 * seconds)).decode()
+
+
+class _StubEmb:
+    def embed(self, wave):
+        import numpy as np
+        v = np.zeros(192)
+        v[0] = 1.0
+        return v
+
+
+def test_voiceprint_missing_is_not_enrolled(tmp_path, monkeypatch):
+    _vp_home(tmp_path, monkeypatch)
+    from myagent.voiceprint import service, store
+    assert store.load_profile_with_state() == (None, "missing")
+    assert service.verify(_pcm_b64(), embedder=_StubEmb())["verdict"] == "not_enrolled"
+    st = service.profile_status()
+    assert st["enrolled"] is False and st["profile_corrupt"] is False
+
+
+def test_voiceprint_corrupt_fails_closed(tmp_path, monkeypatch):
+    _vp_home(tmp_path, monkeypatch)
+    from myagent.voiceprint import service, store
+    (tmp_path / "voiceprint.bin").write_bytes(b"not a sealed voiceprint")
+    assert store.load_profile_with_state() == (None, "corrupt")
+    out = service.verify(_pcm_b64(), embedder=_StubEmb())
+    assert out["verdict"] == "profile_unavailable"     # never not_enrolled
+    st = service.profile_status()
+    assert st["state"] == "corrupt" and st["profile_corrupt"] is True
+    assert st["enrolled"] is False
+
+
+def test_voiceprint_ready_still_verifies_owner(tmp_path, monkeypatch):
+    _vp_home(tmp_path, monkeypatch)
+    from myagent.voiceprint import service, store
+    store.save_profile([1.0] + [0.0] * 191, 3)
+    profile, state = store.load_profile_with_state()
+    assert state == "ready" and profile is not None
+    out = service.verify(_pcm_b64(), embedder=_StubEmb())
+    assert out["verdict"] == "owner" and out["score"] > 0.99
+
+
+def _mtool(server, name, category, verb=None):
+    from myagent.mcp.models import ToolDef
+    return ToolDef(
+        server_id="s1", server_name=server, category=category, name=name,
+        description="x",
+        verb=verb or f"mcp__{server.casefold()}__{name.casefold()}",
+        verdict="ALLOW", risk_class="R0", read_only=True,
+        input_schema={"type": "object",
+                      "properties": {"query": {"type": "string"}},
+                      "required": ["query"]})
+
+
+def test_preferred_search_excludes_files_and_database(tmp_path):
+    from myagent.mcp.manager import McpManager, _Conn
+    mgr = McpManager(home=tmp_path)
+    mgr._conns["f"] = _Conn(client=None, tools=[
+        _mtool("Files", "search_files", "files")])
+    mgr._conns["d"] = _Conn(client=None, tools=[
+        _mtool("DB", "search_records", "database")])
+    assert mgr.preferred_search_tool() is None      # BUG-02: never web-picked
+
+
+def test_preferred_search_category_ordering(tmp_path):
+    from myagent.mcp.manager import McpManager, _Conn
+    mgr = McpManager(home=tmp_path)
+    mgr._conns["n"] = _Conn(client=None, tools=[
+        _mtool("DuckDuckGo", "duckduckgo_web_search", "")])   # neutral category
+    got = mgr.preferred_search_tool()
+    assert got is not None and got.name == "duckduckgo_web_search"
+    mgr._conns["w"] = _Conn(client=None, tools=[
+        _mtool("Web", "query", "web_search")])                # declared web wins
+    assert mgr.preferred_search_tool().name == "query"
+
+
+class _DyingMcp:
+    """Route selects the tool, then the connector dies before/during call."""
+    def __init__(self, tool, mode):
+        self._tool, self._mode = tool, mode
+
+    def preferred_search_tool(self):
+        return self._tool
+
+    def handler_for(self, verb):
+        if self._mode == "nohandler":
+            return None
+
+        def handler(_ex, args):
+            raise RuntimeError("connection lost (disconnect race)")
+        return handler
+
+
+def _routed_executor(tmp_path, mcp, tool):
+    from myagent.policy.policy import PolicyEngine
+    from myagent.tools.executor import Executor
+    eng = PolicyEngine(allow_roots=(tmp_path,))
+    ex = Executor(engine=eng, trash_dir=tmp_path / "trash")
+    ex.mcp = mcp
+    eng.registry[tool.verb] = tool.planner_entry()
+    return ex
+
+
+def test_disconnect_race_falls_back_to_builtin(tmp_path, monkeypatch, caplog):
+    from myagent.tools import executor as exmod
+    tool = _mtool("DuckDuckGo", "duckduckgo_web_search", "web_search")
+    ex = _routed_executor(tmp_path, _DyingMcp(tool, "raise"), tool)
+    monkeypatch.setitem(exmod.TOOLS, "search_web",
+                        lambda _e, a: {"query": a["query"],
+                                       "results": [{"title": "Builtin", "url": "https://b", "snippet": ""}]})
+    with caplog.at_level(logging.WARNING, logger="aura.executor"):
+        ev = ex.execute("search_web", {"query": "dhaka"})
+    assert ev.ok and ev.verb == "search_web"
+    assert "via_mcp" not in ev.data
+    assert "builtin search_web fallback" in caplog.text
+
+
+def test_vanished_handler_falls_back_to_builtin(tmp_path, monkeypatch):
+    from myagent.tools import executor as exmod
+    tool = _mtool("DuckDuckGo", "duckduckgo_web_search", "web_search")
+    ex = _routed_executor(tmp_path, _DyingMcp(tool, "nohandler"), tool)
+    monkeypatch.setitem(exmod.TOOLS, "search_web",
+                        lambda _e, a: {"query": a["query"], "results": []})
+    ev = ex.execute("search_web", {"query": "dhaka"})
+    assert ev.ok and ev.verb == "search_web" and "via_mcp" not in ev.data
+
+
+def test_audit_round2_wiring_pins():
+    store = _read("runtime/myagent/voiceprint/store.py")
+    assert "load_profile_with_state" in store and '"corrupt"' in store
+    svc = _read("runtime/myagent/voiceprint/service.py")
+    assert "profile_unavailable" in svc and "profile_corrupt" in svc
+    mgr = _read("runtime/myagent/mcp/manager.py")
+    assert "_search_tool_class" in mgr and "_NON_WEB_CATEGORIES" in mgr
+    exe = _read("runtime/myagent/tools/executor.py")
+    assert "builtin %s fallback" in exe
+    ve = _read("apps/desktop/src/bridge/VoiceEngine.tsx")
+    assert "profile_corrupt" in ve and "armGate" in ve
+    st = _read("apps/desktop/src/gen1/pages/settings.tsx")
+    assert "profile_corrupt" in st
+    side = _read("apps/desktop/src-tauri/src/sidecar.rs")
+    assert '"/IM"' not in side and '"XAI_API_KEY"' not in side
+    assert "runtime.pid" in side and '"/PID"' in side
+    cred = _read("apps/desktop/src-tauri/src/provider_credentials.rs")
+    assert "GROK_KEYRING_USER" not in cred and '"grok" => Ok' not in cred

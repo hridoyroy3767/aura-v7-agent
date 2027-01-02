@@ -70,13 +70,35 @@ def resolve_value(value: str, home: Path, server_name: str) -> str:
     return value
 
 
-def _is_search_tool(tool) -> bool:
-    """v13.26.45: does this MCP tool do web search? (server category, or a
-    search/duckduckgo name — the two signals every search MCP sets)."""
-    if getattr(tool, "category", "") == "web_search":
-        return True
+_NON_WEB_CATEGORIES = frozenset({"email", "files", "database"})
+
+
+def _search_tool_class(tool) -> int:
+    """0 = declared web_search server's tool; 1 = uncategorized tool with a
+    strong search name signal; 2 = not a web-search tool.
+
+    v13.26.46 audit BUG-02: name-substring matching alone let a files
+    server's `search_files` or a database server's `search_records` be
+    auto-selected for WEB queries. Declared non-web categories are now
+    excluded outright; uncategorized tools qualify only on the strong
+    signals (duckduckgo, exactly `search`, or a `*_search` name), and
+    class-0 candidates always win over class-1 in preferred_search_tool."""
+    category = getattr(tool, "category", "") or ""
+    if category == "web_search":
+        return 0
+    if category in _NON_WEB_CATEGORIES:
+        return 2
+    lowered = tool.name.casefold()
     hay = f"{tool.server_name} {tool.name}".casefold()
-    return "search" in hay or "duckduckgo" in hay
+    if "duckduckgo" in hay or lowered == "search" or lowered.endswith("_search"):
+        return 1
+    return 2
+
+
+def _is_search_tool(tool) -> bool:
+    """v13.26.45: does this MCP tool do web search? Category-safe since
+    v13.26.46 (audit BUG-02) — see _search_tool_class."""
+    return _search_tool_class(tool) < 2
 
 
 @dataclass
@@ -370,6 +392,7 @@ class McpManager:
         if not cands:
             return None
         cands.sort(key=lambda t: (
+            _search_tool_class(t),          # v13.26.46 BUG-02: declared web_search first
             t.category != "web_search",
             "search" not in t.name.casefold(),
             "duckduckgo" not in f"{t.server_name} {t.name}".casefold(),

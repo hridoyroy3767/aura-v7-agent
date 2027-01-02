@@ -16,20 +16,50 @@ use tauri::Manager;
 #[cfg(windows)]
 mod job;
 
-/// v9.8 — kill every leftover aura-runtime.exe before a spawn. The field log
-/// showed TWO runtimes starting back-to-back and then fighting over the pipe
-/// name (the loser stormed 97k named-pipe errors). A spawn must own the name
-/// alone: stale processes from failed kills or double spawns die here first.
+/// v9.8 — clear leftovers before a spawn. The field log showed TWO runtimes
+/// starting back-to-back and fighting over the pipe name (the loser stormed
+/// 97k named-pipe errors). A spawn must own the name alone.
+///
+/// v13.26.46 audit BUG-04: the old `taskkill /F /IM aura-runtime.exe` killed
+/// by IMAGE NAME — any aura-runtime.exe on the machine, including another
+/// user's session or a second install. Now scoped: we hold the
+/// single-instance mutex before any Supervisor exists (lib.rs), so a
+/// `runtime.pid` in OUR runtime home can only name an orphaned child of a
+/// dead AURA. Kill exactly that PID, and only while it is still our binary
+/// (image-name re-checked via tasklist, so a recycled PID is never shot).
 fn kill_stale_runtimes() {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        let _ = std::process::Command::new("taskkill")
-            .args(["/F", "/IM", "aura-runtime.exe"])
+        let pid_path = runtime_home().join("runtime.pid");
+        let Ok(text) = std::fs::read_to_string(&pid_path) else {
+            return;
+        };
+        let Ok(pid) = text.trim().parse::<u32>() else {
+            return;
+        };
+        if pid == 0 {
+            return;
+        }
+        let listed = std::process::Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
             .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+            .output();
+        let ours = listed
+            .map(|o| {
+                String::from_utf8_lossy(&o.stdout)
+                    .to_ascii_lowercase()
+                    .contains("aura-runtime.exe")
+            })
+            .unwrap_or(false);
+        if ours {
+            let _ = std::process::Command::new("taskkill")
+                .args(["/F", "/PID", &pid.to_string()])
+                .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
     }
 }
 
@@ -152,9 +182,9 @@ impl Supervisor {
         if let Some(api_key) = provider_credentials::stored_api_key("gemini") {
             cmd.env("GEMINI_API_KEY", api_key.trim());
         }
-        if let Some(api_key) = provider_credentials::stored_api_key("grok") {
-            cmd.env("XAI_API_KEY", api_key.trim());
-        }
+        // v13.26.46 audit BUG-07: the xAI/Grok adapter was removed in
+        // v13.25.11 — no consumer reads XAI_API_KEY anymore, so the legacy
+        // credential stops being injected (and its keyring account dropped).
         // v10.0 — Groq + OpenRouter join the reasoning chain. Their keys ride
         // the same keyring → env path, so a key saved in Settings works after
         // the sidecar restart that save already triggers.
@@ -193,6 +223,12 @@ impl Supervisor {
             cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         }
         self.child = Some(cmd.spawn()?);
+        // v13.26.46 (audit BUG-04): record the child's PID so the NEXT
+        // launch's stale-cleanup can kill exactly this process — and never
+        // a stranger's aura-runtime.exe selected by image name.
+        if let Some(child) = self.child.as_ref() {
+            let _ = std::fs::write(home.join("runtime.pid"), child.id().to_string());
+        }
         #[cfg(windows)]
         {
             if let Some(child) = self.child.as_mut() {

@@ -20,17 +20,28 @@ def _path() -> pathlib.Path:
     return aura_home() / "voiceprint.bin"
 
 
-def load_profile() -> dict | None:
+def load_profile_with_state() -> tuple[dict | None, str]:
+    """(profile, state) where state is "ready" | "missing" | "corrupt".
+
+    v13.26.46 audit BUG-01: a voiceprint file that EXISTS but cannot be
+    decrypted/parsed is NOT "not enrolled". Collapsing the two made a
+    damaged profile silently disarm the speaker gate — anyone's voice
+    then streamed freely. Callers must fail closed on "corrupt"."""
     p = _path()
     if not p.is_file():
-        return None
+        return None, "missing"
     try:
         raw = Vault().open_bytes(p.read_bytes())
         profile = json.loads(raw.decode("utf-8"))
     except Exception:  # noqa: BLE001 — corrupt profile must not crash voice
-        return None
+        return None, "corrupt"
     if not isinstance(profile, dict) or "centroid" not in profile:
-        return None
+        return None, "corrupt"
+    return profile, "ready"
+
+
+def load_profile() -> dict | None:
+    profile, _state = load_profile_with_state()
     return profile
 
 
